@@ -618,7 +618,7 @@ legend { padding: 0; margin-bottom: 5px; color: var(--text-muted); font-size: 11
 .file-directory { color: var(--muted); font-size: 10px; line-height: 1.3; min-width: 0; }
 .file-badge { font-size: 9.5px; flex-shrink: 0; white-space: nowrap; }
 .file-stats { flex-shrink: 0; font-size: 10.5px; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.file-hover { display: none; position: absolute; right: 10px; top: 50%; transform: translateY(-50%); z-index: 2; height: 22px; padding: 0 6px; border-radius: 5px; font-size: 10.5px; color: var(--text-dir-hover); align-items: center; gap: 3px; background: var(--surface-elevated); border: 1px solid var(--line-strong); }
+.file-hover { display: none; position: absolute; right: 10px; top: 50%; translate: 0 -50%; z-index: 2; height: 22px; padding: 0 6px; border-radius: 5px; font-size: 10.5px; color: var(--text-dir-hover); align-items: center; gap: 3px; background: var(--surface-elevated); border: 1px solid var(--line-strong); }
 .file-hover:hover:not(:disabled) { color: var(--text-strong); background: var(--surface-hover-chip); border-color: var(--indigo-border-45); }
 .file-row:hover .file-stats, .file-row:focus-within .file-stats { opacity: 0; }
 .file-row:hover .file-hover, .file-row:focus-within .file-hover { display: inline-flex; }

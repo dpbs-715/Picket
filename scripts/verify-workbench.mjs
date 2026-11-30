@@ -141,6 +141,24 @@ try {
       && minHeightIdleCheck.ordered,
     `400x480 full-mode idle minimum height layout overlapped or clipped: ${JSON.stringify(minHeightIdleCheck)}`,
   );
+  const readCenter = (selector) => evaluate(`(() => {
+    const element = document.querySelector(${JSON.stringify(selector)});
+    const { left, top, width, height } = element.getBoundingClientRect();
+    return { x: left + width / 2, y: top + height / 2, active: element.matches(':active') };
+  })()`);
+  const rowCenter = await readCenter('.file-row');
+  await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: rowCenter.x, y: rowCenter.y });
+  const diffSelector = '.file-row:hover .file-diff-link';
+  const { x, y } = await readCenter(diffSelector);
+  await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
+  await send('Input.dispatchMouseEvent', { type: 'mousePressed', button: 'left', clickCount: 1, x, y });
+  await pause();
+  const pressedDiff = await readCenter(diffSelector);
+  await send('Input.dispatchMouseEvent', { type: 'mouseMoved', buttons: 1, x: 0, y: 0 });
+  await send('Input.dispatchMouseEvent', { type: 'mouseReleased', button: 'left', x: 0, y: 0 });
+  assert(pressedDiff.active, 'Editor diff button should be active while the mouse is down');
+  assert(Math.abs(pressedDiff.y - y) < 1, `Editor diff button shifted on press from y=${y} to y=${pressedDiff.y}`);
+
   await navigate('scenario=question');
   const minHeightDockCheck = await readFullLayout();
   assert(
@@ -213,7 +231,7 @@ try {
   await verifyRunLogTabs({ send, evaluate, navigate });
   await send('Emulation.setDeviceMetricsOverride', { width: 400, height: 700, deviceScaleFactor: 1, mobile: false });
   if (browserErrors.length) throw new Error(`Viewport geometry browser console errors:\n${browserErrors.join('\n')}`);
-  console.log(JSON.stringify({ minFullViewport400x480Verified: true, compactViewport400x86Verified: true, runLogTabsVerified: true }));
+  console.log(JSON.stringify({ minFullViewport400x480Verified: true, fileDiffButtonPressVerified: true, compactViewport400x86Verified: true, runLogTabsVerified: true }));
   const { build } = await import('vite');
   const production = await build({ root, logLevel: 'warn', build: { write: false } });
   const builds = Array.isArray(production) ? production : [production];
