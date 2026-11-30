@@ -112,13 +112,15 @@ export function MessageDock(props: Props) {
     stickToBottomRef.current = primaryKind === 'progress';
   }, [primaryId, primaryKind]);
 
-  const dockActionLocked = props.busy || pendingAction !== null;
+  // Cancel interrupts the command that makes the workbench busy; only another dock submission blocks it.
+  const cancelLocked = pendingAction !== null;
+  const dockActionLocked = props.busy || cancelLocked;
 
   const dispatchDockAction = async (
     action: Exclude<PendingDockAction, null>,
     run: () => void | boolean | Promise<boolean | void>,
   ) => {
-    if (dockActionLocked || submittingRef.current) return;
+    if (submittingRef.current || (action.kind === 'cancelAction' ? cancelLocked : dockActionLocked)) return;
     const capturedId = primaryId;
     submittingRef.current = true;
     setPendingAction(action);
@@ -397,7 +399,7 @@ export function MessageDock(props: Props) {
                           type="button"
                           className={`d2-action-btn d2-centered-btn ${pendingAction?.kind === 'cancelAction' ? 'is-loading' : ''}`}
                           aria-busy={pendingAction?.kind === 'cancelAction' || undefined}
-                          disabled={pendingAction?.kind === 'cancelAction'}
+                          disabled={cancelLocked}
                           onClick={() => void dispatchDockAction(
                             { kind: 'cancelAction' },
                             () => props.onCancelCustomAction?.(),

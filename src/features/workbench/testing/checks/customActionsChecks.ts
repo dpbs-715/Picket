@@ -6,12 +6,14 @@ import { disconnectedBackend } from '../../commands';
 import type { WorkbenchBackend, WorkbenchCommand } from '../../commands';
 import type { WorkbenchEvent } from '../../state/workbench';
 import { fixture } from '../fixtures';
+import { checkCancelExecution } from './cancelExecutionCheck';
 import { repositorySnapshot } from '../repository-fixture';
 import { assert, click, clickElement, openSettingsTab, text, tick, type, type BrowserCheckHarness } from './harness';
 
 export async function runCustomActionsChecks(harness: BrowserCheckHarness) {
   const { root, checks, nextKey, createReadsBackend, setInstantMotion, waitUntil, mount } = harness;
   const reads = createReadsBackend();
+  await checkCancelExecution(harness);
   // Phase 2: Repository-bound Custom Actions, Split Button switcher (Full & Compact 400x86), Create with Pi, Sync-to-all, and Tier-2 ask_user_question roundtrip:
   {
     const phase2Sub: { receive?: (event: WorkbenchEvent) => void } = {};
