@@ -150,6 +150,33 @@ try {
     `400x480 full-mode expanded-dock minimum height layout overlapped or clipped: ${JSON.stringify(minHeightDockCheck)}`,
   );
 
+  for (const height of [480, 600, 700]) {
+    await send('Emulation.setDeviceMetricsOverride', { width: 400, height, deviceScaleFactor: 1, mobile: false });
+    await navigate('scenario=write-confirmation');
+    await readFullLayout();
+    const layout = await evaluate(`(() => {
+      const sheet = document.querySelector('.d2-sheet');
+      const header = sheet.querySelector('.d2-header').getBoundingClientRect();
+      const tray = sheet.querySelector('.d2-bottom');
+      const trayBounds = tray.getBoundingClientRect();
+      const prompt = tray.querySelector('.d2-question-prompt').getBoundingClientRect();
+      tray.scrollTop = tray.scrollHeight;
+      const footer = tray.querySelector('.questionnaire-footer').getBoundingClientRect();
+      return {
+        startsBelowHeader: Math.abs(header.bottom - trayBounds.top) <= 1,
+        usesRemainingHeight: Math.abs(sheet.getBoundingClientRect().bottom - trayBounds.bottom) <= 1,
+        showsPromptInitially: prompt.top >= trayBounds.top && prompt.bottom <= trayBounds.bottom,
+        canReachFooter: footer.top >= trayBounds.top && footer.bottom <= trayBounds.bottom + 1,
+        scrolls: tray.scrollHeight > tray.clientHeight + 1,
+      };
+    })()`);
+    assert(
+      layout.startsBelowHeader && layout.usesRemainingHeight && layout.showsPromptInitially && layout.canReachFooter,
+      `400x${height} write confirmation must use the space below its header with all content reachable: ${JSON.stringify(layout)}`,
+    );
+    if (height > 480) assert(!layout.scrolls, `400x${height} write confirmation should fit without scrolling`);
+  }
+
   await send('Emulation.setDeviceMetricsOverride', { width: 400, height: 86, deviceScaleFactor: 1, mobile: false });
   await navigate('scenario=compact');
   const compactViewportCheck = await evaluate(`new Promise(resolve => {

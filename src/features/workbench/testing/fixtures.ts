@@ -1,7 +1,7 @@
 import { emptyWorkbench } from '../state/workbench';
 import type { Change, Message, WorkbenchState, Worktree } from '../state/workbench';
 
-export const scenarios = ['empty', 'compact', 'running', 'question', 'typing', 'done', 'rich-card', 'push-failed', 'conflict', 'manual', 'resolved', 'terminal-done', 'no-model', 'single', 'clean', 'unselected', 'remote-error', 'long-paths'] as const;
+export const scenarios = ['empty', 'compact', 'running', 'question', 'write-confirmation', 'typing', 'done', 'rich-card', 'push-failed', 'conflict', 'manual', 'resolved', 'terminal-done', 'no-model', 'single', 'clean', 'unselected', 'remote-error', 'long-paths'] as const;
 export type Scenario = typeof scenarios[number];
 
 export function sampleFiles(): Change[] {
@@ -236,6 +236,35 @@ export function fixture(scenario: Scenario = 'typing'): WorkbenchState {
       tree.messages = [releaseQuestion()];
       tree.dockExpanded = true;
       break;
+    case 'write-confirmation': {
+      const question = 'This custom write command requires confirmation before it runs in the current repository.';
+      tree.sessionStatus = 'needsDecision';
+      tree.dockExpanded = true;
+      tree.messages = [{
+        id: 'write-confirmation',
+        kind: 'question',
+        title: 'Confirm Write',
+        description: question,
+        questionnaire: {
+          questions: [{
+            id: 'confirm-write',
+            header: 'Confirm Write',
+            question,
+            options: [
+              {
+                id: 'approve-write',
+                label: 'Allow command',
+                description: 'Run the previewed command.',
+                recommended: true,
+                preview: 'git tag --annotate v0.2.0 --message "Release v0.2.0"',
+              },
+              { id: 'cancel-write', label: 'Cancel operation', description: 'Skip the command.' },
+            ],
+          }],
+        },
+      }];
+      break;
+    }
     case 'rich-card':
       tree.sessionStatus = 'done';
       tree.dockExpanded = true;

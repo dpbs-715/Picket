@@ -1298,13 +1298,13 @@ legend { padding: 0; margin-bottom: 5px; color: var(--text-muted); font-size: 11
 @media (max-height: 640px) {
   .workbench[data-window-transition-kind='idle'] .changes-panel.is-peek,
   .workbench[data-window-transition-kind='idle'] .run-services-panel.is-peek { flex-basis: 102px; height: 102px; }
-  .workbench[data-window-transition-kind='idle'] .d2-bottom { max-height: 56%; }
+  .workbench[data-window-transition-kind='idle'] .d2-scroll:not(:empty) + .d2-bottom { max-height: 56%; }
 }
 @media (max-height: 540px) {
   .workbench[data-window-transition-kind='idle'] .changes-panel.is-peek,
   .workbench[data-window-transition-kind='idle'] .run-services-panel.is-peek { flex-basis: 84px; height: 84px; }
   .workbench[data-window-transition-kind='idle'] .empty-state { gap: 6px; padding: 10px 16px; }
-  .workbench[data-window-transition-kind='idle'] .d2-bottom { max-height: 52%; }
+  .workbench[data-window-transition-kind='idle'] .d2-scroll:not(:empty) + .d2-bottom { max-height: 52%; }
 }
 
 /* ===== Local Run Commands (Git | Run Dual Views, Service Cards, AI Scan & Compact Quick-Run) ===== */
