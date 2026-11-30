@@ -16,6 +16,7 @@ mod sessions;
 mod tools_cli;
 mod tools_command;
 mod tools_commit;
+mod tools_finalize_submit;
 mod tools_submit;
 mod tools_sync;
 mod tools_workspace;

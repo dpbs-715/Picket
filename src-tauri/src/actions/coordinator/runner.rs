@@ -13,7 +13,8 @@ use super::{
     session_helpers::{
         enter_conflict_state, enter_push_failed_state, scope_badge, summarize_commits,
     },
-    tools_cli, tools_command, tools_commit, tools_submit, tools_sync, tools_workspace,
+    tools_cli, tools_command, tools_commit, tools_finalize_submit, tools_submit, tools_sync,
+    tools_workspace,
 };
 use crate::{
     actions::{
@@ -126,7 +127,13 @@ async fn dispatch_action_tool(
         "read_repo_file" | "search_repo" => {
             tools_cli::handle_read_repo_tool(&ctx, &tool_name, &args, status_label).await
         }
-        "check_cli_env" => tools_cli::handle_check_cli_env(&ctx, status_label).await,
+        "check_cli_env" => {
+            let refresh = args
+                .get("refresh")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            tools_cli::handle_check_cli_env(&ctx, refresh, status_label).await
+        }
         "install_platform_cli" => tools_cli::handle_install_platform_cli(&ctx, &args).await,
         "message_user" => tools_cli::handle_message_user(&ctx, &call_id, args).await,
         "run_git" => tools_cli::handle_run_git(&ctx, &call_id, &args, status_label).await,
@@ -148,6 +155,9 @@ async fn dispatch_action_tool(
         }
         "cleanup_submit_duplicates" => {
             tools_submit::handle_cleanup_submit_duplicates(&ctx, &args, status_label).await
+        }
+        "finalize_submit_cleanup" => {
+            tools_finalize_submit::finalize_submit_cleanup(&ctx, &call_id, status_label).await
         }
         "record_action_checkpoint" => {
             tools_submit::handle_record_action_checkpoint(&ctx, &args, status_label).await
@@ -525,6 +535,7 @@ impl CustomActionCoordinator {
         };
 
         let run_state = Arc::new(Mutex::new(ActionRunState {
+            cli_env: None,
             status: ActionSessionStatus::Running,
             pending_call_id: None,
             message: Some(initial_msg.clone()),
@@ -545,6 +556,7 @@ impl CustomActionCoordinator {
             trusted_action_update: None,
             wrote_repo: false,
             submit_ledger: initial_ledger,
+            submit_cleanup_started: false,
             prompt_counts: (!is_cpush).then_some(PromptCounts {
                 approval_mode: request.approval_mode,
                 ..Default::default()

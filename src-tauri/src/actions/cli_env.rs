@@ -290,6 +290,14 @@ pub async fn check_cli_env(
     override_dirs: Option<&[PathBuf]>,
 ) -> CliEnvSnapshot {
     let remotes = detect_repo_remotes(worktree_root).await;
+    check_cli_env_for_remotes(worktree_root, override_dirs, remotes).await
+}
+
+pub async fn check_cli_env_for_remotes(
+    worktree_root: &Path,
+    override_dirs: Option<&[PathBuf]>,
+    remotes: Vec<RemoteRepoIdentity>,
+) -> CliEnvSnapshot {
     let primary_remote = remotes
         .iter()
         .find(|r| r.remote == "origin")

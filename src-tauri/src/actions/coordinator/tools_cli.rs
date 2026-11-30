@@ -7,8 +7,8 @@ use super::{
 };
 use crate::{
     actions::{
-        cli_env::{check_cli_env, install_platform_cli},
-        executor::{exec_controlled_git, exec_controlled_platform_cli},
+        cli_env::{check_cli_env_for_remotes, install_platform_cli},
+        executor::{ControlledCliOutput, exec_controlled_git, exec_controlled_platform_cli},
         policy::{
             CommandDecision, classify_git_command, format_preview, prepare_platform_cli_command,
         },
@@ -27,7 +27,44 @@ use std::{
     collections::HashSet,
     path::{Path, PathBuf},
     sync::Arc,
+    time::Instant,
 };
+
+fn cli_failure_category(stderr: &str) -> Option<&'static str> {
+    let stderr = stderr.to_ascii_lowercase();
+    [
+        ("unknown flag", "unsupported_flag"),
+        ("authentication failed", "authentication_failed"),
+        ("permission denied", "permission_denied"),
+        ("could not resolve host", "host_resolution_failed"),
+        ("no such host", "host_resolution_failed"),
+        ("timed out", "timeout"),
+    ]
+    .into_iter()
+    .find_map(|(message, category)| stderr.contains(message).then_some(category))
+}
+
+fn cli_result_label(
+    label: &str,
+    started: Instant,
+    result: &Result<ControlledCliOutput, String>,
+) -> String {
+    let mut label = format!("{label} · {} ms", started.elapsed().as_millis());
+    let category = match result {
+        Ok(out) if out.success => return label,
+        Ok(out) => {
+            if let Some(code) = out.exit_code {
+                label.push_str(&format!(" · exit {code}"));
+            }
+            cli_failure_category(&out.stderr)
+        }
+        Err(err) => Some(cli_failure_category(err).unwrap_or("execution_error")),
+    };
+    if let Some(reason) = category {
+        label.push_str(&format!(" · {reason}"));
+    }
+    label
+}
 
 fn resolve_authorized_git_cwd(
     storage_dir: &Path,
@@ -157,12 +194,24 @@ pub(super) async fn handle_read_repo_tool(
 
 pub(super) async fn handle_check_cli_env(
     ctx: &ActionToolContext,
+    refresh: bool,
     status_label: String,
 ) -> PiToolExecutionResult {
-    let override_dirs = ctx.coordinator.override_cli_dirs();
-    let snapshot = check_cli_env(&ctx.root, override_dirs.as_deref()).await;
+    let started = Instant::now();
+    let cached = ctx.run_state.lock().ok().and_then(|st| st.cli_env.clone());
+    let snapshot = if let Some(snapshot) = cached.filter(|_| !refresh) {
+        snapshot
+    } else {
+        let override_dirs = ctx.coordinator.override_cli_dirs();
+        check_cli_env_for_remotes(&ctx.root, override_dirs.as_deref(), ctx.remotes.clone()).await
+    };
     if let Ok(mut st) = ctx.run_state.lock() {
-        push_timeline_step(&mut st.timeline, "done", status_label);
+        st.cli_env = Some(snapshot.clone());
+        push_timeline_step(
+            &mut st.timeline,
+            "done",
+            format!("{status_label} · {} ms", started.elapsed().as_millis()),
+        );
     }
     let json_text = serde_json::to_string_pretty(&snapshot).unwrap_or_else(|_| "{}".into());
     PiToolExecutionResult::success(json_text)
@@ -221,6 +270,7 @@ pub(super) async fn handle_install_platform_cli(
     {
         Ok(probe) => {
             if let Ok(mut st) = ctx.run_state.lock() {
+                st.cli_env = None;
                 push_timeline_step(
                     &mut st.timeline,
                     "done",
@@ -629,10 +679,23 @@ pub(super) async fn handle_run_git(
             false
         }
     };
+    execute_action_git(ctx, &effective_cwd, &raw_args, is_read_only, status_label).await
+}
+
+pub(super) async fn execute_action_git(
+    ctx: &ActionToolContext,
+    cwd: &Path,
+    raw_args: &[String],
+    is_read_only: bool,
+    status_label: String,
+) -> PiToolExecutionResult {
     let allow_remote = raw_args
         .iter()
         .any(|a| matches!(a.as_str(), "fetch" | "push" | "pull" | "ls-remote"));
-    match exec_controlled_git(&effective_cwd, &raw_args, allow_remote, is_read_only).await {
+    let started = Instant::now();
+    let result = exec_controlled_git(cwd, raw_args, allow_remote, is_read_only).await;
+    let status_label = cli_result_label(&status_label, started, &result);
+    match result {
         Ok(out) => {
             let should_persist = (!is_read_only && out.success) || !out.extracted_links.is_empty();
             let subcommand = raw_args
@@ -671,7 +734,12 @@ pub(super) async fn handle_run_git(
                 PiToolExecutionResult::error(body)
             }
         }
-        Err(err) => PiToolExecutionResult::error(err),
+        Err(err) => {
+            if let Ok(mut st) = ctx.run_state.lock() {
+                push_timeline_step(&mut st.timeline, "failed", status_label);
+            }
+            PiToolExecutionResult::error(err)
+        }
     }
 }
 
@@ -737,7 +805,8 @@ pub(super) async fn handle_run_platform_cli(
         }
     }
     let override_dirs = ctx.coordinator.override_cli_dirs();
-    match exec_controlled_platform_cli(
+    let started = Instant::now();
+    let result = exec_controlled_platform_cli(
         cli,
         &ctx.root,
         &raw_args,
@@ -745,8 +814,9 @@ pub(super) async fn handle_run_platform_cli(
         body_flag,
         override_dirs.as_deref(),
     )
-    .await
-    {
+    .await;
+    let status_label = cli_result_label(&status_label, started, &result);
+    match result {
         Ok(out) => {
             let has_links = !out.extracted_links.is_empty();
             if let Ok(mut st) = ctx.run_state.lock() {
@@ -770,6 +840,11 @@ pub(super) async fn handle_run_platform_cli(
                 PiToolExecutionResult::error(body)
             }
         }
-        Err(err) => PiToolExecutionResult::error(err),
+        Err(err) => {
+            if let Ok(mut st) = ctx.run_state.lock() {
+                push_timeline_step(&mut st.timeline, "failed", status_label);
+            }
+            PiToolExecutionResult::error(err)
+        }
     }
 }

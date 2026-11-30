@@ -848,9 +848,11 @@ exit 1
     let remaining_refs = git(&bare, &["show-ref", "--heads"]);
     assert!(!remaining_refs.contains("refs/heads/fix/issue-42"));
 
-    // Fast-forward local v1.9.0 after cleaning auth.ts so safe `git branch -d` recognizes merge:
-    git(&repo, &["checkout", "--", "auth.ts"]);
-    git(&repo, &["pull", "--ff-only", "origin", "v1.9.0"]);
+    git(&repo, &["fetch", "origin", "v1.9.0"]);
+    let original_head = git(&repo, &["rev-parse", "HEAD"]);
+    let original_draft = fs::read(repo.join("auth.ts")).unwrap();
+    assert_ne!(original_head, committed.oid);
+    assert_eq!(git(&repo, &["rev-parse", "origin/v1.9.0"]), committed.oid);
 
     let group_rec = SubmitGroupCheckpoint {
         group_id: "group-42".into(),
@@ -910,6 +912,16 @@ exit 1
         removed.branch_note
     );
     assert!(!Path::new(&created.worktree_path).exists());
+    assert_eq!(git(&repo, &["rev-parse", "HEAD"]), original_head);
+    assert_eq!(fs::read(repo.join("auth.ts")).unwrap(), original_draft);
+    assert_eq!(git(&repo, &["remote"]), "origin");
+
+    git(&repo, &["branch", "fix/issue-42", "HEAD"]);
+    let retained = remove_verified_submit_worktree(&repo, &group_rec, Some(&committed.oid), true)
+        .await
+        .unwrap();
+    assert!(retained.already_absent && !retained.branch_deleted);
+    assert_eq!(git(&repo, &["rev-parse", "fix/issue-42"]), original_head);
 }
 
 #[test]

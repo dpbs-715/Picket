@@ -5,15 +5,21 @@ export function createCheckCliEnvTool(bridge: ToolBridge): AgentTool<any, { chec
   return {
     name: 'check_cli_env',
     label: 'Check Local CLI Environment',
-    description: 'Inspect local `git`, `gh`, `glab`, and `brew` installation paths, versions, head-SHA guard flag support, authentication status (tokens redacted), and configured repository remotes/platform.',
+    description: 'Inspect local `git`, `gh`, `glab`, and `brew` paths, versions, head-SHA guards, authentication, and repository remotes. Reuse the result across skills in the same action.',
     parameters: {
       type: 'object',
       additionalProperties: false,
-      properties: {},
+      properties: {
+        refresh: {
+          type: 'boolean',
+          description: 'Refresh only after a login or environment change.',
+        },
+      },
     },
-    executionMode: 'parallel',
-    async execute(_toolCallId, _params, signal) {
-      const response = await bridge.invokeHostTool('check_cli_env', {}, signal);
+    executionMode: 'sequential',
+    async execute(_toolCallId, params, signal) {
+      const payload = params?.refresh === true ? { refresh: true } : {};
+      const response = await bridge.invokeHostTool('check_cli_env', payload, signal);
       return {
         content: [{ type: 'text', text: response.content }],
         details: { checked: response.ok },
@@ -121,7 +127,7 @@ export function createRunPlatformCliTool(bridge: ToolBridge): AgentTool<any, { c
   return {
     name: 'run_platform_cli',
     label: 'Run GitHub/GitLab CLI',
-    description: 'Execute local `gh` or `glab` with discrete arguments (no shell). For multiline Issue/PR/MR descriptions, supply `bodyText` (and optional `bodyFlag` such as `--body-file` or `--description-file`) so Rust writes a temporary Markdown file safely. Enforces head-SHA merge/approve guards and repository scope checks.',
+    description: 'Execute local `gh` or `glab` with discrete arguments (no shell). For Issue/PR/MR creation, supply Markdown in `bodyText` and omit description flags from `args`. Enforces head-SHA merge/approve guards and repository scope checks.',
     parameters: {
       type: 'object',
       additionalProperties: false,
@@ -140,12 +146,12 @@ export function createRunPlatformCliTool(bridge: ToolBridge): AgentTool<any, { c
         },
         bodyText: {
           type: 'string',
-          description: 'Optional Markdown body content written by Rust to a temporary file and passed via `bodyFlag`.',
+          description: 'Optional Markdown body. GitLab Issue/MR creation receives it as one --description argument.',
         },
         bodyFlag: {
           type: 'string',
           enum: ['--body-file', '--description-file', '-F', '--notes-file'],
-          description: 'Flag name for `bodyText` (defaults to `--body-file` for `gh`, `--description-file` for `glab`).',
+          description: 'Optional file flag for a command that accepts a body file. Omit it for GitLab Issue/MR creation.',
         },
       },
     },

@@ -117,6 +117,7 @@ describe('Phase 3 submit full-chain sidecar tools and resume checkpoint', () => 
     expect(systemPrompt).toContain('Do not pre-confirm it via `message_user`');
     expect(systemPrompt).toContain('when the user must choose an outcome');
     expect(systemPrompt).toContain('manage_submit_worktree');
+    expect(systemPrompt).toContain('finalize_submit_cleanup');
     expect(systemPrompt).toContain('Before removing a submitted branch or its isolated worktree');
     expect(systemPrompt).toContain('cleanup_submit_duplicates({ userConfirmed: true })');
     expect(systemPrompt).toContain('Never recreate a deleted branch');
@@ -215,31 +216,6 @@ describe('Phase 3 submit full-chain sidecar tools and resume checkpoint', () => 
           };
         case 7:
           return {
-            toolCalls: [{
-              id: 'c9',
-              name: 'message_user',
-              arguments: {
-                questions: [{
-                  header: 'Step 5 Cleanup',
-                  question: 'Clean up verified submitted duplicate changes in the original checkout (backed up first)?',
-                  options: [
-                    { id: 'cleanup-yes', label: 'Back up & clean duplicates', description: 'Verify remote tip and back up to .git/submit-backup first', recommended: true },
-                    { id: 'cleanup-no', label: 'Keep local changes', description: 'Leave original checkout untouched' },
-                  ],
-                }],
-              },
-            }],
-          };
-        case 8:
-          return {
-            toolCalls: [{
-              id: 'c10',
-              name: 'cleanup_submit_duplicates',
-              arguments: { userConfirmed: true, groupIds: ['group-1'] },
-            }],
-          };
-        case 9:
-          return {
             toolCalls: [
               {
                 id: 'c11',
@@ -267,27 +243,38 @@ describe('Phase 3 submit full-chain sidecar tools and resume checkpoint', () => 
               },
             ],
           };
+        case 8:
+          return {
+            toolCalls: [{
+              id: 'c14',
+              name: 'record_action_checkpoint',
+              arguments: {
+                group: { groupId: 'group-1', prState: 'merged', issueClosed: true },
+                promotion: {
+                  sourceBranch: 'v1.9.0',
+                  targetBranch: 'test',
+                  prState: 'merged',
+                  verifiedHeadSha: PROMO_SHA,
+                },
+              },
+            }],
+          };
+        case 9:
+          return {
+            toolCalls: [{ id: 'c15', name: 'finalize_submit_cleanup', arguments: {} }],
+          };
         case 10:
           return {
-            toolCalls: [
-              {
-                id: 'c14',
-                name: 'run_git',
-                arguments: {
-                  args: ['push', 'origin', `--force-with-lease=refs/heads/fix/issue-42-auth:${HEAD_SHA}`, ':refs/heads/fix/issue-42-auth'],
-                },
+            toolCalls: [{
+              id: 'c16',
+              name: 'manage_submit_worktree',
+              arguments: {
+                op: 'remove',
+                groupId: 'group-1',
+                expectedHeadSha: HEAD_SHA,
+                deleteLocalBranch: true,
               },
-              {
-                id: 'c15',
-                name: 'manage_submit_worktree',
-                arguments: {
-                  op: 'remove',
-                  groupId: 'group-1',
-                  expectedHeadSha: HEAD_SHA,
-                  deleteLocalBranch: true,
-                },
-              },
-            ],
+            }],
           };
         default:
           return {
@@ -344,34 +331,15 @@ describe('Phase 3 submit full-chain sidecar tools and resume checkpoint', () => 
         if (event.type === 'toolCall') {
           hostTools.push({ name: event.toolName, args: event.args });
           queueMicrotask(() => {
-            if (event.toolName === 'message_user') {
-              runner.deliverToolResult?.({
-                type: 'toolResult',
-                requestId: event.requestId,
-                callId: event.callId,
-                ok: true,
-                content: '{}',
-                details: {
-                  cancelled: false,
-                  answers: [{
-                    questionIndex: 0,
-                    questionId: 'q-1',
-                    header: 'Step 5 Cleanup',
-                    selectedOptionIds: ['cleanup-yes'],
-                    selectedLabels: ['Back up & clean duplicates'],
-                  }],
-                  unanswered: [],
-                },
-              });
-            } else {
-              runner.deliverToolResult?.({
-                type: 'toolResult',
-                requestId: event.requestId,
-                callId: event.callId,
-                ok: true,
-                content: JSON.stringify({ ok: true, oid: HEAD_SHA }),
-              });
-            }
+            runner.deliverToolResult?.({
+              type: 'toolResult',
+              requestId: event.requestId,
+              callId: event.callId,
+              ok: true,
+              content: JSON.stringify(event.toolName === 'finalize_submit_cleanup'
+                ? { available: true, local: 'kept', remote: 'attempted', remoteResults: [{ deleted: true }] }
+                : { ok: true, oid: HEAD_SHA }),
+            });
           });
         }
       },
@@ -386,17 +354,16 @@ describe('Phase 3 submit full-chain sidecar tools and resume checkpoint', () => 
       'run_platform_cli',
       'run_platform_cli',
       'record_action_checkpoint',
-      'message_user',
-      'cleanup_submit_duplicates',
       'run_platform_cli',
       'run_platform_cli',
       'run_platform_cli',
-      'run_git',
+      'record_action_checkpoint',
+      'finalize_submit_cleanup',
       'manage_submit_worktree',
     ]);
     expect(hostTools[1].args).toMatchObject({ op: 'create', groupId: 'group-1', fileIds: ['f-auth'] });
-    expect(hostTools[7].args).toMatchObject({ userConfirmed: true, groupIds: ['group-1'] });
-    expect(hostTools[12].args).toMatchObject({ op: 'remove', groupId: 'group-1', deleteLocalBranch: true });
+    expect(hostTools[9].args).toMatchObject({ group: { issueClosed: true }, promotion: { prState: 'merged' } });
+    expect(hostTools[11].args).toMatchObject({ op: 'remove', groupId: 'group-1', deleteLocalBranch: true });
 
     const done = events.find((e) => e.type === 'customActionCompleted');
     expect(done).toMatchObject({

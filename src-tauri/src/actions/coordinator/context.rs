@@ -67,6 +67,7 @@ pub(super) enum RecoveryHandlePayload {
 
 #[derive(Default)]
 pub(super) struct ActionRunState {
+    pub(super) cli_env: Option<CliEnvSnapshot>,
     pub(super) status: ActionSessionStatus,
     pub(super) pending_call_id: Option<String>,
     pub(super) message: Option<WorkflowUiMessage>,
@@ -87,6 +88,7 @@ pub(super) struct ActionRunState {
     pub(super) trusted_action_update: Option<TrustedActionUpdate>,
     pub(super) wrote_repo: bool,
     pub(super) submit_ledger: SubmitSessionLedger,
+    pub(super) submit_cleanup_started: bool,
     pub(super) prompt_counts: Option<PromptCounts>,
     pub(super) branch: String,
     pub(super) initial_head: Option<String>,
@@ -388,7 +390,6 @@ impl ActionToolContext {
             (ActionApprovalMode::Auto, Tier2RiskLevel::HighRiskWrite)
             | (ActionApprovalMode::Ask, _) => {}
         }
-        let confirm_call_id = format!("confirm-{call_id}");
         let q = build_tier2_confirm_questionnaire(
             self.locale,
             kind,
@@ -396,11 +397,40 @@ impl ActionToolContext {
             preview,
             &self.action_label,
         );
-        let first_q = &q.questions_slice()[0];
-        let card = q.to_card(&first_q.header);
+        let resp = self.request_host_confirmation(call_id, q).await?;
+        let approved = !resp.cancelled
+            && resp.answers.iter().any(|ans| {
+                ans.selected_option_ids
+                    .iter()
+                    .any(|id| id == "approve-write")
+            });
+        if !approved {
+            return Err(PiToolExecutionResult::error(declined_error));
+        }
+        Ok(())
+    }
+
+    pub(super) async fn request_host_confirmation(
+        &self,
+        call_id: &str,
+        question: MessageUserRequest,
+    ) -> Result<MessageUserResponse, PiToolExecutionResult> {
+        let confirm_call_id = format!("confirm-{call_id}");
+        let first_q = &question.questions_slice()[0];
+        let title = question
+            .title
+            .clone()
+            .unwrap_or_else(|| first_q.header.clone());
+        let description = first_q.question.clone();
+        let card = question.to_card(&title);
         let waiter = self
             .coordinator
-            .register_pending_question(&self.run_id, &confirm_call_id, &q, Arc::clone(&self.grants))
+            .register_pending_question(
+                &self.run_id,
+                &confirm_call_id,
+                &question,
+                Arc::clone(&self.grants),
+            )
             .map_err(PiToolExecutionResult::error)?;
         let counts = self.run_state.lock().ok().and_then(|mut state| {
             let counts = state.prompt_counts.as_mut()?;
@@ -414,15 +444,15 @@ impl ActionToolContext {
             Some(WorkflowUiMessage {
                 id: format!("ask-{}-{confirm_call_id}", self.run_id),
                 kind: "question".into(),
-                title: first_q.header.clone(),
-                description: first_q.question.clone(),
+                title,
+                description,
                 scope: Some(self.action_label.clone()),
                 files: None,
                 commits: None,
                 options: None,
                 links: None,
                 card: Some(card),
-                questionnaire: Some(q.clone()),
+                questionnaire: Some(question),
                 progress: None,
             }),
             None,
@@ -436,21 +466,7 @@ impl ActionToolContext {
             )
             .await;
         }
-        match waiter.wait().await {
-            Ok(resp) => {
-                let approved = !resp.cancelled
-                    && resp.answers.iter().any(|ans| {
-                        ans.selected_option_ids
-                            .iter()
-                            .any(|id| id == "approve-write")
-                    });
-                if !approved {
-                    return Err(PiToolExecutionResult::error(declined_error));
-                }
-                Ok(())
-            }
-            Err(err) => Err(PiToolExecutionResult::error(err)),
-        }
+        waiter.wait().await.map_err(PiToolExecutionResult::error)
     }
 }
 

@@ -11,7 +11,7 @@ use crate::{
             commit_in_isolated_worktree, create_isolated_submit_worktree, parse_worktree_list,
             remove_verified_submit_worktree,
         },
-        types::{CPushLandedCommit, CustomActionLink},
+        types::{ActionApprovalMode, CPushLandedCommit, CustomActionLink},
     },
     pi_runtime::PiToolExecutionResult,
 };
@@ -19,6 +19,7 @@ use serde_json::{Value, json};
 use std::{
     collections::HashSet,
     path::{Path, PathBuf},
+    time::Instant,
 };
 
 fn find_group_for_worktree_or_id(
@@ -397,8 +398,9 @@ pub(super) async fn handle_cleanup_submit_duplicates(
 ) -> PiToolExecutionResult {
     let user_confirmed = args
         .get("userConfirmed")
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
+        .map_or(ctx.approval_mode == ActionApprovalMode::AllowAll, |value| {
+            value.as_bool() == Some(true)
+        });
     if !user_confirmed {
         return PiToolExecutionResult::error(
             "Step 5 duplicate cleanup is opt-in: ask the user via `message_user` (with `questions`) first, then invoke `cleanup_submit_duplicates` with `userConfirmed: true`.",
@@ -435,15 +437,17 @@ pub(super) async fn handle_cleanup_submit_duplicates(
         .filter(|g| filter_ids.is_empty() || filter_ids.contains(&g.group_id))
         .cloned()
         .collect();
-    match cleanup_verified_submit_duplicates(
+    let started = Instant::now();
+    let result = cleanup_verified_submit_duplicates(
         &ctx.root,
         orig_branch,
         orig_head,
         &groups,
         ledger.first_target.as_deref(),
     )
-    .await
-    {
+    .await;
+    let status_label = format!("{status_label} · {} ms", started.elapsed().as_millis());
+    match result {
         Ok(outcome) => {
             if let Ok(mut st) = ctx.run_state.lock() {
                 if !outcome.cleaned_paths.is_empty() {
@@ -459,7 +463,12 @@ pub(super) async fn handle_cleanup_submit_duplicates(
             let body = serde_json::to_string_pretty(&outcome).unwrap_or_else(|_| "{}".into());
             PiToolExecutionResult::success(body)
         }
-        Err(err) => PiToolExecutionResult::error(err),
+        Err(err) => {
+            if let Ok(mut st) = ctx.run_state.lock() {
+                push_timeline_step(&mut st.timeline, "failed", status_label);
+            }
+            PiToolExecutionResult::error(err)
+        }
     }
 }
 

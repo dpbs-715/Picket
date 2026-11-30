@@ -89,6 +89,7 @@ const CUSTOM_ACTION_TOOLS: &[&str] = &[
     "handoff_to_recovery",
     "manage_submit_worktree",
     "cleanup_submit_duplicates",
+    "finalize_submit_cleanup",
     "record_action_checkpoint",
 ];
 

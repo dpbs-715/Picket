@@ -16,6 +16,7 @@ export {
 } from './cli';
 export {
   createCleanupSubmitDuplicatesTool,
+  createFinalizeSubmitCleanupTool,
   createManageSubmitWorktreeTool,
   createRecordActionCheckpointTool,
 } from './submit';

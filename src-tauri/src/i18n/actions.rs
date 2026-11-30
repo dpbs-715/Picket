@@ -255,6 +255,45 @@ pub fn action_created_file_label(locale: LanguageKind, path: &str) -> String {
     }
 }
 
+pub(crate) struct SubmitCleanupCopy {
+    pub title: &'static str,
+    pub confirmation: &'static str,
+    pub local: &'static str,
+    pub local_question: &'static str,
+    pub remote: &'static str,
+    pub remote_question: &'static str,
+    pub clean: &'static str,
+    pub delete: &'static str,
+    pub keep: &'static str,
+}
+
+pub(crate) fn submit_cleanup_copy(locale: LanguageKind) -> SubmitCleanupCopy {
+    match locale {
+        LanguageKind::En => SubmitCleanupCopy {
+            title: "Merged",
+            confirmation: "Waiting for cleanup confirmation",
+            local: "Local changes",
+            local_question: "Back up and clean verified duplicate changes in the original checkout?",
+            remote: "Remote branches",
+            remote_question: "Delete the merged development branches shown below?",
+            clean: "Back up and clean",
+            delete: "Delete branches",
+            keep: "Keep",
+        },
+        LanguageKind::Zh => SubmitCleanupCopy {
+            title: "已合并",
+            confirmation: "等待清理确认",
+            local: "本地改动",
+            local_question: "是否备份并清理原工作区中已验证的重复改动？",
+            remote: "远端分支",
+            remote_question: "是否删除下方已合并的开发分支？",
+            clean: "备份并清理",
+            delete: "删除分支",
+            keep: "保留",
+        },
+    }
+}
+
 pub fn action_tool_status_label(locale: LanguageKind, tool_name: &str, detail: &str) -> String {
     match (locale, tool_name) {
         (LanguageKind::En, "check_cli_env") => "Checking local Git / gh / glab environment".into(),
@@ -283,6 +322,8 @@ pub fn action_tool_status_label(locale: LanguageKind, tool_name: &str, detail: &
             "Backing up and cleaning verified local duplicates".into()
         }
         (LanguageKind::Zh, "cleanup_submit_duplicates") => "备份并清理已验证的本地重复改动".into(),
+        (LanguageKind::En, "finalize_submit_cleanup") => "Finish submission cleanup".into(),
+        (LanguageKind::Zh, "finalize_submit_cleanup") => "处理提交后的清理".into(),
         (LanguageKind::En, "record_action_checkpoint") => "Saving submission checkpoint".into(),
         (LanguageKind::Zh, "record_action_checkpoint") => "记录断点进度".into(),
         (LanguageKind::En, "read_scope_diff") => format!("Reading diff for {detail}"),

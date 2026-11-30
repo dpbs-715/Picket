@@ -101,19 +101,36 @@ export function createManageSubmitWorktreeTool(bridge: ToolBridge): AgentTool<an
   };
 }
 
-export function createCleanupSubmitDuplicatesTool(bridge: ToolBridge): AgentTool<any, { userConfirmed: boolean }> {
+export function createFinalizeSubmitCleanupTool(bridge: ToolBridge): AgentTool<any, { finalized: boolean }> {
+  return {
+    name: 'finalize_submit_cleanup',
+    label: 'Finish Submission Cleanup',
+    description: 'After verifying both merges, closing the associated Issues, and checking that the development branches have no other open requests or unintegrated work, use this once to let Picket confirm and execute verified local duplicate cleanup and exact-SHA remote branch deletion together. If available is false, no changes were made and the normal cleanup workflow still applies.',
+    parameters: { type: 'object', additionalProperties: false, properties: {} },
+    executionMode: 'sequential',
+    async execute(_toolCallId, _params, signal) {
+      const response = await bridge.invokeHostTool('finalize_submit_cleanup', {}, signal);
+      return {
+        content: [{ type: 'text', text: response.content }],
+        details: { finalized: response.ok && !response.isError },
+        isError: response.isError || !response.ok,
+      };
+    },
+  };
+}
+
+export function createCleanupSubmitDuplicatesTool(bridge: ToolBridge): AgentTool<any, { userConfirmed?: boolean }> {
   return {
     name: 'cleanup_submit_duplicates',
     label: 'Backup & Clean Submitted Duplicates',
-    description: 'Execute `submit` Step 5 verified local duplicate backup & cleanup on the original checkout ONLY AFTER the user explicitly approved cleanup via `message_user` (with `questions`). Verifies each submitted path against a live source tip, or (after source removal) the recorded first target containing the merged commit. Keeps unverifiable, partially staged or edited files, writes a verified backup under `<git-dir>/submit-backup/<UTC-timestamp>/` before any write, and cleans only verified literal paths.',
+    description: 'Back up and clean verified local duplicates from `submit` in the original checkout. In Always Allow mode omit userConfirmed. In other modes call only after the user explicitly approves via message_user. Verifies each path against a live source tip or the recorded first target containing the merged commit. Keeps unverifiable, partially staged or edited files and backs up verified paths before writing.',
     parameters: {
       type: 'object',
       additionalProperties: false,
-      required: ['userConfirmed'],
       properties: {
         userConfirmed: {
           type: 'boolean',
-          description: 'Must be `true` only after the user explicitly approved Step 5 duplicate cleanup via `message_user`.',
+          description: 'Set true only after the user explicitly approves via message_user. Omit in Always Allow mode.',
         },
         groupIds: {
           type: 'array',
@@ -124,8 +141,9 @@ export function createCleanupSubmitDuplicatesTool(bridge: ToolBridge): AgentTool
     },
     executionMode: 'sequential',
     async execute(_toolCallId, params, signal) {
-      const userConfirmed = params?.userConfirmed === true;
-      const payload: Record<string, unknown> = { userConfirmed };
+      const userConfirmed = typeof params?.userConfirmed === 'boolean' ? params.userConfirmed : undefined;
+      const payload: Record<string, unknown> = {};
+      if (userConfirmed !== undefined) payload.userConfirmed = userConfirmed;
       if (Array.isArray(params?.groupIds)) {
         payload.groupIds = params.groupIds.filter((id: unknown): id is string => typeof id === 'string' && id.trim().length > 0);
       }

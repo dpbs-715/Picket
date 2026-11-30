@@ -544,6 +544,7 @@ impl PiSupervisor {
                                 | "sync_and_push"
                                 | "manage_submit_worktree"
                                 | "cleanup_submit_duplicates"
+                                | "finalize_submit_cleanup"
                         );
                         let tool_future = on_tool_call(call_id.clone(), tool_name, args);
                         tokio::pin!(tool_future);

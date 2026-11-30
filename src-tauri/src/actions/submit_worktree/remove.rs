@@ -1,5 +1,5 @@
 use super::inspect::run_git_bytes;
-use crate::actions::session_store::SubmitGroupCheckpoint;
+use crate::actions::{policy::is_40_hex_sha, session_store::SubmitGroupCheckpoint};
 use serde::Serialize;
 use std::{
     fs,
@@ -157,7 +157,7 @@ pub async fn remove_verified_submit_worktree(
 
     if matched.is_none() && !wt_path.exists() {
         let (branch_deleted, branch_note) = if delete_local_branch {
-            try_safe_delete_local_branch(original_root, recorded_group.branch.as_deref()).await
+            try_safe_delete_local_branch(original_root, recorded_group, expected_head_sha).await
         } else {
             (false, None)
         };
@@ -288,7 +288,7 @@ pub async fn remove_verified_submit_worktree(
     }
 
     let (branch_deleted, branch_note) = if delete_local_branch {
-        try_safe_delete_local_branch(original_root, recorded_group.branch.as_deref()).await
+        try_safe_delete_local_branch(original_root, recorded_group, verified_sha).await
     } else {
         (false, None)
     };
@@ -304,18 +304,24 @@ pub async fn remove_verified_submit_worktree(
 
 async fn try_safe_delete_local_branch(
     original_root: &Path,
-    branch_opt: Option<&str>,
+    group: &SubmitGroupCheckpoint,
+    expected_head_sha: Option<&str>,
 ) -> (bool, Option<String>) {
-    let Some(branch) = branch_opt.map(str::trim).filter(|b| !b.is_empty()) else {
+    let Some(branch) = group
+        .branch
+        .as_deref()
+        .map(str::trim)
+        .filter(|b| !b.is_empty())
+    else {
         return (false, None);
     };
     if matches!(branch, "main" | "master" | "HEAD") {
         return (false, Some(format!("Kept protected branch `{branch}`.")));
     }
     let ref_name = format!("refs/heads/{branch}");
-    let Ok((exists, _, _)) = run_git_bytes(
+    let Ok((exists, tip, _)) = run_git_bytes(
         original_root,
-        &["show-ref", "--verify", "--quiet", &ref_name],
+        &["show-ref", "--verify", "--hash", &ref_name],
         false,
         true,
     )
@@ -332,15 +338,124 @@ async fn try_safe_delete_local_branch(
             Some(format!("Local branch `{branch}` already absent.")),
         );
     }
+    let tip = String::from_utf8_lossy(&tip);
+    let tip = tip.trim();
+    if expected_head_sha
+        .or(group.verified_head_sha.as_deref())
+        .is_some_and(|sha| sha != tip)
+    {
+        return (
+            false,
+            Some(format!(
+                "Kept local branch `{branch}` because its tip changed."
+            )),
+        );
+    }
     // Safe merged-only delete (`-d`, NEVER `-D`):
     match run_git_bytes(original_root, &["branch", "-d", "--", branch], false, true).await {
         Ok((true, _, _)) => (true, None),
-        Ok((false, _, err)) => (
-            false,
-            Some(format!(
-                "Kept local branch `{branch}` because safe `git branch -d` refused removal: {err}"
-            )),
-        ),
+        Ok((false, _, err)) => {
+            if delete_using_verified_merge_target(original_root, group, branch, tip).await {
+                (true, None)
+            } else {
+                (
+                    false,
+                    Some(format!(
+                        "Kept local branch `{branch}` because safe `git branch -d` refused removal: {err}"
+                    )),
+                )
+            }
+        }
         Err(err) => (false, Some(err)),
     }
+}
+
+async fn delete_using_verified_merge_target(
+    root: &Path,
+    group: &SubmitGroupCheckpoint,
+    branch: &str,
+    verified_tip: &str,
+) -> bool {
+    let (Some(remote), Some(base)) = (group.remote.as_deref(), group.base_ref.as_deref()) else {
+        return false;
+    };
+    let base = base.strip_prefix("refs/remotes/").unwrap_or(base);
+    let Some(target) = base
+        .strip_prefix(remote)
+        .and_then(|base| base.strip_prefix('/'))
+    else {
+        return false;
+    };
+    if target.is_empty()
+        || target == branch
+        || group.pr_state.as_deref() != Some("merged")
+        || !group.issue_closed
+        || !is_40_hex_sha(verified_tip)
+        || group.verified_head_sha.as_deref() != Some(verified_tip)
+    {
+        return false;
+    }
+
+    let target_ref = format!("refs/remotes/{base}");
+    let source_ref = format!("refs/heads/{branch}");
+    let remote_key = format!("branch.{branch}.remote");
+    let merge_key = format!("branch.{branch}.merge");
+    let proof_remote = format!("picket-cleanup-{}-{verified_tip}", std::process::id());
+    // Only substitute the upstream set when Picket pushed this exact development branch.
+    let (upstream_remote, upstream_merge, proof, remotes) = tokio::join!(
+        async { run_git_bytes(root, &["config", "--get", &remote_key], false, true).await },
+        async { run_git_bytes(root, &["config", "--get-all", &merge_key], false, true).await },
+        async {
+            run_git_bytes(
+                root,
+                &["merge-base", "--is-ancestor", verified_tip, &target_ref],
+                false,
+                true,
+            )
+            .await
+        },
+        run_git_bytes(root, &["remote"], false, true),
+    );
+    if !upstream_remote
+        .is_ok_and(|(ok, value, _)| ok && value.strip_suffix(b"\n") == Some(remote.as_bytes()))
+        || !upstream_merge.is_ok_and(|(ok, value, _)| {
+            ok && value.strip_suffix(b"\n") == Some(source_ref.as_bytes())
+        })
+        || !proof.is_ok_and(|(ok, _, _)| ok)
+        || !remotes.is_ok_and(|(ok, output, _)| {
+            let names = String::from_utf8_lossy(&output);
+            ok && names.lines().any(|name| name == remote)
+                && !names.lines().any(|name| name == proof_remote)
+        })
+        || !run_git_bytes(
+            root,
+            &["show-ref", "--hash", "--verify", &source_ref],
+            false,
+            true,
+        )
+        .await
+        .is_ok_and(|(ok, value, _)| {
+            ok && value.strip_suffix(b"\n") == Some(verified_tip.as_bytes())
+        })
+    {
+        return false;
+    }
+
+    // A command-local fetch mapping makes Git's own -d check use the verified target.
+    // It only resolves a local ref; it neither fetches nor changes the checkout or Git config.
+    let args = [
+        "-c",
+        &format!("{remote_key}={proof_remote}"),
+        "-c",
+        &format!("remote.{proof_remote}.url=."),
+        "-c",
+        &format!("remote.{proof_remote}.fetch=+{source_ref}:{target_ref}"),
+        "branch",
+        "-d",
+        "--",
+        branch,
+    ];
+    run_git_bytes(root, &args, false, true)
+        .await
+        .is_ok_and(|(ok, _, _)| ok)
 }

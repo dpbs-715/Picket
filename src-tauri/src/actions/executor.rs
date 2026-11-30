@@ -158,9 +158,17 @@ pub async fn exec_controlled_platform_cli(
         )
     })?;
 
-    // Optional RAII temp Markdown file so multiline issue/PR bodies never touch a shell.
     let mut final_args = args.to_vec();
-    let _temp_body: Option<NamedTempFile> = if let Some(text) = body_text {
+    // glab issue/mr create takes a single description argument, even for multiline Markdown.
+    let glab_create = cli == "glab"
+        && matches!(args.first().map(String::as_str), Some("issue" | "mr"))
+        && args
+            .get(1)
+            .is_some_and(|arg| arg == "create" || arg == "new");
+    let _temp_body: Option<NamedTempFile> = if let Some(text) = body_text.filter(|_| glab_create) {
+        final_args.extend(["--description".to_owned(), text.to_owned()]);
+        None
+    } else if let Some(text) = body_text {
         let flag = body_flag
             .map(str::trim)
             .filter(|f| {
@@ -447,6 +455,33 @@ echo "https://github.com/dpbs-715/Picket/actions/runs/424242"
         .await
         .unwrap_err();
         assert!(err.contains("outside"));
+    }
+
+    #[tokio::test]
+    async fn glab_create_passes_markdown_as_one_description_argument() {
+        let temp = tempfile::tempdir().unwrap();
+        let glab = temp.path().join("glab");
+        std::fs::write(
+            &glab,
+            "#!/bin/sh\n[ \"$#\" -eq 4 ] && [ \"$3\" = --description ] || exit 2\nprintf '%s' \"$4\"",
+        )
+        .unwrap();
+        std::fs::set_permissions(&glab, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let body = "## Details\nA literal `command`, \"quote\", and $VARIABLE.";
+        for (target, body_flag) in [("issue", None), ("mr", Some("--description-file"))] {
+            let out = exec_controlled_platform_cli(
+                "glab",
+                temp.path(),
+                &[target.to_owned(), "create".into()],
+                Some(body),
+                body_flag,
+                Some(&[temp.path().to_owned()]),
+            )
+            .await
+            .unwrap();
+            assert!(out.success, "{}", out.stderr);
+            assert_eq!(out.stdout, body);
+        }
     }
 
     #[tokio::test]
