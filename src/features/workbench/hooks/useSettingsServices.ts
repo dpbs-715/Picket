@@ -1,4 +1,4 @@
-import { useEffect, useState, type MutableRefObject } from 'react';
+import { useEffect, useRef, useState, type MutableRefObject } from 'react';
 import type { SkillsStateSnapshot } from '../../../../shared/skills-protocol';
 import type { UpdateStateSnapshot } from '../../../../shared/update-protocol';
 import { initialBrowserSkillsSnapshot } from '../../../desktop/skills';
@@ -23,6 +23,7 @@ export function useSettingsServices({
   latestState,
 }: UseSettingsServicesParams) {
   const [updateState, setUpdateState] = useState<UpdateStateSnapshot>(() => initialBrowserUpdateSnapshot());
+  const manualCheckSequence = useRef(0);
   const [skillsState, setSkillsState] = useState<SkillsStateSnapshot>(() => initialBrowserSkillsSnapshot());
   const [skillsBusy, setSkillsBusy] = useState<'sync' | 'toggle' | 'reset' | null>(null);
   const [skillsError, setSkillsError] = useState('');
@@ -34,12 +35,17 @@ export function useSettingsServices({
 
   useEffect(() => {
     let mounted = true;
-    void backend.getUpdateStatus?.().then((snapshot) => {
-      if (mounted) setUpdateState(snapshot);
-    }).catch(() => {});
+    let receivedLiveState = false;
+    const initialSequence = manualCheckSequence.current;
     const unsubscribe = backend.subscribeUpdateState?.((snapshot) => {
+      receivedLiveState = true;
       if (mounted) setUpdateState(snapshot);
     });
+    void backend.getUpdateStatus?.().then((snapshot) => {
+      if (mounted && !receivedLiveState && initialSequence === manualCheckSequence.current) {
+        setUpdateState(snapshot);
+      }
+    }).catch(() => {});
     return () => {
       mounted = false;
       unsubscribe?.();
@@ -63,25 +69,23 @@ export function useSettingsServices({
     if (!hydrated || initialState || !backend.repositoryReadsAvailable || !backend.checkForUpdate || isSmoke) {
       return;
     }
-    let cancelled = false;
     const timer = window.setTimeout(() => {
-      void backend.checkForUpdate?.(false, latestState.current.locale).then((snapshot) => {
-        if (!cancelled) setUpdateState(snapshot);
-      }).catch(() => {});
+      if (manualCheckSequence.current !== 0) return;
+      // Apply background results only through live events, so a late reply cannot overwrite a manual check.
+      void backend.checkForUpdate?.(false, latestState.current.locale).catch(() => {});
     }, 4_000);
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
-    };
+    return () => window.clearTimeout(timer);
   }, [backend, hydrated, initialState, latestState]);
 
   async function handleCheckUpdate() {
     if (!backend.checkForUpdate) return;
+    const sequence = ++manualCheckSequence.current;
     setUpdateState((previous) => ({ ...previous, phase: 'checking', error: undefined }));
     try {
       const next = await backend.checkForUpdate(true, latestState.current.locale);
-      setUpdateState(next);
+      if (sequence === manualCheckSequence.current) setUpdateState(next);
     } catch (error) {
+      if (sequence !== manualCheckSequence.current) return;
       const message = error instanceof Error ? error.message : String(error);
       setUpdateState((previous) => ({ ...previous, phase: 'error', error: message, canInstall: false }));
     }

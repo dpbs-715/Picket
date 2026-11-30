@@ -1,3 +1,4 @@
+mod check;
 #[cfg(test)]
 mod tests;
 pub mod types;
@@ -18,11 +19,10 @@ use std::{
     time::{Duration, Instant},
 };
 use tauri::{AppHandle, Emitter, Manager};
-use tauri_plugin_updater::{Error as UpdaterError, Update, UpdaterExt};
+use tauri_plugin_updater::{Error as UpdaterError, Update};
 use tokio::sync::watch;
 use types::*;
 
-const CHECK_TIMEOUT: Duration = Duration::from_secs(15);
 const PROGRESS_EMIT_INTERVAL: Duration = Duration::from_millis(120);
 const PROGRESS_EMIT_MIN_BYTES: u64 = 64 * 1024;
 const MAX_RELEASE_NOTES_CHARS: usize = 4_000;
@@ -37,10 +37,9 @@ struct UpdateManagerInner {
     snapshot: Option<UpdateStateSnapshot>,
     pending_update: Option<Update>,
     cancel_tx: Option<watch::Sender<bool>>,
-    in_flight: bool,
+    install_in_flight: bool,
+    check: Option<check::UpdateCheck>,
 }
-
-use crate::time::{now_utc_iso as now_iso8601, unix_secs_to_iso8601};
 
 fn configured_pubkey(app: &AppHandle) -> String {
     app.config()
@@ -245,143 +244,6 @@ impl UpdateManager {
         Ok(Self::ensure_snapshot(&mut guard, app))
     }
 
-    pub async fn check(
-        &self,
-        app: &AppHandle,
-        manual: bool,
-        locale: LanguageKind,
-    ) -> Result<UpdateStateSnapshot, String> {
-        let previous_snapshot = {
-            let mut guard = self
-                .inner
-                .lock()
-                .map_err(|_| "Updater state lock is unavailable".to_string())?;
-            let current = Self::ensure_snapshot(&mut guard, app);
-            if guard.in_flight {
-                return Ok(current);
-            }
-            guard.in_flight = true;
-            if manual {
-                let mut checking = current.clone();
-                checking.phase = UpdatePhase::Checking;
-                checking.error = None;
-                checking.downloaded_bytes = None;
-                checking.total_bytes = None;
-                Self::publish_snapshot(app, guard, &checking);
-            }
-            current
-        };
-
-        let updater_result = app
-            .updater_builder()
-            .timeout(CHECK_TIMEOUT)
-            .build()
-            .map_err(|err| classify_updater_error(&err, locale, false));
-
-        let check_outcome = match updater_result {
-            Ok(updater) => updater.check().await,
-            Err(message) => {
-                let mut guard = self
-                    .inner
-                    .lock()
-                    .map_err(|_| "Updater state lock is unavailable".to_string())?;
-                guard.in_flight = false;
-                if !manual {
-                    guard.snapshot = Some(previous_snapshot.clone());
-                    return Ok(previous_snapshot);
-                }
-                let mut next = Self::ensure_snapshot(&mut guard, app);
-                next.phase = UpdatePhase::Error;
-                next.error = Some(message.clone());
-                next.can_install = false;
-                next.checked_at = Some(now_iso8601());
-                Self::publish_snapshot(app, guard, &next);
-                return Err(message);
-            }
-        };
-
-        let blocker = Self::current_blocker(app);
-        let checked_at = now_iso8601();
-
-        match check_outcome {
-            Ok(Some(update)) => {
-                let mut guard = self
-                    .inner
-                    .lock()
-                    .map_err(|_| "Updater state lock is unavailable".to_string())?;
-                guard.in_flight = false;
-                let available_version = update.version.clone();
-                let release_notes = sanitize_release_notes(update.body.clone());
-                let published_at = update
-                    .date
-                    .map(|dt| unix_secs_to_iso8601(dt.unix_timestamp().max(0) as u64));
-                guard.pending_update = Some(update);
-                let mut next = Self::ensure_snapshot(&mut guard, app);
-                next.phase = UpdatePhase::Available;
-                next.available_version = Some(available_version);
-                next.release_notes = release_notes;
-                next.published_at = published_at;
-                next.downloaded_bytes = None;
-                next.total_bytes = None;
-                next.install_blocker = blocker;
-                next.can_install = blocker == UpdateInstallBlocker::None;
-                next.error = None;
-                next.checked_at = Some(checked_at);
-                Self::publish_snapshot(app, guard, &next);
-                Ok(next)
-            }
-            Ok(None) | Err(UpdaterError::ReleaseNotFound) => {
-                let mut guard = self
-                    .inner
-                    .lock()
-                    .map_err(|_| "Updater state lock is unavailable".to_string())?;
-                guard.in_flight = false;
-                guard.pending_update = None;
-                let mut next = Self::ensure_snapshot(&mut guard, app);
-                next.phase = if manual {
-                    UpdatePhase::UpToDate
-                } else {
-                    UpdatePhase::Idle
-                };
-                next.available_version = None;
-                next.release_notes = None;
-                next.published_at = None;
-                next.downloaded_bytes = None;
-                next.total_bytes = None;
-                next.can_install = false;
-                next.error = None;
-                next.checked_at = Some(checked_at);
-                if manual {
-                    Self::publish_snapshot(app, guard, &next);
-                } else {
-                    guard.snapshot = Some(next.clone());
-                }
-                Ok(next)
-            }
-            Err(error) => {
-                let message = classify_updater_error(&error, locale, false);
-                let mut guard = self
-                    .inner
-                    .lock()
-                    .map_err(|_| "Updater state lock is unavailable".to_string())?;
-                guard.in_flight = false;
-                if !manual {
-                    guard.snapshot = Some(previous_snapshot.clone());
-                    return Ok(previous_snapshot);
-                }
-                let mut next = Self::ensure_snapshot(&mut guard, app);
-                next.phase = UpdatePhase::Error;
-                next.error = Some(message.clone());
-                next.downloaded_bytes = None;
-                next.total_bytes = None;
-                next.can_install = false;
-                next.checked_at = Some(checked_at);
-                Self::publish_snapshot(app, guard, &next);
-                Err(message)
-            }
-        }
-    }
-
     #[allow(clippy::too_many_arguments)]
     pub async fn install(
         &self,
@@ -397,7 +259,7 @@ impl UpdateManager {
                 .inner
                 .lock()
                 .map_err(|_| "Updater state lock is unavailable".to_string())?;
-            if guard.in_flight {
+            if guard.install_in_flight || guard.check.is_some() {
                 return Err(i18n::updater::updater_busy_error(locale).to_owned());
             }
             let current = Self::ensure_snapshot(&mut guard, app);
@@ -417,7 +279,7 @@ impl UpdateManager {
                 .clone()
                 .ok_or_else(|| i18n::updater::updater_no_pending_update_error(locale).to_owned())?;
             let (tx, rx) = watch::channel(false);
-            guard.in_flight = true;
+            guard.install_in_flight = true;
             guard.cancel_tx = Some(tx);
             let mut downloading = current.clone();
             downloading.phase = UpdatePhase::Downloading;
@@ -500,7 +362,7 @@ impl UpdateManager {
                     .inner
                     .lock()
                     .map_err(|_| "Updater state lock is unavailable".to_string())?;
-                guard.in_flight = false;
+                guard.install_in_flight = false;
                 guard.cancel_tx = None;
                 let mut restored = Self::ensure_snapshot(&mut guard, app);
                 restored.phase = UpdatePhase::Available;
@@ -521,7 +383,7 @@ impl UpdateManager {
                             .inner
                             .lock()
                             .map_err(|_| "Updater state lock is unavailable".to_string())?;
-                        guard.in_flight = false;
+                        guard.install_in_flight = false;
                         guard.cancel_tx = None;
                         let mut failed = Self::ensure_snapshot(&mut guard, app);
                         failed.phase = UpdatePhase::Error;
@@ -548,7 +410,7 @@ impl UpdateManager {
                     .inner
                     .lock()
                     .map_err(|_| "Updater state lock is unavailable".to_string())?;
-                guard.in_flight = false;
+                guard.install_in_flight = false;
                 guard.cancel_tx = None;
                 let mut restored = Self::ensure_snapshot(&mut guard, app);
                 restored.phase = UpdatePhase::Available;
@@ -589,7 +451,7 @@ impl UpdateManager {
                     .inner
                     .lock()
                     .map_err(|_| "Updater state lock is unavailable".to_string())?;
-                guard.in_flight = false;
+                guard.install_in_flight = false;
                 let mut failed = Self::ensure_snapshot(&mut guard, app);
                 failed.phase = UpdatePhase::Error;
                 failed.error = Some(message.clone());
@@ -604,7 +466,7 @@ impl UpdateManager {
                     .inner
                     .lock()
                     .map_err(|_| "Updater state lock is unavailable".to_string())?;
-                guard.in_flight = false;
+                guard.install_in_flight = false;
                 let mut failed = Self::ensure_snapshot(&mut guard, app);
                 failed.phase = UpdatePhase::Error;
                 failed.error = Some(message.clone());

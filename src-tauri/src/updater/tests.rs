@@ -1,9 +1,11 @@
 use super::{
     UpdateManager, app_bundle_root_from_exe, blocker_message, classify_updater_error,
-    detect_install_blocker, sanitize_release_notes, types::*, unix_secs_to_iso8601,
-    validate_install_preconditions,
+    detect_install_blocker, sanitize_release_notes, types::*, validate_install_preconditions,
 };
-use crate::{actions::CustomActionCoordinator, i18n::LanguageKind, repository::RepositoryStore};
+use crate::{
+    actions::CustomActionCoordinator, i18n::LanguageKind, repository::RepositoryStore,
+    time::unix_secs_to_iso8601,
+};
 use std::path::Path;
 use tauri_plugin_updater::Error as UpdaterError;
 
