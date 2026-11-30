@@ -24,6 +24,7 @@ function RunLogsApp() {
   const [theme, setTheme] = useState<AppTheme>(DEFAULT_APP_THEME);
   const [processes, setProcesses] = useState<RunProcessSnapshot[]>([]);
   const [selectedProcessId, setSelectedProcessId] = useState<string | null>(null);
+  const [closedProcessIds, setClosedProcessIds] = useState<ReadonlySet<string>>(() => new Set());
 
   useEffect(() => {
     if (!isTauri()) return;
@@ -50,6 +51,12 @@ function RunLogsApp() {
     const unsubSelect = subscribeDesktopRunLogsSelect((pid) => {
       if (!mounted) return;
       receivedLiveSelect = true;
+      setClosedProcessIds((previous) => {
+        if (!previous.has(pid)) return previous;
+        const next = new Set(previous);
+        next.delete(pid);
+        return next;
+      });
       setSelectedProcessId(pid);
     });
 
@@ -108,9 +115,13 @@ function RunLogsApp() {
     <RunLogsWindow
       locale={locale}
       theme={theme}
-      processes={processes}
+      processes={processes.filter((process) => !closedProcessIds.has(process.processId))}
       selectedProcessId={selectedProcessId}
       onSelectProcess={setSelectedProcessId}
+      onCloseProcess={(processId, nextSelectedProcessId) => {
+        setClosedProcessIds((previous) => new Set(previous).add(processId));
+        setSelectedProcessId(nextSelectedProcessId);
+      }}
       loadLogs={loadLogs}
       subscribeLogs={subscribeDesktopRunLogBatch}
       onStop={handleStop}

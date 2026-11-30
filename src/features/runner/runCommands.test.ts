@@ -359,6 +359,7 @@ describe('run-protocol and workbench run commands state', () => {
         ],
         selectedProcessId: 'wt-1::cmd-1',
         onSelectProcess: () => {},
+        onCloseProcess: () => {},
         loadLogs: async () => [],
         subscribeLogs: () => () => {},
         onStop: async () => {},
@@ -369,6 +370,7 @@ describe('run-protocol and workbench run commands state', () => {
     expect(html).toMatch(/class="run-logs-titlebar" data-tauri-drag-region="true"/);
     expect(html).toMatch(/class="run-logs-tabs"[^>]*data-tauri-drag-region="true"/);
     expect(html).toMatch(/class="run-logs-drag-spacer" data-tauri-drag-region="true"/);
+    expect(html).toMatch(/<button[^>]*aria-label="Close log tab for Desktop Dev in Picket"/);
     expect(html).not.toMatch(/<button[^>]*data-tauri-drag-region/);
   });
 });

@@ -114,6 +114,8 @@ describe('Phase 3 submit full-chain sidecar tools and resume checkpoint', () => 
     expect(decoded.previousCheckpoint).toContain('run-old');
 
     const { systemPrompt, userPrompt } = buildCustomActionPrompts(decoded, new SkillRegistry());
+    expect(systemPrompt).toContain('Do not pre-confirm it via `message_user`');
+    expect(systemPrompt).toContain('when the user must choose an outcome');
     expect(systemPrompt).toContain('manage_submit_worktree');
     expect(systemPrompt).toContain('cleanup_submit_duplicates');
     expect(systemPrompt).toContain('record_action_checkpoint');

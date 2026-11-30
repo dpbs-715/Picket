@@ -424,3 +424,122 @@ fn repo_command_policy_blocks_redlines_and_requires_tier2_for_valid_commands() {
         }
     ));
 }
+
+#[test]
+fn auto_prepares_only_scoped_plain_api_comments_as_routine_writes() {
+    use crate::actions::types::ActionApprovalMode::{AllowAll, Ask, Auto};
+    let github = sample_github_remotes();
+    let github_path = "repos/dpbs-715/Picket/issues/42/comments";
+    let gitlab = vec![RemoteRepoIdentity {
+        remote: "origin".into(),
+        platform: "gitlab",
+        host: "gitlab.example.com".into(),
+        repo_path: "group/team/project".into(),
+        url: "https://gitlab.example.com/group/team/project.git".into(),
+    }];
+    for (cli, endpoint, remotes) in [
+        ("gh", github_path, &github),
+        (
+            "glab",
+            "projects/group%2Fteam%2Fproject/merge_requests/5/notes",
+            &gitlab,
+        ),
+        (
+            "glab",
+            "projects/group%2Fteam%2Fproject/issues/3/notes",
+            &gitlab,
+        ),
+    ] {
+        let args = vecs(&[
+            "api",
+            "-X",
+            "POST",
+            endpoint,
+            "-f",
+            "body=First line\nSecond line",
+        ]);
+        let (decision, scoped) =
+            prepare_platform_cli_command(cli, args.clone(), remotes, Auto, None);
+        assert_eq!(decision, CommandDecision::AllowTier1);
+        assert_eq!(
+            scoped,
+            vecs(&[
+                "api",
+                endpoint,
+                "--hostname",
+                &remotes[0].host,
+                "-X",
+                "POST",
+                "-f",
+                "body=First line\nSecond line"
+            ])
+        );
+        for (mode, attached_body) in [(Ask, None), (AllowAll, None), (Auto, Some("attached"))] {
+            let (decision, original) =
+                prepare_platform_cli_command(cli, args.clone(), remotes, mode, attached_body);
+            assert!(matches!(
+                decision,
+                CommandDecision::RequireConfirmTier2 { .. }
+            ));
+            assert_eq!(original, args);
+        }
+    }
+    for args in [
+        vecs(&[
+            "api",
+            github_path,
+            "-f",
+            "body=hello",
+            "--hostname",
+            "other.example",
+        ]),
+        vecs(&["api", github_path, "-f", "body=hello", "-f", "state=closed"]),
+        vecs(&["api", github_path, "-X", "DELETE", "-f", "body=hello"]),
+        vecs(&[
+            "api",
+            "repos/dpbs-715/Picket/issues/42",
+            "-X",
+            "PATCH",
+            "-f",
+            "body=hello",
+        ]),
+        vecs(&["api", github_path, "--input", "payload.json"]),
+    ] {
+        let (decision, original) =
+            prepare_platform_cli_command("gh", args.clone(), &github, Auto, None);
+        assert!(matches!(
+            decision,
+            CommandDecision::RequireConfirmTier2 { .. }
+        ));
+        assert_eq!(original, args);
+    }
+    let (cross_repo, _) = prepare_platform_cli_command(
+        "gh",
+        vecs(&[
+            "api",
+            "repos/elsewhere/demo/issues/42/comments",
+            "-f",
+            "body=hi",
+        ]),
+        &github,
+        Auto,
+        None,
+    );
+    assert!(matches!(cross_repo, CommandDecision::DenyRedline { .. }));
+    let (quick_action, _) = prepare_platform_cli_command(
+        "glab",
+        vecs(&[
+            "api",
+            "projects/group%2Fteam%2Fproject/issues/3/notes",
+            "-f",
+            "body=comment\n/close",
+        ]),
+        &gitlab,
+        Auto,
+        None,
+    );
+    assert!(matches!(
+        quick_action,
+        CommandDecision::RequireConfirmTier2 { .. }
+    ));
+}

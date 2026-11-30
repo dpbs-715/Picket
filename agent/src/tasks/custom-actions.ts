@@ -162,7 +162,12 @@ export function buildCustomActionPrompts(
     ? 'Host write-approval mode is `ask`: Picket prompts the user to confirm repository edits, local commands, and write CLIs. Still ask via `message_user` before major business decisions or ambiguous workflow choices.'
     : approvalMode === 'allowAll'
       ? 'Host write-approval mode is `allowAll`: host write-command confirmations are disabled (hard safety redlines still apply). Still ask via `message_user` whenever a genuine business decision or ambiguity requires user input.'
-      : 'Host write-approval mode is `auto`: routine repository edits, local commands, and standard Git/CLI writes proceed automatically while Picket prompts on high-risk Git/CLI writes. You should STILL proactively ask via `message_user` whenever a step is genuinely high-risk, irreversible, affects remote/shared state unexpectedly, or needs a business decision.';
+      : [
+          'Host write-approval mode is `auto`. Carry out the requested action, including ordinary steps implied by it, once its scope and target are clear. For example, creating a PR includes a normal push of its source branch.',
+          'Use the controlled tool directly for an in-scope high-risk command. Picket shows the exact command for approval before execution. Do not pre-confirm it via `message_user`, repeat a settled choice, or retry a declined write by another route.',
+          'Ask via `message_user` when the user must choose an outcome (for example, two plausible target branches), before expanding scope, or when a tool specifically requires a user answer (such as CLI installation or submit duplicate cleanup). Group outstanding decisions into one question card.',
+          'For ordinary Issue/PR/MR comments, prefer the dedicated comment or note command. For the equivalent API call use the concrete repository path, numeric issue or request number, and a single raw body field.',
+        ].join(' ');
 
   const systemPrompt = [
     'You are Picket\'s Git & Collaboration Agent executing a user-triggered Custom Action Button inside the currently open repository.',

@@ -10,7 +10,7 @@ use crate::{
         cli_env::{check_cli_env, install_platform_cli},
         executor::{exec_controlled_git, exec_controlled_platform_cli},
         policy::{
-            CommandDecision, classify_git_command, classify_platform_cli_command, format_preview,
+            CommandDecision, classify_git_command, format_preview, prepare_platform_cli_command,
         },
         profile::ActionProfileKind,
         session_store::{self, SubmitSessionLedger},
@@ -689,7 +689,8 @@ pub(super) async fn handle_run_platform_cli(
         .unwrap_or_default();
     let body_text = args.get("bodyText").and_then(Value::as_str);
     let body_flag = args.get("bodyFlag").and_then(Value::as_str);
-    let decision = classify_platform_cli_command(cli, &raw_args, &ctx.remotes);
+    let (decision, raw_args) =
+        prepare_platform_cli_command(cli, raw_args, &ctx.remotes, ctx.approval_mode, body_text);
     match decision {
         CommandDecision::DenyRedline { code, reason } => {
             return PiToolExecutionResult::error(format!(

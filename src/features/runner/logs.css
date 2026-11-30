@@ -100,19 +100,63 @@ body.run-logs-body,
 .run-logs-tab {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 2px;
   max-width: 240px;
   height: 26px;
-  padding: 0 10px;
+  padding-right: 2px;
   border: 1px solid transparent;
   border-radius: 7px;
   background: transparent;
   color: var(--logs-muted);
+  flex-shrink: 0;
+}
+
+.run-logs-tab-select,
+.run-logs-tab-close {
+  display: inline-flex;
+  align-items: center;
+  align-self: stretch;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.run-logs-tab-select {
+  min-width: 0;
+  gap: 6px;
+  padding: 0 4px 0 9px;
+  font: inherit;
   font-size: 12px;
   font-weight: 500;
-  cursor: pointer;
   white-space: nowrap;
+}
+
+.run-logs-tab-close {
+  align-self: center;
+  justify-content: center;
   flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  color: var(--logs-muted);
+}
+
+.run-logs-tab-close .icon {
+  width: 13px;
+  height: 13px;
+}
+
+.run-logs-tab-close:hover {
+  background: var(--logs-active);
+  color: var(--logs-text-strong);
+}
+
+.run-logs-tab-select:focus-visible,
+.run-logs-tab-close:focus-visible {
+  outline: 1px solid var(--logs-indigo);
+  outline-offset: -1px;
 }
 
 .run-logs-tab:hover {

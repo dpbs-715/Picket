@@ -87,6 +87,7 @@ export interface RunnerMessages {
     discoverEmptyResult: string;
     discoverAddedNotice: (count: number) => string;
     logsWindowTitle: string;
+    logsCloseTab: (label: string, repository: string) => string;
     logsEmptyTitle: string;
     logsEmptyDescription: string;
     logsClearButton: string;
@@ -214,8 +215,9 @@ export const runnerEn: RunnerMessages = {
     discoverEmptyResult: 'No runnable commands were detected automatically. You can add commands manually.',
     discoverAddedNotice: (count) => `Added ${count} run command${count === 1 ? '' : 's'}.`,
     logsWindowTitle: 'Run Logs',
-    logsEmptyTitle: 'No active or recent runs',
-    logsEmptyDescription: 'Start a command from Picket’s Run tab and click Logs to inspect live output here.',
+    logsCloseTab: (label, repository) => `Close log tab for ${label} in ${repository}`,
+    logsEmptyTitle: 'No log tabs open',
+    logsEmptyDescription: 'Open Logs for a command in Picket’s Run view.',
     logsClearButton: 'Clear',
     logsFollowBottom: 'Jump to latest',
     logsNoOutputYet: 'Waiting for output...',
@@ -337,8 +339,9 @@ export const runnerZh: RunnerMessages = {
     discoverEmptyResult: '未自动识别到可运行的命令，你可以手动添加。',
     discoverAddedNotice: (count) => `已添加 ${count} 条运行命令。`,
     logsWindowTitle: '运行日志',
-    logsEmptyTitle: '暂无运行中的服务',
-    logsEmptyDescription: '在 Picket 的「运行」视图启动命令后，点击「日志」即可在此窗口查看实时输出。',
+    logsCloseTab: (label, repository) => `关闭 ${repository} 中 ${label} 的日志标签`,
+    logsEmptyTitle: '暂无打开的日志标签',
+    logsEmptyDescription: '在 Picket 的「运行」视图中点击命令旁的「日志」。',
     logsClearButton: '清空',
     logsFollowBottom: '滚动到底部',
     logsNoOutputYet: '等待日志输出...',

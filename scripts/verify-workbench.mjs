@@ -4,6 +4,7 @@ import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { verifyRunLogTabs } from './verify-run-log-tabs.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const chromePath = process.env.CHROME_PATH ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
@@ -76,12 +77,12 @@ try {
     if (result.exceptionDetails) throw new Error(result.exceptionDetails.text);
     return result.result.value;
   };
-  const navigate = async (query) => {
+  const navigate = async (query, entry = 'dev.html') => {
     const loaded = new Promise((resolve, reject) => {
       const timeout = setTimeout(() => { events.delete('Page.loadEventFired'); reject(new Error('Dev page load timed out')); }, 20_000);
       events.set('Page.loadEventFired', () => { clearTimeout(timeout); resolve(); });
     });
-    await send('Page.navigate', { url: `${origin}/dev.html?${query}` }); await loaded;
+    await send('Page.navigate', { url: `${origin}/${entry}?${query}` }); await loaded;
   };
   await send('Page.enable');
   await send('Runtime.enable');
@@ -209,9 +210,10 @@ try {
       && compactViewportCheck.bottomBottom <= 92,
     `400x86 compact viewport layout check failed: ${JSON.stringify(compactViewportCheck)}`,
   );
+  await verifyRunLogTabs({ send, evaluate, navigate });
   await send('Emulation.setDeviceMetricsOverride', { width: 400, height: 700, deviceScaleFactor: 1, mobile: false });
   if (browserErrors.length) throw new Error(`Viewport geometry browser console errors:\n${browserErrors.join('\n')}`);
-  console.log(JSON.stringify({ minFullViewport400x480Verified: true, compactViewport400x86Verified: true }));
+  console.log(JSON.stringify({ minFullViewport400x480Verified: true, compactViewport400x86Verified: true, runLogTabsVerified: true }));
   const { build } = await import('vite');
   const production = await build({ root, logLevel: 'warn', build: { write: false } });
   const builds = Array.isArray(production) ? production : [production];

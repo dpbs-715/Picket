@@ -7,7 +7,7 @@ export function createEditRepoFileTool(
   return {
     name: 'edit_repo_file',
     label: 'Edit Repository File',
-    description: 'Apply an exact, unique text replacement to an existing UTF-8 text file inside the active repository worktree. Refuses `.git`, sensitive files (e.g. `.env`/keys), symlinks, `Local Keep`, and pre-existing unselected dirty drafts. Shows a diff preview for user confirmation unless the button is trusted, and records the edited file path so it can be committed via `commit_exact_scope({ editedPaths, message })`.',
+    description: 'Apply an exact, unique text replacement to an existing UTF-8 text file inside the active repository worktree. Refuses `.git`, sensitive files (e.g. `.env`/keys), symlinks, `Local Keep`, and pre-existing unselected dirty drafts. Picket handles write approval according to the selected mode and records the edited file path so it can be committed via `commit_exact_scope({ editedPaths, message })`.',
     parameters: {
       type: 'object',
       additionalProperties: false,
@@ -59,7 +59,7 @@ export function createWriteRepoFileTool(
   return {
     name: 'write_repo_file',
     label: 'Create Repository File',
-    description: 'Create a brand-new UTF-8 text file inside the active repository worktree (never overwrites existing files; use `edit_repo_file` for existing files). Refuses `.git`, sensitive files (e.g. `.env`/keys), symlinked parent directories, and `Local Keep`. Shows a preview for user confirmation unless the button is trusted, and records the created path so it can be committed via `commit_exact_scope({ editedPaths, message })`.',
+    description: 'Create a brand-new UTF-8 text file inside the active repository worktree (never overwrites existing files; use `edit_repo_file` for existing files). Refuses `.git`, sensitive files (e.g. `.env`/keys), symlinked parent directories, and `Local Keep`. Picket handles write approval according to the selected mode and records the created path so it can be committed via `commit_exact_scope({ editedPaths, message })`.',
     parameters: {
       type: 'object',
       additionalProperties: false,
@@ -106,7 +106,7 @@ export function createRunRepoCommandTool(
   return {
     name: 'run_repo_command',
     label: 'Run Local Repository Command',
-    description: 'Run a local executable inside the active worktree with discrete `command` and `args` (zero shell interpolation; never pass `&&`, `|`, redirects, or shell scripts). Prompts the user with a command preview unless the button is trusted. Permanently blocks shells (`sh`/`bash`/`zsh`), destructive/privileged/network binaries (`sudo`/`rm`/`curl`/`wget`), and Picket-guarded CLIs (`git`/`gh`/`glab`/`brew`). Falls back to bundled Node automatically when `command` is `node`.',
+    description: 'Run a local executable inside the active worktree with discrete `command` and `args` (zero shell interpolation; never pass `&&`, `|`, redirects, or shell scripts). Picket handles command approval according to the selected mode. Permanently blocks shells (`sh`/`bash`/`zsh`), destructive/privileged/network binaries (`sudo`/`rm`/`curl`/`wget`), and Picket-guarded CLIs (`git`/`gh`/`glab`/`brew`). Falls back to bundled Node automatically when `command` is `node`.',
     parameters: {
       type: 'object',
       additionalProperties: false,

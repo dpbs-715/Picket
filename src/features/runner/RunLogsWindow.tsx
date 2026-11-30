@@ -10,6 +10,7 @@ import type { AppTheme } from '../../../shared/theme-protocol';
 import { getMessages, I18nProvider } from '../../i18n';
 import { Icon } from '../../ui/controls';
 import { useResolvedTheme } from '../../ui/theme';
+import { RunLogsTabs } from './RunLogsTabs';
 
 export interface RunLogsWindowProps {
   locale: AppLocale;
@@ -17,6 +18,7 @@ export interface RunLogsWindowProps {
   processes: RunProcessSnapshot[];
   selectedProcessId: string | null;
   onSelectProcess: (processId: string) => void;
+  onCloseProcess: (processId: string, nextSelectedProcessId: string | null) => void;
   loadLogs: (processId: string) => Promise<RunLogLine[]>;
   subscribeLogs: (receive: (batch: RunLogBatchEvent) => void) => () => void;
   onStop: (processId: string) => Promise<void>;
@@ -246,32 +248,18 @@ export function RunLogsWindow(props: RunLogsWindowProps) {
   return (
     <I18nProvider locale={props.locale}>
       <div className="run-logs-shell">
-        <header className="run-logs-titlebar" data-tauri-drag-region>
-          <div className="run-logs-tabs" role="tablist" aria-label={t.logsWindowTitle} data-tauri-drag-region>
-            {props.processes.map((proc) => {
-              const selected = proc.processId === activeProcessId;
-              return (
-                <button
-                  type="button"
-                  role="tab"
-                  key={proc.processId}
-                  aria-selected={selected}
-                  className={`run-logs-tab ${selected ? 'is-active' : ''}`}
-                  title={`${proc.repositoryName} · ${proc.label}`}
-                  onClick={() => {
-                    setFollowBottom(true);
-                    props.onSelectProcess(proc.processId);
-                  }}
-                >
-                  <span className={`run-logs-dot is-${proc.status}`} aria-hidden="true" />
-                  <span className="truncate">{proc.label}</span>
-                  <span className="run-logs-tab-repo truncate">{proc.repositoryName}</span>
-                </button>
-              );
-            })}
-          </div>
-          <div className="run-logs-drag-spacer" data-tauri-drag-region />
-        </header>
+        <RunLogsTabs
+          processes={props.processes}
+          activeProcessId={activeProcessId}
+          onSelect={(processId) => {
+            setFollowBottom(true);
+            props.onSelectProcess(processId);
+          }}
+          onClose={(processId, nextSelectedProcessId) => {
+            if (processId === activeProcessId) setFollowBottom(true);
+            props.onCloseProcess(processId, nextSelectedProcessId);
+          }}
+        />
 
         {!activeProcess ? (
           <div className="run-logs-empty">
