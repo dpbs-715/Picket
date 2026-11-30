@@ -8,6 +8,7 @@
 //!   and updates both `tray-popover` and (if visible) the main window.
 
 mod popover;
+mod refresh;
 pub mod state;
 #[cfg(test)]
 mod tests;
@@ -21,12 +22,10 @@ pub use state::{
 #[cfg(feature = "smoke-harness")]
 use crate::lifecycle::DesktopLifecycle;
 use crate::{
-    actions::CustomActionCoordinator,
     i18n::LanguageKind,
     lifecycle::request_app_quit,
     repository::{RepositoryStore, types::ThemeKind},
-    runner::{RUN_LOGS_WINDOW_LABEL, RunProcessManager},
-    updater::UpdateManager,
+    runner::RUN_LOGS_WINDOW_LABEL,
     window_motion::{self, MonitorWorkArea},
 };
 use popover::{
@@ -34,7 +33,6 @@ use popover::{
     clamp_popover_height, compute_popover_position, ensure_tray_popover_window_on_main,
     resolve_tray_anchor_logical, tray_icon_image,
 };
-use state::{build_tray_tooltip, tray_needs_attention};
 use std::{
     sync::{
         Mutex,
@@ -86,6 +84,7 @@ impl Default for TrayRuntimeState {
 pub struct TrayCoordinator {
     state: Mutex<TrayRuntimeState>,
     refreshing: AtomicBool,
+    refresh_queued: AtomicBool,
 }
 
 impl TrayCoordinator {
@@ -124,40 +123,6 @@ impl TrayCoordinator {
             }
         }
         self.refresh_from_app(app);
-    }
-
-    /// Rebuilds the authoritative `TrayStateSnapshot` directly from Rust's `RepositoryStore`,
-    /// `CustomActionCoordinator`, and `UpdateManager`, then updates the native menu bar icon,
-    /// tooltip, and popover WebView without touching the main WebView.
-    pub fn refresh_from_app(&self, app: &AppHandle) {
-        let snapshots = app.state::<RepositoryStore>().cached_snapshots_in_order();
-        let sessions = app
-            .state::<CustomActionCoordinator>()
-            .tray_session_statuses();
-        let running_services = app
-            .try_state::<RunProcessManager>()
-            .map(|m| m.tray_running_services())
-            .unwrap_or_default();
-        let has_update = app.state::<UpdateManager>().has_update();
-        let refreshing = self.refreshing.load(Ordering::SeqCst);
-
-        let (locale, theme, active_worktree_id) = self
-            .state
-            .lock()
-            .map(|g| (g.locale, g.theme, g.active_worktree_id.clone()))
-            .unwrap_or((LanguageKind::En, ThemeKind::System, None));
-
-        let snapshot = build_tray_state_snapshot(
-            &snapshots,
-            &sessions,
-            running_services,
-            active_worktree_id.as_deref(),
-            locale,
-            theme,
-            has_update,
-            refreshing,
-        );
-        self.publish_snapshot(app, snapshot);
     }
 
     /// Concurrently refreshes all opened repositories directly in Rust on a background task,
@@ -275,7 +240,7 @@ impl TrayCoordinator {
             primary,
         );
 
-        self.refresh_from_app(app);
+        let _ = self.refresh_from_app_on_main(app);
         let _ = popover.emit(TRAY_POPOVER_SHOWN_EVENT, ());
 
         // Keep Dock visibility untouched: showing the popover while `main` is hidden MUST keep
@@ -360,43 +325,6 @@ impl TrayCoordinator {
         }
     }
 
-    fn publish_snapshot(&self, app: &AppHandle, snapshot: TrayStateSnapshot) {
-        let attention = tray_needs_attention(&snapshot);
-        let tooltip = build_tray_tooltip(&snapshot);
-        let (icon_changed, tooltip_changed, snapshot_changed) = {
-            let Ok(mut guard) = self.state.lock() else {
-                return;
-            };
-            let icon_changed = guard.badge_active != attention;
-            let tooltip_changed = guard.last_tooltip != tooltip;
-            let snapshot_changed = guard.snapshot != snapshot;
-            guard.snapshot = snapshot.clone();
-            guard.badge_active = attention;
-            guard.last_tooltip = tooltip.clone();
-            (icon_changed, tooltip_changed, snapshot_changed)
-        };
-
-        if let Some(tray) = app.tray_by_id(TRAY_ID) {
-            if icon_changed {
-                let _ = tray.set_icon(Some(tray_icon_image(attention)));
-                let _ = tray.set_icon_as_template(true);
-            }
-            if tooltip_changed {
-                let _ = tray.set_tooltip(Some(tooltip));
-            }
-        }
-
-        if snapshot_changed && let Some(popover) = app.get_webview_window(TRAY_POPOVER_LABEL) {
-            let popover_for_theme = popover.clone();
-            let snapshot_theme = snapshot.theme;
-            let _ = popover.run_on_main_thread(move || {
-                let _ =
-                    window_motion::apply_window_theme(&popover_for_theme, snapshot_theme, false);
-            });
-            let _ = popover.emit(TRAY_STATE_EVENT, &snapshot);
-        }
-    }
-
     pub fn teardown(&self, app: &AppHandle) {
         let app_for_main = app.clone();
         let _ = app.run_on_main_thread(move || {
@@ -410,16 +338,16 @@ impl TrayCoordinator {
 }
 
 #[tauri::command]
-pub fn read_tray_state(
-    app: AppHandle,
-    coordinator: State<'_, TrayCoordinator>,
-) -> Result<TrayStateSnapshot, crate::error::AppError> {
-    coordinator.refresh_from_app(&app);
-    coordinator
-        .state
-        .lock()
-        .map(|s| s.snapshot.clone())
-        .map_err(|_| crate::error::AppError::window("Tray state lock poisoned"))
+pub async fn read_tray_state(app: AppHandle) -> Result<TrayStateSnapshot, crate::error::AppError> {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    let app_for_main = app.clone();
+    app.run_on_main_thread(move || {
+        let coordinator = app_for_main.state::<TrayCoordinator>();
+        let _ = tx.send(coordinator.refresh_from_app_on_main(&app_for_main));
+    })
+    .map_err(|e| crate::error::AppError::window(e.to_string()))?;
+    rx.await
+        .map_err(|_| crate::error::AppError::window("Tray refresh did not run on main thread"))
 }
 
 #[tauri::command]
@@ -510,13 +438,10 @@ pub async fn verify_tray_smoke(app: AppHandle) -> Result<TrayStateSnapshot, Stri
     if app.tray_by_id(TRAY_ID).is_none() {
         return Err("Menu bar tray icon was not initialized".into());
     }
-    let coordinator = app.state::<TrayCoordinator>();
-    coordinator.refresh_from_app(&app);
-    let snapshot = coordinator
-        .state
-        .lock()
-        .map(|s| s.snapshot.clone())
-        .map_err(|_| "Tray state lock poisoned".to_string())?;
+    refresh::verify_refresh_queue(&app).await?;
+    let snapshot = read_tray_state(app.clone())
+        .await
+        .map_err(|error| error.message)?;
     // Verify main window can hide to background tray and cleanly restore back to visible:
     let (tx, rx) = tokio::sync::oneshot::channel::<Result<(), String>>();
     let app_for_main = app.clone();
