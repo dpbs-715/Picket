@@ -7,6 +7,7 @@ use super::{
     policy::validate_repo_command_target,
     types::CustomActionLink,
 };
+use crate::command_output::{CaptureError, capture_command_output};
 use std::{
     fs,
     io::Write,
@@ -16,7 +17,7 @@ use std::{
     time::Duration,
 };
 use tempfile::NamedTempFile;
-use tokio::{io::AsyncReadExt, process::Command};
+use tokio::process::Command;
 
 const CLI_EXEC_TIMEOUT: Duration = Duration::from_secs(60);
 const DEFAULT_REPO_CMD_TIMEOUT_SECS: u64 = 90;
@@ -292,45 +293,26 @@ pub async fn exec_controlled_repo_command(
 }
 
 async fn run_child_bounded(
-    mut cmd: Command,
+    cmd: Command,
     label: &str,
     timeout: Duration,
 ) -> Result<ControlledCliOutput, String> {
-    let mut child = cmd
-        .spawn()
-        .map_err(|err| format!("Failed to start `{label}`: {err}"))?;
-    let stdout = child.stdout.take().ok_or("Missing child stdout")?;
-    let stderr = child.stderr.take().ok_or("Missing child stderr")?;
-    let out_task = tokio::spawn(async move {
-        let mut buf = Vec::new();
-        let _ = stdout
-            .take(MAX_CLI_OUTPUT_BYTES)
-            .read_to_end(&mut buf)
-            .await;
-        buf
-    });
-    let err_task = tokio::spawn(async move {
-        let mut buf = Vec::new();
-        let _ = stderr
-            .take(MAX_CLI_OUTPUT_BYTES)
-            .read_to_end(&mut buf)
-            .await;
-        buf
-    });
-    let status = match tokio::time::timeout(timeout, child.wait()).await {
-        Ok(Ok(status)) => status,
-        Ok(Err(err)) => return Err(format!("`{label}` process failed: {err}")),
-        Err(_) => {
-            let _ = child.kill().await;
-            let _ = child.wait().await;
-            return Err(format!(
-                "`{label}` command timed out after {} seconds.",
-                timeout.as_secs()
-            ));
-        }
-    };
-    let out_bytes = out_task.await.unwrap_or_default();
-    let err_bytes = err_task.await.unwrap_or_default();
+    let output = capture_command_output(cmd, None, MAX_CLI_OUTPUT_BYTES, timeout, std::future::pending())
+        .await
+        .map_err(|error| match error {
+            CaptureError::Spawn(err) => format!("Failed to start `{label}`: {err}"),
+            CaptureError::Wait(err) => format!("`{label}` process failed: {err}"),
+            CaptureError::Cancelled => format!("`{label}` command was cancelled."),
+            CaptureError::TimedOut => format!("`{label}` command timed out after {} seconds. Verify its result before retrying.", timeout.as_secs()),
+            CaptureError::DrainTimedOut => format!("`{label}` command timed out while collecting output after the process exited. Verify its result before retrying."),
+        })?;
+    let status = output.status;
+    let out_bytes = output
+        .stdout
+        .map_err(|err| format!("Cannot read `{label}` stdout: {err}"))?;
+    let err_bytes = output
+        .stderr
+        .map_err(|err| format!("Cannot read `{label}` stderr: {err}"))?;
     let stdout_str = truncate_text(redact_sensitive_cli_output(&String::from_utf8_lossy(
         &out_bytes,
     )));

@@ -3,6 +3,7 @@
 //! for `gh` and `glab`.
 
 use super::types::{CliBinaryProbe, CliEnvSnapshot, RemoteRepoIdentity};
+use crate::command_output::capture_command_output;
 use std::{
     ffi::OsString,
     fs,
@@ -244,29 +245,18 @@ async fn run_quick_probe(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
-    let mut child = cmd.spawn().ok()?;
-    let stdout = child.stdout.take()?;
-    let stderr = child.stderr.take()?;
-    let out_task = tokio::spawn(async move {
-        let mut buf = Vec::new();
-        let _ = stdout.take(MAX_PROBE_OUTPUT).read_to_end(&mut buf).await;
-        buf
-    });
-    let err_task = tokio::spawn(async move {
-        let mut buf = Vec::new();
-        let _ = stderr.take(MAX_PROBE_OUTPUT).read_to_end(&mut buf).await;
-        buf
-    });
-    let status = match tokio::time::timeout(PROBE_TIMEOUT, child.wait()).await {
-        Ok(Ok(status)) => status,
-        _ => {
-            let _ = child.kill().await;
-            let _ = child.wait().await;
-            return None;
-        }
-    };
-    let out = out_task.await.unwrap_or_default();
-    let err = err_task.await.unwrap_or_default();
+    let output = capture_command_output(
+        cmd,
+        None,
+        MAX_PROBE_OUTPUT,
+        PROBE_TIMEOUT,
+        std::future::pending(),
+    )
+    .await
+    .ok()?;
+    let status = output.status;
+    let out = output.stdout.ok()?;
+    let err = output.stderr.ok()?;
     let combined = format!(
         "{}\n{}",
         String::from_utf8_lossy(&out).trim(),
@@ -507,14 +497,13 @@ where
     let stderr = child.stderr.take().ok_or("Missing brew stderr pipe")?;
 
     let mut out_lines = BufReader::new(stdout).lines();
-    let err_task = tokio::spawn(async move {
+    let read_errors = async move {
         let mut buf = Vec::new();
         let _ = stderr.take(MAX_PROBE_OUTPUT).read_to_end(&mut buf).await;
-        String::from_utf8_lossy(&buf).into_owned()
-    });
-
+        redact_sensitive_cli_output(&String::from_utf8_lossy(&buf))
+    };
     let mut recent_lines: Vec<String> = Vec::new();
-    let status = tokio::time::timeout(INSTALL_TIMEOUT, async {
+    let stream_progress = async {
         while let Ok(Some(line)) = out_lines.next_line().await {
             let clean = redact_sensitive_cli_output(line.trim());
             if !clean.is_empty() {
@@ -529,12 +518,15 @@ where
             .wait()
             .await
             .map_err(|err| format!("Failed waiting for brew install: {err}"))
+    };
+    let output = tokio::time::timeout(INSTALL_TIMEOUT, async {
+        tokio::join!(stream_progress, read_errors)
     })
     .await;
 
-    let status = match status {
-        Ok(Ok(status)) => status,
-        Ok(Err(err)) => return Err(err),
+    let (status, stderr_text) = match output {
+        Ok((Ok(status), stderr_text)) => (status, stderr_text),
+        Ok((Err(err), _)) => return Err(err),
         Err(_) => {
             let _ = child.kill().await;
             let _ = child.wait().await;
@@ -543,7 +535,6 @@ where
             ));
         }
     };
-    let stderr_text = redact_sensitive_cli_output(&err_task.await.unwrap_or_default());
     if !status.success() {
         let detail = if !stderr_text.trim().is_empty() {
             stderr_text.trim().chars().take(320).collect::<String>()

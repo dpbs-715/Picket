@@ -420,6 +420,36 @@ async fn unrelated_changes_and_partial_draft_edits_succeed_while_stale_selected_
 }
 
 #[tokio::test]
+async fn post_commit_hook_with_inherited_pipes_does_not_keep_the_repository_locked() {
+    let fixture = Fixture::new().unwrap();
+    let hook = fixture.root.join(".git/hooks/post-commit");
+    fs::write(&hook, "#!/bin/sh\n/bin/sleep 12 &\nexit 0\n").unwrap();
+    fs::set_permissions(hook, fs::Permissions::from_mode(0o755)).unwrap();
+    let store = RepositoryStore::default();
+    let before = store.open(&fixture.root).await.unwrap();
+    let request = commit_request(
+        &before,
+        &["part.txt"],
+        "feat: finish despite open hook pipes",
+    );
+    let (after, result) =
+        tokio::time::timeout(std::time::Duration::from_secs(8), store.commit(&request))
+            .await
+            .expect("a background job must not keep a finished commit waiting")
+            .unwrap();
+    assert_eq!(active(&after).head.as_deref(), Some(result.oid.as_str()));
+    assert_eq!(text(&fixture.root, &["rev-list", "--count", "HEAD"]), "2");
+    let reread = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        store.refresh(&request.target),
+    )
+    .await
+    .expect("the repository gate must be available after the commit")
+    .unwrap();
+    assert_eq!(active(&reread).head.as_deref(), Some(result.oid.as_str()));
+}
+
+#[tokio::test]
 async fn executes_real_hooks_including_custom_hooks_path_and_aborts_on_rejection_or_hook_mutation()
 {
     // 1. Passing pre-commit (with glob pathspec check on staged scope), commit-msg trailer, and post-commit:

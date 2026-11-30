@@ -1,4 +1,5 @@
 use crate::{
+    command_output::{CaptureError, capture_command_output},
     error::{AppError, AppErrorCode},
     i18n::{self, LanguageKind},
 };
@@ -13,7 +14,6 @@ use std::{
 };
 use thiserror::Error;
 use tokio::{
-    io::{AsyncReadExt, AsyncWriteExt},
     process::Command,
     sync::{Notify, watch},
 };
@@ -287,8 +287,7 @@ impl GitReader {
                 Stdio::null()
             })
             .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .kill_on_drop(true);
+            .stderr(Stdio::piped());
         if mode == ExecutionMode::Read {
             command.args(["-c", "core.hooksPath=/dev/null"]);
         }
@@ -326,79 +325,36 @@ impl GitReader {
             .env("GIT_TERMINAL_PROMPT", "0")
             .env("GIT_EDITOR", ":");
         command.args(args);
-        let mut child = command.spawn().map_err(|_| {
-            GitExecError::SpawnFailed(
-                "Cannot start /usr/bin/git; verify that Xcode Command Line Tools are installed"
-                    .to_string(),
-            )
+        let output = capture_command_output(
+            command,
+            input,
+            OUTPUT_LIMIT + 1,
+            Duration::from_secs(timeout_secs),
+            async { let _ = cancelled.changed().await; },
+        )
+        .await
+        .map_err(|error| match error {
+            CaptureError::Spawn(_) => GitExecError::SpawnFailed(
+                "Cannot start /usr/bin/git; verify that Xcode Command Line Tools are installed".into(),
+            ),
+            CaptureError::Wait(_) => GitExecError::CommandFailed(
+                "Git process exited unexpectedly; refresh to verify live status".into(),
+            ),
+            CaptureError::TimedOut | CaptureError::DrainTimedOut => GitExecError::Timeout(
+                format!("Git command timed out ({error}); refresh to verify live status (writes are never retried automatically)"),
+            ),
+            CaptureError::Cancelled => GitExecError::ShuttingDown(
+                i18n::repository::repo_shutting_down_error(locale).into(),
+            ),
         })?;
-        let writer = if let Some(input) = input {
-            let mut stdin = child
-                .stdin
-                .take()
-                .ok_or_else(|| GitExecError::CommandFailed("Git stdin is unavailable".into()))?;
-            let payload = input.to_vec();
-            Some(tokio::spawn(async move {
-                stdin.write_all(&payload).await?;
-                stdin.shutdown().await
-            }))
-        } else {
-            None
-        };
-        let stdout = child
-            .stdout
-            .take()
-            .ok_or_else(|| GitExecError::CommandFailed("Git stdout is unavailable".into()))?;
-        let stderr = child
-            .stderr
-            .take()
-            .ok_or_else(|| GitExecError::CommandFailed("Git stderr is unavailable".into()))?;
-        let output = tokio::spawn(async move {
-            let mut bytes = Vec::new();
-            stdout
-                .take(OUTPUT_LIMIT + 1)
-                .read_to_end(&mut bytes)
-                .await
-                .map(|_| bytes)
-        });
-        let errors = tokio::spawn(async move {
-            let mut bytes = Vec::new();
-            stderr
-                .take(OUTPUT_LIMIT + 1)
-                .read_to_end(&mut bytes)
-                .await
-                .map(|_| bytes)
-        });
-        let result = tokio::select! {
-            status = child.wait() => status.map_err(|_| GitExecError::CommandFailed("Git process exited unexpectedly; refresh to verify live status".to_string())),
-            _ = cancelled.changed() => {
-                let _ = child.kill().await;
-                Err(GitExecError::ShuttingDown(i18n::repository::repo_shutting_down_error(locale).into()))
-            },
-            _ = tokio::time::sleep(Duration::from_secs(timeout_secs)) => {
-                let _ = child.kill().await;
-                Err(GitExecError::Timeout("Git command timed out; refresh to verify live status (writes are never retried automatically)".into()))
-            },
-        };
-        let stdin_result =
-            match writer {
-                Some(writer) => Some(writer.await.map_err(|_| {
-                    GitExecError::CommandFailed("Cannot join Git stdin writer".into())
-                })?),
-                None => None,
-            };
+        let status = output.status;
         let bytes = output
-            .await
-            .map_err(|_| GitExecError::CommandFailed("Cannot join Git stdout task".into()))?
+            .stdout
             .map_err(|_| GitExecError::CommandFailed("Cannot read Git stdout".into()))?;
-        let stderr = errors
-            .await
-            .map_err(|_| GitExecError::CommandFailed("Cannot join Git stderr task".into()))?
+        let stderr = output
+            .stderr
             .map_err(|_| GitExecError::CommandFailed("Cannot read Git stderr".into()))?;
-        let status = result?;
-        if status.success()
-            && let Some(Err(_)) = stdin_result
-        {
+        if status.success() && output.stdin.is_err() {
             return Err(GitExecError::CommandFailed(
                 "Failed to write complete Git stdin; operation did not complete".into(),
             ));

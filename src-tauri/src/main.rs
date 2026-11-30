@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod actions;
 mod bounded_cache;
+mod command_output;
 mod commands;
 mod error;
 #[cfg(any(test, feature = "smoke-harness"))]
