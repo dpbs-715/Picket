@@ -1,10 +1,38 @@
 use super::{
-    app_bundle_root_from_exe, blocker_message, classify_updater_error, detect_install_blocker,
-    sanitize_release_notes, types::*, unix_secs_to_iso8601, validate_install_preconditions,
+    UpdateManager, app_bundle_root_from_exe, blocker_message, classify_updater_error,
+    detect_install_blocker, sanitize_release_notes, types::*, unix_secs_to_iso8601,
+    validate_install_preconditions,
 };
 use crate::{actions::CustomActionCoordinator, i18n::LanguageKind, repository::RepositoryStore};
 use std::path::Path;
 use tauri_plugin_updater::Error as UpdaterError;
+
+#[test]
+fn update_notifications_can_read_committed_state_synchronously() {
+    let manager = UpdateManager::default();
+    for (phase, has_update) in [
+        (UpdatePhase::Checking, false),
+        (UpdatePhase::UpToDate, false),
+        (UpdatePhase::Available, true),
+        (UpdatePhase::Downloading, true),
+        (UpdatePhase::Installing, true),
+        (UpdatePhase::Error, false),
+    ] {
+        let mut snapshot = UpdateStateSnapshot::initial("0.3.1".into(), UpdateInstallBlocker::None);
+        snapshot.phase = phase;
+        let guard = manager.inner.lock().unwrap();
+        UpdateManager::store_and_notify_snapshot(guard, &snapshot, |published| {
+            {
+                let state = manager
+                    .inner
+                    .try_lock()
+                    .expect("updater lock is held during notification");
+                assert_eq!(state.snapshot.as_ref().unwrap().phase, published.phase);
+            }
+            assert_eq!(manager.has_update(), has_update);
+        });
+    }
+}
 
 #[test]
 fn detects_install_blockers_accurately_for_macos_bundles_and_dev_builds() {

@@ -12,7 +12,7 @@ use crate::{
 use std::{
     path::{Path, PathBuf},
     sync::{
-        Arc, Mutex,
+        Arc, Mutex, MutexGuard,
         atomic::{AtomicU64, Ordering},
     },
     time::{Duration, Instant},
@@ -201,10 +201,27 @@ impl UpdateManager {
         snapshot.clone()
     }
 
-    fn emit_snapshot(app: &AppHandle, snapshot: &UpdateStateSnapshot) {
-        let _ = app.emit(UPDATE_STATE_EVENT, snapshot);
-        app.state::<crate::tray::TrayCoordinator>()
-            .refresh_from_app(app);
+    fn store_and_notify_snapshot(
+        mut guard: MutexGuard<'_, UpdateManagerInner>,
+        snapshot: &UpdateStateSnapshot,
+        notify: impl FnOnce(&UpdateStateSnapshot),
+    ) {
+        guard.snapshot = Some(snapshot.clone());
+        // The tray refresh synchronously reads the new state via has_update().
+        drop(guard);
+        notify(snapshot);
+    }
+
+    fn publish_snapshot(
+        app: &AppHandle,
+        guard: MutexGuard<'_, UpdateManagerInner>,
+        snapshot: &UpdateStateSnapshot,
+    ) {
+        Self::store_and_notify_snapshot(guard, snapshot, |snapshot| {
+            let _ = app.emit(UPDATE_STATE_EVENT, snapshot);
+            app.state::<crate::tray::TrayCoordinator>()
+                .refresh_from_app(app);
+        });
     }
 
     pub fn has_update(&self) -> bool {
@@ -250,8 +267,7 @@ impl UpdateManager {
                 checking.error = None;
                 checking.downloaded_bytes = None;
                 checking.total_bytes = None;
-                guard.snapshot = Some(checking.clone());
-                Self::emit_snapshot(app, &checking);
+                Self::publish_snapshot(app, guard, &checking);
             }
             current
         };
@@ -279,8 +295,7 @@ impl UpdateManager {
                 next.error = Some(message.clone());
                 next.can_install = false;
                 next.checked_at = Some(now_iso8601());
-                guard.snapshot = Some(next.clone());
-                Self::emit_snapshot(app, &next);
+                Self::publish_snapshot(app, guard, &next);
                 return Err(message);
             }
         };
@@ -312,8 +327,7 @@ impl UpdateManager {
                 next.can_install = blocker == UpdateInstallBlocker::None;
                 next.error = None;
                 next.checked_at = Some(checked_at);
-                guard.snapshot = Some(next.clone());
-                Self::emit_snapshot(app, &next);
+                Self::publish_snapshot(app, guard, &next);
                 Ok(next)
             }
             Ok(None) | Err(UpdaterError::ReleaseNotFound) => {
@@ -337,9 +351,10 @@ impl UpdateManager {
                 next.can_install = false;
                 next.error = None;
                 next.checked_at = Some(checked_at);
-                guard.snapshot = Some(next.clone());
                 if manual {
-                    Self::emit_snapshot(app, &next);
+                    Self::publish_snapshot(app, guard, &next);
+                } else {
+                    guard.snapshot = Some(next.clone());
                 }
                 Ok(next)
             }
@@ -361,8 +376,7 @@ impl UpdateManager {
                 next.total_bytes = None;
                 next.can_install = false;
                 next.checked_at = Some(checked_at);
-                guard.snapshot = Some(next.clone());
-                Self::emit_snapshot(app, &next);
+                Self::publish_snapshot(app, guard, &next);
                 Err(message)
             }
         }
@@ -411,8 +425,7 @@ impl UpdateManager {
             downloading.total_bytes = None;
             downloading.error = None;
             downloading.can_install = false;
-            guard.snapshot = Some(downloading.clone());
-            Self::emit_snapshot(app, &downloading);
+            Self::publish_snapshot(app, guard, &downloading);
             (update, rx, downloading)
         };
 
@@ -452,10 +465,9 @@ impl UpdateManager {
                     snap.phase = UpdatePhase::Downloading;
                     snap.downloaded_bytes = Some(next_total);
                     snap.total_bytes = total;
-                    if let Ok(mut guard) = inner_for_progress.lock() {
-                        guard.snapshot = Some(snap.clone());
+                    if let Ok(guard) = inner_for_progress.lock() {
+                        Self::publish_snapshot(&app_for_progress, guard, &snap);
                     }
-                    Self::emit_snapshot(&app_for_progress, &snap);
                 }
             },
             move || {
@@ -464,10 +476,9 @@ impl UpdateManager {
                 snap.phase = UpdatePhase::Downloading;
                 snap.downloaded_bytes = Some(final_bytes);
                 snap.total_bytes = Some(final_bytes);
-                if let Ok(mut guard) = inner_for_finish.lock() {
-                    guard.snapshot = Some(snap.clone());
+                if let Ok(guard) = inner_for_finish.lock() {
+                    Self::publish_snapshot(&app_for_finish, guard, &snap);
                 }
-                Self::emit_snapshot(&app_for_finish, &snap);
             },
         );
 
@@ -498,8 +509,7 @@ impl UpdateManager {
                 restored.error = None;
                 restored.can_install = restored.install_blocker == UpdateInstallBlocker::None
                     && guard.pending_update.is_some();
-                guard.snapshot = Some(restored.clone());
-                Self::emit_snapshot(app, &restored);
+                Self::publish_snapshot(app, guard, &restored);
                 return Ok(restored);
             }
             result = download_future => {
@@ -519,8 +529,7 @@ impl UpdateManager {
                         failed.total_bytes = None;
                         failed.error = Some(message.clone());
                         failed.can_install = false;
-                        guard.snapshot = Some(failed.clone());
-                        Self::emit_snapshot(app, &failed);
+                        Self::publish_snapshot(app, guard, &failed);
                         return Err(message);
                     }
                 }
@@ -548,8 +557,7 @@ impl UpdateManager {
                 restored.error = Some(message.clone());
                 restored.can_install = restored.install_blocker == UpdateInstallBlocker::None
                     && guard.pending_update.is_some();
-                guard.snapshot = Some(restored.clone());
-                Self::emit_snapshot(app, &restored);
+                Self::publish_snapshot(app, guard, &restored);
                 return Err(message);
             }
         };
@@ -564,8 +572,7 @@ impl UpdateManager {
             installing.phase = UpdatePhase::Installing;
             installing.can_install = false;
             installing.error = None;
-            guard.snapshot = Some(installing.clone());
-            Self::emit_snapshot(app, &installing);
+            Self::publish_snapshot(app, guard, &installing);
         }
 
         let install_update = update.clone();
@@ -587,8 +594,7 @@ impl UpdateManager {
                 failed.phase = UpdatePhase::Error;
                 failed.error = Some(message.clone());
                 failed.can_install = false;
-                guard.snapshot = Some(failed.clone());
-                Self::emit_snapshot(app, &failed);
+                Self::publish_snapshot(app, guard, &failed);
                 Err(message)
             }
             Err(join_err) => {
@@ -603,8 +609,7 @@ impl UpdateManager {
                 failed.phase = UpdatePhase::Error;
                 failed.error = Some(message.clone());
                 failed.can_install = false;
-                guard.snapshot = Some(failed.clone());
-                Self::emit_snapshot(app, &failed);
+                Self::publish_snapshot(app, guard, &failed);
                 Err(message)
             }
         }
