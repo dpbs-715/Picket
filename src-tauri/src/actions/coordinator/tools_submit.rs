@@ -435,7 +435,15 @@ pub(super) async fn handle_cleanup_submit_duplicates(
         .filter(|g| filter_ids.is_empty() || filter_ids.contains(&g.group_id))
         .cloned()
         .collect();
-    match cleanup_verified_submit_duplicates(&ctx.root, orig_branch, orig_head, &groups).await {
+    match cleanup_verified_submit_duplicates(
+        &ctx.root,
+        orig_branch,
+        orig_head,
+        &groups,
+        ledger.first_target.as_deref(),
+    )
+    .await
+    {
         Ok(outcome) => {
             if let Ok(mut st) = ctx.run_state.lock() {
                 if !outcome.cleaned_paths.is_empty() {

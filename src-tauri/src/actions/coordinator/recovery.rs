@@ -390,6 +390,7 @@ impl CustomActionCoordinator {
                     dismissed_message_id: None,
                     edited_file_hashes: Default::default(),
                     submit_ledger: Default::default(),
+                    prompt_counts: None,
                     locale,
                     commit_language: locale,
                 };

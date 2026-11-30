@@ -414,6 +414,15 @@ pub struct ActionCommandReply {
     pub repository_snapshot: Option<RepositorySnapshot>,
 }
 
+/// Local-only counts of blocking cards issued during one custom-action run. Not authorization.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PromptCounts {
+    pub approval_mode: ActionApprovalMode,
+    pub agent_questions: u32,
+    pub host_execution_confirmations: u32,
+}
+
 /// Unified runtime & persisted session record stored in `~/.picket/action-sessions.json` (v4).
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -486,6 +495,8 @@ pub struct StoredActionSession {
     pub edited_file_hashes: BTreeMap<String, String>,
     #[serde(default)]
     pub submit_ledger: SubmitSessionLedger,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prompt_counts: Option<PromptCounts>,
     #[serde(default, deserialize_with = "deserialize_language_or_default")]
     pub locale: LanguageKind,
     #[serde(default, deserialize_with = "deserialize_language_or_default")]

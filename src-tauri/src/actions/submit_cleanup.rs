@@ -1,7 +1,7 @@
 //! Step 5 verified local duplicate backup & cleanup engine (`agent/skills/submit/references/cleanup.md`).
 //!
 //! Guarantees:
-//! - Never runs unless every candidate group has BOTH a verified pushed remote tip AND a verified PR/MR URL.
+//! - Requires a recorded PR/MR and live remote coverage for each group, including merged-target recovery.
 //! - Re-verifies original branch, HEAD SHA, index stage-0 entry, and on-disk bytes/mode/symlink target
 //!   against the preflight snapshot recorded before isolated worktree submission.
 //! - Retains partially staged files (which still hold unsubmitted unstaged drafts), files edited after
@@ -11,6 +11,8 @@
 //!   backs up both index blobs (verified via `git hash-object --no-filters`) and working-tree files/symlinks
 //!   (verified byte-for-byte & mode), and makes ZERO cleanup writes if backup verification fails.
 //! - Never deletes the backup directory and never executes a repository-wide `git reset` or `git clean`.
+
+mod coverage;
 
 use super::{
     session_store::{
@@ -22,6 +24,7 @@ use super::{
         validate_repo_relative_path,
     },
 };
+use coverage::{VerifiedGroupProof, resolve_group_proof};
 use serde::Serialize;
 use std::{
     collections::{HashMap, HashSet},
@@ -50,7 +53,7 @@ struct BackupPathManifestEntry {
     worktree_copy_file: Option<String>,
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct SubmitBackupManifest {
     version: u8,
@@ -59,16 +62,6 @@ struct SubmitBackupManifest {
     original_head: String,
     verified_groups: Vec<VerifiedGroupProof>,
     entries: Vec<BackupPathManifestEntry>,
-}
-
-#[derive(Clone, Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct VerifiedGroupProof {
-    group_id: String,
-    branch: String,
-    remote: String,
-    remote_tip_sha: String,
-    pr_url: String,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -89,59 +82,6 @@ impl CleanupDuplicatesOutcome {
             retained_paths: self.retained_paths.clone(),
         }
     }
-}
-
-async fn resolve_verified_remote_tip(
-    original_root: &Path,
-    remote: &str,
-    branch: &str,
-) -> Result<String, String> {
-    // Refresh tracking ref or inspect remote tip without mutating HEAD/worktree.
-    let refspec = format!("refs/heads/{branch}");
-    let (ok_ls, ls_out, ls_err) = run_git_bytes(
-        original_root,
-        &["ls-remote", "--heads", remote, &refspec],
-        true,
-        true,
-    )
-    .await?;
-    if !ok_ls {
-        return Err(format!(
-            "Could not verify remote tip for `{remote}/{branch}`: {ls_err}"
-        ));
-    }
-    let ls_text = String::from_utf8_lossy(&ls_out);
-    let Some(remote_sha) = ls_text
-        .lines()
-        .next()
-        .and_then(|line| line.split_whitespace().next())
-        .filter(|sha| sha.len() == 40 && sha.bytes().all(|b| b.is_ascii_hexdigit()))
-        .map(str::to_owned)
-    else {
-        return Err(format!(
-            "Remote branch `{remote}/{branch}` does not exist on remote `{remote}`."
-        ));
-    };
-
-    // Ensure the remote commit object is present locally so we can inspect its tree/blobs.
-    let commit_spec = format!("{remote_sha}^{{commit}}");
-    let (has_local, _, _) = run_git_bytes(
-        original_root,
-        &["cat-file", "-e", &commit_spec],
-        false,
-        true,
-    )
-    .await?;
-    if !has_local {
-        let _ = run_git_bytes(
-            original_root,
-            &["fetch", "--no-tags", remote, &refspec],
-            true,
-            true,
-        )
-        .await;
-    }
-    Ok(remote_sha)
 }
 
 async fn verify_path_in_remote_tip(
@@ -268,6 +208,7 @@ pub async fn cleanup_verified_submit_duplicates(
     recorded_original_branch: &str,
     recorded_original_head: &str,
     groups: &[SubmitGroupCheckpoint],
+    first_target: Option<&str>,
 ) -> Result<CleanupDuplicatesOutcome, String> {
     if groups.is_empty() {
         return Err("No isolated submit groups recorded for Step 5 cleanup.".into());
@@ -302,36 +243,13 @@ pub async fn cleanup_verified_submit_duplicates(
         ));
     }
 
-    // 2. Require EVERY group to have BOTH a pushed remote tip AND a verified PR/MR URL.
+    // 2. Resolve live remote proof for EVERY group before backing up or cleaning any files.
     let mut verified_groups = Vec::with_capacity(groups.len());
     let mut group_tips: HashMap<&str, String> = HashMap::new();
     for group in groups {
-        let Some(pr_url) = group.pr_url.as_ref().filter(|u| !u.trim().is_empty()) else {
-            return Err(format!(
-                "Group `{}` does not have a verified PR/MR URL yet; Step 5 cleanup requires every group to have a pushed branch and a verified PR/MR.",
-                group.group_id
-            ));
-        };
-        let Some(branch) = group.branch.as_ref().filter(|b| !b.trim().is_empty()) else {
-            return Err(format!(
-                "Group `{}` has no recorded pushed branch.",
-                group.group_id
-            ));
-        };
-        let remote = group
-            .remote
-            .as_deref()
-            .filter(|r| !r.trim().is_empty())
-            .unwrap_or("origin");
-        let tip = resolve_verified_remote_tip(original_root, remote, branch).await?;
-        group_tips.insert(group.group_id.as_str(), tip.clone());
-        verified_groups.push(VerifiedGroupProof {
-            group_id: group.group_id.clone(),
-            branch: branch.clone(),
-            remote: remote.to_owned(),
-            remote_tip_sha: tip,
-            pr_url: pr_url.clone(),
-        });
+        let proof = resolve_group_proof(original_root, group, first_target).await?;
+        group_tips.insert(group.group_id.as_str(), proof.remote_tip_sha.clone());
+        verified_groups.push(proof);
     }
 
     // 3. Classify every recorded path into verified-cleanable vs retained-with-reason.

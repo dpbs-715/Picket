@@ -27,7 +27,7 @@ use self::storage_io::{
 use crate::{
     actions::{
         message_user::format_card_for_checkpoint,
-        types::{ActionSessionStatus, StoredActionSession},
+        types::{ActionSessionStatus, PromptCounts, StoredActionSession},
     },
     i18n::LanguageKind,
     storage,
@@ -69,6 +69,37 @@ pub async fn upsert_session_async(
     .await
 }
 
+/// Update only the counters: never persist a host confirmation card's command or diff preview.
+/// If the session has already been removed, a late notification must not recreate it.
+pub(crate) async fn save_prompt_counts(
+    storage_dir: &Path,
+    run_id: &str,
+    counts: PromptCounts,
+) -> Result<(), String> {
+    let dir = storage_dir.to_owned();
+    let run_id = run_id.to_owned();
+    storage::run_blocking_locked(sessions_file_path(&dir), move || {
+        let (mut sessions, _, _) = load_store_unlocked(&dir, LanguageKind::En);
+        let Some(session) = sessions.iter_mut().find(|s| s.run_id == run_id) else {
+            return Ok(());
+        };
+        merge_prompt_counts(&mut session.prompt_counts, Some(counts));
+        save_store_unlocked(&dir, sessions)
+    })
+    .await
+}
+
+// A delayed checkpoint for the same run must not roll back counters already flushed to disk.
+fn merge_prompt_counts(current: &mut Option<PromptCounts>, saved: Option<PromptCounts>) {
+    if let Some(saved) = saved {
+        let current = current.get_or_insert(saved);
+        current.agent_questions = current.agent_questions.max(saved.agent_questions);
+        current.host_execution_confirmations = current
+            .host_execution_confirmations
+            .max(saved.host_execution_confirmations);
+    }
+}
+
 pub(crate) async fn remove_session_async(
     storage_dir: &Path,
     worktree_id: String,
@@ -97,8 +128,9 @@ pub(crate) async fn remove_session_async(
     .await
 }
 
-fn upsert_in_vec(sessions: &mut Vec<StoredActionSession>, session: StoredActionSession) {
+fn upsert_in_vec(sessions: &mut Vec<StoredActionSession>, mut session: StoredActionSession) {
     if let Some(existing) = sessions.iter_mut().find(|s| s.run_id == session.run_id) {
+        merge_prompt_counts(&mut session.prompt_counts, existing.prompt_counts);
         *existing = session;
         return;
     }

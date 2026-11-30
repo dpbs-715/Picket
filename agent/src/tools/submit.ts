@@ -105,7 +105,7 @@ export function createCleanupSubmitDuplicatesTool(bridge: ToolBridge): AgentTool
   return {
     name: 'cleanup_submit_duplicates',
     label: 'Backup & Clean Submitted Duplicates',
-    description: 'Execute `submit` Step 5 verified local duplicate backup & cleanup on the original checkout ONLY AFTER the user explicitly approved cleanup via `message_user` (with `questions`). Verifies every group has a pushed remote tip + PR/MR URL, retains partial-staged or edited files, writes a verified backup under `<git-dir>/submit-backup/<UTC-timestamp>/` before any write, and cleans only verified literal paths.',
+    description: 'Execute `submit` Step 5 verified local duplicate backup & cleanup on the original checkout ONLY AFTER the user explicitly approved cleanup via `message_user` (with `questions`). Verifies each submitted path against a live source tip, or (after source removal) the recorded first target containing the merged commit. Keeps unverifiable, partially staged or edited files, writes a verified backup under `<git-dir>/submit-backup/<UTC-timestamp>/` before any write, and cleans only verified literal paths.',
     parameters: {
       type: 'object',
       additionalProperties: false,

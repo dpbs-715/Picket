@@ -399,6 +399,11 @@ pub(super) async fn handle_message_user(
         Ok(w) => w,
         Err(err) => return PiToolExecutionResult::error(err),
     };
+    if let Ok(mut st) = ctx.run_state.lock()
+        && let Some(counts) = st.prompt_counts.as_mut()
+    {
+        counts.agent_questions = counts.agent_questions.saturating_add(1);
+    }
     (ctx.emit)(
         "needsDecision",
         Some(call_id.to_owned()),

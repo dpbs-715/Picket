@@ -87,6 +87,7 @@ pub(super) struct ActionRunState {
     pub(super) trusted_action_update: Option<TrustedActionUpdate>,
     pub(super) wrote_repo: bool,
     pub(super) submit_ledger: SubmitSessionLedger,
+    pub(super) prompt_counts: Option<PromptCounts>,
     pub(super) branch: String,
     pub(super) initial_head: Option<String>,
     pub(super) prompt: String,
@@ -148,6 +149,7 @@ impl ActionRunState {
                 .map(|(k, v)| (k.clone(), v.clone()))
                 .collect(),
             submit_ledger: self.submit_ledger.clone(),
+            prompt_counts: self.prompt_counts,
             locale: meta.locale,
             commit_language: meta.commit_language,
         }
@@ -160,6 +162,7 @@ impl ActionRunState {
         self.summary = session.summary.clone();
         self.timeline = session.timeline.clone();
         self.qa_log = session.qa_log.clone();
+        self.prompt_counts = session.prompt_counts;
         self.commits = session.commits.clone();
         self.links = session.links.clone();
         self.planned_groups = session.planned_groups.clone();
@@ -399,6 +402,12 @@ impl ActionToolContext {
             .coordinator
             .register_pending_question(&self.run_id, &confirm_call_id, &q, Arc::clone(&self.grants))
             .map_err(PiToolExecutionResult::error)?;
+        let counts = self.run_state.lock().ok().and_then(|mut state| {
+            let counts = state.prompt_counts.as_mut()?;
+            counts.host_execution_confirmations =
+                counts.host_execution_confirmations.saturating_add(1);
+            Some(*counts)
+        });
         (self.emit)(
             "needsDecision",
             Some(confirm_call_id.clone()),
@@ -418,6 +427,15 @@ impl ActionToolContext {
             }),
             None,
         );
+        if let Some(counts) = counts {
+            // Flush the count while waiting, without writing the command/diff preview to disk.
+            let _ = crate::actions::session_store::save_prompt_counts(
+                &self.storage_dir,
+                &self.run_id,
+                counts,
+            )
+            .await;
+        }
         match waiter.wait().await {
             Ok(resp) => {
                 let approved = !resp.cancelled

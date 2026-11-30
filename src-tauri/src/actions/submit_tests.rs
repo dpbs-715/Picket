@@ -294,6 +294,7 @@ async fn phase3_multi_group_isolated_worktree_partial_staging_and_step5_backup_c
         &created1.original_branch,
         &created1.original_head,
         &[grp1.clone(), grp2.clone()],
+        None,
     )
     .await;
     assert!(
@@ -311,6 +312,7 @@ async fn phase3_multi_group_isolated_worktree_partial_staging_and_step5_backup_c
         &created1.original_branch,
         &created1.original_head,
         &[grp1, grp2],
+        None,
     )
     .await
     .expect("Step 5 cleanup should succeed once all groups have pushed remote tips + PR URLs");
@@ -377,6 +379,134 @@ async fn phase3_multi_group_isolated_worktree_partial_staging_and_step5_backup_c
         &["diff", "--cached", "--name-only", "--", "unselected.ts"],
     );
     assert_eq!(staged_unselected, "unselected.ts");
+}
+
+#[tokio::test]
+async fn deleted_submit_source_requires_live_integration_and_exact_target_content() {
+    let (tmp, bare, repo) = setup_repo_with_bare_remote();
+    fs::write(repo.join("auth.ts"), "submitted auth\n").unwrap();
+    fs::write(repo.join("billing.ts"), "submitted billing\n").unwrap();
+    let snapshot = RepositoryStore::default()
+        .open_with_locale(&repo, LanguageKind::En)
+        .await
+        .unwrap();
+    let created = create_isolated_submit_worktree(
+        &tmp.path().join("data"),
+        &snapshot.repository.id,
+        &repo,
+        "group",
+        "issue-42",
+        "origin/main",
+        false,
+        &snapshot.worktrees[0].files,
+    )
+    .await
+    .unwrap();
+    let wt = Path::new(&created.worktree_path);
+    let commit = commit_in_isolated_worktree(
+        wt,
+        &created.transferred_paths,
+        "feat: add changes",
+        true,
+        Some("origin"),
+    )
+    .await
+    .unwrap();
+    let mut group = SubmitGroupCheckpoint {
+        group_id: created.group_id,
+        title: String::new(),
+        issue_url: None,
+        issue_number: None,
+        issue_closed: false,
+        branch: Some(commit.branch),
+        base_ref: Some(created.base_ref),
+        remote: Some("origin".into()),
+        verified_head_sha: Some(commit.oid.clone()),
+        worktree_path: None,
+        worktree_removed: true,
+        pr_url: Some("https://example.org/demo/pull/42".into()),
+        pr_number: Some("42".into()),
+        pr_state: Some("merged".into()),
+        transferred_paths: created.transferred_paths,
+        preflight_snapshots: created.preflight_snapshots,
+    };
+    git(&repo, &["push", "origin", "--delete", "issue-42"]);
+    // Even an agent checkpoint claiming 'merged' cannot authorize a write without Git evidence.
+    let result = cleanup_verified_submit_duplicates(
+        &repo,
+        "main",
+        &created.original_head,
+        std::slice::from_ref(&group),
+        Some("main"),
+    )
+    .await;
+    assert!(
+        result
+            .unwrap_err()
+            .contains("Cannot verify that `origin/main` contains submitted commit")
+    );
+    assert!(!repo.join(".git/submit-backup").exists());
+    assert_eq!(
+        fs::read_to_string(repo.join("auth.ts")).unwrap(),
+        "submitted auth\n"
+    );
+
+    // Integrate the commit on the remote, then change one of its files again on the target.
+    fs::write(wt.join("billing.ts"), "subsequent remote change\n").unwrap();
+    git(wt, &["commit", "-am", "fix: later billing change"]);
+    git(wt, &["push", "origin", "HEAD:main"]);
+    group.pr_state = Some("open".into());
+    assert!(
+        cleanup_verified_submit_duplicates(
+            &repo,
+            "main",
+            &created.original_head,
+            std::slice::from_ref(&group),
+            Some("main")
+        )
+        .await
+        .is_err()
+    );
+    group.pr_state = Some("merged".into());
+    assert!(
+        cleanup_verified_submit_duplicates(
+            &repo,
+            "main",
+            &created.original_head,
+            std::slice::from_ref(&group),
+            Some("test")
+        )
+        .await
+        .is_err()
+    );
+    assert!(!repo.join(".git/submit-backup").exists());
+    let cleaned = cleanup_verified_submit_duplicates(
+        &repo,
+        "main",
+        &created.original_head,
+        &[group],
+        Some("main"),
+    )
+    .await
+    .unwrap();
+    assert_eq!(cleaned.cleaned_paths, ["auth.ts"]);
+    assert_eq!(cleaned.retained_paths.len(), 1);
+    assert_eq!(cleaned.retained_paths[0].path, "billing.ts");
+    assert_eq!(
+        fs::read_to_string(repo.join("billing.ts")).unwrap(),
+        "submitted billing\n"
+    );
+    assert_eq!(git(&repo, &["status", "--porcelain", "--", "auth.ts"]), "");
+    let manifest: serde_json::Value = serde_json::from_slice(
+        &fs::read(Path::new(&cleaned.backup_dir.unwrap()).join("manifest.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(manifest["verifiedGroups"][0]["proofBranch"], "main");
+    assert_eq!(
+        manifest["verifiedGroups"][0]["remoteTipSha"],
+        git(&bare, &["rev-parse", "refs/heads/main"])
+    );
+    assert_eq!(git(&bare, &["branch", "--list", "issue-42"]), "");
 }
 
 #[tokio::test]
@@ -850,6 +980,7 @@ fn phase3_session_persistence_cold_restart_reconciliation_and_dismissal() {
         notice_dismissed: false,
         dismissed_message_id: None,
         edited_file_hashes: Default::default(),
+        prompt_counts: None,
         submit_ledger: SubmitSessionLedger {
             workflow_kind: "submitPromote".into(),
             first_target: Some("v1.9.0".into()),
@@ -1002,6 +1133,7 @@ async fn phase1_action_sessions_handle_concurrent_upserts_and_unknown_disk_field
                 notice_dismissed: false,
                 dismissed_message_id: None,
                 edited_file_hashes: BTreeMap::new(),
+                prompt_counts: None,
                 submit_ledger: SubmitSessionLedger::default(),
                 locale: LanguageKind::En,
                 commit_language: LanguageKind::En,

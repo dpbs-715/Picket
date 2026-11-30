@@ -244,6 +244,7 @@ impl From<LegacyPersistedActionSession> for StoredActionSession {
             dismissed_message_id: old.dismissed_message_id,
             edited_file_hashes: old.edited_file_hashes,
             submit_ledger: old.submit_ledger,
+            prompt_counts: None,
             locale: LanguageKind::En,
             commit_language: LanguageKind::En,
         }
@@ -364,6 +365,7 @@ impl From<LegacyStoredCPushSession> for StoredActionSession {
             dismissed_message_id: None,
             edited_file_hashes: BTreeMap::new(),
             submit_ledger: SubmitSessionLedger::default(),
+            prompt_counts: None,
             locale: old.locale,
             commit_language: old.commit_language,
         }

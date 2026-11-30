@@ -545,6 +545,10 @@ impl CustomActionCoordinator {
             trusted_action_update: None,
             wrote_repo: false,
             submit_ledger: initial_ledger,
+            prompt_counts: (!is_cpush).then_some(PromptCounts {
+                approval_mode: request.approval_mode,
+                ..Default::default()
+            }),
             branch: branch.clone(),
             initial_head,
             prompt: request.extra_prompt.clone(),

@@ -696,6 +696,7 @@ echo "formatted"
             dismissed_message_id: None,
             edited_file_hashes: persisted_hashes.clone(),
             submit_ledger: Default::default(),
+            prompt_counts: None,
             locale: LanguageKind::En,
             commit_language: LanguageKind::En,
         },
@@ -1290,6 +1291,19 @@ async fn action_approval_modes_enforce_ask_auto_allow_all_and_preserve_redlines(
 
     // 2. Auto mode auto-allows AllowTier1 & routine edits, while STILL prompting HighRiskWrite (`tag -f`):
     ctx.approval_mode = ActionApprovalMode::Auto;
+    run_state.lock().unwrap().prompt_counts = Some(PromptCounts::default());
+    ctx.persist("running", String::new()).await;
+    let load_counts = || {
+        find_session_by_run_id(
+            &storage,
+            &target.repository_id,
+            &target.worktree_id,
+            &ctx.run_id,
+        )
+        .unwrap()
+        .prompt_counts
+        .unwrap()
+    };
     let auto_edit = handle_edit_repo_file(
         &ctx,
         "e-auto",
@@ -1333,6 +1347,27 @@ async fn action_approval_modes_enforce_ask_auto_allow_all_and_preserve_redlines(
     assert!(
         !auto_high_risk.ok,
         "Auto mode must prompt on HighRiskWrite (`git tag -f`)"
+    );
+
+    assert_eq!(
+        load_counts(),
+        PromptCounts {
+            approval_mode: ActionApprovalMode::Auto,
+            agent_questions: 0,
+            host_execution_confirmations: 1
+        }
+    );
+    let answer = respond_tier2(coordinator.clone(), &ctx.run_id, "q-target", true, false);
+    let question = super::tools_cli::handle_message_user(&ctx, "q-target", json!({"questions":[{"id":"target", "header":"Target", "question":"Which target?", "options":[{"id":"approve-write", "label":"Main", "description":"Use main"},{"id":"test", "label":"Test", "description":"Use test"}]}]})).await;
+    answer.await.unwrap();
+    assert!(question.ok, "{}", question.content);
+    assert_eq!(
+        load_counts(),
+        PromptCounts {
+            approval_mode: ActionApprovalMode::Auto,
+            agent_questions: 1,
+            host_execution_confirmations: 1
+        }
     );
 
     // 3. AllowAll auto-allows HighRiskWrite (`git tag -f`) while preserving ALL hard redlines:

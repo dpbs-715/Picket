@@ -40,7 +40,14 @@ pub(crate) async fn run_git_bytes(
 ) -> Result<(bool, Vec<u8>, String), String> {
     let mut cmd = Command::new("/usr/bin/git");
     cmd.current_dir(cwd)
-        .args(["--no-pager", "--no-optional-locks", "-c", "color.ui=false"])
+        .args([
+            "--no-pager",
+            "--no-optional-locks",
+            "--no-replace-objects",
+            "--literal-pathspecs",
+            "-c",
+            "color.ui=false",
+        ])
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())

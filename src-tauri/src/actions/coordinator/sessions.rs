@@ -391,6 +391,7 @@ mod tests {
                 dismissed_message_id: None,
                 edited_file_hashes: Default::default(),
                 submit_ledger: Default::default(),
+                prompt_counts: None,
                 locale: LanguageKind::En,
                 commit_language: LanguageKind::En,
             },
