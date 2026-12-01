@@ -162,7 +162,7 @@ Auto-detected on macOS with per-repository preference: **IntelliJ IDEA**, **Rust
 
 ### Option 1: Download Prebuilt Release
 
-Download the latest `.dmg` from [GitHub Releases](https://github.com/dpbs-715/Picket/releases). Prebuilt test builds are ad-hoc signed; after dragging `Picket.app` into `/Applications`, run once before launching:
+Download the latest `.dmg` from [GitHub Releases](https://github.com/dpbs-715/Picket/releases). Open the disk image and follow the arrow to drag Picket into Applications. For the ad-hoc signed test builds, run this once before launching:
 
 ```bash
 xattr -dr com.apple.quarantine /Applications/Picket.app

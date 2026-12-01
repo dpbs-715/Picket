@@ -5,10 +5,10 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readlinkSync,
   realpathSync,
   rmSync,
   statSync,
-  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -19,6 +19,8 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const defaultAppPath = join(root, 'src-tauri/target/release/bundle/macos/Picket.app');
 const defaultOutDir = join(root, 'src-tauri/target/release/bundle/dmg');
 const nodeEntitlementsPath = join(root, 'src-tauri/entitlements/picket-node.plist');
+const dmgSettingsPath = join(root, 'scripts/dmg-settings.py');
+const dmgBackgroundPath = join(root, 'assets/dmg/background.png');
 
 function parseArgs(argv) {
   const options = {
@@ -231,6 +233,27 @@ function verifyStagedReleaseApp(stagedAppPath, scratchRoot) {
   };
 }
 
+function verifyDmgContents(dmgPath, scratchRoot) {
+  const mountPath = join(scratchRoot, 'mounted-dmg');
+  mkdirSync(mountPath);
+  runCommand('/usr/bin/hdiutil', [
+    'attach', '-readonly', '-nobrowse', '-noautoopen', '-mountpoint', mountPath, dmgPath,
+  ]);
+  try {
+    runCommand('/usr/bin/codesign', ['--verify', '--deep', '--strict', join(mountPath, 'Picket.app')]);
+    if (readlinkSync(join(mountPath, 'Applications')) !== '/Applications') {
+      throw new Error('DMG Applications shortcut must point to /Applications.');
+    }
+    for (const filename of ['.DS_Store', '.background.tiff']) {
+      if (!existsSync(join(mountPath, filename))) {
+        throw new Error(`DMG is missing Finder layout file: ${filename}`);
+      }
+    }
+  } finally {
+    runCommand('/usr/bin/hdiutil', ['detach', mountPath]);
+  }
+}
+
 function main() {
   const options = parseArgs(process.argv.slice(2));
   const { version, minimumSystemVersion, versions } = verifyVersions(options.tag);
@@ -249,6 +272,12 @@ function main() {
   if (!existsSync(nodeEntitlementsPath)) {
     throw new Error(`Missing sidecar entitlements file at ${nodeEntitlementsPath}`);
   }
+  const dmgbuild = spawnSync('dmgbuild', ['--version'], { encoding: 'utf8' });
+  if (dmgbuild.error?.code === 'ENOENT') {
+    throw new Error('DMG packaging requires dmgbuild on PATH. Install scripts/dmg-requirements.txt in an active Python virtual environment.');
+  }
+  if (dmgbuild.error) throw dmgbuild.error;
+  if (dmgbuild.status !== 0) throw new Error(`Could not run dmgbuild: ${dmgbuild.stderr.trim()}`);
 
   const scratchRoot = realpathSync(mkdtempSync(join(tmpdir(), 'picket-dmg-')));
   try {
@@ -353,26 +382,22 @@ function main() {
       throw new Error('TAURI_SIGNING_PRIVATE_KEY (or TAURI_SIGNING_PRIVATE_KEY_PATH) is required when --require-updater-signature is set.');
     }
 
-    symlinkSync('/Applications', join(stagingDir, 'Applications'));
-
     const dmgFilename = `Picket-v${version}-macOS-arm64.dmg`;
     const dmgPath = join(options.outDir, dmgFilename);
     const sha256Path = `${dmgPath}.sha256`;
 
-    runCommand('/usr/bin/hdiutil', [
-      'create',
-      '-volname',
+    runCommand('dmgbuild', [
+      '-s',
+      dmgSettingsPath,
+      '-D',
+      `app=${stagedApp}`,
+      '-D',
+      `background=${dmgBackgroundPath}`,
       `Picket v${version}`,
-      '-srcfolder',
-      stagingDir,
-      '-ov',
-      '-format',
-      'UDZO',
-      '-imagekey',
-      'zlib-level=9',
       dmgPath,
     ]);
     runCommand('/usr/bin/hdiutil', ['verify', dmgPath]);
+    verifyDmgContents(dmgPath, scratchRoot);
 
     const dmgBytes = readFileSync(dmgPath);
     const sha256 = createHash('sha256').update(dmgBytes).digest('hex');

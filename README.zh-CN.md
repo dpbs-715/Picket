@@ -162,7 +162,7 @@ macOS 下自动识别并支持按仓库独立指定首选编辑器：**IntelliJ 
 
 ### 方式一：下载内测安装包
 
-前往 [GitHub Releases](https://github.com/dpbs-715/Picket/releases) 下载最新 `.dmg` 安装包。内测包采用 Ad-hoc 签名，将 `Picket.app` 拖入「应用程序」后，首次启动前执行一次：
+前往 [GitHub Releases](https://github.com/dpbs-715/Picket/releases) 下载最新 `.dmg` 安装包。打开镜像后，沿窗口中的箭头将 Picket 拖入「应用程序」。内测包采用 Ad-hoc 签名，首次启动前执行一次：
 
 ```bash
 xattr -dr com.apple.quarantine /Applications/Picket.app
