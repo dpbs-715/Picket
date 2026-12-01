@@ -1,30 +1,177 @@
-# Picket
+<p align="center">
+  <img src="src-tauri/icons/icon.png" alt="Picket" width="88" height="88" />
+</p>
 
-[English](README.md) · 简体中文
+<h1 align="center">Picket</h1>
 
-在 IDE 旁边提交代码、运行本地服务的 macOS 工具。
+<p align="center">
+  <strong>在 IDE 旁边提交代码、运行本地服务的 macOS 工具。</strong>
+</p>
 
-<img src="assets/screenshots/zh/workbench-main.png" alt="Picket Git 工作台" width="360" />
+<p align="center">
+  <a href="README.md">English</a> · <strong>简体中文</strong>
+</p>
 
-- **C-Push** 将勾选的改动拆分、提交并推送。放进「本地保留」的文件默认不会提交。
-- **自定义按钮**可运行代码审查、发版准备等常用 Git 流程。
-- **运行**可以启动、停止本地服务并查看实时日志。常用操作也能在**紧凑模式**里完成。
+<p align="center">
+  macOS 14+（Apple Silicon） · MIT 协议 · 中英双语 · 跟随系统 / 深色 / 浅色主题
+</p>
 
-## 安装
+---
 
-需要 **Apple Silicon Mac，macOS 14 或更新版本**。从 [GitHub Releases](https://github.com/dpbs-715/Picket/releases) 下载并打开 DMG，把 Picket 拖进「应用程序」。
+勾选要提交的文件，点击 **C-Push**。Picket 会把改动拆成符合 Conventional Commits 规范的多次提交，生成提交说明并推送。
 
-内测包使用临时签名，首次启动前需要在终端执行下面的命令。
+用 **自定义按钮** 运行重复的 Git 流程，或切到 **运行**，集中启停本地服务和查看日志。
+
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="assets/screenshots/zh/workbench-main.png" alt="Picket 主工作台：展示 Git/运行双视图切换、精确范围勾选、本地保留、按需提示词与一键 C-Push" width="360" /><br />
+      <sub><strong>主工作台</strong> · 精确范围勾选、本地保留、按需提示词与一键 C-Push</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="assets/screenshots/zh/workbench-review.png" alt="Picket 统一浮层消息抽屉：展示结构化代码审查风险清单、IDE 一键跳转与原位追问" width="360" /><br />
+      <sub><strong>统一浮层消息抽屉</strong> · 结构化风险定位、IDE 跳转与原位追问</sub>
+    </td>
+  </tr>
+</table>
+
+## 亮点一览
+
+| 模块 | 核心能力 |
+| --- | --- |
+| **Git** | 通过 **C-Push** 拆分提交、保留仅本机使用的文件、管理分支和工作树 |
+| **操作** | 代码审查、可复用的 **自定义按钮**、内置 Git 技能 |
+| **本地服务** | 扫描项目命令、启停服务、追踪实时日志 |
+| **macOS** | 悬浮 **紧凑模式**、状态栏控制、IDE 差异查看 |
+
+---
+
+## 核心能力
+
+### 1. 精确范围 C-Push 与 Git 安全保障
+
+- **一键 C-Push**：按需分析勾选文件的差异，自动拆分为 Conventional Commits、生成简洁提交说明并推送，仅在真正需要你拍板时停下询问。点击 **C-Push** 旁的提示词图标可随手补充临时约束（如“仅本地提交不推送”）。
+- **零 `.git/index` 污染**：勾选文件只决定本次提交范围，绝不暗中执行 `git add` 或 `git reset`。部分暂存文件默认仅提交已暂存区块，未勾选的已暂存文件与 IDE 未暂存草稿逐字节原封不动。
+- **本地保留（Local Keep）**：拖拽或右键将本机调试修改（如 `.env.local`）移入 **本地保留** 分组，在同仓库所有工作树中自动排除出 **全选**、**C-Push** 与自定义动作——不改 `.gitignore`、`.git/info/exclude`，也不碰 `skip-worktree` 或 `assume-unchanged`。
+- **清爽工作区视图与受控同步**：支持 **平铺列表 / 目录树视图**（目录级三态勾选）、IDEA 风格本地/远程分支与关联工作树菜单（外部改动自动热更新）、无损 **拉取并变基**、推送失败 **仅重试推送**（绝不重复提交），以及显式授权的 Agent 冲突解决或外部 IDE 接管对账。**同步状态**区分未提交的文件改动和待推送的提交，仅依据本机记录的计数会明确标注。
+
+### 2. 统一动作引擎、自定义按钮与 Git 技能
+
+- **浮层消息抽屉**集中展示 **C-Push**、**自定义按钮** 和 **拉取并变基** 的进度和结果。代码审查发现可直接跳到 IDE，也可以在同一抽屉里追问。
+- **自定义按钮**可在完整或紧凑模式的底栏切换，工作区干净时也能运行。可以自己编写，也可以让 Picket 生成，并选择要同步到哪些仓库。
+- **操作确认**在 **设置 → 通用** 中可选 **询问**、**自动** 或 **免确认**。自动模式会直接执行常规步骤，高风险命令需要确认。Picket 会拦截强制推送和破坏性重置。
+- **Git 与平台工具**复用本机 `gh` 和 `glab` 登录态，在隔离工作树中执行 `submit`，并支持恢复中断的会话。包括 `dcr`、`create-pr`、`review-pr` 在内的 8 个内置 Git 技能可在 **设置 → 技能** 中管理。
+
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="assets/screenshots/zh/workbench-light.png" alt="Picket 浅色主题：展示目录树视图与自定义按钮 Split Button 切换菜单" width="360" /><br />
+      <sub><strong>浅色主题与自定义按钮</strong> · 目录树视图与底栏 Split Button 切换器</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="assets/screenshots/zh/workbench-run.png" alt="Picket 本地运行服务视图：展示运行中置顶区块、Spring Boot 与 Vite 端口胶囊、折叠分组、共享环境变量与 AI 扫描" width="360" /><br />
+      <sub><strong>本地运行服务</strong> · 运行中置顶、可点击端口胶囊、折叠分组与 AI 扫描</sub>
+    </td>
+  </tr>
+</table>
+
+### 3. 本地运行服务与独立运行日志窗口
+
+- **Git 和运行视图**各自独立。在 **运行** 中启停开发服务、API 和脚本无需模型，也可以查看最新日志或打开本地端口。
+- **AI 扫描项目**可从 npm/pnpm 工作区、Maven、Gradle、Cargo、Go 等单模块或多模块项目中发现运行命令。可以按分组和筛选查找命令，也可以手动添加。
+- **Shell 环境与进程清理**。服务继承本机登录 Shell 的环境，支持仓库共享变量和单条命令覆盖。停止服务或退出 Picket 时会回收子进程。
+- **独立运行日志窗口**支持多标签实时日志、打开本地链接和停止服务。关闭日志标签不会停止服务。
+
+<table>
+  <tr>
+    <td align="center" valign="middle" width="60%">
+      <img src="assets/screenshots/zh/run-logs-window.png" alt="Picket 独立弹出运行日志窗口：展示多服务标签页、可点击 localhost 端口胶囊与实时彩色日志" width="430" /><br />
+      <sub><strong>独立运行日志窗口</strong> · 多服务标签、可点击 <code>localhost</code> 链接与实时日志</sub>
+    </td>
+    <td align="center" valign="middle" width="40%">
+      <img src="assets/screenshots/zh/tray-popover.png" alt="Picket macOS 顶部状态栏弹窗：展示运行中服务快捷停止与按优先级排序的多仓库状态" width="245" /><br />
+      <sub><strong>状态栏后台常驻</strong> · 运行中服务控制与多仓库优先级状态弹窗</sub>
+    </td>
+  </tr>
+</table>
+
+### 4. 置顶紧凑模式与 macOS 原生体验
+
+- **紧凑模式**。双击顶栏空白处或点击工具栏切换成两行悬浮条。可独立置顶，也能直接从抽屉切分支、勾选文件或控制服务。
+- **操作反馈**：完整模式在底栏上方显示简短回执，紧凑模式沿用现有状态行。较长的错误可点开查看详情，不会打开操作会话抽屉。
+- **状态栏控制**。关闭主窗口后，进行中的任务和本地服务会继续运行。点开顶部状态栏图标即可查看仓库状态、打开日志或停止服务。
+- **外观和更新**。支持中英文切换，以及跟随系统、深色和浅色外观。可在 **设置 → 关于与更新** 安装经过签名验证的更新。
+
+<table>
+  <tr>
+    <td align="center" valign="middle" width="50%">
+      <img src="assets/screenshots/zh/compact-bar.png" alt="Picket 置顶紧凑模式两行悬浮条：展示运行服务快捷入口、停止按钮、C-Push Split Button 与展开/置顶/设置工具栏" width="360" /><br />
+      <sub><strong>置顶紧凑模式</strong> · 两行悬浮条（<code>400 × ~86</code>），集成运行服务与 Split Button</sub>
+    </td>
+    <td align="center" valign="middle" width="50%">
+      <img src="assets/screenshots/zh/compact-drawer.png" alt="Picket 置顶紧凑模式展开运行服务快捷抽屉" width="360" /><br />
+      <sub><strong>快捷抽屉</strong> · 无需展开大窗即可启停服务、勾选文件、切分支/动作或拉取变基</sub>
+    </td>
+  </tr>
+</table>
+
+---
+
+## 典型使用流程
+
+1. 打开本地 Git 仓库，在 **设置 → 模型** 中添加模型。
+2. 勾选要提交的文件。本机专用的改动可以放进 **本地保留**。双击文件可在 IDE 查看差异。
+3. 点击 **C-Push** 或选择 **自定义按钮**。需要给这次操作补充要求时，点击提示词图标。
+
+---
+
+## 支持的模型提供商与外部 IDE
+
+### 模型提供商
+
+每个供应商连接只需配置一次接口地址与 API Key，即可拉取远端模型列表并按需添加多个子模型。
+
+| 提供商 | 默认接口格式 | 说明 |
+| --- | --- | --- |
+| **Anthropic** | Anthropic Messages (`/v1/messages`) | |
+| **OpenAI** | OpenAI Responses (`/responses`) | 同时支持 Chat Completions |
+| **DeepSeek** | OpenAI Chat Completions (`/chat/completions`) | |
+| **Ollama（本地）** | OpenAI Chat Completions (`/chat/completions`) | 连接本地服务（如 `http://127.0.0.1:11434/v1`），无需 API Key |
+| **自定义兼容** | 可自由选择 | 支持 OpenAI Chat Completions、OpenAI Responses 与 Anthropic Messages |
+
+### 外部 IDE
+
+macOS 下自动识别并支持按仓库独立指定首选编辑器：**IntelliJ IDEA**、**RustRover**、**WebStorm**、**Visual Studio Code**、**Cursor**。
+
+---
+
+## 安全与隐私
+
+- **本地存储**。配置保存在 `~/.picket/`，API Key 单独存放在 `~/.picket/credentials.json`。
+- **查看密钥**需要触控 ID 或 macOS 登录密码。完整密钥将在 30 秒后或窗口失焦时隐藏。
+- **模型凭据单独配置**。首次启动时仓库和模型列表为空。Git 和平台操作复用你已有的本机登录态。
+- **受控的命令执行**。Git 写入、文件编辑和本地命令由 Rust 桌面层校验。
+
+---
+
+## 安装与源码构建
+
+> **系统要求**：**macOS 14.0+（Apple Silicon / `arm64`）**。
+
+### 方式一：下载内测安装包
+
+从 [GitHub Releases](https://github.com/dpbs-715/Picket/releases) 下载并打开 DMG，把 Picket 拖入「应用程序」。内测包使用临时签名，首次启动前需要在终端执行下面的命令。
 
 ```bash
 xattr -dr com.apple.quarantine /Applications/Picket.app
 ```
 
-使用 C-Push 前，先在 **设置 → 模型** 中添加模型。
+### 方式二：从源码运行与打包
 
-## 从源码运行
-
-需要 Xcode 命令行工具、Node.js `24.17.0`、pnpm `10.28.1` 和 [rustup](https://rustup.rs/)。
+先安装以下工具。
+- Xcode 命令行工具（`xcode-select --install`）
+- [Node.js](https://nodejs.org/) `24.17.0` 与 [pnpm](https://pnpm.io/) `10.28.1`
+- 通过 [rustup](https://rustup.rs/) 安装的 Rust `1.100.0`（版本固定于 [rust-toolchain.toml](rust-toolchain.toml)）
 
 ```bash
 git clone https://github.com/dpbs-715/Picket.git
@@ -33,6 +180,27 @@ pnpm install --frozen-lockfile
 pnpm desktop dev
 ```
 
-用 `pnpm desktop build` 打包，应用会生成在 `src-tauri/target/release/bundle/macos/`。开发和验证命令见 [AGENTS.md](AGENTS.md)。
+运行 `pnpm desktop build` 可生成 `src-tauri/target/release/bundle/macos/Picket.app`。
 
-[MIT 许可证](LICENSE)
+---
+
+## 架构与开发
+
+基于 **Tauri 2（Rust）**、**React 19 + TypeScript** 与独立的 **Pi Core** 侧车进程构建：
+
+- `src/` — React 工作台界面、紧凑模式、状态栏弹窗、独立运行日志窗口与 `src/desktop/` 类型化 IPC 封装。
+- `shared/` — 共享通信协议与 Rust 生成的 TypeScript 契约（`shared/generated/`，通过 `pnpm protocol:sync` 同步）。
+- `agent/` — 随包 Pi Core 侧车运行时、执行策略配置、工具循环护栏与内置 Git 技能。
+- `src-tauri/` — 原生 Rust 桌面协调层，负责 Git 读写、统一动作会话、本地 Run 进程组、窗口动效、状态栏托盘、凭据隔离与签名更新。
+
+开发约定见 [AGENTS.md](AGENTS.md)。按需运行下面的检查。
+
+```bash
+pnpm check                  # 协议一致性校验、TypeScript 类型检查、Vitest、Rust fmt/clippy 与单测
+pnpm ui:verify              # 无头 Chrome 界面交互与布局回归套件
+pnpm package:verify --ui    # 针对打包后的 macOS .app 执行端到端真机验证
+```
+
+## 开源协议
+
+基于 [MIT License](LICENSE) 开源。

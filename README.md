@@ -1,30 +1,177 @@
-# Picket
+<p align="center">
+  <img src="src-tauri/icons/icon.png" alt="Picket" width="88" height="88" />
+</p>
 
-English · [简体中文](README.zh-CN.md)
+<h1 align="center">Picket</h1>
 
-A macOS companion for committing code and running local services alongside your IDE.
+<p align="center">
+  <strong>A macOS Git agent and local service runner for your IDE workflow.</strong>
+</p>
 
-<img src="assets/screenshots/en/workbench-main.png" alt="Picket Git workbench" width="360" />
+<p align="center">
+  <strong>English</strong> · <a href="README.zh-CN.md">简体中文</a>
+</p>
 
-- **C-Push** splits, commits, and pushes the changes you select. Use **Local Keep** to leave local-only files out by default.
-- **Custom Actions** run repeatable Git tasks like code review and release preparation.
-- **Run** starts and stops local services and streams their logs. **Compact Mode** keeps quick controls close at hand.
+<p align="center">
+  macOS 14+ (Apple Silicon) · MIT License · English &amp; 简体中文 · System / Dark / Light Themes
+</p>
 
-## Install
+---
 
-Requires **macOS 14+ on Apple Silicon**. Download the DMG from [GitHub Releases](https://github.com/dpbs-715/Picket/releases), open it, and drag Picket into Applications.
+Select the files you want to ship and click **C-Push**. Picket splits the changes into Conventional Commits, writes commit messages, and pushes.
 
-The ad-hoc signed test build needs one Terminal command before first launch.
+Use **Custom Actions** for recurring Git tasks, or switch to **Run** to manage local services and view their logs.
+
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="assets/screenshots/en/workbench-main.png" alt="Picket Main Workbench showing Git/Run tabs, exact-scope selection, Local Keep, on-demand prompt, and C-Push Split Button" width="360" /><br />
+      <sub><strong>Main Workbench</strong> · Exact-scope selection, Local Keep, on-demand prompt &amp; C-Push</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="assets/screenshots/en/workbench-review.png" alt="Picket Unified Message Sheet displaying structured code review findings with one-click IDE jump and in-place follow-up" width="360" /><br />
+      <sub><strong>Unified Message Sheet</strong> · Structured findings, IDE jump &amp; in-place follow-up</sub>
+    </td>
+  </tr>
+</table>
+
+## Highlights
+
+| Area | What Picket Gives You |
+| --- | --- |
+| **Git** | Split commits with **C-Push**, keep local files out by default, and manage branches and worktrees |
+| **Actions** | Code review, reusable **Custom Actions**, and built-in Git skills |
+| **Local services** | Discover project commands, start and stop services, and follow logs |
+| **macOS** | Floating **Compact Mode**, menu bar controls, and diffs in your IDE |
+
+---
+
+## Core Capabilities
+
+### 1. Exact-Scope C-Push & Git Safety
+
+- **One-click C-Push**: Analyzes only checked files on demand, groups cohesive changes into Conventional Commits, writes concise commit messages, and pushes — pausing only when a real decision is required. Add quick constraints (e.g. *"commit locally without pushing"*) via the on-demand prompt icon beside **C-Push**.
+- **Zero `.git/index` pollution**: Checkboxes control Picket's commit scope without silently running `git add` or `git reset`. Partially staged files commit only their staged hunks by default; unselected staged files and unstaged IDE drafts remain byte-for-byte intact.
+- **Local Keep**: Drag or right-click local-only edits (such as `.env.local`) into **Local Keep** to exclude them from **Select All**, **C-Push**, and **Custom Actions** across every worktree of the repository — without touching `.gitignore`, `.git/info/exclude`, `skip-worktree`, or `assume-unchanged`.
+- **Clean workspace navigation & recovery**: Switch between **List View** and **Directory Tree View** (with tri-state folder selection), manage local/remote branches and linked worktrees from an IDEA-style menu with live external sync, run lossless **Pull & Rebase**, **Retry Push** without re-committing, and resolve conflicts via explicitly authorized Agent merge or external IDE handoff. **Sync Status** distinguishes uncommitted file changes from commits waiting to be pushed, and labels counts based only on local records.
+
+### 2. Unified Action Engine, Custom Actions & Git Skills
+
+- **Interactive Message Sheet.** Follow **C-Push**, **Custom Actions**, and **Pull & Rebase** in one place. Open review findings directly in your IDE and use the same sheet for follow-up questions.
+- **Custom Actions across repositories.** Switch actions from the footer in Full or Compact Mode, even on a clean working tree. Write actions yourself or draft them with Picket, then choose which repositories to sync.
+- **Action Approval.** Choose **Ask**, **Auto**, or **Always Allow** in **Settings → General**. In Auto mode, routine steps can proceed and high-risk commands require confirmation. Picket blocks force-pushes and destructive resets.
+- **Git and platform tools.** Picket reuses your local `gh` and `glab` sign-ins, runs `submit` in an isolated worktree, and can restore an interrupted session. Eight built-in Git skills, including `dcr`, `create-pr`, and `review-pr`, are available in **Settings → Skills**.
+
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="assets/screenshots/en/workbench-light.png" alt="Picket Light Theme with Directory Tree View and Custom Action Split Button switcher" width="360" /><br />
+      <sub><strong>Light Theme &amp; Custom Actions</strong> · Directory tree view &amp; Split Button switcher</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="assets/screenshots/en/workbench-run.png" alt="Picket Local Run Services tab showing Running Now pin bar, Spring Boot and Vite services, port chips, collapsible groups, Shared Env, and AI Scan" width="360" /><br />
+      <sub><strong>Local Run Services</strong> · Running Now pin bar, clickable ports, groups &amp; AI Scan</sub>
+    </td>
+  </tr>
+</table>
+
+### 3. Local Run Services & Independent Run Logs
+
+- **Git and Run views.** Start and stop development servers, APIs, and scripts without a model. The Run view shows the latest log line and clickable local ports.
+- **AI Project Scan.** Discover commands in single- and multi-module projects such as npm/pnpm workspaces, Maven, Gradle, Cargo, and Go. Use collapsible groups and filters to find commands, or add them manually.
+- **Shell environment and cleanup.** Services inherit your login shell environment and support shared variables and per-command overrides. Stopping a service or quitting Picket cleans up its child processes.
+- **Run Logs window.** Follow live logs in separate tabs, open local URLs, and stop services from the log window. Closing a log tab keeps the service running.
+
+<table>
+  <tr>
+    <td align="center" valign="middle" width="60%">
+      <img src="assets/screenshots/en/run-logs-window.png" alt="Picket independent pop-out Run Logs window with tabbed services, clickable localhost port chip, and colorized live logs" width="430" /><br />
+      <sub><strong>Independent Run Logs Window</strong> · Multi-service tabs, clickable <code>localhost</code> links &amp; live logs</sub>
+    </td>
+    <td align="center" valign="middle" width="40%">
+      <img src="assets/screenshots/en/tray-popover.png" alt="Picket macOS menu bar tray popover showing live Running Services with Stop controls and prioritized repository status" width="245" /><br />
+      <sub><strong>Menu Bar Residency</strong> · Live Running Services &amp; prioritized multi-repo status</sub>
+    </td>
+  </tr>
+</table>
+
+### 4. Pinned Compact Mode & Native macOS Experience
+
+- **Compact Mode.** Double-click the blank top bar or use the toolbar toggle to switch to the two-row view. Pin it above other windows and use its drawers to switch branches, select files, or control services.
+- **Operation feedback**: Short receipts appear above the footer in Full Mode or in the existing status row in Compact Mode. Long errors can be expanded for details without opening the action session drawer.
+- **Menu bar controls.** Closing the main window leaves active tasks and local services running. The menu bar shows repository status and lets you open logs or stop services.
+- **Appearance and updates.** Switch between English and Simplified Chinese and choose System, Dark, or Light appearance. Find signed app updates in **Settings → About & Updates**.
+
+<table>
+  <tr>
+    <td align="center" valign="middle" width="50%">
+      <img src="assets/screenshots/en/compact-bar.png" alt="Picket Pinned Compact Mode floating 2-row bar with live Run quick-trigger, Stop control, C-Push Split Button, and Expand/Pin/Settings toolbar" width="360" /><br />
+      <sub><strong>Pinned Compact Mode</strong> · Floating 2-row bar (<code>400 × ~86</code>) with live Run &amp; Split Button</sub>
+    </td>
+    <td align="center" valign="middle" width="50%">
+      <img src="assets/screenshots/en/compact-drawer.png" alt="Picket Pinned Compact Mode with the Run services quick drawer expanded" width="360" /><br />
+      <sub><strong>Quick Drawers</strong> · Start/stop services, toggle files, switch branches/actions, or pull &amp; rebase</sub>
+    </td>
+  </tr>
+</table>
+
+---
+
+## Daily Workflow
+
+1. Open a local Git repository and add a model in **Settings → Models**.
+2. Select the changes you want to send. Put local-only edits in **Local Keep**, or double-click a file to view its diff in your IDE.
+3. Click **C-Push**, or pick a **Custom Action**. Use the prompt icon to add instructions for this run.
+
+---
+
+## Supported Providers & External IDEs
+
+### Model Providers
+
+Configure each provider connection once (base URL &amp; API key), then fetch remote models or add child models on demand.
+
+| Provider | Default API Format | Notes |
+| --- | --- | --- |
+| **Anthropic** | Anthropic Messages (`/v1/messages`) | |
+| **OpenAI** | OpenAI Responses (`/responses`) | Also supports Chat Completions |
+| **DeepSeek** | OpenAI Chat Completions (`/chat/completions`) | |
+| **Ollama (Local)** | OpenAI Chat Completions (`/chat/completions`) | Local endpoint (e.g. `http://127.0.0.1:11434/v1`), no API key required |
+| **Custom Compatible** | Configurable | Supports OpenAI Chat Completions, OpenAI Responses, and Anthropic Messages |
+
+### External IDEs
+
+Auto-detected on macOS with per-repository preference: **IntelliJ IDEA**, **RustRover**, **WebStorm**, **Visual Studio Code**, and **Cursor**.
+
+---
+
+## Security & Privacy
+
+- **Local storage.** Picket keeps its settings in `~/.picket/` and stores API keys separately in `~/.picket/credentials.json`.
+- **Key reveal.** Viewing a saved key requires Touch ID or your macOS login password. Picket hides it after 30 seconds or when the window loses focus.
+- **Separate model credentials.** Picket starts with no repositories or models and asks you to configure model connections. Git and platform operations use your existing local sign-ins.
+- **Controlled execution.** The native Rust layer validates Git writes, file edits, and local commands.
+
+---
+
+## Installation & Building from Source
+
+> **System Requirements**: **macOS 14.0+ on Apple Silicon (`arm64`)**.
+
+### Option 1: Download Prebuilt Release
+
+Download the `.dmg` from [GitHub Releases](https://github.com/dpbs-715/Picket/releases) and drag Picket into Applications. The ad-hoc signed test build needs one Terminal command before first launch.
 
 ```bash
 xattr -dr com.apple.quarantine /Applications/Picket.app
 ```
 
-To use C-Push, add a model in **Settings → Models**.
+### Option 2: Run or Build from Source
 
-## Run from source
-
-Requires Xcode Command Line Tools, Node.js `24.17.0`, pnpm `10.28.1`, and [rustup](https://rustup.rs/).
+Install these tools first.
+- Xcode Command Line Tools (`xcode-select --install`)
+- [Node.js](https://nodejs.org/) `24.17.0` and [pnpm](https://pnpm.io/) `10.28.1`
+- [Rust](https://rustup.rs/) `1.100.0` via `rustup` (pinned in [rust-toolchain.toml](rust-toolchain.toml))
 
 ```bash
 git clone https://github.com/dpbs-715/Picket.git
@@ -33,6 +180,27 @@ pnpm install --frozen-lockfile
 pnpm desktop dev
 ```
 
-Use `pnpm desktop build` to create the app in `src-tauri/target/release/bundle/macos/`. See [AGENTS.md](AGENTS.md) for development and verification commands.
+Run `pnpm desktop build` to create `src-tauri/target/release/bundle/macos/Picket.app`.
 
-[MIT License](LICENSE)
+---
+
+## Architecture & Development
+
+Built with **Tauri 2 (Rust)**, **React 19 + TypeScript**, and an isolated **Pi Core** sidecar process:
+
+- `src/` — React workbench UI, Compact Mode, menu bar Tray Popover, independent Run Logs window, and `src/desktop/` typed IPC layer.
+- `shared/` — Shared IPC protocols and Rust-generated TypeScript contracts (`shared/generated/`, synced via `pnpm protocol:sync`).
+- `agent/` — Bundled Pi Core sidecar runtime, execution profiles, tool loop guards, and built-in Git skills.
+- `src-tauri/` — Native Rust desktop coordinator for Git reads/writes, unified Action sessions, local Run process groups, window motion, menu bar tray, isolated credentials, and signed in-app updates.
+
+For development guidance, see [AGENTS.md](AGENTS.md). Run the relevant checks below.
+
+```bash
+pnpm check                  # Protocol sync check, TypeScript typecheck, Vitest, Rust fmt/clippy & tests
+pnpm ui:verify              # Headless Chrome UI interaction & layout regression suite
+pnpm package:verify --ui    # End-to-end verification against the packaged macOS .app bundle
+```
+
+## License
+
+Released under the [MIT License](LICENSE).
