@@ -1,5 +1,4 @@
 import { act, createElement } from 'react';
-import { computeCustomActionPromptHash } from '../../../../../shared/custom-action-protocol';
 import type { WorkbenchRestoreReply } from '../../../../../shared/workbench-persistence-protocol';
 import { Workbench } from '../../Workbench';
 import { disconnectedBackend } from '../../commands';
@@ -14,11 +13,11 @@ export async function runCustomActionsChecks(harness: BrowserCheckHarness) {
   const { root, checks, nextKey, createReadsBackend, setInstantMotion, waitUntil, mount } = harness;
   const reads = createReadsBackend();
   await checkCancelExecution(harness);
-  // Phase 2: Repository-bound Custom Actions, Split Button switcher (Full & Compact 400x86), Create with Pi, Sync-to-all, and Tier-2 ask_user_question roundtrip:
+  // Repository-bound Custom Actions: Full/Compact switching, draft creation, repository sync, and host approval.
   {
     const phase2Sub: { receive?: (event: WorkbenchEvent) => void } = {};
     const phase2Cmds: WorkbenchCommand[] = [];
-    const phase2QuestionResponses: Array<{ runId: string; callId: string; dontAskAgain?: boolean }> = [];
+    const phase2QuestionResponses: Array<{ runId: string; callId: string; options: string[] }> = [];
     let resolvePendingGen: (() => void) | null = null;
     let resolvePendingTier2: (() => void) | null = null;
     let holdTier2Completion = false;
@@ -74,7 +73,7 @@ export async function runCustomActionsChecks(harness: BrowserCheckHarness) {
         phase2QuestionResponses.push({
           runId: request.runId,
           callId: request.callId,
-          dontAskAgain: request.response.dontAskAgain,
+          options: request.response.answers.flatMap((answer) => answer.selectedOptionIds),
         });
         if (request.callId === 'gen-tc-1') {
           resolvePendingGen?.();
@@ -92,6 +91,7 @@ export async function runCustomActionsChecks(harness: BrowserCheckHarness) {
       async execute(command) {
         phase2Cmds.push(command);
         if (command.kind === 'startAction' && command.profile === 'customAction' && command.action) {
+          const question = 'Working directory: /test-only/order-pay\nCommand: git tag --annotate v0.2.0';
           phase2Sub.receive?.({
             type: 'actionProgress',
             progress: {
@@ -115,25 +115,18 @@ export async function runCustomActionsChecks(harness: BrowserCheckHarness) {
                 message: {
                   id: 'ask-tier2-1',
                   kind: 'question',
-                  title: 'Confirm Write',
-                  description: 'Confirm before running custom write command',
+                  title: 'Run this command?',
+                  description: question,
                   questionnaire: {
                     questions: [{
                       id: 'confirm-write',
-                      header: 'Confirm Write',
-                      question: 'Run custom Git command?',
+                      header: 'Run this command?',
+                      question,
                       options: [
-                        {
-                          id: 'approve-write',
-                          label: 'Run command',
-                          description: 'Execute in current repository',
-                          recommended: true,
-                          preview: 'git tag -f v0.2.0',
-                        },
-                        { id: 'cancel-write', label: 'Cancel', description: 'Skip command' },
+                        { id: 'approve-write', label: 'Run command', description: '' },
+                        { id: 'cancel-write', label: 'Skip this step', description: '' },
                       ],
                     }],
-                    context: { allowDontAskAgain: true },
                   },
                 },
                 timeline: [{ state: 'active', label: 'Running git tag' }],
@@ -151,9 +144,6 @@ export async function runCustomActionsChecks(harness: BrowserCheckHarness) {
               resolvePendingTier2 = resolve;
             }
           });
-          const approvedDontAsk = phase2QuestionResponses.some(
-            (r) => r.callId === 'confirm-tc-1' && r.dontAskAgain === true,
-          );
           return {
             protocolVersion: 2,
             kind: 'action',
@@ -186,15 +176,6 @@ export async function runCustomActionsChecks(harness: BrowserCheckHarness) {
               links: [{ label: 'Release v0.2.0', url: 'https://github.com/acme/demo/releases/tag/v0.2.0' }],
               canRetryRemaining: false,
             },
-            ...(approvedDontAsk
-              ? {
-                  trustedActionUpdate: {
-                    repositoryId: command.target.repositoryId,
-                    actionId: command.action.id,
-                    trustedPromptHash: computeCustomActionPromptHash(command.action.prompt),
-                  },
-                }
-              : {}),
           };
         }
         return disconnectedBackend.execute(command);
@@ -268,12 +249,14 @@ export async function runCustomActionsChecks(harness: BrowserCheckHarness) {
     assert(Boolean(document.querySelector('.message-expanded')), 'Tier-2 write confirmation should open in MessageDock');
     const approveBtn = document.querySelector<HTMLButtonElement>('.d2-opt-btn[data-option-id="approve-write"]')!;
     const cancelOptBtn = document.querySelector<HTMLButtonElement>('.d2-opt-btn[data-option-id="cancel-write"]')!;
-    const primaryShell = approveBtn.closest<HTMLElement>('.d2-opt-shell.is-primary');
+    const approvalShell = approveBtn.closest<HTMLElement>('.d2-opt-shell')!;
+    const approvalPrompt = document.querySelector('.d2-question-prompt')!;
     assert(
-      Boolean(primaryShell)
-        && Boolean(primaryShell?.querySelector('.option-recommended-badge'))
-        && getComputedStyle(primaryShell!).backgroundColor !== 'rgb(244, 244, 245)',
-      'Recommended single-select choice must use refined tinted primary surface (not stark white slab) with Recommended badge',
+      mainBtn.textContent?.trim() === 'View Request'
+        && approvalPrompt.textContent?.includes('Working directory: /test-only/order-pay\nCommand: git tag --annotate v0.2.0')
+        && !document.querySelector('.message-expanded .d2-preview-btn, .message-expanded .option-recommended-badge')
+        && cancelOptBtn.textContent?.trim() === 'Skip this step',
+      'Native write approval must show its target before the choices, no preview or recommendation, and no C-Push label for a custom action',
     );
     holdTier2Completion = true;
     await clickElement(approveBtn);
@@ -282,7 +265,7 @@ export async function runCustomActionsChecks(harness: BrowserCheckHarness) {
       approveBtn.disabled
         && cancelOptBtn.disabled
         && approveBtn.getAttribute('aria-busy') === 'true'
-        && Boolean(primaryShell?.classList.contains('is-loading'))
+        && approvalShell.classList.contains('is-loading')
         && Boolean(approveBtn.querySelector('.d2-opt-spinner .icon.spinning')),
       'Clicking a decision option must immediately lock all choices and keep a spinning loader until backend transitions',
     );
@@ -303,7 +286,7 @@ export async function runCustomActionsChecks(harness: BrowserCheckHarness) {
       () => `phase2-custom-action-done (responses=${JSON.stringify(phase2QuestionResponses)}, dockText=${document.querySelector('.message-expanded, .message-collapsed')?.textContent ?? '<none>'})`,
     );
     assert(
-      phase2QuestionResponses.some((r) => r.callId === 'confirm-tc-1'),
+      phase2QuestionResponses.some((r) => r.callId === 'confirm-tc-1' && r.options.join(',') === 'approve-write'),
       `Expected Tier-2 approval response, got ${JSON.stringify(phase2QuestionResponses)}`,
     );
     await click('Dismiss completed notice');
@@ -517,7 +500,7 @@ export async function runCustomActionsChecks(harness: BrowserCheckHarness) {
       checks.push('Pinned Space-switch resilience: visibilitychange preserves Create with Pi session, Provider form & Collapse state, MessageDock questionnaire selections, + Prompt textarea, and instant occluded close');
     }
 
-    checks.push('Phase 2 Custom Actions: Split Button switcher (Full & Compact), Create with Pi draft, Sync to All Repos, clean-tree clickability, CommitPanel preview, and Tier-2 ask_user_question');
+    checks.push('Custom Actions: Full/Compact switching, draft creation, repository sync, prompt disclosure, and direct write approval with duplicate-click protection');
 
     // Phase 3: Cold-restart restoration of interrupted submit session with preserved links + dismissal persistence:
     {

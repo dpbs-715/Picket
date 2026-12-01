@@ -397,7 +397,7 @@ pub fn classify_git_command(args: &[String]) -> CommandDecision {
             }
         }
 
-        // Unconventional custom Git writes (cherry-pick, revert, merge, notes, etc.) -> Tier 2 confirm with preview:
+        // Unconventional custom Git writes (cherry-pick, revert, merge, notes, etc.) require Tier 2 confirmation:
         "revert" | "cherry-pick" | "merge" | "notes" => CommandDecision::RequireConfirmTier2 {
             reason: format!(
                 "Custom Git write command `git {subcommand}` requires confirmation before execution."

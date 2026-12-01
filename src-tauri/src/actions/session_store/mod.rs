@@ -69,7 +69,7 @@ pub async fn upsert_session_async(
     .await
 }
 
-/// Update only the counters: never persist a host confirmation card's command or diff preview.
+/// Update only the counters while a host confirmation is awaiting a response.
 /// If the session has already been removed, a late notification must not recreate it.
 pub(crate) async fn save_prompt_counts(
     storage_dir: &Path,

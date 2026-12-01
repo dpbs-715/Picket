@@ -842,7 +842,7 @@ legend { padding: 0; margin-bottom: 5px; color: var(--text-muted); font-size: 11
 /* Tactile bottom tray */
 .d2-bottom { flex-shrink: 0; max-height: 58%; padding: 10px 12px 12px; border-top: 1px solid var(--line); background: var(--dock-bottom-bg); display: flex; flex-direction: column; gap: 7px; }
 .d2-question-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 0 2px; }
-.d2-question-prompt { font-size: 12px; font-weight: 500; color: var(--text-title); line-height: 1.45; }
+.d2-question-prompt { font-size: 12px; font-weight: 500; color: var(--text-title); line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
 .d2-option-list { display: flex; flex-direction: column; gap: 6px; }
 .d2-opt-shell { border-radius: 9px; overflow: hidden; border: 1px solid var(--line-medium); background: var(--fill-35); transition: background-color 120ms ease, border-color 120ms ease, opacity 120ms ease; }
 .d2-opt-shell:hover:not(.is-disabled) { background: var(--fill-6); border-color: var(--line-focus); }

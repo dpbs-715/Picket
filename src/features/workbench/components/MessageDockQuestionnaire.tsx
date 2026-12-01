@@ -235,7 +235,7 @@ export function MessageDockQuestionnaire({
                         <span className="option-recommended-badge">{t.dock.recommendedBadge}</span>
                       )}
                     </span>
-                    <span className="d2-opt-desc">{option.description}</span>
+                    {option.description && <span className="d2-opt-desc">{option.description}</span>}
                   </span>
                   {isOptionLoading && (
                     <span className="d2-opt-spinner" aria-hidden="true">

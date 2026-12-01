@@ -542,16 +542,34 @@ export async function runCompactModeChecks(harness: BrowserCheckHarness) {
   );
 
   // Row 2 click-to-expand jump targets:
-  // (a) Click "Push failed ▸ Retry" -> expands with MessageDock open
+  // (a) Both push-failure entry points open the Message Sheet without retrying the push.
   const jumpWin = createControlledWindow();
   const pushFailedCompact = fixture('push-failed');
   pushFailedCompact.worktrees[0].dockExpanded = false;
   pushFailedCompact.windowPrefs = { ...pushFailedCompact.windowPrefs, pinned: true, compactMode: true };
-  await mount(pushFailedCompact, disconnectedBackend, jumpWin.controller);
-  assert(text().includes('Push failed \u25b8 Retry'), 'Compact Row 2 must display Push failed ▸ Retry');
-  await clickElement(document.querySelector<HTMLButtonElement>('[data-expand-target="dock"]')!);
-  await tick();
-  assert(!document.querySelector('.compact-bar') && !!document.querySelector('.message-expanded'), 'Clicking Push failed ▸ must expand and open MessageDock');
+  const compactPushCommands: WorkbenchCommand[] = [];
+  const compactPushBackend = {
+    ...disconnectedBackend,
+    async execute(command: WorkbenchCommand) {
+      compactPushCommands.push(command);
+      return disconnectedBackend.execute(command);
+    },
+  };
+  for (const selector of ['[data-expand-target="dock"]', '.compact-bottom .action-split-main']) {
+    await mount(pushFailedCompact, compactPushBackend, jumpWin.controller);
+    assert(
+      document.querySelector('[data-expand-target="dock"]')?.textContent?.trim() === 'Push failed \u25b8'
+        && button('View Push Failure').closest('.compact-bottom'),
+      'Compact mode must label its push-failure links as viewing status, not retrying',
+    );
+    await clickElement(document.querySelector<HTMLButtonElement>(selector)!);
+    await tick();
+    assert(
+      !document.querySelector('.compact-bar') && !!document.querySelector('.message-expanded')
+        && button('Retry Push').closest('.message-expanded') && compactPushCommands.length === 0,
+      'Viewing push failure should open the recovery options without dispatching a command',
+    );
+  }
 
   // (b) Zero-model Compact Mode -> primary button shows "Configure Model", clicking expands & opens AddModelForm:
   const zeroModelCompact = fixture('no-model');

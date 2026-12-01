@@ -1,8 +1,7 @@
 //! Controlled policy for `run_repo_command`:
 //! Discrete argv execution (zero shell interpolation), blocking shells, destructive/admin
 //! binaries, raw network transfer tools, and Picket-guarded CLIs (`git`/`gh`/`glab`/`brew`).
-//! Every allowed repository command requires Tier-2 preview confirmation (with optional
-//! prompt-hash-bound "don't ask again").
+//! Allowed repository commands are classified as writes and may require confirmation.
 
 use super::{CommandDecision, format_preview};
 use std::path::Path;

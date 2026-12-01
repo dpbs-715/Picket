@@ -237,28 +237,22 @@ export function fixture(scenario: Scenario = 'typing'): WorkbenchState {
       tree.dockExpanded = true;
       break;
     case 'write-confirmation': {
-      const question = 'This custom write command requires confirmation before it runs in the current repository.';
+      const question = 'Working directory: /test-only/order-pay\nCommand: git tag --annotate v0.2.0 --message "Release v0.2.0"';
       tree.sessionStatus = 'needsDecision';
       tree.dockExpanded = true;
       tree.messages = [{
         id: 'write-confirmation',
         kind: 'question',
-        title: 'Confirm Write',
+        title: 'Run this command?',
         description: question,
         questionnaire: {
           questions: [{
             id: 'confirm-write',
-            header: 'Confirm Write',
+            header: 'Run this command?',
             question,
             options: [
-              {
-                id: 'approve-write',
-                label: 'Allow command',
-                description: 'Run the previewed command.',
-                recommended: true,
-                preview: 'git tag --annotate v0.2.0 --message "Release v0.2.0"',
-              },
-              { id: 'cancel-write', label: 'Cancel operation', description: 'Skip the command.' },
+              { id: 'approve-write', label: 'Run command', description: '' },
+              { id: 'cancel-write', label: 'Skip this step', description: '' },
             ],
           }],
         },

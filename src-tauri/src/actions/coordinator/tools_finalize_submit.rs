@@ -4,7 +4,7 @@ use super::{context::ActionToolContext, tools_cli::execute_action_git, tools_sub
 use crate::{
     actions::{
         executor::exec_controlled_git,
-        policy::{CommandDecision, classify_git_command, format_preview},
+        policy::{CommandDecision, classify_git_command},
         session_store::SubmitSessionLedger,
         submit_worktree::parse_worktree_list,
         types::*,
@@ -26,12 +26,6 @@ struct BranchDeletion {
     remote: String,
     branch: String,
     args: Vec<String>,
-}
-
-impl BranchDeletion {
-    fn preview(&self) -> String {
-        format_preview("git", &self.args)
-    }
 }
 
 async fn verify_promoted_branches(
@@ -121,7 +115,6 @@ fn cleanup_question(
     question: &str,
     approve_label: &str,
     keep_label: &str,
-    preview: Option<String>,
 ) -> MessageQuestionItem {
     MessageQuestionItem {
         id: id.into(),
@@ -133,7 +126,7 @@ fn cleanup_question(
                 label: approve_label.into(),
                 description: String::new(),
                 recommended: None,
-                preview,
+                preview: None,
             },
             MessageQuestionOption {
                 id: "keep".into(),
@@ -222,22 +215,20 @@ pub(super) async fn finalize_submit_cleanup(
             copy.local_question,
             copy.clean,
             copy.keep,
-            None,
         ));
     }
     if require_approval {
-        let preview = deletions
+        let targets = deletions
             .iter()
-            .map(BranchDeletion::preview)
+            .map(|deletion| format!("{}/{}", deletion.remote, deletion.branch))
             .collect::<Vec<_>>()
             .join("\n");
         questions.push(cleanup_question(
             REMOTE,
             copy.remote,
-            copy.remote_question,
+            &format!("{}\n{targets}", copy.remote_question),
             copy.delete,
             copy.keep,
-            Some(preview),
         ));
     }
     let (clean_local, delete_remote, cancelled) = if questions.is_empty() {

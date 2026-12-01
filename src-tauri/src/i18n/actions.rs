@@ -67,84 +67,54 @@ pub const fn action_create_empty_request_error(locale: LanguageKind) -> &'static
 }
 
 pub const fn action_tier2_header(locale: LanguageKind) -> &'static str {
-    tr(locale, "Confirm Write", "确认写入")
+    tr(locale, "Run this command?", "要运行这条命令吗？")
 }
 
 pub const fn action_tier2_edit_header(locale: LanguageKind) -> &'static str {
-    tr(locale, "Confirm File Edit", "确认修改文件")
+    tr(locale, "Edit this file?", "要修改这个文件吗？")
 }
 
 pub const fn action_tier2_create_header(locale: LanguageKind) -> &'static str {
-    tr(locale, "Confirm New File", "确认新建文件")
+    tr(locale, "Create this file?", "要新建这个文件吗？")
 }
 
-pub fn action_tier2_question(locale: LanguageKind, reason: &str) -> String {
-    match locale {
-        LanguageKind::En => format!("Confirm before running this write command: {reason}"),
-        LanguageKind::Zh => format!("即将执行高风险或自定义写操作：{reason}"),
+pub fn action_write_command_details(
+    locale: LanguageKind,
+    directory: &str,
+    command: &str,
+    reason: Option<&str>,
+) -> String {
+    let target = match locale {
+        LanguageKind::En => format!("Working directory: {directory}\nCommand: {command}"),
+        LanguageKind::Zh => format!("工作目录：{directory}\n命令：{command}"),
+    };
+    match reason {
+        Some(reason) => format!("{target}\n{reason}"),
+        None => target,
     }
 }
 
-pub fn action_tier2_edit_question(locale: LanguageKind, reason: &str) -> String {
+pub fn action_write_file_details(locale: LanguageKind, directory: &str, path: &str) -> String {
     match locale {
-        LanguageKind::En => format!("Confirm before modifying this repository file: {reason}"),
-        LanguageKind::Zh => format!("即将修改当前仓库中的文件：{reason}"),
-    }
-}
-
-pub fn action_tier2_create_question(locale: LanguageKind, reason: &str) -> String {
-    match locale {
-        LanguageKind::En => format!("Confirm before creating this new repository file: {reason}"),
-        LanguageKind::Zh => format!("即将在当前仓库中新建文件：{reason}"),
+        LanguageKind::En => format!("Working directory: {directory}\nFile: {path}"),
+        LanguageKind::Zh => format!("工作目录：{directory}\n文件：{path}"),
     }
 }
 
 pub const fn action_tier2_approve_label(locale: LanguageKind) -> &'static str {
-    tr(locale, "Run command", "允许执行")
-}
-
-pub const fn action_tier2_approve_desc(locale: LanguageKind) -> &'static str {
-    tr(
-        locale,
-        "Execute the exact command shown in the preview below",
-        "在当前仓库执行下方预览中的命令",
-    )
+    tr(locale, "Run command", "运行命令")
 }
 
 pub const fn action_tier2_edit_approve_label(locale: LanguageKind) -> &'static str {
-    tr(locale, "Apply edit", "允许修改")
-}
-
-pub const fn action_tier2_edit_approve_desc(locale: LanguageKind) -> &'static str {
-    tr(
-        locale,
-        "Write the exact text replacement shown in the preview below",
-        "将下方预览中的修改写入当前仓库文件",
-    )
+    tr(locale, "Apply edit", "修改文件")
 }
 
 pub const fn action_tier2_create_approve_label(locale: LanguageKind) -> &'static str {
-    tr(locale, "Create file", "允许新建")
-}
-
-pub const fn action_tier2_create_approve_desc(locale: LanguageKind) -> &'static str {
-    tr(
-        locale,
-        "Create the new repository file shown in the preview below",
-        "在当前仓库创建下方预览中的新文件",
-    )
+    tr(locale, "Create file", "新建文件")
 }
 
 pub const fn action_tier2_cancel_label(locale: LanguageKind) -> &'static str {
-    tr(locale, "Cancel", "取消操作")
-}
-
-pub const fn action_tier2_cancel_desc(locale: LanguageKind) -> &'static str {
-    tr(
-        locale,
-        "Decline this operation without modifying the repository",
-        "取消本次操作，不改动当前仓库",
-    )
+    tr(locale, "Skip this step", "跳过这一步")
 }
 
 pub fn action_preparing_label(locale: LanguageKind, action_label: &str) -> String {
@@ -275,7 +245,7 @@ pub(crate) fn submit_cleanup_copy(locale: LanguageKind) -> SubmitCleanupCopy {
             local: "Local changes",
             local_question: "Back up and clean verified duplicate changes in the original checkout?",
             remote: "Remote branches",
-            remote_question: "Delete the merged development branches shown below?",
+            remote_question: "Delete these merged development branches?",
             clean: "Back up and clean",
             delete: "Delete branches",
             keep: "Keep",
@@ -286,7 +256,7 @@ pub(crate) fn submit_cleanup_copy(locale: LanguageKind) -> SubmitCleanupCopy {
             local: "本地改动",
             local_question: "是否备份并清理原工作区中已验证的重复改动？",
             remote: "远端分支",
-            remote_question: "是否删除下方已合并的开发分支？",
+            remote_question: "要删除这些已合并的开发分支吗？",
             clean: "备份并清理",
             delete: "删除分支",
             keep: "保留",

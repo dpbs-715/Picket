@@ -3,7 +3,10 @@
 
 use super::{CustomActionCoordinator, SessionAuthGrants};
 use crate::{
-    actions::{profile::ExecutionProfile, session_store::SubmitSessionLedger, types::*},
+    actions::{
+        cli_env::redact_sensitive_cli_output, profile::ExecutionProfile,
+        session_store::SubmitSessionLedger, types::*,
+    },
     i18n::{self, LanguageKind},
     pi_runtime::PiToolExecutionResult,
     repository::{
@@ -17,7 +20,7 @@ use crate::{
 use serde_json::{Value, json};
 use std::{
     collections::{HashMap, HashSet},
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::{Arc, Mutex},
 };
 
@@ -30,10 +33,14 @@ pub(super) type ProgressEmitFn = Arc<
 pub(super) type RawEventEmitFn = Arc<dyn Fn(ActionProgressEvent) + Send + Sync>;
 
 #[derive(Clone, Copy)]
-pub(super) enum Tier2ConfirmKind {
-    Command,
-    FileEdit,
-    FileCreate,
+pub(super) enum WriteConfirmation<'a> {
+    Command {
+        directory: &'a Path,
+        command: &'a str,
+        reason: Option<&'a str>,
+    },
+    EditFile(&'a str),
+    CreateFile(&'a str),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -318,70 +325,11 @@ impl ActionToolContext {
         })
     }
 
-    pub(super) async fn confirm_tier2_write(
+    pub(super) async fn confirm_write(
         &self,
         call_id: &str,
         risk: Tier2RiskLevel,
-        reason: &str,
-        preview: &str,
-        declined_error: &'static str,
-    ) -> Result<(), PiToolExecutionResult> {
-        self.confirm_tier2_operation(
-            Tier2ConfirmKind::Command,
-            risk,
-            call_id,
-            reason,
-            preview,
-            declined_error,
-        )
-        .await
-    }
-
-    pub(super) async fn confirm_tier2_edit(
-        &self,
-        call_id: &str,
-        risk: Tier2RiskLevel,
-        reason: &str,
-        preview: &str,
-        declined_error: &'static str,
-    ) -> Result<(), PiToolExecutionResult> {
-        self.confirm_tier2_operation(
-            Tier2ConfirmKind::FileEdit,
-            risk,
-            call_id,
-            reason,
-            preview,
-            declined_error,
-        )
-        .await
-    }
-
-    pub(super) async fn confirm_tier2_create(
-        &self,
-        call_id: &str,
-        risk: Tier2RiskLevel,
-        reason: &str,
-        preview: &str,
-        declined_error: &'static str,
-    ) -> Result<(), PiToolExecutionResult> {
-        self.confirm_tier2_operation(
-            Tier2ConfirmKind::FileCreate,
-            risk,
-            call_id,
-            reason,
-            preview,
-            declined_error,
-        )
-        .await
-    }
-
-    async fn confirm_tier2_operation(
-        &self,
-        kind: Tier2ConfirmKind,
-        risk: Tier2RiskLevel,
-        call_id: &str,
-        reason: &str,
-        preview: &str,
+        operation: WriteConfirmation<'_>,
         declined_error: &'static str,
     ) -> Result<(), PiToolExecutionResult> {
         match (self.approval_mode, risk) {
@@ -390,13 +338,7 @@ impl ActionToolContext {
             (ActionApprovalMode::Auto, Tier2RiskLevel::HighRiskWrite)
             | (ActionApprovalMode::Ask, _) => {}
         }
-        let q = build_tier2_confirm_questionnaire(
-            self.locale,
-            kind,
-            reason,
-            preview,
-            &self.action_label,
-        );
+        let q = build_write_questionnaire(self.locale, &self.root, &self.action_label, operation);
         let resp = self.request_host_confirmation(call_id, q).await?;
         let approved = !resp.cancelled
             && resp.answers.iter().any(|ans| {
@@ -458,7 +400,7 @@ impl ActionToolContext {
             None,
         );
         if let Some(counts) = counts {
-            // Flush the count while waiting, without writing the command/diff preview to disk.
+            // Flush the count while waiting, without writing the confirmation details to disk.
             let _ = crate::actions::session_store::save_prompt_counts(
                 &self.storage_dir,
                 &self.run_id,
@@ -470,31 +412,36 @@ impl ActionToolContext {
     }
 }
 
-fn build_tier2_confirm_questionnaire(
+fn build_write_questionnaire(
     locale: LanguageKind,
-    kind: Tier2ConfirmKind,
-    reason: &str,
-    preview: &str,
+    root: &Path,
     action_label: &str,
+    operation: WriteConfirmation<'_>,
 ) -> MessageUserRequest {
-    let (header, question, approve_label, approve_desc) = match kind {
-        Tier2ConfirmKind::Command => (
+    let (header, question, approve_label) = match operation {
+        WriteConfirmation::Command {
+            directory,
+            command,
+            reason,
+        } => (
             i18n::actions::action_tier2_header(locale),
-            i18n::actions::action_tier2_question(locale, reason),
+            i18n::actions::action_write_command_details(
+                locale,
+                &directory.to_string_lossy(),
+                &redact_sensitive_cli_output(command),
+                reason,
+            ),
             i18n::actions::action_tier2_approve_label(locale),
-            i18n::actions::action_tier2_approve_desc(locale),
         ),
-        Tier2ConfirmKind::FileEdit => (
+        WriteConfirmation::EditFile(path) => (
             i18n::actions::action_tier2_edit_header(locale),
-            i18n::actions::action_tier2_edit_question(locale, reason),
+            i18n::actions::action_write_file_details(locale, &root.to_string_lossy(), path),
             i18n::actions::action_tier2_edit_approve_label(locale),
-            i18n::actions::action_tier2_edit_approve_desc(locale),
         ),
-        Tier2ConfirmKind::FileCreate => (
+        WriteConfirmation::CreateFile(path) => (
             i18n::actions::action_tier2_create_header(locale),
-            i18n::actions::action_tier2_create_question(locale, reason),
+            i18n::actions::action_write_file_details(locale, &root.to_string_lossy(), path),
             i18n::actions::action_tier2_create_approve_label(locale),
-            i18n::actions::action_tier2_create_approve_desc(locale),
         ),
     };
     MessageUserRequest {
@@ -512,14 +459,14 @@ fn build_tier2_confirm_questionnaire(
                 MessageQuestionOption {
                     id: "approve-write".into(),
                     label: approve_label.into(),
-                    description: approve_desc.into(),
-                    recommended: Some(true),
-                    preview: Some(preview.to_owned()),
+                    description: String::new(),
+                    recommended: None,
+                    preview: None,
                 },
                 MessageQuestionOption {
                     id: "cancel-write".into(),
                     label: i18n::actions::action_tier2_cancel_label(locale).into(),
-                    description: i18n::actions::action_tier2_cancel_desc(locale).into(),
+                    description: String::new(),
                     recommended: None,
                     preview: None,
                 },
@@ -770,6 +717,52 @@ pub(super) fn format_tool_status_label(
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn write_confirmation_names_the_target_without_previews_or_recommendations() {
+        let root = Path::new("/test/repo");
+        let command = build_write_questionnaire(
+            LanguageKind::En,
+            root,
+            "Release",
+            WriteConfirmation::Command {
+                directory: Path::new("/test/linked-worktree"),
+                command: "git tag -a v1.2.3 -m 'ghp_example_token'",
+                reason: None,
+            },
+        );
+        let question = &command.questions_slice()[0];
+        assert_eq!(
+            question.question,
+            "Working directory: /test/linked-worktree\nCommand: git tag -a v1.2.3 -m '[REDACTED]'"
+        );
+        assert_eq!(question.options[0].id, "approve-write");
+        assert_eq!(question.options[1].label, "Skip this step");
+        assert!(
+            question
+                .options
+                .iter()
+                .all(|option| option.preview.is_none() && option.recommended.is_none())
+        );
+
+        for operation in [
+            WriteConfirmation::EditFile("src/file.ts"),
+            WriteConfirmation::CreateFile("src/file.ts"),
+        ] {
+            let file = build_write_questionnaire(LanguageKind::En, root, "Release", operation);
+            let question = &file.questions_slice()[0];
+            assert_eq!(
+                question.question,
+                "Working directory: /test/repo\nFile: src/file.ts"
+            );
+            assert!(
+                question
+                    .options
+                    .iter()
+                    .all(|option| option.preview.is_none() && option.recommended.is_none())
+            );
+        }
+    }
 
     #[test]
     fn formats_second_level_platform_cli_and_git_subcommands() {

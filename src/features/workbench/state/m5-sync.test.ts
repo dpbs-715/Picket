@@ -88,7 +88,7 @@ describe('M5 remote sync, push-failure preservation, manual merge reconciliation
 
     const failedTree = state.worktrees.find((w) => w.worktreeId === 'pay-tree')!;
     expect(failedTree.sessionStatus).toBe('pushFailed');
-    expect(primaryAction(failedTree, true).label).toBe('Retry Push');
+    expect(primaryAction(failedTree, true).label).toBe('View Push Failure');
     expect(failedTree.dockExpanded).toBe(true);
     // Prompt MUST remain intact while pushFailed is retryable:
     expect(failedTree.prompt.text).toBe('split lockfile separately');
@@ -149,7 +149,7 @@ describe('M5 remote sync, push-failure preservation, manual merge reconciliation
       },
     });
     expect(state.worktrees[0].dockExpanded).toBe(true);
-    expect(primaryAction(state.worktrees[0], true).label).toBe('C-Push · Decide');
+    expect(primaryAction(state.worktrees[0], true).label).toBe('View Merge Status');
 
     // Case A: Reconcile detects conflict resolved locally, NOT pushed yet -> keeps dock open to ask:
     state = workbenchReducer(state, {
@@ -243,7 +243,7 @@ describe('M5 remote sync, push-failure preservation, manual merge reconciliation
     expect(handedOff.sessionStatus).toBe('pushFailed');
     expect(handedOff.activeRun?.profile).toBe('customAction');
     expect(handedOff.activeRun?.runId).toBe('custom-handoff-1');
-    expect(primaryAction(handedOff, true).label).toBe('Retry Push');
+    expect(primaryAction(handedOff, true).label).toBe('View Push Failure');
   });
 
   it('hydrates pushFailed/conflict session on cold start with collapsed dock without auto-rerunning writes (W04)', () => {

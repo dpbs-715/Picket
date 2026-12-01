@@ -384,7 +384,7 @@ export const workbenchEn: WorkbenchMessages = {
       running: 'Running C-Push…',
       needsDecision: 'Needs decision ▸',
       waitingManual: 'Manual merge ▸',
-      pushFailed: 'Push failed ▸ Retry',
+      pushFailed: 'Push failed ▸',
       conflict: 'Conflict ▸',
     },
     notifications: {
@@ -605,7 +605,7 @@ export const workbenchZh: WorkbenchMessages = {
       running: '正在执行 C-Push…',
       needsDecision: '待你决定 ▸',
       waitingManual: '等待手动合并 ▸',
-      pushFailed: '推送失败 ▸ 重试',
+      pushFailed: '推送失败 ▸',
       conflict: '有冲突 ▸',
     },
     notifications: {

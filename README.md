@@ -59,9 +59,9 @@ Use **Custom Actions** for recurring Git tasks, or switch to **Run** to manage l
 
 ### 2. Unified Action Engine, Custom Actions & Git Skills
 
-- **Interactive Message Sheet.** Follow **C-Push**, **Custom Actions**, and **Pull & Rebase** in one place. Open review findings directly in your IDE and use the same sheet for follow-up questions.
+- **Interactive Message Sheet.** Follow **C-Push**, **Custom Actions**, and **Pull & Rebase** in one place. After a failed push, **View Push Failure** opens the sheet; **Retry Push** there sends the existing commits without creating new ones. Open review findings in your IDE or ask follow-up questions in the sheet.
 - **Custom Actions across repositories.** Switch actions from the footer in Full or Compact Mode, even on a clean working tree. Write actions yourself or draft them with Picket, then choose which repositories to sync.
-- **Action Approval.** Choose **Ask**, **Auto**, or **Always Allow** in **Settings → General**. In Auto mode, routine steps can proceed and high-risk commands require confirmation. Picket blocks force-pushes and destructive resets.
+- **Action Approval.** Choose **Ask**, **Auto**, or **Always Allow** in **Settings → General**. In Auto mode, routine steps can proceed and high-risk commands require confirmation. Approval cards show what will run and where before you choose. Picket blocks force-pushes and destructive resets.
 - **Git and platform tools.** Picket reuses your local `gh` and `glab` sign-ins, runs `submit` in an isolated worktree, and can restore an interrupted session. Eight built-in Git skills, including `dcr`, `create-pr`, and `review-pr`, are available in **Settings → Skills**.
 
 <table>

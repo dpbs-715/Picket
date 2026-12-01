@@ -179,19 +179,23 @@ try {
       const tray = sheet.querySelector('.d2-bottom');
       const trayBounds = tray.getBoundingClientRect();
       const prompt = tray.querySelector('.d2-question-prompt').getBoundingClientRect();
+      const choices = tray.querySelector('.d2-option-list').getBoundingClientRect();
+      const separatePreview = tray.querySelector('.d2-preview-btn');
+      const recommendation = tray.querySelector('.option-recommended-badge');
       tray.scrollTop = tray.scrollHeight;
       const footer = tray.querySelector('.questionnaire-footer').getBoundingClientRect();
       return {
         startsBelowHeader: Math.abs(header.bottom - trayBounds.top) <= 1,
         usesRemainingHeight: Math.abs(sheet.getBoundingClientRect().bottom - trayBounds.bottom) <= 1,
-        showsPromptInitially: prompt.top >= trayBounds.top && prompt.bottom <= trayBounds.bottom,
+        showsPromptAndChoices: prompt.top >= trayBounds.top && prompt.bottom <= choices.top && choices.bottom <= trayBounds.bottom,
+        showsOnlyWriteChoices: !separatePreview && !recommendation,
         canReachFooter: footer.top >= trayBounds.top && footer.bottom <= trayBounds.bottom + 1,
         scrolls: tray.scrollHeight > tray.clientHeight + 1,
       };
     })()`);
     assert(
-      layout.startsBelowHeader && layout.usesRemainingHeight && layout.showsPromptInitially && layout.canReachFooter,
-      `400x${height} write confirmation must use the space below its header with all content reachable: ${JSON.stringify(layout)}`,
+      layout.startsBelowHeader && layout.usesRemainingHeight && layout.showsPromptAndChoices && layout.showsOnlyWriteChoices && layout.canReachFooter,
+      `400x${height} write confirmation must show the target and choices without a preview, with all content reachable: ${JSON.stringify(layout)}`,
     );
     if (height > 480) assert(!layout.scrolls, `400x${height} write confirmation should fit without scrolling`);
   }

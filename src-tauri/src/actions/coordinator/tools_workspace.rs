@@ -1,7 +1,7 @@
 //! Controlled repository file editing (`edit_repo_file`) and creation (`write_repo_file`)
 //! handlers for Custom Actions, plus verified hash hydration across resumed runs.
 
-use super::context::{ActionToolContext, Tier2RiskLevel, push_timeline_step};
+use super::context::{ActionToolContext, Tier2RiskLevel, WriteConfirmation, push_timeline_step};
 use crate::{
     actions::executor::exec_controlled_git,
     i18n,
@@ -289,16 +289,11 @@ pub(super) async fn handle_edit_repo_file(
         ));
     }
 
-    let updated_text = original_text.replacen(old_text, new_text, 1);
-    let preview = format_edit_preview(&path, &original_text, old_text, new_text);
-    let reason = format!("Applying exact text edit to `{path}`.");
-
     if let Err(err_result) = ctx
-        .confirm_tier2_edit(
+        .confirm_write(
             call_id,
             Tier2RiskLevel::RoutineWrite,
-            &reason,
-            &preview,
+            WriteConfirmation::EditFile(&path),
             "User declined to edit the repository file.",
         )
         .await
@@ -317,6 +312,7 @@ pub(super) async fn handle_edit_repo_file(
         ));
     }
 
+    let updated_text = original_text.replacen(old_text, new_text, 1);
     let updated_bytes = updated_text.as_bytes();
     if let Err(err) = write_file_atomically(&full, updated_bytes) {
         return PiToolExecutionResult::error(err);
@@ -346,7 +342,7 @@ pub(super) async fn handle_edit_repo_file(
         json!({
             "edited": true,
             "path": path,
-            "preview": preview,
+            "preview": format_edit_preview(&path, &original_text, old_text, new_text),
         })
         .to_string(),
     )
@@ -501,14 +497,11 @@ pub(super) async fn handle_write_repo_file(
         return PiToolExecutionResult::error(err);
     }
 
-    let preview = format_create_preview(&path, content);
-    let reason = format!("Creating new repository file `{path}`.");
     if let Err(err_result) = ctx
-        .confirm_tier2_create(
+        .confirm_write(
             call_id,
             Tier2RiskLevel::RoutineWrite,
-            &reason,
-            &preview,
+            WriteConfirmation::CreateFile(&path),
             "User declined to create the repository file.",
         )
         .await
@@ -551,7 +544,7 @@ pub(super) async fn handle_write_repo_file(
         json!({
             "created": true,
             "path": path,
-            "preview": preview,
+            "preview": format_create_preview(&path, content),
         })
         .to_string(),
     )

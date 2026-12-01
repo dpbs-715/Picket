@@ -156,12 +156,13 @@ describe('Workbench selection, per-project settings, zero-model guidance, and lo
     expect(primaryAction(fixture('unselected').worktrees[0], true).disabled).toBe(true);
     const failed = fixture('push-failed').worktrees[0];
     expect(primaryAction({ ...failed, selectedIds: [] }, false)).toEqual({
-      label: 'Retry Push',
+      label: 'View Push Failure',
       configureModel: false,
       resume: true,
       disabled: false,
     });
-    expect(primaryAction(fixture('conflict').worktrees[0], true).label).toBe('Resolve Conflict');
+    expect(primaryAction(failed, true, 'zh').label).toBe(getMessages('zh').primaryActions.pushFailed);
+    expect(primaryAction(fixture('conflict').worktrees[0], true).label).toBe('View Conflict');
   });
 
   it('falls back to remaining model when deleting active model and clears to null when last model is deleted', () => {
@@ -436,7 +437,7 @@ describe('Compact Mode and Pin state transitions, status summaries, and non-auto
     });
     expect(compactStatusSummary(fixture('push-failed').worktrees[0], true, 'zh')).toEqual({
       tone: 'danger',
-      label: '\u63a8\u9001\u5931\u8d25 \u25b8 \u91cd\u8bd5',
+      label: '\u63a8\u9001\u5931\u8d25 \u25b8',
       expandTarget: 'dock',
     });
     expect(compactStatusSummary(fixture('conflict').worktrees[0], true, 'zh')).toEqual({

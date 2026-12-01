@@ -580,8 +580,8 @@ export async function runRepositoryAndWorkflowChecks(harness: BrowserCheckHarnes
     });
   });
   assert(document.activeElement === m4Editor && !document.querySelector('.message-expanded') && m4Editor.value === 'Next C-Push instruction typed mid-run', 'C-Push background question stole focus or auto-expanded');
-  assert(button('C-Push · Decide'), 'needsDecision status did not sync to primary footer button');
-  await click('C-Push · Decide');
+  assert(button('View Request'), 'needsDecision status did not sync to the footer details button');
+  await click('View Request');
   assert(cPushCmds.length === 1 && !!document.querySelector('.message-expanded'), 'Clicking resume button must expand dock rather than starting a second C-Push');
   await click('Commit separately & push together');
   const firstRespond = cPushCmds[1];
@@ -774,12 +774,18 @@ export async function runRepositoryAndWorkflowChecks(harness: BrowserCheckHarnes
   assert(text().includes('Committed locally, push failed') && text().includes('c9012ab') && button('Retry Push'), 'Push failure did not surface preserved local commit or Retry Push');
   assert(document.querySelector<HTMLTextAreaElement>('.prompt-textarea')?.value === 'keep staged hunk atomic', 'Push failure must preserve extra instructions while Retry Push is pending');
   const cPushCmdCountBeforeRetry = m5Cmds.filter((c) => c.kind === 'startAction').length;
+  const retryPushCommands = () => m5Cmds.filter((c) => c.kind === 'runRecovery' && c.action.kind === 'retryPush').length;
   await click('Collapse Message');
-  await click('Retry Push');
-  assert(!!document.querySelector('.message-expanded') && m5Cmds.filter((c) => c.kind === 'startAction').length === cPushCmdCountBeforeRetry, 'Footer Retry Push resume button did not expand dock');
+  await click('View Push Failure');
+  assert(
+    !!document.querySelector('.message-expanded') && retryPushCommands() === 0
+      && m5Cmds.filter((c) => c.kind === 'startAction').length === cPushCmdCountBeforeRetry,
+    'Viewing push failure should only open the message sheet, not retry or restart C-Push',
+  );
   await click('Retry Push');
   assert(
-    m5Cmds.filter((c) => c.kind === 'startAction').length === cPushCmdCountBeforeRetry
+    retryPushCommands() === 1
+      && m5Cmds.filter((c) => c.kind === 'startAction').length === cPushCmdCountBeforeRetry
       && text().includes('1 commit pushed to mirror/feat/pay')
       && text().includes('↑ 0')
       && !document.querySelector('.prompt-textarea'),
@@ -792,7 +798,7 @@ export async function runRepositoryAndWorkflowChecks(harness: BrowserCheckHarnes
   await click('Pull & Rebase');
   assert(text().includes('Merge conflict while syncing remote changes') && !!document.querySelector('.message-expanded'), 'Conflict during Pull & Rebase did not expand conflict card');
   await click('Merge Manually');
-  assert(text().includes('Waiting for manual merge in IDE') && button('C-Push · Decide'), 'Switching to manual merge did not enter waitingManual');
+  assert(text().includes('Waiting for manual merge in IDE') && button('View Merge Status'), 'Switching to manual merge did not enter waitingManual');
   await act(async () => { window.dispatchEvent(new Event('focus')); });
   assert(reconcileCalls >= 1 && !document.querySelector('.message-expanded') && text().includes('Detected merge and push completed in terminal'), 'Window focus did not reconcile or auto-collapse completed terminal merge');
   checks.push('M5 Pull & Rebase, C-Push pushFailed prompt preservation + retry-push-only, manual merge handoff, and focus reconciliation');

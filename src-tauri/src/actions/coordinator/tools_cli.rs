@@ -2,7 +2,10 @@
 //! Git / platform CLI tool handlers for Custom Actions.
 
 use super::{
-    context::{ActionToolContext, Tier2RiskLevel, append_unique_links, push_timeline_step},
+    context::{
+        ActionToolContext, Tier2RiskLevel, WriteConfirmation, append_unique_links,
+        push_timeline_step,
+    },
     session_helpers::{file_basename, resolve_frozen_file_token, summarize_user_response},
 };
 use crate::{
@@ -645,14 +648,16 @@ pub(super) async fn handle_run_git(
         }
         CommandDecision::AllowTier0 => true,
         CommandDecision::AllowTier1 => {
-            let preview = format_preview("git", &raw_args);
-            let reason = format!("Running Git write command `{preview}`.");
+            let command = format_preview("git", &raw_args);
             if let Err(err_result) = ctx
-                .confirm_tier2_write(
+                .confirm_write(
                     call_id,
                     Tier2RiskLevel::RoutineWrite,
-                    &reason,
-                    &preview,
+                    WriteConfirmation::Command {
+                        directory: &effective_cwd,
+                        command: &command,
+                        reason: None,
+                    },
                     "User declined to run the write command.",
                 )
                 .await
@@ -665,11 +670,14 @@ pub(super) async fn handle_run_git(
             reason, preview, ..
         } => {
             if let Err(err_result) = ctx
-                .confirm_tier2_write(
+                .confirm_write(
                     call_id,
                     Tier2RiskLevel::HighRiskWrite,
-                    &reason,
-                    &preview,
+                    WriteConfirmation::Command {
+                        directory: &effective_cwd,
+                        command: &preview,
+                        reason: Some(&reason),
+                    },
                     "User declined to run the write command.",
                 )
                 .await
@@ -772,14 +780,16 @@ pub(super) async fn handle_run_platform_cli(
         }
         CommandDecision::AllowTier0 => {}
         CommandDecision::AllowTier1 => {
-            let preview = format_preview(cli, &raw_args);
-            let reason = format!("Running platform CLI write command `{preview}`.");
+            let command = format_preview(cli, &raw_args);
             if let Err(err_result) = ctx
-                .confirm_tier2_write(
+                .confirm_write(
                     call_id,
                     Tier2RiskLevel::RoutineWrite,
-                    &reason,
-                    &preview,
+                    WriteConfirmation::Command {
+                        directory: &ctx.root,
+                        command: &command,
+                        reason: None,
+                    },
                     "User declined to run the platform CLI command.",
                 )
                 .await
@@ -791,11 +801,14 @@ pub(super) async fn handle_run_platform_cli(
             reason, preview, ..
         } => {
             if let Err(err_result) = ctx
-                .confirm_tier2_write(
+                .confirm_write(
                     call_id,
                     Tier2RiskLevel::HighRiskWrite,
-                    &reason,
-                    &preview,
+                    WriteConfirmation::Command {
+                        directory: &ctx.root,
+                        command: &preview,
+                        reason: Some(&reason),
+                    },
                     "User declined to run the platform CLI command.",
                 )
                 .await

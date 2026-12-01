@@ -159,12 +159,12 @@ async fn cleanup_follows_approval_mode_and_protects_local_drafts_and_advancing_b
                     (&questions[0].id[..], &questions[1].id[..]),
                     (LOCAL, REMOTE)
                 );
+                assert!(questions[1].question.contains("origin/topic"));
                 assert!(
-                    questions[1].options[0]
-                        .preview
-                        .as_ref()
-                        .unwrap()
-                        .contains(&approved_sha)
+                    questions
+                        .iter()
+                        .flat_map(|q| &q.options)
+                        .all(|option| option.preview.is_none())
                 );
                 if advance_topic {
                     let advanced = git(

@@ -2,7 +2,10 @@
 //! pre/post worktree diff tracking for safe commit closure via `commit_exact_scope`.
 
 use super::{
-    context::{ActionToolContext, Tier2RiskLevel, append_unique_links, push_timeline_step},
+    context::{
+        ActionToolContext, Tier2RiskLevel, WriteConfirmation, append_unique_links,
+        push_timeline_step,
+    },
     tools_workspace::{MAX_EDIT_FILE_BYTES, sha256_hex},
 };
 use crate::{
@@ -108,15 +111,16 @@ pub(super) async fn handle_run_repo_command(
             ));
         }
         CommandDecision::AllowTier0 | CommandDecision::AllowTier1 => {}
-        CommandDecision::RequireConfirmTier2 {
-            reason, preview, ..
-        } => {
+        CommandDecision::RequireConfirmTier2 { preview, .. } => {
             if let Err(err_result) = ctx
-                .confirm_tier2_write(
+                .confirm_write(
                     call_id,
                     Tier2RiskLevel::RoutineWrite,
-                    &reason,
-                    &preview,
+                    WriteConfirmation::Command {
+                        directory: &ctx.root,
+                        command: &preview,
+                        reason: None,
+                    },
                     "User declined to run the repository command.",
                 )
                 .await

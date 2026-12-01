@@ -151,30 +151,7 @@ describe('Direction 2 MessageDock dismiss, rich message_user blocks, and interac
     expect(askHtml).toContain('提交选择');
     expect(askHtml).toContain('取消');
 
-    // Single-select quick confirmation renders refined primary option shell + Recommended badge:
-    const confirmState = fixture('question');
-    confirmState.worktrees[0].dockExpanded = true;
-    confirmState.worktrees[0].messages = [
-      {
-        id: 'confirm-write-1',
-        kind: 'question',
-        title: 'Confirm Write',
-        description: 'Run write command?',
-        questionnaire: {
-          questions: [
-            {
-              id: 'confirm-write',
-              header: 'Confirm Write',
-              question: 'Run write command?',
-              options: [
-                { id: 'approve-write', label: 'Run command', description: 'Execute previewed command', recommended: true, preview: 'git push origin :feat/tmp' },
-                { id: 'cancel-write', label: 'Cancel', description: 'Decline operation' },
-              ],
-            },
-          ],
-        },
-      },
-    ];
+    const confirmState = fixture('write-confirmation');
     const confirmHtml = renderToStaticMarkup(
       createElement(I18nProvider, {
         locale: 'en',
@@ -192,9 +169,12 @@ describe('Direction 2 MessageDock dismiss, rich message_user blocks, and interac
         }),
       }),
     );
-    expect(confirmHtml).toContain('d2-opt-shell is-primary');
-    expect(confirmHtml).toContain('option-recommended-badge');
-    expect(confirmHtml).toContain('Recommended');
+    expect(confirmHtml).toContain('Working directory: /test-only/order-pay');
+    expect(confirmHtml).toContain('Command: git tag --annotate');
+    expect(confirmHtml).toContain('Run command');
+    expect(confirmHtml).toContain('Skip this step');
+    expect(confirmHtml).not.toContain('option-recommended-badge');
+    expect(confirmHtml).not.toContain('d2-preview-btn');
   });
 
   it('omits header dismiss button on error cards with options and shows header dismiss on standalone errors', () => {
