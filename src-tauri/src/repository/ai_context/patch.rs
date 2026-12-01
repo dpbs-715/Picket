@@ -55,6 +55,8 @@ pub(super) async fn read_change_raw_patch(
             "--find-renames",
             "--no-ext-diff",
             "--no-textconv",
+            "--submodule=short",
+            "--ignore-submodules=none",
             unified_flag,
             base_tree,
             "--",

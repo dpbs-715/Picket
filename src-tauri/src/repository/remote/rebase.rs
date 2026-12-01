@@ -72,19 +72,10 @@ impl RepositoryStore {
 
         let worktree_reader = reader.for_worktree(&root).await?;
         let status_bytes = worktree_reader
-            .bytes(
-                &root,
-                &[
-                    "status",
-                    "--porcelain=v2",
-                    "--branch",
-                    "-z",
-                    "--untracked-files=all",
-                ],
-            )
+            .bytes(&root, parse::WORKTREE_STATUS_ARGS)
             .await?;
         let parsed = parse::status_with_locale(&status_bytes, locale)?;
-        if parsed.entries.iter().any(|entry| entry.mode == "160000") {
+        if !parse::changed_submodule_paths(&parsed.entries).is_empty() {
             return Err(i18n::repository::commit_submodule_error(locale).into());
         }
         if parsed.branch == "(detached)" {

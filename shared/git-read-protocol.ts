@@ -59,6 +59,8 @@ export function decodeGitReadReply(value: unknown): GitReadReply {
       || tree.repositoryId !== snapshot.repository.id || ids.has(tree.worktreeId as string) || typeof tree.detached !== 'boolean'
       || !(tree.head === null || string(tree.head)) || !(tree.branchToken === null || string(tree.branchToken)) || !(tree.readError === null || string(tree.readError)) || !record(tree.remote) || !Array.isArray(tree.files)) return fail();
     ids.add(tree.worktreeId as string);
+    if (tree.submoduleChanges !== undefined && (!Array.isArray(tree.submoduleChanges)
+      || !tree.submoduleChanges.every(isValidRepoRelativePath))) return fail();
     const remote = tree.remote;
     if (remote.kind === 'tracked' ? !string(remote.branch) || !count(remote.ahead) || !count(remote.behind) || typeof remote.localOnly !== 'boolean'
       : !['missing', 'error'].includes(remote.kind as string) || !string(remote.reason)) return fail();
@@ -69,6 +71,7 @@ export function decodeGitReadReply(value: unknown): GitReadReply {
         || !['partial', 'staged', 'unstaged'].includes(file.range.kind as string) || !count(file.range.added) || !count(file.range.removed)
         || typeof file.binary !== 'boolean' || typeof file.ignoredForReview !== 'boolean'
         || !(file.localKeep === undefined || typeof file.localKeep === 'boolean')
+        || !(file.submodule === undefined || typeof file.submodule === 'boolean')
         || (file.previousPath !== undefined && !string(file.previousPath))) return fail();
       fileIds.add(file.id as string);
     }

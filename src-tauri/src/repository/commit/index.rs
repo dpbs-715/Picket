@@ -105,7 +105,7 @@ pub(super) async fn build_isolated_commit_tree(
     locale: LanguageKind,
 ) -> std::result::Result<String, AppError> {
     let map_commit_err = |msg: String| AppError::git(AppErrorCode::CommitFailed, msg);
-    let baseline_gitlinks = if let Some(parent) = commit_state.head.as_deref() {
+    let mut expected_gitlinks = if let Some(parent) = commit_state.head.as_deref() {
         run_index_checked(
             worktree_reader,
             root,
@@ -140,6 +140,15 @@ pub(super) async fn build_isolated_commit_tree(
         .map_err(map_commit_err)?;
         BTreeMap::new()
     };
+    for file in selected_files.iter().filter(|file| file.submodule) {
+        expected_gitlinks.remove(&file.path);
+        if let Some(oid) = gitlink_entries_from_stage(&file.stage_entries)
+            .map_err(map_commit_err)?
+            .remove(&file.path)
+        {
+            expected_gitlinks.insert(file.path.clone(), oid);
+        }
+    }
     for batch in unstaged_paths.chunks(128) {
         let mut args = vec!["add", "--all", "--"];
         args.extend(batch.iter().map(String::as_str));
@@ -209,7 +218,7 @@ pub(super) async fn build_isolated_commit_tree(
     .await
     .map_err(map_commit_err)?;
     let selected_gitlinks = gitlink_entries_from_stage(&selected_stage).map_err(map_commit_err)?;
-    if selected_gitlinks != baseline_gitlinks {
+    if selected_gitlinks != expected_gitlinks {
         return Err(CommitGuardError::SubmoduleUnsupported(
             i18n::repository::commit_submodule_error(locale).into(),
         )

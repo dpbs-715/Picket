@@ -32,6 +32,7 @@
         "statusVersion": "sv-101",
         "branchToken": "bt-contract-1",
         "readError": null,
+        "submoduleChanges": ["vendor/unstaged"],
         "remote": {
           "kind": "tracked",
           "branch": "origin/feat/pay",
@@ -51,6 +52,19 @@
             "binary": false,
             "contentVersion": "cv-1",
             "commitToken": "ct-contract-1"
+          },
+          {
+            "id": "file-vendor-skill",
+            "path": "vendor/skill",
+            "status": "A",
+            "gitStatus": "A.",
+            "range": { "kind": "staged", "added": 1, "removed": 0 },
+            "ignoredForReview": false,
+            "localKeep": false,
+            "binary": false,
+            "submodule": true,
+            "contentVersion": "cv-submodule",
+            "commitToken": "ct-submodule"
           }
         ]
       }

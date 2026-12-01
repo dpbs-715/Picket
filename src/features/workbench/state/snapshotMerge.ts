@@ -62,14 +62,18 @@ export function projectWorktree(
     ? incoming.files
         .filter((nextFile) => {
           if (committedSet?.has(nextFile.id)) return false;
+          const prevFile = previousById?.get(nextFile.id);
+          if (nextFile.submodule) {
+            return Boolean(prevFile?.submodule && prevFile.contentVersion === nextFile.contentVersion
+              && Boolean(prevFile.localKeep) === Boolean(nextFile.localKeep) && previousSelectedSet?.has(nextFile.id));
+          }
           if (nextFile.localKeep) {
-            const prevFile = previousById?.get(nextFile.id);
             return Boolean(prevFile?.localKeep && previousSelectedSet?.has(nextFile.id));
           }
           return !previousUnselectedSet?.has(nextFile.id);
         })
         .map((file) => file.id)
-    : incoming.files.filter((file) => !file.localKeep).map((file) => file.id);
+    : incoming.files.filter((file) => !file.localKeep && !file.submodule).map((file) => file.id);
   const unselectedIds = computeNormalUnselectedIds(incoming.files, selectedIds);
   const prompt = !previous
     ? { text: emptyPromptText ?? '', revision: 0 }
@@ -78,6 +82,7 @@ export function projectWorktree(
       : previous.prompt;
   const projected: Worktree = {
     ...previous, ...incoming,
+    submoduleChanges: incoming.submoduleChanges,
     sessionId: previous?.sessionId ?? crypto.randomUUID(), scopeVersion: previous?.scopeVersion ?? incoming.statusVersion,
     selectedIds,
     unselectedIds,
@@ -213,7 +218,7 @@ export function applyLocalKeepUpdate(
     const files = tree.files.map((file) => {
       const isKept = keepSet.has(file.path);
       if (isKept && !file.localKeep) newlyKeptIds.add(file.id);
-      if (!isKept && file.localKeep) newlyNormalIds.add(file.id);
+      if (!isKept && file.localKeep && !file.submodule) newlyNormalIds.add(file.id);
       return Boolean(file.localKeep) === isKept ? file : { ...file, localKeep: isKept };
     });
     let selectedIds = newlyKeptIds.size > 0

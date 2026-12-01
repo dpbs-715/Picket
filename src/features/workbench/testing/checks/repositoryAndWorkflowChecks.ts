@@ -15,10 +15,23 @@ export async function runRepositoryAndWorkflowChecks(harness: BrowserCheckHarnes
   const { root, checks, zhLanguageLabel, nextKey, nextReadSequence, mount } = harness;
   // 12. Repository reads, pre-open prompt migration, focus refresh, read error recovery, and late refresh isolation:
   let refreshCount = 0, failRefresh = false;
+  let hasSubmoduleChanges = true;
+  let pointerVersion = 'staged-test';
   const reads: WorkbenchBackend = { ...disconnectedBackend, repositoryReadsAvailable: true, async execute(command) {
     if (command.kind !== 'openRepository' && command.kind !== 'refresh') return disconnectedBackend.execute(command);
     if (command.kind === 'refresh') { refreshCount++; if (failRefresh) throw new Error('Working directory temporarily unreadable'); }
     const reply = repositoryReply(command.requestId, nextReadSequence());
+    if (hasSubmoduleChanges) {
+      const tree = reply.snapshot!.worktrees[0];
+      tree.submoduleChanges = ['vendor/unstaged'];
+      for (const [path, submodule] of [['.gitmodules', false], ['vendor/impeccable', true], ['vendor/other', true]] as const) {
+        tree.files.push({
+          id: path, path, submodule, status: 'A', gitStatus: 'A.',
+          range: { kind: 'staged', added: 1, removed: 0 }, binary: false, ignoredForReview: false,
+          commitToken: `test-${path}`, contentVersion: path === 'vendor/impeccable' ? pointerVersion : 'staged-test',
+        });
+      }
+    }
     if (command.kind === 'refresh') { reply.target = command.target; reply.snapshot!.activeWorktreeId = command.target.worktreeId; }
     return reply;
   } };
@@ -35,14 +48,29 @@ export async function runRepositoryAndWorkflowChecks(harness: BrowserCheckHarnes
   assert(text().includes('real-contract-fixture') && promptArea.value === 'Instruction written prior to opening repo', 'Opening repository did not display snapshot or lost pre-open prompt');
   assert(
     document.querySelector<HTMLInputElement>('[aria-label="Select pnpm-lock.yaml"]')!.checked
-      && text().includes('5/5 selected'),
+      && text().includes('6/8 selected'),
     'All normal changes including lockfiles must start selected by default on real snapshot',
   );
+  await act(async () => { document.querySelector<HTMLElement>('.submodule-changes summary')!.click(); });
+  const submodules = document.querySelector('.submodule-changes')!;
+  assert(submodules.textContent?.includes('vendor/unstaged') && !submodules.querySelector('input'), 'Unstaged submodule change became selectable');
+  const metadata = document.querySelector<HTMLInputElement>('[aria-label="Select .gitmodules"]')!;
+  const impeccable = document.querySelector<HTMLInputElement>('[aria-label="Select vendor/impeccable"]')!;
+  const otherSubmodule = document.querySelector<HTMLInputElement>('[aria-label="Select vendor/other"]')!;
+  assert(metadata.checked && !impeccable.checked && !otherSubmodule.checked, 'Staged pointers should begin unchecked');
+  await act(async () => { metadata.click(); impeccable.click(); });
+  assert(impeccable.checked && !otherSubmodule.checked && !metadata.checked && !button('C-Push').disabled, 'Selecting one submodule affected another change');
+  pointerVersion = 'updated-staged-test';
+  await click('Refresh Changes');
+  assert(!impeccable.checked, 'Refreshing a different staged pointer must clear its previous selection');
   await act(async () => { document.querySelector<HTMLInputElement>('[aria-label="Select src/api/pay.ts"]')!.click(); });
   promptArea.focus(); promptArea.setSelectionRange(1, 5);
+  hasSubmoduleChanges = false;
   await act(async () => { window.dispatchEvent(new Event('focus')); });
-  assert(refreshCount === 1 && document.activeElement === promptArea && promptArea.selectionStart === 1 && promptArea.selectionEnd === 5, 'Window focus refresh did not run or stole focus/selection');
+  assert(refreshCount === 2 && document.activeElement === promptArea && promptArea.selectionStart === 1 && promptArea.selectionEnd === 5, 'Window focus refresh did not run or stole focus/selection');
   assert(promptArea.value === 'Instruction written prior to opening repo' && !document.querySelector<HTMLInputElement>('[aria-label="Select src/api/pay.ts"]')!.checked, 'Refresh overwrote prompt or manually unchecked selection');
+  assert(!document.querySelector('.submodule-changes'), 'Refresh kept resolved submodule changes visible');
+  checks.push('Staged submodule pointers have independent checkboxes; unstaged changes are read-only');
   checks.push('Open repository receipt, initial prompt migration, default normal-file auto-selection, and window focus refresh');
 
   failRefresh = true; await click('Refresh Changes');

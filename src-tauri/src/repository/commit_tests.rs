@@ -767,32 +767,118 @@ async fn refuses_locks_ongoing_operations_conflicts_submodules_sparse_flags_and_
         hidden_sel_err.message.contains("skip-worktree"),
         "{hidden_sel_err}"
     );
+}
 
-    // Staged/dirty submodule change is still refused:
-    let sub_fixture = Fixture::new().unwrap();
-    let sub_store = RepositoryStore::default();
-    let sub_snap = sub_store.open(&sub_fixture.root).await.unwrap();
-    let head_oid = text(&sub_fixture.root, &["rev-parse", "HEAD"]);
-    git(
-        &sub_fixture.root,
-        &[
-            "update-index",
-            "--add",
-            "--cacheinfo",
-            &format!("160000,{head_oid},vendor/submodule"),
-        ],
+#[tokio::test]
+async fn commits_one_selected_submodule_without_committing_metadata_or_other_pointers() {
+    let fixture = Fixture::new().unwrap();
+    let store = RepositoryStore::default();
+    fs::write(
+        fixture.root.join(".gitmodules"),
+        "[submodule \"vendor/submodule\"]\n\tpath = vendor/submodule\n\turl = ../submodule.git\n",
     )
     .unwrap();
-    let sub_err = sub_store
-        .commit(&commit_request(&sub_snap, &["part.txt"], "feat: submodule"))
+    let head_oid = text(&fixture.root, &["rev-parse", "HEAD"]);
+    git(&fixture.root, &["add", "--", ".gitmodules"]).unwrap();
+    let stage_pointer = |path: &str, oid: &str| {
+        git(
+            &fixture.root,
+            &[
+                "update-index",
+                "--add",
+                "--cacheinfo",
+                &format!("160000,{oid},{path}"),
+            ],
+        )
+        .unwrap();
+    };
+    stage_pointer("vendor/submodule", &head_oid);
+    stage_pointer("vendor/other", &head_oid);
+    git(&fixture.root, &["config", "diff.ignoreSubmodules", "all"]).unwrap();
+    let before = store.open(&fixture.root).await.unwrap();
+    let new_oid = text(
+        &fixture.root,
+        &["commit-tree", "HEAD^{tree}", "-m", "chore: updated vendor"],
+    );
+    stage_pointer("vendor/submodule", &new_oid);
+    let stale_pointer = store
+        .commit(&commit_request(
+            &before,
+            &["vendor/submodule"],
+            "feat: submodule",
+        ))
         .await
         .unwrap_err();
     assert_eq!(
-        sub_err.code,
-        crate::error::AppErrorCode::CommitSubmoduleUnsupported
+        stale_pointer.code,
+        crate::error::AppErrorCode::CommitScopeChanged
     );
-    assert!(sub_err.is_unsupported_commit_guard());
-    assert!(sub_err.message.contains("submodule"), "{sub_err}");
+    let protected_index = ["ls-files", "--stage", "--", ".gitmodules", "vendor/other"];
+    let stage_before = git(&fixture.root, &protected_index).unwrap();
+    let snapshot = store.open(&fixture.root).await.unwrap();
+    let tree = active(&snapshot);
+    assert!(tree.submodule_changes.is_empty());
+    assert_eq!(
+        tree.files
+            .iter()
+            .filter(|file| file.submodule == Some(true))
+            .count(),
+        2
+    );
+    assert!(
+        tree.files
+            .iter()
+            .any(|file| file.path == ".gitmodules" && file.submodule.is_none())
+    );
+    let (after, _) = store
+        .commit(&commit_request(
+            &snapshot,
+            &["part.txt"],
+            "fix: update part",
+        ))
+        .await
+        .unwrap();
+    assert_eq!(active(&after).submodule_changes, tree.submodule_changes);
+    assert_eq!(
+        text(
+            &fixture.root,
+            &["diff-tree", "--no-commit-id", "--name-only", "-r", "HEAD"]
+        ),
+        "part.txt"
+    );
+    assert_eq!(git(&fixture.root, &protected_index).unwrap(), stage_before,);
+    let (after, _) = store
+        .commit(&commit_request(
+            &after,
+            &["vendor/submodule"],
+            "feat: add vendor submodule",
+        ))
+        .await
+        .unwrap();
+    assert_eq!(
+        text(
+            &fixture.root,
+            &["diff-tree", "--no-commit-id", "--name-only", "-r", "HEAD"]
+        ),
+        "vendor/submodule"
+    );
+    assert!(text(&fixture.root, &["ls-tree", "HEAD", "vendor/submodule"]).contains(&new_oid));
+    assert_eq!(git(&fixture.root, &protected_index).unwrap(), stage_before);
+    store
+        .commit(&commit_request(
+            &after,
+            &[".gitmodules"],
+            "docs: register vendor source",
+        ))
+        .await
+        .unwrap();
+    assert_eq!(
+        text(
+            &fixture.root,
+            &["diff-tree", "--no-commit-id", "--name-only", "-r", "HEAD"]
+        ),
+        ".gitmodules"
+    );
 }
 
 #[tokio::test]
@@ -1216,43 +1302,70 @@ async fn allows_normal_commits_with_untouched_submodules_and_unrelated_hidden_fl
         b"hidden local edit\n"
     );
 
-    // Modifying the submodule itself (dirty submodule commit) must still refuse commit writes:
+    // A changed submodule checkout does not invalidate a previously authorized ordinary file.
     fs::write(fixture.root.join("RULES.md"), "# engineering rules v2\n").unwrap();
     let before_sub_dirty = store.open(&fixture.root).await.unwrap();
     fs::write(sub_dir.join("SKILL.md"), "# skill v2\n").unwrap();
     git(&sub_dir, &["commit", "-am", "feat: sub v2"]).unwrap();
-    let dirty_sub_err = store
+    let sub_v2 = text(&sub_dir, &["rev-parse", "HEAD"]);
+    let (after_sub_dirty, _) = store
         .commit(&commit_request(
             &before_sub_dirty,
             &["RULES.md"],
-            "docs: blocked when submodule dirty",
+            "docs: update rules alongside a changed submodule",
         ))
         .await
-        .unwrap_err();
+        .unwrap();
     assert_eq!(
-        dirty_sub_err.code,
-        crate::error::AppErrorCode::CommitSubmoduleUnsupported
+        active(&after_sub_dirty).submodule_changes,
+        ["vendor/skill-sub"]
     );
-    assert!(
-        dirty_sub_err.message.contains("submodule"),
-        "{dirty_sub_err}"
+    assert_eq!(text(&sub_dir, &["rev-parse", "HEAD"]), sub_v2);
+    assert_eq!(
+        text(&fixture.root, &["ls-tree", "HEAD", "vendor/skill-sub"]),
+        tree_sub
     );
 
-    // Staged deletion of the submodule must also be detected and refused:
+    // A staged deletion stays in the parent index and leaves the checkout in place.
     git(&sub_dir, &["checkout", &sub_v1]).unwrap();
+    fs::write(fixture.root.join("RULES.md"), "# engineering rules v3\n").unwrap();
     let before_sub_rm = store.open(&fixture.root).await.unwrap();
     git(&fixture.root, &["rm", "--cached", "vendor/skill-sub"]).unwrap();
-    let rm_sub_err = store
+    let (after_sub_rm, _) = store
         .commit(&commit_request(
             &before_sub_rm,
             &["RULES.md"],
-            "docs: blocked when submodule deletion staged",
+            "docs: update rules alongside a staged submodule deletion",
         ))
         .await
-        .unwrap_err();
+        .unwrap();
+    assert!(active(&after_sub_rm).files.iter().any(|file| {
+        file.path == "vendor/skill-sub" && file.submodule == Some(true) && file.status == "D"
+    }));
     assert_eq!(
-        rm_sub_err.code,
-        crate::error::AppErrorCode::CommitSubmoduleUnsupported
+        text(&fixture.root, &["ls-tree", "HEAD", "vendor/skill-sub"]),
+        tree_sub
     );
-    assert!(rm_sub_err.message.contains("submodule"), "{rm_sub_err}");
+    assert!(
+        text(
+            &fixture.root,
+            &["ls-files", "--stage", "--", "vendor/skill-sub"]
+        )
+        .is_empty()
+    );
+    assert!(sub_dir.join("SKILL.md").is_file());
+    let (after_removal, _) = store
+        .commit(&commit_request(
+            &after_sub_rm,
+            &["vendor/skill-sub"],
+            "chore: remove vendor pointer",
+        ))
+        .await
+        .unwrap();
+    assert!(text(&fixture.root, &["ls-tree", "HEAD", "vendor/skill-sub"]).is_empty());
+    assert!(sub_dir.join("SKILL.md").is_file());
+    assert_eq!(
+        active(&after_removal).submodule_changes,
+        ["vendor/skill-sub"]
+    );
 }

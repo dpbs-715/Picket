@@ -47,7 +47,7 @@ function worktreePriorityScore(tree: Worktree, isActive: boolean): number {
   if (tree.readError) return 10;
   const normalChanges = tree.files.filter((file) => !file.localKeep).length;
   const syncCount = tree.remote.kind === 'tracked' ? tree.remote.ahead + tree.remote.behind : 0;
-  if (normalChanges > 0 || syncCount > 0 || tree.detached) {
+  if (normalChanges > 0 || tree.submoduleChanges?.length || syncCount > 0 || tree.detached) {
     return isActive ? 15 : 20;
   }
   return isActive ? 25 : 30;
@@ -79,7 +79,7 @@ function summarizeWorktree(
     ahead,
     behind,
     hasUpstream,
-    changeCount: normalChanges,
+    changeCount: normalChanges + (tree.submoduleChanges?.length ?? 0),
     localKeepCount,
     worktreeCount,
     active,

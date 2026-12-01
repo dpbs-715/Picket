@@ -301,7 +301,7 @@ export function selectedFiles(worktree: Worktree): Change[] {
 export function scopeSummary(worktree?: Worktree, locale: AppLocale = DEFAULT_APP_LOCALE): string {
   const t = getMessages(locale).changes;
   if (worktree?.readError) return t.statusUnavailable;
-  if (!worktree || !worktree.files.length) return t.noChanges;
+  if (!worktree?.files.length) return worktree?.submoduleChanges?.length ? t.submoduleChangesTitle : t.noChanges;
   const selected = selectedFiles(worktree);
   const normalCount = normalChanges(worktree).length;
   const selectedKeptCount = selectedLocalKeepChanges(worktree).length;
@@ -399,6 +399,9 @@ export function compactStatusSummary(
     return { tone: 'warning', label: t.detachedHead, expandTarget: 'changes' };
   }
   if (worktree.files.length === 0) {
+    if (worktree.submoduleChanges?.length) {
+      return { tone: 'warning', label: messages.changes.submoduleChangesTitle, expandTarget: 'changes' };
+    }
     const doneMsg = worktree.sessionStatus === 'done'
       ? orderedMessages(worktree.messages).find((item) => item.kind === 'done')
       : undefined;

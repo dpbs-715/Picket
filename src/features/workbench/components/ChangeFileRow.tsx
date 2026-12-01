@@ -115,7 +115,7 @@ export function ChangeFileRow({
         className="file-open"
         title={`${file.previousPath ? `${file.previousPath} → ` : ''}${file.path}`}
         onClick={(event) => onRowClick(event, file)}
-        onDoubleClick={(event) => onRowDoubleClick(event, file)}
+        onDoubleClick={(event) => { if (!file.submodule) onRowDoubleClick(event, file); }}
       >
         <span className={`git-status git-${file.status}`} aria-label={t.changes.gitStatus(file.status)}>
           {file.status === 'U' ? '!' : file.status}
@@ -123,19 +123,20 @@ export function ChangeFileRow({
         <span className="file-label">
           <span className="file-primary-line">
             <FileName name={name} />
+            {file.submodule && <span className="file-badge muted">{t.changes.submoduleBadge}</span>}
             {file.status === 'U'
               ? <span className="file-badge danger">{t.changes.conflictBadge}</span>
               : file.range.kind === 'partial' && <span className="file-badge warning">{t.changes.partialStagedBadge}</span>}
           </span>
           {hasDirectory && <span className="mono file-directory truncate">{directory}</span>}
         </span>
-        <span className="file-stats mono">
+        {!file.submodule && <span className="file-stats mono">
           {file.binary
             ? <span className="muted">{t.common.binary}</span>
             : <><span className="success">+{file.range.added}</span> <span className="danger">-{file.range.removed}</span></>}
-        </span>
+        </span>}
       </button>
-      <button
+      {!file.submodule && <button
         type="button"
         className="file-hover file-diff-link"
         aria-label={`${editorShort} ${action}: ${file.path}`}
@@ -150,7 +151,7 @@ export function ChangeFileRow({
         }}
       >
         {editorShort} {action}<Icon name="external" />
-      </button>
+      </button>}
     </div>
   );
 }

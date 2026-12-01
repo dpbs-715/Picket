@@ -22,6 +22,7 @@ import {
 } from '../state/workbench';
 import { FileName } from './ChangeFileRow';
 import { RemoteStatusDetails } from './RemoteStatusDetails';
+import { SubmoduleChanges } from './SubmoduleChanges';
 
 export type CompactDrawer = 'none' | 'projects' | 'branches' | 'remote' | 'files' | 'actions' | 'run' | 'notice';
 
@@ -175,7 +176,8 @@ export function CompactFilesDrawer({
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: MOTION_DURATION.fast, ease: MOTION_EASE }}
     >
-      {normalFiles.length === 0 && (
+      <SubmoduleChanges paths={worktree.submoduleChanges} />
+      {normalFiles.length === 0 && (!worktree.submoduleChanges?.length || keptFiles.length > 0) && (
         <p className="muted compact-files-empty">{t.changes.noNormalChanges}</p>
       )}
       {normalFiles.map((file) => {
@@ -193,6 +195,7 @@ export function CompactFilesDrawer({
             <span className={`git-status git-${file.status}`} aria-hidden="true">{file.status}</span>
             <FileName name={name} />
             {directory && <span className="file-directory mono truncate">{directory}</span>}
+            {file.submodule && <span className="file-badge muted">{t.changes.submoduleBadge}</span>}
             {file.range.kind === 'partial' && (
               <span className="accent file-badge">{t.changes.partialStagedBadge}</span>
             )}
@@ -228,6 +231,7 @@ export function CompactFilesDrawer({
                 <span className={`git-status git-${file.status}`} aria-hidden="true">{file.status}</span>
                 <FileName name={name} />
                 {directory && <span className="file-directory mono truncate">{directory}</span>}
+                {file.submodule && <span className="file-badge muted">{t.changes.submoduleBadge}</span>}
               </label>
             );
           })}

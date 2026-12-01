@@ -22,6 +22,7 @@ pub(in crate::repository) struct AuthorizedFile {
     pub staged: bool,
     pub range_kind: String,
     pub conflicted: bool,
+    pub submodule: bool,
     pub stage_entries: Vec<u8>,
     pub working_hash: Option<String>,
     pub token: String,
@@ -97,19 +98,6 @@ pub(in crate::repository) fn gitlink_entries_from_stage(
         entries.insert(path, oid.unwrap().to_owned());
     }
     Ok(entries)
-}
-
-pub(in crate::repository) fn path_conflicts_with_submodule(
-    path: &str,
-    submodule_path: &str,
-) -> bool {
-    path == submodule_path
-        || path
-            .strip_prefix(submodule_path)
-            .is_some_and(|rest| rest.starts_with('/'))
-        || submodule_path
-            .strip_prefix(path)
-            .is_some_and(|rest| rest.starts_with('/'))
 }
 
 pub(super) fn collect_unit_stage_entries(
@@ -193,6 +181,7 @@ impl CommitRegistration {
                 is_staged,
                 &change.range.kind,
                 entry.conflicted,
+                entry.staged_gitlink,
                 change.local_keep,
                 &stage_entries,
                 &working_hash,
@@ -208,6 +197,7 @@ impl CommitRegistration {
                     staged: is_staged,
                     range_kind: change.range.kind.clone(),
                     conflicted: entry.conflicted,
+                    submodule: entry.staged_gitlink,
                     stage_entries,
                     working_hash,
                     token,

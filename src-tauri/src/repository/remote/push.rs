@@ -94,6 +94,7 @@ impl RepositoryStore {
                         "push",
                         "--set-upstream",
                         "--porcelain",
+                        "--recurse-submodules=no",
                         "--",
                         &remote_name,
                         &refspec,
@@ -104,7 +105,14 @@ impl RepositoryStore {
             reader
                 .remote(
                     &root,
-                    &["push", "--porcelain", "--", &remote_name, &refspec],
+                    &[
+                        "push",
+                        "--porcelain",
+                        "--recurse-submodules=no",
+                        "--",
+                        &remote_name,
+                        &refspec,
+                    ],
                 )
                 .await?
         };

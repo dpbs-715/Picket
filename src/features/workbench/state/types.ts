@@ -34,6 +34,7 @@ export interface Change {
   range: { kind: 'partial' | 'staged' | 'unstaged'; added: number; removed: number };
   ignoredForReview?: boolean;
   localKeep?: boolean;
+  submodule?: boolean;
   binary?: boolean;
   contentVersion?: string;
   commitToken?: string;
@@ -84,6 +85,7 @@ export interface Worktree extends Target {
   readError?: string | null;
   remote: { kind: 'tracked'; branch: string; ahead: number; behind: number; localOnly?: boolean } | { kind: 'missing' | 'error'; reason: string };
   files: Change[];
+  submoduleChanges?: string[];
   selectedIds: string[];
   unselectedIds?: string[];
   prompt: { text: string; revision: number };

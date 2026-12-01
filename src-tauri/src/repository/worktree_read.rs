@@ -250,25 +250,44 @@ impl RepositoryStore {
             .with_locale(locale)
             .for_worktree(root)
             .await?;
-        let before = reader
-            .bytes(
-                root,
-                &[
-                    "status",
-                    "--porcelain=v2",
-                    "--branch",
-                    "-z",
-                    "--untracked-files=all",
-                ],
-            )
-            .await?;
-        let status = parse::status_with_locale(&before, locale)?;
+        let before = reader.bytes(root, parse::WORKTREE_STATUS_ARGS).await?;
+        let mut status = parse::status_with_locale(&before, locale)?;
         if status.entries.len() > 10_000 {
             return Err(i18n::repository::repo_too_many_changes_error(locale).into());
         }
-        if status.entries.iter().any(|entry| entry.mode == "160000") {
-            return Err(i18n::repository::repo_submodule_read_error(locale).into());
-        }
+        // Submodule rows represent only parent index entries. Never hash the checkout directory.
+        let submodule_paths = parse::changed_submodule_paths(&status.entries);
+        let protected_paths: BTreeSet<_> = status
+            .entries
+            .iter()
+            .filter(|entry| {
+                !entry.staged_gitlink
+                    && entry.paths().any(|path| {
+                        submodule_paths
+                            .iter()
+                            .any(|module| parse::path_conflicts_with_submodule(path, module))
+                    })
+            })
+            .map(|entry| entry.path.clone())
+            .collect();
+        // Git can list the remaining submodule checkout with a trailing slash after a staged deletion.
+        let selectable_gitlinks: BTreeSet<_> = status
+            .entries
+            .iter()
+            .filter(|entry| entry.staged_gitlink)
+            .map(|entry| entry.path.as_str())
+            .collect();
+        let submodule_changes: Vec<_> = protected_paths
+            .iter()
+            .map(|path| path.trim_end_matches('/'))
+            .filter(|path| !selectable_gitlinks.contains(path))
+            .map(str::to_owned)
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect();
+        status
+            .entries
+            .retain(|entry| !protected_paths.contains(&entry.path));
 
         let unstaged_paths: Vec<(String, bool)> = status
             .entries
@@ -311,6 +330,7 @@ impl RepositoryStore {
                 "-z",
                 "--no-ext-diff",
                 "--no-textconv",
+                "--submodule=short",
                 "--find-renames",
             ],
         );
@@ -322,6 +342,7 @@ impl RepositoryStore {
                 "-z",
                 "--no-ext-diff",
                 "--no-textconv",
+                "--submodule=short",
                 "--find-renames",
             ],
         );
@@ -520,22 +541,12 @@ impl RepositoryStore {
                 binary: stats.binary,
                 ignored_for_review: ignored_for_review(&file.path),
                 local_keep: is_local_keep,
+                submodule: file.staged_gitlink.then_some(true),
                 content_version: hash(version),
                 commit_token: String::new(),
             });
         }
-        let after = reader
-            .bytes(
-                root,
-                &[
-                    "status",
-                    "--porcelain=v2",
-                    "--branch",
-                    "-z",
-                    "--untracked-files=all",
-                ],
-            )
-            .await?;
+        let after = reader.bytes(root, parse::WORKTREE_STATUS_ARGS).await?;
         if before != after {
             return Err(i18n::repository::repo_changed_during_read_error(locale).into());
         }
@@ -603,8 +614,13 @@ impl RepositoryStore {
             &working_hashes,
             &branch_state.index,
         )?;
-        let version = serde_json::to_vec(&(status.head.as_deref(), &display_branch, &files))
-            .map_err(|error| error.to_string())?;
+        let version = serde_json::to_vec(&(
+            status.head.as_deref(),
+            &display_branch,
+            &files,
+            &submodule_changes,
+        ))
+        .map_err(|error| error.to_string())?;
         Ok((
             WorktreeSnapshot {
                 repository_id: repository_id.into(),
@@ -619,6 +635,7 @@ impl RepositoryStore {
                 read_error: None,
                 remote,
                 files,
+                submodule_changes,
             },
             commit_state,
         ))

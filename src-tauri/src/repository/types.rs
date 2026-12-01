@@ -424,6 +424,9 @@ pub struct WorktreeSnapshot {
     pub read_error: Option<String>,
     pub remote: Remote,
     pub files: Vec<Change>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(test, ts(as = "Option<Vec<String>>", optional))]
+    pub submodule_changes: Vec<String>,
 }
 #[derive(Clone, Debug, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
@@ -462,6 +465,9 @@ pub struct Change {
     pub ignored_for_review: bool,
     #[cfg_attr(test, ts(as = "Option<bool>", optional))]
     pub local_keep: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub submodule: Option<bool>,
     pub content_version: String,
     pub commit_token: String,
 }

@@ -113,7 +113,7 @@ export function CompactBar(props: Props) {
     && !isActiveSession(worktree)
     && !worktree.readError
     && !worktree.detached
-    && worktree.files.length > 0;
+    && (worktree.files.length > 0 || !!worktree.submoduleChanges?.length);
 
   const notice = props.notice?.text && (!worktree || !isActiveSession(worktree)) ? props.notice : undefined;
   const effectiveDrawer: CompactDrawer =
@@ -456,19 +456,21 @@ export function CompactBar(props: Props) {
           </button>
         ) : canShowSelectionTrigger ? (
           <div className="compact-selection-group min-width-zero">
-            <input
-              ref={selectAllRef}
-              type="checkbox"
-              className="file-checkbox"
-              checked={allNormalSelected}
-              disabled={normalFiles.length === 0 && selectedList.length === 0}
-              aria-label={
-                allNormalSelected || (normalFiles.length === 0 && selectedList.length > 0)
-                  ? t.changes.deselectAll
-                  : t.changes.selectAll
-              }
-              onChange={props.onSelectAll}
-            />
+            {worktree.files.length > 0 && (
+              <input
+                ref={selectAllRef}
+                type="checkbox"
+                className="file-checkbox"
+                checked={allNormalSelected}
+                disabled={normalFiles.length === 0 && selectedList.length === 0}
+                aria-label={
+                  allNormalSelected || (normalFiles.length === 0 && selectedList.length > 0)
+                    ? t.changes.deselectAll
+                    : t.changes.selectAll
+                }
+                onChange={props.onSelectAll}
+              />
+            )}
             <button
               type="button"
               className={`compact-files-trigger ${selectedList.length === 0 ? 'is-muted' : props.hasModel ? 'is-ready' : 'is-warning'}`}
@@ -476,7 +478,7 @@ export function CompactBar(props: Props) {
               onClick={() => setDrawer(effectiveDrawer === 'files' ? 'none' : 'files')}
             >
               <span className="truncate">
-                {t.compact.selectedTrigger(selectedList.length, totalSelectable)}
+                {worktree.files.length ? t.compact.selectedTrigger(selectedList.length, totalSelectable) : t.changes.submoduleChangesTitle}
               </span>
               {!props.hasModel && selectedList.length > 0 && (
                 <span className="warning small compact-inline-note">· {t.compact.noModelBadge}</span>

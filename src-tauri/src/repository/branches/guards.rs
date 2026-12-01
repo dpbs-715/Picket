@@ -215,11 +215,7 @@ impl RepositoryStore {
 
         // 2. Submodules: allow switching when all submodule pointers match across index, HEAD, and target:
         let parsed_before = parse::status_with_locale(&before.status, locale)?;
-        if parsed_before
-            .entries
-            .iter()
-            .any(|entry| entry.mode == "160000")
-        {
+        if !parse::changed_submodule_paths(&parsed_before.entries).is_empty() {
             return Err(i18n::repository::branch_submodule_diff_error(locale).into());
         }
         let index_gitlinks = commit::gitlink_entries_from_stage(&before.index)?;

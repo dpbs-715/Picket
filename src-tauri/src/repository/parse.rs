@@ -1,6 +1,6 @@
 use crate::i18n::{self, LanguageKind};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     path::{Component, Path, PathBuf},
 };
 
@@ -29,7 +29,43 @@ pub struct StatusEntry {
     pub index_oid: String,
     pub mode: String,
     pub conflicted: bool,
+    pub staged_gitlink: bool,
 }
+
+impl StatusEntry {
+    pub(super) fn paths(&self) -> impl Iterator<Item = &str> {
+        std::iter::once(self.path.as_str()).chain(self.previous.as_deref())
+    }
+}
+
+pub(super) const WORKTREE_STATUS_ARGS: &[&str] = &[
+    "status",
+    "--porcelain=v2",
+    "--branch",
+    "-z",
+    "--untracked-files=all",
+    "--ignore-submodules=none",
+];
+
+pub(super) fn changed_submodule_paths(entries: &[StatusEntry]) -> BTreeSet<&str> {
+    entries
+        .iter()
+        .filter(|entry| entry.mode == "160000" || entry.xy == "??" && entry.path.ends_with('/'))
+        .flat_map(StatusEntry::paths)
+        .map(|path| path.trim_end_matches('/'))
+        .collect()
+}
+
+pub(super) fn path_conflicts_with_submodule(path: &str, submodule_path: &str) -> bool {
+    path == submodule_path
+        || path
+            .strip_prefix(submodule_path)
+            .is_some_and(|rest| rest.starts_with('/'))
+        || submodule_path
+            .strip_prefix(path)
+            .is_some_and(|rest| rest.starts_with('/'))
+}
+
 #[derive(Default)]
 pub struct Status {
     pub head: Option<String>,
@@ -74,6 +110,7 @@ pub fn status_with_locale(bytes: &[u8], locale: LanguageKind) -> Result<Status, 
                 index_oid: String::new(),
                 mode: "100644".into(),
                 conflicted: false,
+                staged_gitlink: false,
             });
         } else if line.starts_with("1 ") || line.starts_with("2 ") || line.starts_with("u ") {
             let count = if line.starts_with("1 ") {
@@ -107,6 +144,13 @@ pub fn status_with_locale(bytes: &[u8], locale: LanguageKind) -> Result<Status, 
                 } else {
                     fields[3..=5].contains(&"160000")
                 };
+            let staged_gitlink = fields[0] == "1"
+                && matches!(
+                    (fields[1].as_bytes().first(), fields[3], fields[4]),
+                    (Some(b'A'), "000000", "160000")
+                        | (Some(b'M'), "160000", "160000")
+                        | (Some(b'D'), "160000", "000000")
+                );
             parsed.entries.push(StatusEntry {
                 path,
                 previous,
@@ -122,6 +166,7 @@ pub fn status_with_locale(bytes: &[u8], locale: LanguageKind) -> Result<Status, 
                     fields[4].into()
                 },
                 conflicted: fields[0] == "u",
+                staged_gitlink,
             });
         } else if !line.starts_with("# ") && !line.starts_with("! ") {
             return Err("Unrecognized Git status record format".into());

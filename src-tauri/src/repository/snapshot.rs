@@ -196,6 +196,7 @@ impl RepositoryStore {
                     read_error: Some(error.clone()),
                     remote: Remote::Error { reason: error },
                     files: vec![],
+                    submodule_changes: vec![],
                 },
             };
             paths.insert(id, entry.path);

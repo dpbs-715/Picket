@@ -46,6 +46,8 @@ describe('Cross-language TS <-> Rust protocol golden contracts', () => {
     const readDecoded = decodeGitReadReply(readRaw);
     expect(readDecoded.snapshot?.repository.id).toBe('repo-orders');
     expect(readDecoded.snapshot?.worktrees[0].files[0].range.kind).toBe('partial');
+    expect(readDecoded.snapshot?.worktrees[0].submoduleChanges).toEqual(['vendor/unstaged']);
+    expect(readDecoded.snapshot?.worktrees[0].files[1]).toMatchObject({ path: 'vendor/skill', submodule: true });
 
     const saveRaw = readFixture('workbench-save.json') as WorkbenchSaveRequest;
     const cpushRaw = readFixture('cpush-session.json');

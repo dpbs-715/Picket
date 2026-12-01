@@ -1050,7 +1050,7 @@ async fn cpush_guards_unauthorized_prompt_supports_cancel_disabled_skills_and_pe
 }
 
 #[tokio::test]
-async fn cpush_supports_untouched_submodule_fails_fast_before_llm_and_omits_retry_on_unsupported_guard()
+async fn cpush_preserves_dirty_submodule_fails_fast_before_llm_and_omits_retry_on_unsupported_guard()
  {
     let temp = tempfile::tempdir().unwrap();
     let models = ModelStore::default();
@@ -1118,7 +1118,7 @@ async fn cpush_supports_untouched_submodule_fails_fast_before_llm_and_omits_retr
     assert!(lock_err.message.contains("index.lock"), "{lock_err}");
     assert_eq!(server.requests().len(), requests_before);
 
-    // 2. Repo containing an untouched tracked 160000 submodule succeeds end-to-end:
+    // 2. C-Push commits and pushes ordinary files alongside a dirty submodule.
     let sub_fixture = Fixture::new().unwrap();
     let bare = attach_bare_remote(&sub_fixture.root);
     let sub_dir = sub_fixture.root.join("vendor/skill-sub");
@@ -1155,9 +1155,17 @@ async fn cpush_supports_untouched_submodule_fails_fast_before_llm_and_omits_retr
     git(&sub_fixture.root, &["commit", "-m", "chore: add submodule"]).unwrap();
     git(&sub_fixture.root, &["push", "origin", "feat/read-proof"]).unwrap();
 
+    let sub_draft = "# skill with a local draft\n";
+    fs::write(sub_dir.join("SKILL.md"), sub_draft).unwrap();
+    git(
+        &sub_fixture.root,
+        &["config", "push.recurseSubmodules", "only"],
+    )
+    .unwrap();
     fs::write(sub_fixture.root.join("RULES.md"), "# rules\n").unwrap();
     let sub_snap = repo_store.open(&sub_fixture.root).await.unwrap();
     let sub_tree = &sub_snap.worktrees[0];
+    assert_eq!(sub_tree.submodule_changes, ["vendor/skill-sub"]);
     let rules = sub_tree
         .files
         .iter()
@@ -1199,6 +1207,79 @@ async fn cpush_supports_untouched_submodule_fails_fast_before_llm_and_omits_retr
     assert!(
         text_git(&sub_fixture.root, &["ls-tree", "HEAD", "vendor/skill-sub"])
             .contains(&format!("160000 commit {sub_oid}"))
+    );
+    assert_eq!(
+        fs::read_to_string(sub_dir.join("SKILL.md")).unwrap(),
+        sub_draft
+    );
+
+    // Select only the parent pointer, preserving another staged parent entry and child draft.
+    git(
+        &sub_dir,
+        &["commit", "--allow-empty", "-m", "chore: new vendor version"],
+    )
+    .unwrap();
+    let new_sub_oid = text_git(&sub_dir, &["rev-parse", "HEAD"]);
+    fs::write(
+        sub_fixture.root.join(".gitmodules"),
+        "[submodule \"vendor/skill-sub\"]\n\tpath = vendor/skill-sub\n\turl = ../skill.git\n",
+    )
+    .unwrap();
+    git(
+        &sub_fixture.root,
+        &["add", "--", ".gitmodules", "vendor/skill-sub"],
+    )
+    .unwrap();
+    let staged = repo_store.open(&sub_fixture.root).await.unwrap();
+    let tree = &staged.worktrees[0];
+    let pointer = tree
+        .files
+        .iter()
+        .find(|file| file.path == "vendor/skill-sub")
+        .unwrap();
+    assert_eq!(pointer.submodule, Some(true));
+    let reply = coordinator
+        .start_action(
+            temp.path(),
+            &paths,
+            &supervisor,
+            &models,
+            &repo_store,
+            &cpush_req(
+                "cpush-selected-pointer",
+                ReadTarget {
+                    repository_id: tree.repository_id.clone(),
+                    worktree_id: tree.worktree_id.clone(),
+                    session_id: "sess-selected-pointer".into(),
+                    scope_version: tree.status_version.clone(),
+                },
+                &saved.model.id,
+                vec![CommitSelection {
+                    file_id: pointer.id.clone(),
+                    commit_token: pointer.commit_token.clone(),
+                }],
+                "",
+            ),
+            |_| {},
+        )
+        .await
+        .unwrap();
+    assert_eq!(reply.session.status, ActionSessionStatus::Done);
+    assert_eq!(reply.session.commits.len(), 1);
+    assert!(
+        text_git(
+            &bare,
+            &["ls-tree", "refs/heads/feat/read-proof", "vendor/skill-sub"]
+        )
+        .contains(&new_sub_oid)
+    );
+    assert_eq!(
+        text_git(&sub_fixture.root, &["diff", "--cached", "--name-only"]),
+        ".gitmodules"
+    );
+    assert_eq!(
+        fs::read_to_string(sub_dir.join("SKILL.md")).unwrap(),
+        sub_draft
     );
 
     // 3. Non-retryable unsupported guard encountered mid-execution omits `retry-remaining`:

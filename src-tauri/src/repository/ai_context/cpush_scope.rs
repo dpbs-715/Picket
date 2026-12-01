@@ -334,6 +334,7 @@ impl RepositoryStore {
             binary: frozen.binary,
             ignored_for_review: frozen.ignored_for_review,
             local_keep: false,
+            submodule: None,
             content_version: frozen.content_version.clone(),
             commit_token: String::new(),
         };

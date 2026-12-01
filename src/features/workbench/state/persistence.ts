@@ -287,15 +287,19 @@ export function hydrateWorkbench(state: WorkbenchState, restored: WorkbenchResto
       const saved = persistedByWorktree.get(incoming.worktreeId);
       const savedAction = actionByWorktree.get(incoming.worktreeId);
       const withSavedPrompt: Worktree = (!saved || incoming.readError) ? base : (() => {
-        const selectedIds = saved.unselectedIds !== undefined
+        let selectedIds = saved.unselectedIds !== undefined
           ? (() => {
               const savedSelectedSet = new Set(saved.selectedIds);
               const savedUnselectedSet = new Set(saved.unselectedIds);
               return incoming.files
-                .filter((file) => (file.localKeep ? savedSelectedSet.has(file.id) : !savedUnselectedSet.has(file.id)))
+                .filter((file) => (file.localKeep || file.submodule ? savedSelectedSet.has(file.id) : !savedUnselectedSet.has(file.id)))
                 .map((file) => file.id);
             })()
           : saved.selectedIds.filter((id) => incoming.files.some((file) => file.id === id));
+        const submoduleIds = new Set(incoming.files.filter((file) => file.submodule).map((file) => file.id));
+        if (submoduleIds.size && readScopeVersion({ ...base, selectedIds }) !== saved.scopeVersion) {
+          selectedIds = selectedIds.filter((id) => !submoduleIds.has(id));
+        }
         const unselectedIds = computeNormalUnselectedIds(incoming.files, selectedIds);
         const scopeVersion = readScopeVersion({ ...base, selectedIds });
         return {

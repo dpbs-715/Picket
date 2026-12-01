@@ -84,6 +84,9 @@ export interface WorkbenchMessages {
     resizeLocalKeepLabel: string;
     resizeLocalKeepTitle: string;
     noNormalChanges: string;
+    submoduleChangesTitle: string;
+    submoduleChangesHint: string;
+    submoduleBadge: string;
     keepLocallyAction: string;
     moveBackToChangesAction: string;
     dropToLocalKeepHint: string;
@@ -296,6 +299,9 @@ export const workbenchEn: WorkbenchMessages = {
     resizeLocalKeepLabel: 'Resize Local Keep height',
     resizeLocalKeepTitle: 'Drag to resize Local Keep height (double-click to reset)',
     noNormalChanges: 'No changes outside Local Keep',
+    submoduleChangesTitle: 'Submodule changes',
+    submoduleChangesHint: 'Stage the submodule pointer in the parent repository to select it.',
+    submoduleBadge: 'Submodule',
     keepLocallyAction: 'Keep Locally (Do Not Commit)',
     moveBackToChangesAction: 'Move Back to Changes',
     dropToLocalKeepHint: 'Drop to keep locally',
@@ -516,6 +522,9 @@ export const workbenchZh: WorkbenchMessages = {
     resizeLocalKeepLabel: '调整本地保留区域高度',
     resizeLocalKeepTitle: '上下拖拽调整本地保留高度（双击恢复默认）',
     noNormalChanges: '除本地保留外暂无其他变更',
+    submoduleChangesTitle: '子模块相关变更',
+    submoduleChangesHint: '在父仓库暂存子模块指针后即可勾选。',
+    submoduleBadge: '子模块',
     keepLocallyAction: '本地保留（不提交）',
     moveBackToChangesAction: '移回变更列表',
     dropToLocalKeepHint: '松开移入本地保留',

@@ -2,7 +2,7 @@ use super::{
     ExecutionRecord,
     registration::{
         AuthorizedFile, CommitRegistration, collect_unit_stage_entries, ensure_safe_repo_path,
-        gitlink_entries_from_stage, path_conflicts_with_submodule, stage_entries_by_path,
+        gitlink_entries_from_stage, stage_entries_by_path,
     },
 };
 use crate::{
@@ -250,21 +250,6 @@ impl RepositoryStore {
             )
             .into());
         }
-        let stage_bytes = reader
-            .bytes(root, &["ls-files", "--stage", "-z"])
-            .await
-            .map_err(map_git)?;
-        let gitlinks = gitlink_entries_from_stage(&stage_bytes).map_err(map_git)?;
-        if selected_unit_paths.iter().any(|path| {
-            gitlinks
-                .keys()
-                .any(|sub| path_conflicts_with_submodule(path, sub))
-        }) {
-            return Err(CommitGuardError::SubmoduleUnsupported(
-                i18n::repository::commit_submodule_error(locale).into(),
-            )
-            .into());
-        }
         Ok(())
     }
 
@@ -416,11 +401,18 @@ impl RepositoryStore {
                 i18n::repository::commit_unresolved_conflict_error(locale),
             ));
         }
-        if live_status
-            .entries
-            .iter()
-            .any(|entry| entry.mode == "160000")
-        {
+        let submodule_paths = parse::changed_submodule_paths(&live_status.entries);
+        let gitlinks = gitlink_entries_from_stage(&live_state.index).map_err(map_git)?;
+        if selected_files.iter().any(|file| {
+            !file.submodule
+                && file.unit_paths().iter().any(|path| {
+                    gitlinks
+                        .keys()
+                        .map(String::as_str)
+                        .chain(submodule_paths.iter().copied())
+                        .any(|module| parse::path_conflicts_with_submodule(path, module))
+                })
+        }) {
             return Err(CommitGuardError::SubmoduleUnsupported(
                 i18n::repository::commit_submodule_error(locale).into(),
             )
@@ -481,6 +473,7 @@ impl RepositoryStore {
             let live_stage_entries =
                 collect_unit_stage_entries(&live_stage_map, &authorized.unit_paths());
             if live_staged != authorized.staged
+                || live_entry.staged_gitlink != authorized.submodule
                 || live_kind != authorized.range_kind
                 || live_previous != authorized.previous_path
                 || live_stage_entries != authorized.stage_entries
@@ -489,6 +482,18 @@ impl RepositoryStore {
                     AppErrorCode::CommitScopeChanged,
                     i18n::repository::commit_scope_changed_error(locale),
                 ));
+            }
+            if authorized.submodule {
+                let expected_oid =
+                    (!live_entry.xy.starts_with('D')).then_some(&live_entry.index_oid);
+                if gitlinks.get(&authorized.path) != expected_oid
+                    || expected_oid.is_none() && live_stage_map.contains_key(&authorized.path)
+                {
+                    return Err(AppError::git(
+                        AppErrorCode::CommitScopeChanged,
+                        i18n::repository::commit_scope_changed_error(locale),
+                    ));
+                }
             }
             if !authorized.staged
                 && working_map.get(authorized.path.as_str()).copied()

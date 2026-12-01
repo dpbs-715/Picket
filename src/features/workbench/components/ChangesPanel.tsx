@@ -13,6 +13,7 @@ import {
 } from '../state/workbench';
 import { ChangeFileRow, TriStateCheckbox } from './ChangeFileRow';
 import { ChangesPanelOverlays } from './ChangesPanelOverlays';
+import { SubmoduleChanges } from './SubmoduleChanges';
 import { targetDropZone } from './changesPanelSelection';
 import {
   buildDirectoryTree,
@@ -403,6 +404,7 @@ export function ChangesPanel(props: Props) {
         data-drop-zone="normal-changes"
         onScroll={() => { if (contextMenu) dismissContextMenu(); }}
       >
+        {!worktree?.readError && <SubmoduleChanges paths={worktree?.submoduleChanges} />}
         {!worktree ? (
           <div className="empty-state repository-empty">
             <span className="empty-badge" aria-hidden="true"><Icon name="folder" /></span>
@@ -425,7 +427,7 @@ export function ChangesPanel(props: Props) {
               {t.changes.retryRead}
             </button>
           </div>
-        ) : !worktree.files.length ? (
+        ) : !worktree.files.length ? !worktree.submoduleChanges?.length && (
           <div className="empty-state changes-clean-state">
             <span className="empty-badge success" aria-hidden="true"><Icon name="check" /></span>
             <div className="empty-copy">

@@ -233,7 +233,7 @@ fn worktree_priority_score(
         Remote::Tracked { ahead, behind, .. } => ahead.saturating_add(*behind),
         _ => 0,
     };
-    if normal_changes > 0 || sync_count > 0 || tree.detached {
+    if normal_changes > 0 || !tree.submodule_changes.is_empty() || sync_count > 0 || tree.detached {
         return if is_active { 15 } else { 20 };
     }
     if is_active { 25 } else { 30 }
@@ -270,7 +270,7 @@ fn summarize_worktree(
         ahead: u32::try_from(ahead).unwrap_or(u32::MAX),
         behind: u32::try_from(behind).unwrap_or(u32::MAX),
         has_upstream,
-        change_count: normal_changes as u32,
+        change_count: (normal_changes + tree.submodule_changes.len()) as u32,
         local_keep_count: local_keep_count as u32,
         worktree_count: worktree_count as u32,
         active,

@@ -67,21 +67,13 @@ impl RepositoryStore {
             .for_worktree(root)
             .await
             .map_err(map_git)?;
-        let args = [
-            "status",
-            "--porcelain=v2",
-            "--branch",
-            "-z",
-            "--untracked-files=all",
-        ];
-        let status = reader.bytes(root, &args).await.map_err(map_git)?;
+        let status = reader
+            .bytes(root, parse::WORKTREE_STATUS_ARGS)
+            .await
+            .map_err(map_git)?;
         let parsed = parse::status_with_locale(&status, locale).map_err(map_git)?;
-        if parsed.entries.iter().any(|entry| entry.mode == "160000") {
-            return Err(crate::error::CommitGuardError::SubmoduleUnsupported(
-                i18n::repository::commit_submodule_error(locale).into(),
-            )
-            .into());
-        }
+        // Submodule evidence stays in the parent Git status and index.
+        let submodule_paths = parse::changed_submodule_paths(&parsed.entries);
         let index = reader
             .bytes(root, &["ls-files", "--stage", "-z"])
             .await
@@ -89,16 +81,26 @@ impl RepositoryStore {
         let paths: BTreeSet<_> = parsed
             .entries
             .iter()
-            .flat_map(|entry| std::iter::once(entry.path.clone()).chain(entry.previous.clone()))
+            .flat_map(parse::StatusEntry::paths)
+            .filter(|path| {
+                !submodule_paths
+                    .iter()
+                    .any(|module| parse::path_conflicts_with_submodule(path, module))
+            })
             .collect();
         let mut working = Vec::new();
         for path in paths {
             working.push((
-                path.clone(),
-                self.working_file(root, &path).map_err(map_git)?,
+                path.to_owned(),
+                self.working_file(root, path).map_err(map_git)?,
             ));
         }
-        if reader.bytes(root, &args).await.map_err(map_git)? != status {
+        if reader
+            .bytes(root, parse::WORKTREE_STATUS_ARGS)
+            .await
+            .map_err(map_git)?
+            != status
+        {
             return Err(crate::error::AppError::repository(
                 crate::error::AppErrorCode::RepoChangedDuringRead,
                 i18n::repository::repo_changed_during_read_error(locale),

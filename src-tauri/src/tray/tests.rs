@@ -209,6 +209,7 @@ fn rust_authoritative_tray_snapshot_picks_most_urgent_worktree_and_counts_local_
         },
         ignored_for_review: false,
         local_keep,
+        submodule: None,
         binary: false,
         content_version: "v1".into(),
         commit_token: "tok".into(),
@@ -241,6 +242,7 @@ fn rust_authoritative_tray_snapshot_picks_most_urgent_worktree_and_counts_local_
                     local_only: false,
                 },
                 files: vec![make_file("keep", true)],
+                submodule_changes: vec![],
             },
             WorktreeSnapshot {
                 repository_id: "repo-1".into(),
@@ -260,6 +262,7 @@ fn rust_authoritative_tray_snapshot_picks_most_urgent_worktree_and_counts_local_
                     local_only: false,
                 },
                 files: vec![make_file("a", false), make_file("keep", true)],
+                submodule_changes: vec![],
             },
         ],
         active_worktree_id: "wt-main".into(),

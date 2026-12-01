@@ -165,14 +165,6 @@ pub const fn repo_too_many_changes_error(locale: LanguageKind) -> &'static str {
     )
 }
 
-pub const fn repo_submodule_read_error(locale: LanguageKind) -> &'static str {
-    tr(
-        locale,
-        "Submodule changes detected; inspect them in Git / IDE",
-        "存在子模块变更，当前只读阶段尚不能安全计算其范围；请在 Git / IDE 中查看",
-    )
-}
-
 pub const fn repo_changed_during_read_error(locale: LanguageKind) -> &'static str {
     tr(
         locale,
