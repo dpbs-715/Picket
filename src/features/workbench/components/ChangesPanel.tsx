@@ -426,11 +426,11 @@ export function ChangesPanel(props: Props) {
             </button>
           </div>
         ) : !worktree.files.length ? (
-          <div className="empty-state">
+          <div className="empty-state changes-clean-state">
             <span className="empty-badge success" aria-hidden="true"><Icon name="check" /></span>
             <div className="empty-copy">
               <p className="empty-title">{t.changes.workingTreeClean}</p>
-              {pendingPush && <span className="muted small">{pendingPush}</span>}
+              {pendingPush && <span className="changes-pending-push muted small">{pendingPush}</span>}
             </div>
           </div>
         ) : (

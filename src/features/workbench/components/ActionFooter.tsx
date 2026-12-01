@@ -37,6 +37,9 @@ export function ActionFooter(props: Props) {
   const action = primaryAction(props.worktree, !!model, locale, props.activeAction);
   const worktree = props.worktree;
   const showSplitToggle = Boolean(model && worktree && !action.resume && !action.configureModel);
+  const useCPushLayout = showSplitToggle
+    ? !props.activeAction
+    : worktree?.sessionStatus === 'running' && worktree.activeRun?.profile === 'cpush';
   const primaryIcon = action.configureModel
     ? 'settings'
     : action.resume
@@ -134,7 +137,7 @@ export function ActionFooter(props: Props) {
           {props.hasPromptText && <span className="prompt-dot prompt-footer-dot" aria-hidden="true" />}
         </button>
         <div className="menu-anchor action-anchor">
-          <div className={`primary-button-group ${showSplitToggle ? 'is-split' : ''} ${action.resume ? `resume-button-group resume-${worktree?.sessionStatus ?? 'running'}` : ''}`}>
+          <div className={`primary-button-group ${useCPushLayout ? 'is-cpush' : ''} ${showSplitToggle ? 'is-split' : ''} ${action.resume ? `resume-button-group resume-${worktree?.sessionStatus ?? 'running'}` : ''}`}>
             <button
               type="button"
               className="primary action-split-main"
