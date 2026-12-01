@@ -206,7 +206,7 @@ export function MessageDock(props: Props) {
       <MotionPresence initial={false}>
         {primary && !props.worktree.dockExpanded && (
           <m.div
-            key={`dock-collapsed:${primary.id}`}
+            key={`dock-collapsed:${props.worktree.worktreeId}`}
             className={`message-collapsed-wrap message-${primary.kind}`}
             initial={instant ? false : { opacity: 0, y: 6 }}
             animate={{ opacity: 1, y: 0 }}

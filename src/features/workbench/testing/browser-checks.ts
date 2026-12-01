@@ -4,6 +4,7 @@ import { runCoreWorkbenchChecks } from './checks/coreWorkbenchChecks';
 import { runCustomActionsChecks } from './checks/customActionsChecks';
 import { createBrowserCheckHarness } from './checks/harness';
 import { runLocalKeepChecks } from './checks/localKeepChecks';
+import { runMessageDockTransitionChecks } from './checks/messageDockTransitionChecks';
 import { runRepositoryAndWorkflowChecks } from './checks/repositoryAndWorkflowChecks';
 import { runRunCommandsChecks } from './checks/runCommandsChecks';
 import { runSettingsUpdaterMotionChecks } from './checks/settingsUpdaterMotionChecks';
@@ -14,6 +15,7 @@ export async function verifyWorkbench(root: Root) {
   const harness = createBrowserCheckHarness(root);
   harness.setInstantMotion(true);
   try {
+    await runMessageDockTransitionChecks(harness);
     await runCoreWorkbenchChecks(harness);
     await runRepositoryAndWorkflowChecks(harness);
     await runLocalKeepChecks(harness);
