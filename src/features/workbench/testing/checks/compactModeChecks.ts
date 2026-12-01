@@ -80,6 +80,9 @@ export async function runCompactModeChecks(harness: BrowserCheckHarness) {
   const winMock2 = createControlledWindow({ x: 210, y: 145 }, { width: 400, height: 700 });
   const modeState = fixture('typing');
   modeState.worktrees[0].branchToken = 'branch-token-compact';
+  const cliTree = modeState.worktrees.find((tree) => tree.worktreeId === 'cli-tree')!;
+  const keptCliFile = { ...cliTree.files[0], localKeep: true };
+  cliTree.files = [keptCliFile, ...cliTree.files.slice(1)];
   await mount(
     modeState,
     {
@@ -212,6 +215,25 @@ export async function runCompactModeChecks(harness: BrowserCheckHarness) {
   );
   const cliProjectBtn = [...document.querySelectorAll<HTMLButtonElement>('.compact-project-item')]
     .find((item) => item.textContent?.includes('picket-cli'))!;
+  const cliNameRect = cliProjectBtn.querySelector('.repository-menu-name')!.getBoundingClientRect();
+  const cliBranch = cliProjectBtn.querySelector('.repository-menu-branch')!;
+  const cliBranchRect = cliBranch.getBoundingClientRect();
+  assert(cliBranch.textContent === 'main' && cliBranchRect.top >= cliNameRect.bottom
+    && cliBranchRect.left === cliNameRect.left && cliBranchRect.width === cliNameRect.width,
+    'Compact project drawer should show the destination branch below the repository name');
+  assert(cliProjectBtn.querySelector('[aria-label="Uncommitted changes (excluding Local Keep)"]'),
+    'Compact project drawer should show the marker when there are normal changes');
+  await act(async () => {
+    compactSub.receive?.({
+      type: 'files',
+      target: targetOf(cliTree),
+      files: [keptCliFile],
+      changedPaths: cliTree.files.slice(1).map((file) => file.path),
+      nextScopeVersion: 'scope-cli-kept-only',
+    });
+  });
+  assert(!cliProjectBtn.querySelector('.repository-menu-dirty'),
+    'Compact project drawer should clear the marker when only Local Keep changes remain');
   await clickElement(cliProjectBtn);
   await tick();
   assert(

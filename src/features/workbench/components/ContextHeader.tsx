@@ -7,6 +7,7 @@ import { describeRemoteStatus } from '../state/remoteStatus';
 import { isActiveSession, isProtected, orderedMessages } from '../state/workbench';
 import type { Repository, WorkbenchState, Worktree } from '../state/workbench';
 import { RemoteStatusDetails } from './RemoteStatusDetails';
+import { RepositoryMenuList } from './RepositoryMenuList';
 
 export type WorkbenchMainView = 'git' | 'run';
 
@@ -81,13 +82,7 @@ export function ContextHeader(props: Props) {
         </button>
         <MotionPresence>
           {menu === 'repository' && <Popover key="repo-popover" title={t.header.repositoriesTitle} onClose={close} className="repository-menu">
-            {state.repositories.map((repo) => {
-              const trees = state.worktrees.filter((tree) => tree.repositoryId === repo.id);
-              return <button type="button" key={repo.id} aria-pressed={repo.id === repository?.id} onClick={() => { if (trees[0]) switchTree(trees[0].worktreeId); }}>
-                <span className="mono truncate">{repo.name}</span><span className="muted small">{trees.length <= 1 ? t.header.singleWorktree : t.header.worktreeCount(trees.length)}</span>
-              </button>;
-            })}
-            {!state.repositories.length && <p className="muted menu-note">{t.header.noRepositoriesOpened}</p>}
+            <RepositoryMenuList state={state} onSwitch={switchTree} />
             <div className="menu-divider"><button type="button" disabled={props.opening} onClick={() => { close(); props.onOpenRepository(); }}><Icon name="plus" />{t.header.openLocalRepository}</button></div>
           </Popover>}
         </MotionPresence>

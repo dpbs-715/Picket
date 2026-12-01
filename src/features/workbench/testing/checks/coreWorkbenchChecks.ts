@@ -543,10 +543,34 @@ export async function runCoreWorkbenchChecks(harness: BrowserCheckHarness) {
 
   // 11. Native macOS overlaid titlebar clearance & long repository badge truncation in Settings:
   document.documentElement.classList.add('native-titlebar');
-  const compact = fixture('typing');
-  compact.repositories[0].name = 'a-repository-with-a-very-long-name-that-must-truncate';
-  compact.connections = []; compact.models = []; compact.activeModelId = null;
-  await mount(compact);
+  const narrow = fixture('typing');
+  const longRepository = 'a-repository-with-a-very-long-name-that-must-truncate';
+  const longBranch = 'fix/npe-with-a-very-long-branch-name-that-must-truncate';
+  narrow.repositories[0].name = longRepository;
+  narrow.activeWorktreeId = 'fix-tree';
+  const activeTree = narrow.worktrees.find((tree) => tree.worktreeId === 'fix-tree')!;
+  activeTree.branch = longBranch;
+  activeTree.submoduleChanges = ['vendor/example'];
+  const cliTree = narrow.worktrees.find((tree) => tree.worktreeId === 'cli-tree')!;
+  const keptFile = { ...cliTree.files[0], localKeep: true };
+  cliTree.files = [keptFile, ...cliTree.files.slice(1)];
+  cliTree.selectedIds = [];
+  const keptSubmodule = 'vendor/local-module';
+  for (const id of ['ahead-only', 'kept-file-only', 'kept-submodule-only', 'clean-one', 'clean-two', 'clean-three', 'clean-four']) {
+    const files = id === 'kept-file-only' ? [keptFile] : [];
+    const submoduleChanges = id === 'kept-submodule-only' ? [keptSubmodule] : [];
+    narrow.repositories.push({
+      id, name: id, branches: [{ name: 'main', worktreeId: id }],
+      localKeepPaths: [...files.map((file) => file.path), ...submoduleChanges],
+    });
+    narrow.worktrees.push({
+      ...cliTree, repositoryId: id, worktreeId: id, files, submoduleChanges,
+      selectedIds: files.map((file) => file.id),
+      remote: { kind: 'tracked', branch: 'origin/main', ahead: id === 'ahead-only' ? 1 : 0, behind: 0 },
+    });
+  }
+  narrow.connections = []; narrow.models = []; narrow.activeModelId = null;
+  await mount(narrow);
   const firstRow = document.querySelector<HTMLElement>('.context-top')!;
   const repositoryButton = document.querySelector<HTMLButtonElement>('.repository-button')!;
   assert(firstRow.getBoundingClientRect().height === 38, 'Overlaid titlebar must keep 38px header height');
@@ -554,9 +578,38 @@ export async function runCoreWorkbenchChecks(harness: BrowserCheckHarness) {
   assert(repositoryButton.scrollWidth <= repositoryButton.clientWidth, 'Long repository name overflowed header tools');
   assert(document.querySelector('.header-tools')!.getBoundingClientRect().right <= innerWidth, 'Header tools overflowed narrow window');
   assert(firstRow.hasAttribute('data-tauri-drag-region') && !repositoryButton.hasAttribute('data-tauri-drag-region'), 'Drag region must not cover repository button');
-  await click(compact.repositories[0].name);
+  await click(longRepository);
   const repositoryMenu = document.querySelector('.repository-menu')!.getBoundingClientRect();
   assert(repositoryMenu.left >= 0 && repositoryMenu.right <= innerWidth, 'Repository menu overflowed window');
+  const activeEntry = document.querySelector<HTMLButtonElement>('.repository-menu-item[aria-pressed="true"]')!;
+  const name = activeEntry.querySelector<HTMLElement>('.repository-menu-name')!;
+  const branch = activeEntry.querySelector<HTMLElement>('.repository-menu-branch')!;
+  const nameRect = name.getBoundingClientRect();
+  const branchRect = branch.getBoundingClientRect();
+  assert(branch.textContent === longBranch && branchRect.top >= nameRect.bottom
+    && branchRect.left === nameRect.left && branchRect.width === nameRect.width
+    && name.scrollWidth > name.clientWidth && branch.scrollWidth > branch.clientWidth
+    && name.title === longRepository && branch.title === longBranch,
+    'Long repository and branch names should share an aligned two-line layout with their full tooltip text');
+  const changeDot = activeEntry.querySelector('.repository-menu-dirty');
+  assert(changeDot && changeDot.getBoundingClientRect().left > nameRect.right,
+    'Submodule changes on the displayed worktree should show a dot clear of the name');
+  const menuDot = (repository: string) => document.querySelector(`.repository-menu-name[title="${repository}"]`)!
+    .closest('button')!.querySelector('.repository-menu-dirty');
+  assert(menuDot('picket-cli'), 'Unchecked normal files should still show a dot alongside Local Keep changes');
+  assert(!menuDot('ahead-only'), 'Unpushed commits alone should not show a dot');
+  assert(!menuDot('kept-file-only'), 'A Local Keep file alone should not show a dot, even if checked');
+  assert(!menuDot('kept-submodule-only'), 'A read-only submodule change at a Local Keep path should not show a dot');
+  const list = document.querySelector<HTMLElement>('.repository-menu-list')!;
+  const openRepository = document.querySelector('.repository-menu .menu-divider button')!;
+  const openRepositoryTop = openRepository.getBoundingClientRect().top;
+  list.scrollTop = list.scrollHeight;
+  assert(list.scrollTop > 0 && list.lastElementChild!.getBoundingClientRect().bottom <= list.getBoundingClientRect().bottom + 1
+    && openRepository.getBoundingClientRect().top === openRepositoryTop, 'Repository menu should scroll without moving the open repository action');
+  list.scrollTop = 0;
+  await clickElement(activeEntry);
+  assert(document.querySelector('.branch-anchor > button')?.textContent?.includes(longBranch),
+    'Selecting the current repository should stay on the branch shown in the menu');
   await click('Settings');
   assert(document.querySelector('.overlay-heading h1')!.getBoundingClientRect().left >= 84, 'Settings title overlapped native window controls');
   const projectBadge = document.querySelector<HTMLElement>('.project-badge')!;
@@ -566,5 +619,5 @@ export async function runCoreWorkbenchChecks(harness: BrowserCheckHarness) {
   assert(document.querySelector<HTMLElement>('[data-overlay-back]')!.getBoundingClientRect().left >= 80 && document.querySelectorAll('.overlay-heading h1')[1].getBoundingClientRect().left >= 84, 'Add Provider nav header overlapped native window controls');
   assert(!document.querySelector('.overlay-heading button[data-tauri-drag-region]'), 'Overlay close button must not carry drag region');
   document.documentElement.classList.remove('native-titlebar');
-  checks.push('Native titlebar inset clearance, long repository badge truncation, and overlay drag boundaries');
+  checks.push('Native titlebar clearance, two-line repository entries, Local Keep excluded from change dots, pinned menu action, and overlay drag boundaries');
 }

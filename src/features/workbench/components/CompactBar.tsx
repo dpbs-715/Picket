@@ -339,7 +339,6 @@ export function CompactBar(props: Props) {
       {effectiveDrawer === 'projects' && (
         <CompactProjectsDrawer
           state={state}
-          repository={repository}
           opening={props.opening}
           repositoryReadsAvailable={props.repositoryReadsAvailable}
           onCloseDrawer={() => setDrawer('none')}

@@ -5,8 +5,7 @@ export interface WorkbenchMessages {
     opening: string;
     openRepository: string;
     repositoriesTitle: string;
-    singleWorktree: string;
-    worktreeCount(count: number): string;
+    repositoryHasChanges: string;
     noRepositoriesOpened: string;
     openLocalRepository: string;
     sessionHistory: string;
@@ -217,8 +216,7 @@ export const workbenchEn: WorkbenchMessages = {
     opening: 'Opening…',
     openRepository: 'Open Repository',
     repositoriesTitle: 'Repositories',
-    singleWorktree: 'Single tree',
-    worktreeCount: (count) => `${count} worktrees`,
+    repositoryHasChanges: 'Uncommitted changes (excluding Local Keep)',
     noRepositoriesOpened: 'No repository opened yet',
     openLocalRepository: 'Open Local Repository…',
     sessionHistory: 'C-Push Session History',
@@ -440,8 +438,7 @@ export const workbenchZh: WorkbenchMessages = {
     opening: '正在打开…',
     openRepository: '打开仓库',
     repositoriesTitle: '仓库',
-    singleWorktree: '单目录',
-    worktreeCount: (count) => `${count} 工作树`,
+    repositoryHasChanges: '有未提交的变更（不含本地保留）',
     noRepositoriesOpened: '尚未打开仓库',
     openLocalRepository: '打开本机仓库…',
     sessionHistory: 'C-Push 会话记录',

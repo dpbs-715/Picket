@@ -16,19 +16,18 @@ import {
   splitPath,
   type Change,
   type CompactExpandTarget,
-  type Repository,
   type WorkbenchState,
   type Worktree,
 } from '../state/workbench';
 import { FileName } from './ChangeFileRow';
 import { RemoteStatusDetails } from './RemoteStatusDetails';
+import { RepositoryMenuList } from './RepositoryMenuList';
 import { SubmoduleChanges } from './SubmoduleChanges';
 
 export type CompactDrawer = 'none' | 'projects' | 'branches' | 'remote' | 'files' | 'actions' | 'run' | 'notice';
 
 export function CompactProjectsDrawer({
   state,
-  repository,
   opening,
   repositoryReadsAvailable,
   onCloseDrawer,
@@ -37,7 +36,6 @@ export function CompactProjectsDrawer({
   onExpandTarget,
 }: {
   state: WorkbenchState;
-  repository?: Repository;
   opening: boolean;
   repositoryReadsAvailable: boolean;
   onCloseDrawer(): void;
@@ -51,37 +49,21 @@ export function CompactProjectsDrawer({
   return (
     <m.div
       key="drawer-projects"
-      className="compact-drawer scroll-area"
+      className="compact-drawer compact-projects-drawer"
       role="region"
       aria-label={t.compact.projectDrawerLabel}
       initial={instantMotion ? false : { opacity: 0, y: -4 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: MOTION_DURATION.fast, ease: MOTION_EASE }}
     >
-      {state.repositories.map((repo) => {
-        const trees = state.worktrees.filter((tree) => tree.repositoryId === repo.id);
-        const active = repo.id === repository?.id;
-        return (
-          <button
-            type="button"
-            className="compact-project-item"
-            key={repo.id}
-            aria-pressed={active}
-            onClick={() => {
-              onCloseDrawer();
-              if (trees[0]) onSwitchWorktree(trees[0].worktreeId);
-            }}
-          >
-            <span className="mono truncate">{repo.name}</span>
-            <span className="muted small">
-              {trees.length <= 1 ? t.header.singleWorktree : t.header.worktreeCount(trees.length)}
-            </span>
-          </button>
-        );
-      })}
-      {!state.repositories.length && (
-        <p className="muted menu-note">{t.header.noRepositoriesOpened}</p>
-      )}
+      <RepositoryMenuList
+        state={state}
+        itemClassName="compact-project-item"
+        onSwitch={(worktreeId) => {
+          onCloseDrawer();
+          onSwitchWorktree(worktreeId);
+        }}
+      />
       <div className="menu-divider">
         <button
           type="button"
