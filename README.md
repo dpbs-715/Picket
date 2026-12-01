@@ -82,7 +82,7 @@ Use **Custom Actions** for recurring Git tasks, or switch to **Run** to manage l
 - **Git and Run views.** Start and stop development servers, APIs, and scripts without a model. The Run view shows the latest log line and clickable local ports.
 - **AI Project Scan.** Discover commands in single- and multi-module projects such as npm/pnpm workspaces, Maven, Gradle, Cargo, and Go. Use collapsible groups and filters to find commands, or add them manually.
 - **Shell environment and cleanup.** Services inherit your login shell environment and support shared variables and per-command overrides. Stopping a service or quitting Picket cleans up its child processes.
-- **Run Logs window.** Follow live logs in separate tabs, open local URLs, and stop services from the log window. Closing a log tab keeps the service running.
+- **Run Logs window.** Tabs put service names first, with command details, local URLs, and Clear and Stop controls in the selected tab. Scroll up to read earlier output without following new lines, then use **Jump to latest** in the footer to resume. Closing a log tab keeps the service running.
 
 <table>
   <tr>

@@ -103,8 +103,8 @@ function RunLogsApp() {
     await stopDesktopRunCommand({ processId, locale });
   }, [locale]);
 
-  const handleClear = useCallback(async (processId: string) => {
-    await clearDesktopRunProcessLogs({ processId });
+  const handleClear = useCallback((processId: string) => {
+    return clearDesktopRunProcessLogs({ processId });
   }, []);
 
   const handleOpenUrl = useCallback(async (url: string) => {

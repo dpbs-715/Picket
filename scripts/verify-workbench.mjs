@@ -74,7 +74,7 @@ try {
   });
   const evaluate = async (expression) => {
     const result = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
-    if (result.exceptionDetails) throw new Error(result.exceptionDetails.text);
+    if (result.exceptionDetails) throw new Error(result.exceptionDetails.exception?.description ?? result.exceptionDetails.text);
     return result.result.value;
   };
   const navigate = async (query, entry = 'dev.html') => {
@@ -232,7 +232,16 @@ try {
       && compactViewportCheck.bottomBottom <= 92,
     `400x86 compact viewport layout check failed: ${JSON.stringify(compactViewportCheck)}`,
   );
-  await verifyRunLogTabs({ send, evaluate, navigate });
+  const screenshotOption = process.argv.find((argument) => argument.startsWith('--screenshots='));
+  const screenshotDestination = screenshotOption && resolve(screenshotOption.slice('--screenshots='.length));
+  if (screenshotDestination) mkdirSync(screenshotDestination, { recursive: true });
+  await verifyRunLogTabs({
+    send, evaluate, navigate,
+    capture: screenshotDestination ? async (name) => {
+      const screenshot = await send('Page.captureScreenshot', { format: 'png' });
+      writeFileSync(join(screenshotDestination, name), Buffer.from(screenshot.data, 'base64'));
+    } : undefined,
+  });
   await send('Emulation.setDeviceMetricsOverride', { width: 400, height: 700, deviceScaleFactor: 1, mobile: false });
   if (browserErrors.length) throw new Error(`Viewport geometry browser console errors:\n${browserErrors.join('\n')}`);
   console.log(JSON.stringify({ minFullViewport400x480Verified: true, fileDiffButtonPressVerified: true, compactViewport400x86Verified: true, runLogTabsVerified: true }));
@@ -244,9 +253,8 @@ try {
   assert(!modules.some((path) => /\/testing\/|\.test\.|\/Foundation\.tsx/.test(path)), 'Development fixtures or Foundation diagnostic page leaked into production build');
   assert(!output.some((entry) => entry.fileName === 'dev.html'), 'dev.html leaked into production build');
   console.log(JSON.stringify({ productionModules: modules.length, developmentFixturesExcluded: true, productionBuildWritten: false }));
-  const screenshotOption = process.argv.find((argument) => argument.startsWith('--screenshots='));
-  if (screenshotOption) {
-    const destination = resolve(screenshotOption.slice('--screenshots='.length)); mkdirSync(destination, { recursive: true });
+  if (screenshotDestination) {
+    const destination = screenshotDestination;
     for (const scenario of ['empty', 'clean', 'running', 'question', 'typing', 'done', 'rich-card', 'push-failed', 'conflict', 'manual', 'resolved', 'no-model', 'single', 'long-paths']) {
       await navigate(`scenario=${scenario}`);
       await evaluate(`new Promise(resolve => {
@@ -256,19 +264,25 @@ try {
       const screenshot = await send('Page.captureScreenshot', { format: 'png' });
       writeFileSync(join(destination, `${scenario}.png`), Buffer.from(screenshot.data, 'base64'));
     }
+    const clickForScreenshot = (selector) => evaluate(`document.querySelector(${JSON.stringify(selector)}).click();
+      new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))`);
+    const openSettings = () => clickForScreenshot('button[aria-label="Settings"]');
+    const openModels = () => clickForScreenshot('#settings-tab-models');
     await navigate('scenario=typing');
-    await evaluate(`document.querySelector('button[aria-label="Settings"]').click(); new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))`);
+    await openSettings();
+    await openModels();
     let detail = await send('Page.captureScreenshot', { format: 'png' });
     writeFileSync(join(destination, 'settings-models.png'), Buffer.from(detail.data, 'base64'));
     await navigate('scenario=no-model');
-    await evaluate(`document.querySelector('button[aria-label="Settings"]').click(); new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))`);
+    await openSettings();
     detail = await send('Page.captureScreenshot', { format: 'png' });
     writeFileSync(join(destination, 'settings.png'), Buffer.from(detail.data, 'base64'));
-    await evaluate(`[...document.querySelectorAll('button')].find(button => button.textContent === 'Add First Model').click(); new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))`);
+    await openModels();
+    await clickForScreenshot('#settings-models-section .model-empty-action');
     detail = await send('Page.captureScreenshot', { format: 'png' });
     writeFileSync(join(destination, 'add-model.png'), Buffer.from(detail.data, 'base64'));
     if (browserErrors.length) throw new Error(`Screenshot page console errors:\n${browserErrors.join('\n')}`);
-    console.log(`400 x 700 fixture screenshots written to: ${destination}`);
+    console.log(`Workbench and Run Logs fixture screenshots written to: ${destination}`);
   }
 } finally {
   if (socket?.readyState === WebSocket.OPEN) {

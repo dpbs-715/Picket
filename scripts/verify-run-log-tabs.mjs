@@ -2,17 +2,35 @@ import assert from 'node:assert/strict';
 
 function installRunLogsFixture() {
   const processes = [
-    ['dev', 'Development Server', 'pnpm dev', 'running'],
-    ['build', 'Test Build', 'pnpm build:test', 'exited'],
-    ['preview', 'Preview Server', 'pnpm preview', 'exited'],
-  ].map(([processId, label, command, status]) => ({
-    processId, label, command, status,
-    generation: 1, repositoryId: 'repo', repositoryName: 'Example Repository',
-    worktreeId: 'main', worktreeLabel: 'main', commandId: processId, cwd: '.',
+    ['dev', 'Development Server (test-server)', 'pnpm dev', 'running', 'Example Repository'],
+    ['build', 'Test Build', 'pnpm build:test', 'exited', 'Example Repository'],
+    ['preview', 'Development Server (test-server)', 'pnpm preview', 'failed', 'Preview Workspace with a Long Repository Name'],
+  ].map(([processId, label, command, status, repositoryName]) => ({
+    processId, label, command, status, repositoryName,
+    generation: 1, repositoryId: repositoryName, worktreeId: 'main', worktreeLabel: 'main', commandId: processId,
+    cwd: processId === 'preview' ? 'apps/integration/frontend/demos/public-preview' : '.',
     startedAtMs: 1, detectedUrls: [], logLineCount: 1,
   }));
+  processes[0].detectedUrls = ['http://127.0.0.1:5173/'];
+  processes[2].detectedUrls = [`http://localhost:4173/${'preview-assets/'.repeat(6)}health`, 'http://127.0.0.1:4174/', 'http://localhost:4175/'];
+  const lines = new Map(processes.map(({ processId }) => [processId, [
+    { seq: 1, stream: 'stdout', text: `Saved output for ${processId}`, timestampMs: 1 },
+  ]]));
+  lines.set('dev', [
+    ['system', '$ pnpm dev  (cwd: ., shell: /bin/zsh)'],
+    ['stdout', ''],
+    ['stdout', '> local-workbench@1.0.0 dev'],
+    ['stdout', '> vite'],
+    ['stdout', ''],
+    ['stdout', '  VITE v8.3.8  ready in 148 ms'],
+    ['stdout', '  ➜  Local: http://127.0.0.1:5173/'],
+    ['stdout', ''],
+    ['stderr', '[preview] Source maps are unavailable for the sample module.'],
+  ].map(([stream, text], index) => ({ seq: index + 1, stream, text, timestampMs: 1 })));
   const listeners = new Map();
   const processControls = [];
+  const openedUrls = [];
+  let finishClear;
   let nextListenerId = 0;
   const emit = (name, payload) => {
     for (const [id, { event, handler }] of listeners) {
@@ -34,58 +52,119 @@ function installRunLogsFixture() {
         case 'read_tray_state': return { locale: 'en', theme: 'dark' };
         case 'list_run_processes': return processes;
         case 'get_selected_run_logs_process': return 'build';
-        case 'get_run_process_logs':
-          return { lines: [{ seq: 1, stream: 'stdout', text: `Saved output for ${args.request.processId}`, timestampMs: 1 }] };
+        case 'get_run_process_logs': return { lines: lines.get(args.request.processId) };
+        case 'open_run_local_url': openedUrls.push(args.request); return;
+        case 'clear_run_process_logs':
+          processControls.push([command, args.request.processId]);
+          return new Promise((resolve) => { finishClear = resolve; });
         default:
-          processControls.push(command);
+          processControls.push([command, args?.request?.processId]);
           throw new Error(`Unexpected Run Logs command: ${command}`);
       }
     },
   };
   window.runLogsFixture = {
-    processControls,
+    processControls, openedUrls,
+    completeClear(accepted) { finishClear(accepted); },
     refreshProcesses() { emit('picket:run-state', processes.map((process) => ({ ...process, logLineCount: 2 }))); },
     openLogs(processId) { emit('picket:run-logs-select', processId); },
+    setAppearance(locale, theme) { emit('picket:tray-state', { locale, theme }); },
+    appendOutput(processId, output) {
+      const saved = lines.get(processId);
+      const lastSeq = saved.at(-1)?.seq ?? 0;
+      const batch = output.map((text, index) => ({ seq: lastSeq + index + 1, stream: 'stdout', text, timestampMs: 2 }));
+      saved.push(...batch);
+      emit('picket:run-log-batch', { processId, generation: 1, lines: batch });
+    },
   };
 }
 
-export async function verifyRunLogTabs({ send, evaluate, navigate }) {
+export async function verifyRunLogTabs({ send, evaluate, navigate, capture }) {
+  const setSize = (width, height) => send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
   const { identifier } = await send('Page.addScriptToEvaluateOnNewDocument', {
     source: `(${installRunLogsFixture.toString()})()`,
   });
-  await send('Emulation.setDeviceMetricsOverride', { width: 480, height: 320, deviceScaleFactor: 1, mobile: false });
+  await setSize(480, 320);
   try {
     await navigate('', 'run-logs.html');
   } finally {
     await send('Page.removeScriptToEvaluateOnNewDocument', { identifier });
   }
 
-  const expectLayout = (count, command) => evaluate(`new Promise((resolve, reject) => {
+  const waitFor = (condition, message) => evaluate(`new Promise((resolve, reject) => {
     const deadline = performance.now() + 5000;
     const inspect = () => {
-      const count = document.querySelectorAll('[role="tab"]').length;
-      const command = document.querySelector('.run-logs-command')?.textContent.trim() ?? null;
-      const empty = document.querySelector('.run-logs-empty h2')?.textContent === 'No log tabs open';
-      if (count === ${count} && command === ${JSON.stringify(command)} && empty === ${count === 0}) resolve(true);
-      else if (performance.now() >= deadline) reject(new Error('Unexpected Run Logs layout: ' + JSON.stringify({ count, command, empty })));
+      if (${condition}) resolve(true);
+      else if (performance.now() >= deadline) reject(new Error(${JSON.stringify(message)}));
       else requestAnimationFrame(inspect);
     };
     inspect();
   })`);
+  const expectLayout = (count, command) => waitFor(`
+    document.querySelectorAll('[role="tab"]').length === ${count}
+    && (document.querySelector('.run-logs-command')?.textContent.trim() ?? null) === ${JSON.stringify(command)}
+    && !!document.querySelector('.run-logs-empty h2') === ${count === 0}
+  `, `Expected ${count} Run Logs tabs with ${command ?? 'no selection'}`);
   const closeTab = (index) => evaluate(`document.querySelectorAll('.run-logs-tab-close')[${index}].click()`);
+  const pressKey = async (key, keyCode, code = key) => {
+    await send('Input.dispatchKeyEvent', { type: 'keyDown', key, code, windowsVirtualKeyCode: keyCode });
+    await send('Input.dispatchKeyEvent', { type: 'keyUp', key, code, windowsVirtualKeyCode: keyCode });
+  };
+  const activeTab = '[role="tab"][aria-selected="true"]';
+  await expectLayout(3, '$ pnpm build:test');
+  assert.deepEqual(await evaluate(`[...document.querySelectorAll('.run-logs-tab-context')].map(node => node.textContent)`), [
+    'Example Repository', 'Preview Workspace with a Long Repository Name',
+  ], 'Only matching service names need a qualifier in the tab strip');
+  assert(await evaluate(`(() => {
+    const tab = document.querySelector('${activeTab}');
+    const panel = document.querySelector('[role="tabpanel"]');
+    return tab.getAttribute('aria-controls') === panel.id && panel.getAttribute('aria-labelledby') === tab.id;
+  })()`), 'The selected tab names its log panel');
+  await evaluate(`document.querySelector('${activeTab}').focus()`);
+  await pressKey('End', 35);
+  await expectLayout(3, '$ pnpm preview');
+  assert(await evaluate(`(() => {
+    const tabs = document.querySelector('.run-logs-tabs');
+    const selected = tabs.querySelector('.is-active');
+    return tabs.scrollLeft > 0 && selected.getBoundingClientRect().right <= tabs.getBoundingClientRect().right + 1
+      && document.activeElement.matches('${activeTab}');
+  })()`), 'Keyboard selection should reveal the last tab without losing focus');
+
+  await evaluate(`window.runLogsFixture.setAppearance('zh', 'light')`);
+  await waitFor(`document.documentElement.dataset.theme === 'light' && document.documentElement.lang === 'zh-CN'
+    && document.querySelector('.run-logs-status.is-failed').textContent !== 'Failed'`, 'Run Logs did not apply the light theme and Chinese labels');
+  const layout = await evaluate(`(() => {
+    const bounds = (selector) => document.querySelector(selector).getBoundingClientRect();
+    const toolbar = bounds('.run-logs-toolbar');
+    const viewport = bounds('.run-logs-viewport');
+    const footer = bounds('.run-logs-footer');
+    const links = document.querySelector('.run-logs-urls');
+    return {
+      ordered: toolbar.bottom <= viewport.top && viewport.bottom <= footer.top && footer.bottom <= innerHeight + 1,
+      controlsFit: bounds('.run-logs-command').right <= bounds('.run-logs-actions').left
+        && links.getBoundingClientRect().right <= toolbar.right,
+      linksScroll: links.scrollWidth > links.clientWidth,
+      outputHeight: viewport.height,
+    };
+  })()`);
+  assert(layout.ordered && layout.controlsFit && layout.linksScroll && layout.outputHeight >= 180,
+    `Long paths and URLs must not squeeze out the output at 480×320: ${JSON.stringify(layout)}`);
+  await capture?.('run-logs-light-min.png');
+  await evaluate(`document.querySelector('.run-logs-url-chip:last-child').focus()`);
+  assert(await evaluate(`document.querySelector('.run-logs-urls').scrollLeft > 0`), 'The last local URL should be reachable by keyboard');
+
+  await evaluate(`window.runLogsFixture.setAppearance('en', 'dark'); document.querySelector('${activeTab}').focus()`);
+  await pressKey('Home', 36);
+  await expectLayout(3, '$ pnpm dev');
+  await pressKey('ArrowRight', 39);
   await expectLayout(3, '$ pnpm build:test');
   await closeTab(0);
   await expectLayout(2, '$ pnpm build:test');
 
-  assert(await evaluate(`(() => {
-    const closeButton = document.querySelector('.run-logs-tab-close');
-    closeButton.focus();
-    return document.activeElement === closeButton;
-  })()`));
-  await send('Input.dispatchKeyEvent', { type: 'keyDown', key: ' ', code: 'Space', windowsVirtualKeyCode: 32, text: ' ' });
-  await send('Input.dispatchKeyEvent', { type: 'keyUp', key: ' ', code: 'Space', windowsVirtualKeyCode: 32 });
+  await evaluate(`document.querySelector('.run-logs-tab-close').focus()`);
+  await pressKey(' ', 32, 'Space');
   await expectLayout(1, '$ pnpm preview');
-  assert(await evaluate(`document.activeElement.matches('[role="tab"][aria-selected="true"]')`));
+  assert(await evaluate(`document.activeElement.matches('${activeTab}')`));
 
   await evaluate(`window.runLogsFixture.openLogs('dev')`);
   await expectLayout(2, '$ pnpm dev');
@@ -95,6 +174,12 @@ export async function verifyRunLogTabs({ send, evaluate, navigate }) {
   await expectLayout(1, '$ pnpm dev');
   await closeTab(0);
   await expectLayout(0, null);
+  assert.equal(await evaluate(`document.querySelector('.run-logs-empty h2').textContent`), 'No log tabs open');
+  if (capture) {
+    await setSize(760, 500);
+    await capture('run-logs-empty.png');
+    await setSize(480, 320);
+  }
 
   await evaluate(`new Promise(resolve => {
     window.runLogsFixture.refreshProcesses();
@@ -103,14 +188,52 @@ export async function verifyRunLogTabs({ send, evaluate, navigate }) {
   await expectLayout(0, null);
   await evaluate(`window.runLogsFixture.openLogs('build')`);
   await expectLayout(1, '$ pnpm build:test');
-  await evaluate(`new Promise((resolve, reject) => {
-    const deadline = performance.now() + 5000;
-    const inspect = () => {
-      if (document.querySelector('[role="log"]')?.textContent.includes('Saved output for build')) resolve(true);
-      else if (performance.now() >= deadline) reject(new Error('Reopened Run Logs tab did not load its output'));
-      else requestAnimationFrame(inspect);
-    };
-    inspect();
-  })`);
+  await waitFor(`document.querySelector('[role="log"]')?.textContent.includes('Saved output for build')`, 'Reopened Run Logs tab did not load its output');
   assert.deepEqual(await evaluate('window.runLogsFixture.processControls'), []);
+
+  await setSize(760, 500);
+  await evaluate(`window.runLogsFixture.openLogs('dev'); window.runLogsFixture.setAppearance('zh', 'dark')`);
+  await expectLayout(2, '$ pnpm dev');
+  await waitFor(`document.documentElement.lang === 'zh-CN'
+    && !!document.querySelector('.run-logs-follow-state:not(:empty)')
+    && document.querySelector('.run-logs-follow-state').textContent !== 'Following latest'
+    && !!document.querySelector('.run-logs-line.stream-stderr')`, 'Localized footer and stream colors did not render');
+  await capture?.('run-logs-dark.png');
+  await evaluate(`document.querySelector('.run-logs-url-chip').click()`);
+  assert.deepEqual(await evaluate('window.runLogsFixture.openedUrls'), [{ url: 'http://127.0.0.1:5173/', locale: 'zh' }]);
+
+  await evaluate(`window.runLogsFixture.setAppearance('en', 'dark');
+    window.runLogsFixture.appendOutput('dev', Array.from({ length: 2000 }, (_, index) => 'Live output ' + index))`);
+  const outputAtBottom = `(() => { const log = document.querySelector('[role="log"]');
+    return Math.abs(log.scrollHeight - log.clientHeight - log.scrollTop) <= 1; })()`;
+  await waitFor(`document.querySelector('.run-logs-footer').textContent.includes('2,000 lines shown') && ${outputAtBottom}`,
+    'Live logs should follow the tail with the displayed line limit');
+  await evaluate(`document.querySelector('[role="log"]').scrollTop = 0`);
+  await waitFor(`!!document.querySelector('.run-logs-follow-button')`, 'Scrolling up should reveal Jump to latest');
+  await evaluate(`window.runLogsFixture.appendOutput('dev', ['Output while paused'])`);
+  await waitFor(`document.querySelector('[role="log"]').textContent.includes('Output while paused') && !${outputAtBottom}`,
+    'New output should not pull a paused reader to the bottom');
+  await evaluate(`document.querySelector('.run-logs-follow-button').click()`);
+  await waitFor(`!!document.querySelector('.run-logs-follow-state') && ${outputAtBottom}`, 'Jump to latest should resume following');
+  assert(await evaluate(`document.activeElement.matches('[role="log"]')`), 'Focus should move to the output when Jump to latest disappears');
+  await evaluate(`window.runLogsFixture.appendOutput('dev', ['Long tail output ' + 'wrapped content '.repeat(40)])`);
+  await waitFor(`document.querySelector('[role="log"]').textContent.includes('Long tail output') && ${outputAtBottom}`,
+    'Following should update even when new wrapped lines replace old lines at the cap');
+  await setSize(480, 320);
+  await waitFor(`innerHeight === 320 && ${outputAtBottom}`, 'Resizing the Run Logs window should keep the tail visible when following');
+
+  await evaluate(`(() => {
+    const [clear, stop] = document.querySelectorAll('.run-logs-btn');
+    clear.click(); clear.click(); stop.click();
+  })()`);
+  await waitFor(`document.querySelectorAll('.run-logs-btn:disabled').length === 2
+    && !!document.querySelector('.run-logs-btn[aria-busy="true"]')`, 'A pending Clear should lock both process controls');
+  assert.deepEqual(await evaluate('window.runLogsFixture.processControls'), [['clear_run_process_logs', 'dev']]);
+  await evaluate(`window.runLogsFixture.completeClear(false)`);
+  await waitFor(`!document.querySelector('.run-logs-btn').disabled
+    && document.querySelector('[role="log"]').textContent.includes('Long tail output')`, 'A rejected Clear should keep the output and allow retry');
+  await evaluate(`document.querySelector('.run-logs-btn').click();
+    window.runLogsFixture.appendOutput('dev', ['Output after Clear was clicked']); window.runLogsFixture.completeClear(true)`);
+  await waitFor(`document.querySelector('.run-logs-footer').textContent.includes('1 line shown')
+    && document.querySelector('[role="log"]').textContent === 'Output after Clear was clicked'`, 'Clear should keep live lines that arrived after the click');
 }

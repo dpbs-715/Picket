@@ -11,12 +11,8 @@ import {
   sanitizeRunCommandConfig,
   type RunProcessSnapshot,
 } from '../../../shared/run-protocol';
-import {
-  RunLogsWindow,
-  applyClearToBucket,
-  applyLogBatchToBucket,
-  mergeLoadedLogBucket,
-} from './RunLogsWindow';
+import { RunLogsWindow } from './RunLogsWindow';
+import { applyClearToBucket, applyLogBatchToBucket, mergeLoadedLogBucket } from './runLogBuffer';
 import { isNewerProcessSnapshot } from '../workbench/hooks/useRunProcesses';
 import { decodeWorkbenchRestoreReply } from '../../../shared/workbench-persistence-protocol';
 import {
@@ -332,6 +328,7 @@ describe('run-protocol and workbench run commands state', () => {
       { seq: 99, stream: 'stdout', text: 'stale-gen1', timestampMs: 99 },
     ]);
     expect(ignoredStale).toBe(gen2);
+    expect(applyClearToBucket(gen2, 1, 5)).toBe(gen2);
   });
 
   it('marks RunLogsWindow titlebar, tab strip background, and trailing spacer as drag regions without marking tab buttons', () => {
@@ -363,7 +360,7 @@ describe('run-protocol and workbench run commands state', () => {
         loadLogs: async () => [],
         subscribeLogs: () => () => {},
         onStop: async () => {},
-        onClear: async () => {},
+        onClear: async () => true,
         onOpenUrl: async () => {},
       }),
     );

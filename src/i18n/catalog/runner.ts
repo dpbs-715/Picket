@@ -91,7 +91,9 @@ export interface RunnerMessages {
     logsEmptyTitle: string;
     logsEmptyDescription: string;
     logsClearButton: string;
+    logsFollowingLatest: string;
     logsFollowBottom: string;
+    logsLineCount: (count: number) => string;
     logsNoOutputYet: string;
     logsViewPreviousHint: string;
     logsOpenUrlTitle: (url: string) => string;
@@ -219,8 +221,10 @@ export const runnerEn: RunnerMessages = {
     logsEmptyTitle: 'No log tabs open',
     logsEmptyDescription: 'Open Logs for a command in Picket’s Run view.',
     logsClearButton: 'Clear',
+    logsFollowingLatest: 'Following latest',
     logsFollowBottom: 'Jump to latest',
-    logsNoOutputYet: 'Waiting for output...',
+    logsLineCount: (count) => `${count.toLocaleString('en')} ${count === 1 ? 'line' : 'lines'} shown`,
+    logsNoOutputYet: 'No output to show',
     logsViewPreviousHint: 'View run logs',
     logsOpenUrlTitle: (url) => `Open ${url} in browser`,
     compactEmptyHint: 'No run commands configured for this repository.',
@@ -343,8 +347,10 @@ export const runnerZh: RunnerMessages = {
     logsEmptyTitle: '暂无打开的日志标签',
     logsEmptyDescription: '在 Picket 的「运行」视图中点击命令旁的「日志」。',
     logsClearButton: '清空',
-    logsFollowBottom: '滚动到底部',
-    logsNoOutputYet: '等待日志输出...',
+    logsFollowingLatest: '跟随最新',
+    logsFollowBottom: '跳到最新',
+    logsLineCount: (count) => `显示 ${count.toLocaleString('zh')} 行`,
+    logsNoOutputYet: '暂无日志输出',
     logsViewPreviousHint: '查看本次日志',
     logsOpenUrlTitle: (url) => `在浏览器中打开 ${url}`,
     compactEmptyHint: '当前仓库暂未配置运行命令。',
