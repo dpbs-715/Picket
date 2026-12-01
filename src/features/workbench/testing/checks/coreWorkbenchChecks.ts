@@ -67,8 +67,11 @@ export async function runCoreWorkbenchChecks(harness: BrowserCheckHarness) {
   assert(document.querySelector<HTMLTextAreaElement>('.prompt-textarea')?.value === 'Extra instruction written before opening repository', 'Opening and closing Settings must preserve extra instructions');
   await click('Clear Extra Instructions');
   assert(!document.querySelector('.prompt-textarea') && button('+ Prompt').getAttribute('aria-expanded') === 'false', 'Clearing extra instructions via × must clear and collapse prompt box');
-  await mount(fixture('clean'));
-  assert(text().includes('Working Tree Clean') && !!document.querySelector('[aria-label="Refresh Changes"]') && !document.querySelector('[aria-label="Switch to directory tree view"]') && !document.querySelector('.changes-heading input[type="checkbox"]'), 'Clean worktree should keep Refresh while hiding select-all and tree toggle');
+  const cleanWithLocalCommits = fixture('clean');
+  cleanWithLocalCommits.worktrees[0].remote = { kind: 'tracked', branch: 'upstream/feat/pay', ahead: 2, behind: 0, localOnly: true };
+  await mount(cleanWithLocalCommits);
+  assert(text().includes('No uncommitted changes') && !!document.querySelector('[aria-label="Refresh Changes"]') && !document.querySelector('[aria-label="Switch to directory tree view"]') && !document.querySelector('.changes-heading input[type="checkbox"]'), 'Clean worktree should keep Refresh while hiding select-all and tree toggle');
+  assert(document.querySelector('.changes-panel .empty-state')?.textContent?.includes('2 commits to push · Based on local records') && button('C-Push').disabled, 'The empty changes panel should distinguish local commits waiting to push from uncommitted changes without offering a new push action');
   checks.push('Default English zero-model empty state, extra instructions box, Configure Model guidance, and cancel return');
 
   // 2. App Language switching ('en' -> 'zh' -> 'en') and locale forwarding:

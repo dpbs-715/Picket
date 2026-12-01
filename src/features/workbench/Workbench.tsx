@@ -308,6 +308,21 @@ export function Workbench({
     return <div className="workbench-hydrating" aria-busy="true" />;
   }
 
+  const noticePlacement = hasExpandedDock ? 'in-flow' : 'floating';
+  const operationNotice = (
+    <OperationNoticeBar
+      viewKey={viewKey}
+      notice={activeNotice}
+      placement={noticePlacement}
+      onPauseChange={setNoticePaused}
+      onOpenModelSettings={() => windowMode.openSettingsFromWorkbench(true)}
+      onDismiss={() => {
+        setNoticePaused(false);
+        notify('');
+      }}
+    />
+  );
+
   return (
     <I18nProvider locale={state.locale}>
       <MotionRoot>
@@ -371,7 +386,7 @@ export function Workbench({
                 onConfigureModel={windowMode.openConfigureModelFromCompact}
                 onOpenModelSettings={(transientExpanded) => {
                   setNoticePaused(false);
-                  void windowMode.openSettingsFromCompact({ focusModels: true, drawerWasOpen: transientExpanded ?? true });
+                  void windowMode.openSettingsFromCompact({ focusModels: true, drawerWasOpen: transientExpanded });
                 }}
                 onNoticePauseChange={setNoticePaused}
                 onDismissNotice={() => {
@@ -411,16 +426,6 @@ export function Workbench({
                 onBranch={async (kind, branch) => worktree ? commands.execute({ kind, branch, branchToken: worktree.branchToken ?? '', target: targetOf(worktree), requestId: crypto.randomUUID(), locale: state.locale }) : false}
                 onPull={() => { if (worktree) void commands.execute({ kind: 'runRecovery', target: targetOf(worktree), requestId: crypto.randomUUID(), action: { kind: 'pullRebase' }, locale: state.locale, ...(model ? { modelId: model.id } : {}) }); }}
                 onSelectMainView={setActiveMainView}
-              />
-              <OperationNoticeBar
-                viewKey={viewKey}
-                notice={activeNotice}
-                onPauseChange={setNoticePaused}
-                onOpenModelSettings={() => windowMode.openSettingsFromWorkbench(true)}
-                onDismiss={() => {
-                  setNoticePaused(false);
-                  notify('');
-                }}
               />
               {effectiveMainView === 'run' && worktree ? (
                 <RunServicesPanel
@@ -468,6 +473,7 @@ export function Workbench({
                 className={`lower-workspace ${hasExpandedDock ? 'is-dock-expanded' : ''}`}
                 aria-label={t.workbench.lowerWorkspaceLabel}
               >
+                {noticePlacement === 'floating' && operationNotice}
                 <ActionContextStrip
                   worktree={worktree}
                   viewKey={viewKey}
@@ -510,6 +516,7 @@ export function Workbench({
                   />
                 )}
               </section>
+              {noticePlacement === 'in-flow' && operationNotice}
               <ActionFooter
                 key={`footer:${viewKey}`}
                 worktree={worktree}

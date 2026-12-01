@@ -590,56 +590,52 @@ export async function runSettingsUpdaterMotionChecks(harness: BrowserCheckHarnes
   }
   checks.push('Motion system: sliding tab pill, sheet/drill/standalone overlay transitions, popover & collapse exit animations, rotating chevrons, dock glide, and zero-flash compact Settings');
 
-  // Phase 1 UX: floating semantic Toast (zero layout shift), MessageDock true `done` dismissal, and `message_user` questionnaire:
+  // Bottom notice placement and details, MessageDock dismissal, and message_user questionnaire:
   setInstantMotion(true);
+  const fullNoticeText = [
+    'Authentication failed (401/403). Verify your API key.',
+    ...Array.from({ length: 10 }, () => 'The provider did not authorize this model connection.'),
+  ].join('\n');
   await mount(fixture('typing'), {
     ...disconnectedBackend,
     async execute(command) {
       if (command.kind === 'startAction' && command.profile === 'cpush') {
-        throw new DesktopCommandError({
-          code: 'modelAuthFailed',
-          category: 'model',
-          message: 'Authentication failed (401/403). Verify your API key.',
-        });
+        throw new DesktopCommandError({ code: 'modelAuthFailed', category: 'model', message: fullNoticeText });
       }
       return disconnectedBackend.execute(command);
     },
   });
+  const promptEditor = document.querySelector<HTMLTextAreaElement>('.prompt-textarea')!;
+  promptEditor.focus();
   const changesBeforeToast = document.querySelector('.changes-panel')!.getBoundingClientRect();
   await click('C-Push');
   const toastEl = document.querySelector<HTMLElement>('.operation-notice');
   const toastLayer = document.querySelector<HTMLElement>('.operation-notice-layer');
   const changesAfterToast = document.querySelector('.changes-panel')!.getBoundingClientRect();
+  const toastRect = toastEl?.getBoundingClientRect();
+  const lowerRect = document.querySelector('.lower-workspace')!.getBoundingClientRect();
   assert(
     toastEl?.dataset.noticeTone === 'error'
       && toastLayer && getComputedStyle(toastLayer).position === 'absolute'
+      && toastRect && toastRect.width <= 301 && Math.abs(lowerRect.top - toastRect.bottom - 8) <= 1
       && Math.abs(changesBeforeToast.top - changesAfterToast.top) <= 0.5
-      && Math.abs(changesBeforeToast.height - changesAfterToast.height) <= 0.5,
-    'Semantic Toast must float above content without shifting changes-panel layout',
+      && Math.abs(changesBeforeToast.height - changesAfterToast.height) <= 0.5
+      && document.activeElement === promptEditor,
+    'A bottom notice must stay above the prompt without moving the file list or stealing input focus',
   );
-  // Header dropdown popovers must stack strictly above the floating Toast and stay clickable in the overlap zone:
+  const errorBody = toastEl.querySelector<HTMLElement>('.operation-notice-text')!;
+  assert(errorBody.scrollHeight > errorBody.clientHeight, 'Long errors should start with a two-line preview');
+  await click('View details');
+  assert(errorBody.classList.contains('is-expanded') && errorBody.textContent === fullNoticeText && getComputedStyle(errorBody).overflowY === 'auto', 'Details must show the unchanged error with scrolling');
+  await click('Hide details');
+  assert(!errorBody.classList.contains('is-expanded') && button('Model Settings'), 'Collapsing details must preserve the direct model settings action');
+
   await click(fixture('typing').repositories[0].name);
   const repoMenuEl = document.querySelector<HTMLElement>('.repository-menu');
-  const headerEl = document.querySelector<HTMLElement>('.context-header');
-  assert(Boolean(repoMenuEl && headerEl), 'Repository dropdown should open while Toast is visible');
-  const toastRect = toastEl!.getBoundingClientRect();
-  const repoMenuOverlapRect = repoMenuEl!.getBoundingClientRect();
-  const overlapLeft = Math.max(toastRect.left, repoMenuOverlapRect.left);
-  const overlapRight = Math.min(toastRect.right, repoMenuOverlapRect.right);
-  const overlapTop = Math.max(toastRect.top, repoMenuOverlapRect.top);
-  const overlapBottom = Math.min(toastRect.bottom, repoMenuOverlapRect.bottom);
+  const headerEl = document.querySelector<HTMLElement>('.context-header')!;
   assert(
-    Number(getComputedStyle(toastLayer!).zIndex) < Number(getComputedStyle(headerEl!).zIndex),
-    `Toast layer z-index (${getComputedStyle(toastLayer!).zIndex}) must stay below header/popover layer (${getComputedStyle(headerEl!).zIndex})`,
-  );
-  assert(
-    overlapRight > overlapLeft + 2 && overlapBottom > overlapTop + 2,
-    'Expected repository dropdown and floating Toast bounding boxes to overlap for hit-test verification',
-  );
-  const overlapHit = document.elementFromPoint((overlapLeft + overlapRight) / 2, (overlapTop + overlapBottom) / 2);
-  assert(
-    Boolean(overlapHit && repoMenuEl!.contains(overlapHit)),
-    `Repository dropdown must receive pointer hits above floating Toast in overlapping region (got ${overlapHit?.className ?? 'null'})`,
+    repoMenuEl && Number(getComputedStyle(toastLayer).zIndex) < Number(getComputedStyle(headerEl).zIndex),
+    'The repository menu must still open above the notice layer',
   );
   await act(async () => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
   await click('Dismiss notice');
@@ -765,7 +761,7 @@ export async function runSettingsUpdaterMotionChecks(harness: BrowserCheckHarnes
       && submitted.response.answers.find((item) => item.questionId === 'checks')?.selectedLabels.length === 2,
     `message_user Submit did not forward structured answers and dontAskAgain: ${JSON.stringify(submitted)}`,
   );
-  checks.push('Phase 1 UX: zero-shift semantic floating Toast, MessageDock true done dismissal, and multi-question message_user flow');
+  checks.push('Bottom operation notice placement, non-interrupting details, MessageDock dismissal, and multi-question message_user flow');
 
   // Model ID preset auto-fill (Kimi 1M/256K presets) without overwriting manual user edits:
   {

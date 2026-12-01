@@ -268,14 +268,14 @@ export async function runCompactModeChecks(harness: BrowserCheckHarness) {
   await tick();
   assert((document.querySelector('.compact-branch')?.textContent ?? '') === 'feat/pay', 'Did not switch back to feat/pay');
 
-  // 1c. Remote Details Drawer in Row 1: shows tracked remote + Pull & Rebase and auto-collapses on Pull:
+  // 1c. Sync Status Drawer in Row 1: explains both counts and auto-collapses on Pull:
   await clickElement(document.querySelector<HTMLButtonElement>('.compact-remote-button')!);
   await tick();
   assert(
     !!document.querySelector('.compact-remote-drawer')
-      && text().includes('Tracked Remote Branch')
+      && text().includes('Remote Branch')
       && text().includes('upstream/feat/pay')
-      && text().includes('2 ahead \u00b7 1 behind')
+      && text().includes('2 commits to push · 1 remote commit to pull')
       && winMock2.getSize().height > 120
       && winMock2.getSize().height <= 280
       && winMock2.getPos().x === 210
@@ -551,9 +551,10 @@ export async function runCompactModeChecks(harness: BrowserCheckHarness) {
     'Detached HEAD in Compact Mode must explain reason in Row 2 and disable C-Push',
   );
 
-  // (d) Compact Mode notice & drawer height invariants WITH real animations enabled (no clipped Row 2):
+  // (d) Compact Mode status notices and explicit details with real animations enabled:
   setInstantMotion(false);
   try {
+    const compactBranchError = 'Cannot switch branch while uncommitted changes conflict with target branch.';
     const noticeWin = createControlledWindow({ x: 180, y: 120 }, { width: 400, height: 86 });
     const noticeCompact = fixture('compact');
     noticeCompact.worktrees[0].branchToken = 'branch-token-notice';
@@ -597,7 +598,7 @@ export async function runCompactModeChecks(harness: BrowserCheckHarness) {
             };
           }
           if (command.kind === 'switchBranch') {
-            throw new Error('Cannot switch branch while uncommitted changes conflict with target branch.');
+            throw new Error(compactBranchError);
           }
           return disconnectedBackend.execute(command);
         },
@@ -606,7 +607,7 @@ export async function runCompactModeChecks(harness: BrowserCheckHarness) {
     );
     await tick();
 
-    // 1. Trigger Pull & Rebase completion notice with real animations -> window MUST grow immediately so Row 2 is never clipped:
+    // 1. A successful pull uses the existing status row without growing the window:
     await clickElement(document.querySelector<HTMLButtonElement>('.compact-remote-button')!);
     await tick();
     await click('Pull & Rebase');
@@ -614,27 +615,20 @@ export async function runCompactModeChecks(harness: BrowserCheckHarness) {
     const compactBarEl = () => document.querySelector<HTMLElement>('.compact-bar')!;
     const compactBottomEl = () => document.querySelector<HTMLElement>('.compact-bottom')!;
     assert(
-      Boolean(document.querySelector('.compact-notice'))
-        && noticeWin.getSize().height >= Math.ceil(compactBarEl().scrollHeight)
-        && noticeWin.getSize().height > 105
+      compactBottomEl().querySelector('.compact-notice-status')?.textContent?.includes('Pull & rebase complete')
+        && noticeWin.getSize().height <= 94
         && compactBottomEl().getBoundingClientRect().bottom <= noticeWin.getSize().height + 1,
-      `Compact notice with real animations must immediately expand window to fit Row 2 (winH=${noticeWin.getSize().height}, scrollH=${compactBarEl().scrollHeight}, bottom=${compactBottomEl().getBoundingClientRect().bottom})`,
+      'A pull receipt should appear in the compact status row without resizing the window',
     );
 
-    // 2. Opening Settings while a notice is visible and closing Settings after dismissal must restore ~86px (not poisoned ~117px):
+    // 2. Opening and closing Settings while a receipt is visible preserves the collapsed height:
     await click('Settings');
     await tick();
     await click('Close Settings');
     await tick();
-    await click('Dismiss notice');
-    await tick();
-    assert(
-      !document.querySelector('.compact-notice')
-        && noticeWin.getSize().height <= 94,
-      `Dismissing compact notice with real animations must immediately shrink window back to ~86px (winH=${noticeWin.getSize().height})`,
-    );
+    assert(noticeWin.getSize().height <= 94, 'Returning from Settings should restore the collapsed height');
 
-    // 3. Failed branch switch keeps full Branches Drawer open AND shows error notice simultaneously -> total height must stay <= 280px with Row 2 unclipped:
+    // 3. A branch-switch failure keeps the branch drawer open; only an explicit click opens notice details:
     await clickElement(document.querySelector<HTMLButtonElement>('.compact-branch-button')!);
     await tick();
     const failingBranchBtn = [...document.querySelectorAll<HTMLButtonElement>('.compact-branches-drawer [data-branch-group="local"] .branch-item')]
@@ -643,13 +637,23 @@ export async function runCompactModeChecks(harness: BrowserCheckHarness) {
     await tick();
     assert(
       Boolean(document.querySelector('.compact-branches-drawer'))
-        && Boolean(document.querySelector('.compact-notice'))
-        && compactBarEl().classList.contains('has-notice')
+        && compactBottomEl().querySelector('.compact-notice-trigger')?.textContent?.includes(compactBranchError)
+        && !document.querySelector('.compact-notice-details')
         && compactBarEl().scrollHeight <= 280
         && noticeWin.getSize().height >= Math.ceil(compactBarEl().scrollHeight)
         && compactBottomEl().getBoundingClientRect().bottom <= noticeWin.getSize().height + 1,
-      `Compact notice + open full-height drawer must stay <= 280px without clipping Row 2 (winH=${noticeWin.getSize().height}, scrollH=${compactBarEl().scrollHeight}, bottom=${compactBottomEl().getBoundingClientRect().bottom})`,
+      'A failed branch switch should retain the branch drawer and show an error in the existing status row',
     );
+    await click(compactBranchError);
+    const details = document.querySelector('.compact-notice-details');
+    assert(
+      details?.textContent?.includes(compactBranchError)
+        && !document.querySelector('.compact-branches-drawer')
+        && details.getBoundingClientRect().bottom <= noticeWin.getSize().height + 1,
+      'Opening notice details must show the full reason in a single drawer within the compact window',
+    );
+    await click('Dismiss notice');
+    assert(!document.querySelector('.compact-notice-status') && noticeWin.getSize().height <= 94, 'Dismissing compact error details must restore the normal status row and height');
 
     // 4. Long error message inside CompactRemoteDrawer must scroll inside max-height without overflowing into Row 2:
     const longRemoteErr = fixture('compact');
@@ -667,6 +671,7 @@ export async function runCompactModeChecks(harness: BrowserCheckHarness) {
     const remoteBottomEl = document.querySelector<HTMLElement>('.compact-bottom')!;
     assert(
       getComputedStyle(remoteDrawerEl).overflowY === 'auto'
+        && remoteDrawerEl.textContent?.includes('Cannot confirm sync status')
         && remoteBarEl.scrollHeight <= 280
         && remoteErrWin.getSize().height >= Math.ceil(remoteBarEl.scrollHeight)
         && remoteBottomEl.getBoundingClientRect().bottom <= remoteErrWin.getSize().height + 1,
@@ -675,5 +680,5 @@ export async function runCompactModeChecks(harness: BrowserCheckHarness) {
   } finally {
     setInstantMotion(true);
   }
-  checks.push('Pinned Compact Mode: browser-preview boundary, 2-row ~86px layout, project & file drawers, ▸ jump targets, non-auto-expand, animated notice height sync, drawer+notice <=280px cap, and background notifications');
+  checks.push('Pinned Compact Mode: browser-preview boundary, 2-row ~86px layout, project & file drawers, ▸ jump targets, non-auto-expand, inline notices with explicit details, drawer height cap, and background notifications');
 }

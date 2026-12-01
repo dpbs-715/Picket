@@ -213,8 +213,13 @@ export function applyCommandError(
       ...(command.profile === 'customAction' ? { message } : {}),
     });
   }
-  if (command.kind === 'runRecovery' && command.action.kind === 'pullRebase' && backend.repositoryReadsAvailable) {
-    triggerRefresh(command.target);
+  if (command.kind === 'runRecovery' && command.action.kind === 'pullRebase') {
+    if (backend.repositoryReadsAvailable) triggerRefresh(command.target);
+    notify(message, targetKey, {
+      tone: 'error',
+      title: getMessages(latestState.current.locale).workbench.pullRebaseFailed,
+    });
+    return;
   }
   if (command.kind === 'switchBranch' || command.kind === 'checkoutRemoteBranch') {
     dispatch({ type: 'repositoryBranchFailed', repositoryId: command.target.repositoryId, requestId: command.requestId });

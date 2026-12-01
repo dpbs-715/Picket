@@ -13,6 +13,7 @@ import {
   type PersistedWindowPreferences,
 } from '../../../../shared/workbench-persistence-protocol';
 import { getMessages } from '../../../i18n/messages';
+import { pendingPushText } from './remoteStatus';
 import type {
   Change,
   CompactStatusSummary,
@@ -366,7 +367,8 @@ export function compactStatusSummary(
   hasModel: boolean,
   locale: AppLocale = DEFAULT_APP_LOCALE,
 ): CompactStatusSummary {
-  const t = getMessages(locale).compact.status;
+  const messages = getMessages(locale);
+  const t = messages.compact.status;
   if (!worktree) {
     return { tone: 'muted', label: t.noRepo, expandTarget: 'repo' };
   }
@@ -403,7 +405,10 @@ export function compactStatusSummary(
     if (doneMsg) {
       return { tone: 'success', label: `${doneMsg.title} ▸`, expandTarget: 'dock' };
     }
-    return { tone: 'muted', label: t.clean };
+    const pendingPush = pendingPushText(worktree, locale);
+    return pendingPush
+      ? { tone: 'warning', label: pendingPush }
+      : { tone: 'muted', label: messages.changes.workingTreeClean };
   }
   const selectedCount = selectedFiles(worktree).length;
   const total = normalChanges(worktree).length + selectedLocalKeepChanges(worktree).length;

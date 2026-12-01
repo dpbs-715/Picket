@@ -1,10 +1,12 @@
 import { useState } from 'react';
 import type { GitBranchAction } from '../../../../shared/git-branch-protocol';
 import { useI18n } from '../../../i18n';
-import { HelpTip, Icon, IconButton, Popover, RotatingChevron, handleDragRegionDoubleClick } from '../../../ui/controls';
+import { Icon, IconButton, Popover, RotatingChevron, handleDragRegionDoubleClick } from '../../../ui/controls';
 import { Collapse, MotionPresence } from '../../../ui/motion';
+import { describeRemoteStatus } from '../state/remoteStatus';
 import { isActiveSession, isProtected, orderedMessages } from '../state/workbench';
 import type { Repository, WorkbenchState, Worktree } from '../state/workbench';
+import { RemoteStatusDetails } from './RemoteStatusDetails';
 
 export type WorkbenchMainView = 'git' | 'run';
 
@@ -34,7 +36,7 @@ interface Props {
 }
 
 export function ContextHeader(props: Props) {
-  const { t } = useI18n();
+  const { locale, t } = useI18n();
   const [menu, setMenu] = useState<Menu>(null);
   const [expandedSections, setExpandedSections] = useState<Record<BranchSection, boolean>>({
     local: true,
@@ -42,6 +44,8 @@ export function ContextHeader(props: Props) {
     worktree: false,
   });
   const { state, worktree, repository } = props;
+  const remoteStatus = worktree ? describeRemoteStatus(worktree, locale) : undefined;
+  const trackedRemote = remoteStatus?.tracked;
   const repoWorktrees = state.worktrees.filter((tree) => tree.repositoryId === repository?.id);
   const remoteBranches = repository?.remoteBranches ?? [];
   const pending = state.worktrees.some(isActiveSession);
@@ -186,18 +190,19 @@ export function ContextHeader(props: Props) {
         <div className="menu-anchor remote-anchor">
           <button
             type="button"
-            className={`context-button remote-button mono ${worktree?.remote.kind === 'tracked' && worktree.remote.behind ? 'warning' : ''}`}
-            disabled={!worktree}
+            className={`context-button remote-button mono ${trackedRemote?.behind ? 'warning' : ''}`}
+            disabled={!remoteStatus}
             data-popover-trigger
             aria-expanded={menu === 'remote'}
             onClick={() => toggle('remote')}
             aria-label={t.header.remoteDetails}
+            title={remoteStatus?.summary}
           >
-            {worktree?.remote.kind === 'tracked' ? <><span>↑ {worktree.remote.ahead}</span><span>↓ {worktree.remote.behind}</span></> : t.header.untracked}
+            {trackedRemote ? <><span>↑ {trackedRemote.ahead}</span><span>↓ {trackedRemote.behind}</span></> : remoteStatus?.shortLabel ?? '—'}
           </button>
           <MotionPresence>
-            {menu === 'remote' && worktree && <Popover key="remote-popover" title={t.header.remoteDetails} onClose={close} className="remote-menu remote-menu-inline"><div className="menu-title muted"><span>{t.header.trackedRemoteBranch}</span>{worktree.remote.kind === 'tracked' && worktree.remote.localOnly && <HelpTip placement="bottom" align="end" label={t.header.remoteCountTipLabel} text={t.header.remoteCountTipText} />}</div>
-              {worktree.remote.kind === 'tracked' ? <><p className="mono">{worktree.remote.branch}</p><p className="muted small">{t.header.aheadBehind(worktree.remote.ahead, worktree.remote.behind)}</p></> : <p className="warning help">{worktree.remote.reason}</p>}
+            {menu === 'remote' && remoteStatus && <Popover key="remote-popover" title={t.header.remoteDetails} onClose={close} className="remote-menu remote-menu-inline">
+              <RemoteStatusDetails status={remoteStatus} />
               <div className="menu-divider"><button type="button" className="secondary" disabled={props.pullBusy || repoWorktrees.some(isActiveSession)} onClick={() => { close(); props.onPull(); }}>{props.pullBusy ? t.header.syncing : t.header.pullAndRebase}</button></div>
             </Popover>}
           </MotionPresence>

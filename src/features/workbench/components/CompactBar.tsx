@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { CustomActionConfig } from '../../../../shared/custom-action-protocol';
 import type { GitBranchAction } from '../../../../shared/git-branch-protocol';
 import {
@@ -10,9 +10,9 @@ import {
 import { WINDOW_DIMENSIONS } from '../../../../shared/workbench-persistence-protocol';
 import { useI18n } from '../../../i18n';
 import { Icon, IconButton, RotatingChevron, handleDragRegionDoubleClick } from '../../../ui/controls';
-import { MOTION_DURATION, MOTION_EASE, m, useInstantMotion } from '../../../ui/motion';
 import { RunCommandIcon } from '../../runner/RunCommandIcon';
 import { resolveRunCommandIcon } from '../../runner/runIcon';
+import { describeRemoteStatus } from '../state/remoteStatus';
 import {
   compactStatusSummary,
   isActiveSession,
@@ -26,6 +26,7 @@ import {
   type WorkbenchState,
   type Worktree,
 } from '../state/workbench';
+import type { NoticeItem } from '../types';
 import { CompactBranchesDrawer, type BranchSection } from './CompactBranchesDrawer';
 import {
   CompactActionsDrawer,
@@ -35,12 +36,7 @@ import {
   CompactRunDrawer,
   type CompactDrawer,
 } from './CompactDrawers';
-
-interface CompactNotice {
-  text: string;
-  tone?: 'info' | 'success' | 'warning' | 'error';
-  showModelSettings?: boolean;
-}
+import { CompactNoticeDetails, CompactNoticeStatus } from './CompactOperationNotice';
 
 interface Props {
   state: WorkbenchState;
@@ -61,7 +57,7 @@ interface Props {
   pinBusy: boolean;
   hasUpdate?: boolean;
   repositoryReadsAvailable: boolean;
-  notice?: CompactNotice;
+  notice?: NoticeItem;
   onSwitchWorktree(worktreeId: string): void;
   onOpenRepository(): void;
   onBranch(kind: GitBranchAction, branch: string): Promise<boolean>;
@@ -82,7 +78,7 @@ interface Props {
   onSettings(drawerWasOpen?: boolean): void;
   onPrimary(): void;
   onConfigureModel(): void;
-  onOpenModelSettings(transientExpanded?: boolean): void;
+  onOpenModelSettings(transientExpanded: boolean): void;
   onNoticePauseChange?(paused: boolean): void;
   onDismissNotice(): void;
   onDesiredHeightChange?(height: number, transientExpanded: boolean): void;
@@ -90,11 +86,12 @@ interface Props {
 
 export function CompactBar(props: Props) {
   const { locale, t } = useI18n();
-  const instantMotion = useInstantMotion();
   const barRef = useRef<HTMLDivElement>(null);
   const selectAllRef = useRef<HTMLInputElement>(null);
   const lastReportedHeightRef = useRef<{ height: number; transientExpanded: boolean } | null>(null);
   const [drawer, setDrawer] = useState<CompactDrawer>('none');
+  const [openedNotice, setOpenedNotice] = useState<NoticeItem | null>(null);
+  const noticeDetailsId = useId();
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
   const [localKeepOpen, setLocalKeepOpen] = useState(false);
   const [expandedSections, setExpandedSections] = useState<Record<BranchSection, boolean>>({
@@ -106,7 +103,8 @@ export function CompactBar(props: Props) {
   const { state, repository, worktree } = props;
   const repoLabel = repository?.name ?? (props.opening ? t.header.opening : t.header.openRepository);
   const branchLabel = worktree ? (worktree.detached ? t.common.detachedHead : worktree.branch) : '';
-  const trackedRemote = worktree?.remote.kind === 'tracked' ? worktree.remote : undefined;
+  const remoteStatus = worktree ? describeRemoteStatus(worktree, locale) : undefined;
+  const trackedRemote = remoteStatus?.tracked;
   const repoWorktrees = state.worktrees.filter((tree) => tree.repositoryId === repository?.id);
   const remoteBranches = repository?.remoteBranches ?? [];
   const branchDisabled = props.branchBusy || !!worktree?.readError || repoWorktrees.some(isActiveSession);
@@ -117,8 +115,10 @@ export function CompactBar(props: Props) {
     && !worktree.detached
     && worktree.files.length > 0;
 
+  const notice = props.notice?.text && (!worktree || !isActiveSession(worktree)) ? props.notice : undefined;
   const effectiveDrawer: CompactDrawer =
-    (drawer === 'files' && !canShowSelectionTrigger)
+    (drawer === 'notice' && (!notice || notice !== openedNotice))
+    || (drawer === 'files' && !canShowSelectionTrigger)
     || ((drawer === 'branches' || drawer === 'remote' || drawer === 'actions' || drawer === 'run') && !worktree)
       ? 'none'
       : drawer;
@@ -146,7 +146,7 @@ export function CompactBar(props: Props) {
     if (selectAllRef.current) {
       selectAllRef.current.indeterminate = selectAllIndeterminate;
     }
-  }, [selectAllIndeterminate, allNormalSelected, canShowSelectionTrigger]);
+  }, [selectAllIndeterminate, allNormalSelected, canShowSelectionTrigger, notice]);
 
   useEffect(() => {
     if (effectiveDrawer === 'none') return;
@@ -177,8 +177,7 @@ export function CompactBar(props: Props) {
         ? 'sparkles'
         : 'upload';
 
-  const hasNotice = Boolean(props.notice?.text);
-  const transientExpanded = effectiveDrawer !== 'none' || hasNotice;
+  const transientExpanded = effectiveDrawer !== 'none';
   const onDesiredHeightChange = props.onDesiredHeightChange;
 
   const measureAndReportHeight = useCallback(() => {
@@ -212,8 +211,7 @@ export function CompactBar(props: Props) {
     props.activeAction?.id,
     props.runCommands?.length,
     props.activeRunCount,
-    props.notice?.text,
-    props.notice?.showModelSettings,
+    openedNotice,
     remoteBranches.length,
     repoWorktrees.length,
     repository?.id,
@@ -221,9 +219,9 @@ export function CompactBar(props: Props) {
     selectedKeptFiles.length,
     state.repositories.length,
     worktree?.worktreeId,
-    worktree?.remote.kind,
-    trackedRemote?.localOnly,
-    worktree?.remote.kind !== 'tracked' ? worktree?.remote.reason : undefined,
+    trackedRemote?.branch,
+    remoteStatus?.summary,
+    remoteStatus?.reason,
   ]);
 
   useEffect(() => {
@@ -242,7 +240,7 @@ export function CompactBar(props: Props) {
 
   return (
     <div
-      className={`compact-bar ${hasNotice ? 'has-notice' : ''}`}
+      className="compact-bar"
       ref={barRef}
       role="region"
       aria-label={t.compact.barLabel}
@@ -290,7 +288,7 @@ export function CompactBar(props: Props) {
           <div className="compact-drag-spacer" data-tauri-drag-region />
         </div>
         <div className="row compact-tools">
-          {worktree && (
+          {remoteStatus && (
             <button
               type="button"
               className={`compact-remote-button mono ${trackedRemote?.behind ? 'warning' : trackedRemote ? '' : 'muted'}`}
@@ -298,11 +296,7 @@ export function CompactBar(props: Props) {
               aria-expanded={effectiveDrawer === 'remote'}
               onMouseDown={(event) => event.preventDefault()}
               onClick={() => setDrawer(effectiveDrawer === 'remote' ? 'none' : 'remote')}
-              title={
-                trackedRemote
-                  ? `${trackedRemote.branch} · ${t.header.aheadBehind(trackedRemote.ahead, trackedRemote.behind)}`
-                  : t.header.untracked
-              }
+              title={trackedRemote ? `${trackedRemote.branch} · ${remoteStatus.summary}` : remoteStatus.summary}
             >
               {trackedRemote ? (
                 <>
@@ -310,7 +304,7 @@ export function CompactBar(props: Props) {
                   <span>↓{trackedRemote.behind}</span>
                 </>
               ) : (
-                <span className="truncate">{t.header.untracked}</span>
+                <span className="truncate">{remoteStatus.shortLabel}</span>
               )}
             </button>
           )}
@@ -342,41 +336,6 @@ export function CompactBar(props: Props) {
         </div>
       </header>
 
-      {props.notice?.text && (() => {
-        const tone = props.notice.tone ?? 'info';
-        const noticeIcon = tone === 'success' ? 'check' : tone === 'info' ? 'help' : 'alert';
-        return (
-          <m.div
-            key={`compact-notice:${props.notice.text}`}
-            className={`operation-notice compact-notice operation-notice-${tone}`}
-            data-notice-tone={tone}
-            role={tone === 'error' || tone === 'warning' ? 'alert' : 'status'}
-            initial={instantMotion ? false : { opacity: 0 }}
-            animate={{ opacity: 1 }}
-            transition={{ duration: MOTION_DURATION.fast, ease: MOTION_EASE }}
-            onMouseEnter={() => props.onNoticePauseChange?.(true)}
-            onMouseLeave={() => props.onNoticePauseChange?.(false)}
-          >
-            <span className="operation-notice-body">
-              <Icon name={noticeIcon} className="operation-notice-icon" />
-              <span className="truncate" title={props.notice.text}>{props.notice.text}</span>
-            </span>
-            <div className="operation-notice-actions">
-              {props.notice.showModelSettings && (
-                <button
-                  type="button"
-                  className="secondary operation-notice-action"
-                  onClick={() => props.onOpenModelSettings(transientExpanded)}
-                >
-                  {t.workbench.openModelSettingsAction}
-                </button>
-              )}
-              <IconButton icon="close" label={t.common.dismissNotice} onClick={props.onDismissNotice} />
-            </div>
-          </m.div>
-        );
-      })()}
-
       {effectiveDrawer === 'projects' && (
         <CompactProjectsDrawer
           state={state}
@@ -405,9 +364,9 @@ export function CompactBar(props: Props) {
         />
       )}
 
-      {effectiveDrawer === 'remote' && worktree && (
+      {effectiveDrawer === 'remote' && remoteStatus && (
         <CompactRemoteDrawer
-          worktree={worktree}
+          status={remoteStatus}
           repoWorktrees={repoWorktrees}
           pullBusy={props.pullBusy}
           onCloseDrawer={() => setDrawer('none')}
@@ -466,7 +425,19 @@ export function CompactBar(props: Props) {
       )}
 
       <footer className="compact-bottom">
-        {!worktree ? (
+        {notice ? (
+          <CompactNoticeStatus
+            notice={notice}
+            detailsId={noticeDetailsId}
+            expanded={effectiveDrawer === 'notice'}
+            onToggle={() => {
+              setOpenedNotice(notice);
+              setDrawer(effectiveDrawer === 'notice' ? 'none' : 'notice');
+            }}
+            onPauseChange={props.onNoticePauseChange}
+            onOpenModelSettings={() => props.onOpenModelSettings(transientExpanded)}
+          />
+        ) : !worktree ? (
           <button
             type="button"
             className="compact-status compact-status-muted"
@@ -651,6 +622,16 @@ export function CompactBar(props: Props) {
           </div>
         </div>
       </footer>
+      {effectiveDrawer === 'notice' && notice && (
+        <CompactNoticeDetails
+          id={noticeDetailsId}
+          notice={notice}
+          onDismiss={() => {
+            setDrawer('none');
+            props.onDismissNotice();
+          }}
+        />
+      )}
     </div>
   );
 }

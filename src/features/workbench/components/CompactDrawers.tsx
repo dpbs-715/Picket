@@ -10,6 +10,7 @@ import { Icon, IconButton, RotatingChevron } from '../../../ui/controls';
 import { MOTION_DURATION, MOTION_EASE, m, useInstantMotion } from '../../../ui/motion';
 import { RunCommandIcon } from '../../runner/RunCommandIcon';
 import { resolveRunCommandIcon } from '../../runner/runIcon';
+import type { describeRemoteStatus } from '../state/remoteStatus';
 import {
   isActiveSession,
   splitPath,
@@ -20,8 +21,9 @@ import {
   type Worktree,
 } from '../state/workbench';
 import { FileName } from './ChangeFileRow';
+import { RemoteStatusDetails } from './RemoteStatusDetails';
 
-export type CompactDrawer = 'none' | 'projects' | 'branches' | 'remote' | 'files' | 'actions' | 'run';
+export type CompactDrawer = 'none' | 'projects' | 'branches' | 'remote' | 'files' | 'actions' | 'run' | 'notice';
 
 export function CompactProjectsDrawer({
   state,
@@ -102,13 +104,13 @@ export function CompactProjectsDrawer({
 }
 
 export function CompactRemoteDrawer({
-  worktree,
+  status,
   repoWorktrees,
   pullBusy,
   onCloseDrawer,
   onPull,
 }: {
-  worktree: Worktree;
+  status: ReturnType<typeof describeRemoteStatus>;
   repoWorktrees: Worktree[];
   pullBusy: boolean;
   onCloseDrawer(): void;
@@ -127,22 +129,7 @@ export function CompactRemoteDrawer({
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: MOTION_DURATION.fast, ease: MOTION_EASE }}
     >
-      <div className="compact-remote-info">
-        <span className="muted small">{t.header.trackedRemoteBranch}</span>
-        {worktree.remote.kind === 'tracked' ? (
-          <>
-            <div className="compact-remote-branch-row">
-              <span className="mono truncate">{worktree.remote.branch}</span>
-              <span className="muted small">{t.header.aheadBehind(worktree.remote.ahead, worktree.remote.behind)}</span>
-            </div>
-            {worktree.remote.localOnly && (
-              <p className="muted small compact-remote-tip">{t.header.remoteCountTipText}</p>
-            )}
-          </>
-        ) : (
-          <p className="warning help">{worktree.remote.reason}</p>
-        )}
-      </div>
+      <RemoteStatusDetails status={status} />
       <div className="menu-divider">
         <button
           type="button"

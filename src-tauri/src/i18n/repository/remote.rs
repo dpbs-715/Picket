@@ -5,32 +5,32 @@ use crate::i18n::{LanguageKind, tr};
 pub const fn remote_missing_tracking_ref_error(locale: LanguageKind) -> &'static str {
     tr(
         locale,
-        "Local tracking ref not found; ahead/behind cannot be determined without fetching",
-        "本地找不到有效的跟踪引用，无法确认领先 / 落后；尚未联网刷新",
+        "There is no local record of the remote branch to compare with",
+        "本机没有可供比较的远程分支记录",
     )
 }
 
 pub const fn remote_detached_head_reason(locale: LanguageKind) -> &'static str {
     tr(
         locale,
-        "Detached HEAD; no tracking branch",
-        "当前为分离 HEAD，未确定跟踪分支",
+        "No local branch is currently checked out",
+        "当前没有切换到任何本地分支",
     )
 }
 
 pub const fn remote_no_remotes_configured_reason(locale: LanguageKind) -> &'static str {
     tr(
         locale,
-        "No Git remote or tracking branch configured",
-        "尚未配置 Git 远端与跟踪分支",
+        "This repository has no remote configured",
+        "此仓库还没有设置远程仓库地址",
     )
 }
 
 pub const fn remote_no_upstream_configured_reason(locale: LanguageKind) -> &'static str {
     tr(
         locale,
-        "No upstream tracking branch configured",
-        "尚未配置跟踪远端分支",
+        "The current branch has no associated remote branch",
+        "当前分支还没有关联的远程分支",
     )
 }
 

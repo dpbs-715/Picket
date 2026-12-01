@@ -11,12 +11,13 @@ export type NoticeTone = 'info' | 'success' | 'warning' | 'error';
 
 export interface NoticeItem {
   text: string;
+  title?: string;
   tone?: NoticeTone;
   showModelSettings?: boolean;
   seq?: number;
 }
 
-export type NotifyOptions = boolean | { showModelSettings?: boolean; tone?: NoticeTone };
+export type NotifyOptions = boolean | Pick<NoticeItem, 'title' | 'showModelSettings' | 'tone'>;
 
 export type NotifyFn = (text: string, key?: string, options?: NotifyOptions) => void;
 

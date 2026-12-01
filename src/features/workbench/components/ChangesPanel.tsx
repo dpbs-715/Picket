@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { useI18n } from '../../../i18n';
 import { Icon, IconButton, RotatingChevron } from '../../../ui/controls';
 import { Collapse } from '../../../ui/motion';
+import { pendingPushText } from '../state/remoteStatus';
 import {
   localKeepChanges,
   normalChanges,
@@ -84,6 +85,7 @@ export function ChangesPanel(props: Props) {
   const [localKeepExpanded, setLocalKeepExpanded] = useState(false);
 
   const worktree = props.worktree;
+  const pendingPush = worktree && !worktree.files.length ? pendingPushText(worktree, locale) : undefined;
   const hasChanges = !!worktree && !worktree.readError && worktree.files.length > 0;
   const normal = useMemo(() => (worktree ? normalChanges(worktree) : []), [worktree]);
   const kept = useMemo(() => (worktree ? localKeepChanges(worktree) : []), [worktree]);
@@ -426,7 +428,10 @@ export function ChangesPanel(props: Props) {
         ) : !worktree.files.length ? (
           <div className="empty-state">
             <span className="empty-badge success" aria-hidden="true"><Icon name="check" /></span>
-            <div className="empty-copy"><p className="empty-title">{t.changes.workingTreeClean}</p></div>
+            <div className="empty-copy">
+              <p className="empty-title">{t.changes.workingTreeClean}</p>
+              {pendingPush && <span className="muted small">{pendingPush}</span>}
+            </div>
           </div>
         ) : (
           <div

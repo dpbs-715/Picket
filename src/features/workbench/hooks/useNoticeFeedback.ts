@@ -1,30 +1,28 @@
-import { useEffect, useRef, useState } from 'react';
-import type { NoticeItem, NoticeTone, NotifyOptions } from '../types';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { NoticeItem, NotifyOptions } from '../types';
 
 export function useNoticeFeedback(viewKey: string) {
   const [feedback, setFeedback] = useState<Record<string, NoticeItem>>({});
-  const [noticePaused, setNoticePaused] = useState(false);
+  const [pausedNotice, setPausedNotice] = useState<NoticeItem>();
   const noticeSeqRef = useRef(0);
   const activeNotice = feedback[viewKey];
+  const setNoticePaused = useCallback((paused: boolean) => {
+    setPausedNotice(paused ? activeNotice : undefined);
+  }, [activeNotice]);
 
   function notify(text: string, key = viewKey, options: NotifyOptions = false) {
-    const resolved = typeof options === 'boolean'
-      ? { showModelSettings: options, tone: (text ? 'error' : 'info') as NoticeTone }
-      : { showModelSettings: Boolean(options.showModelSettings), tone: options.tone ?? (text ? 'error' : 'info') };
+    const { showModelSettings, tone = 'error', title } =
+      typeof options === 'boolean' ? { showModelSettings: options } : options;
     noticeSeqRef.current += 1;
     const seq = noticeSeqRef.current;
     setFeedback((previous) => ({
       ...previous,
-      [key]: {
-        text,
-        ...(text ? { tone: resolved.tone, seq } : {}),
-        ...(resolved.showModelSettings && text ? { showModelSettings: true } : {}),
-      },
+      [key]: text ? { text, tone, seq, title, showModelSettings } : { text: '' },
     }));
   }
 
   useEffect(() => {
-    if (!activeNotice?.text || noticePaused) return;
+    if (!activeNotice?.text || activeNotice === pausedNotice) return;
     if (activeNotice.tone !== 'success' && activeNotice.tone !== 'info') return;
     const noticeKey = viewKey;
     const noticeSeq = activeNotice.seq;
@@ -36,13 +34,12 @@ export function useNoticeFeedback(viewKey: string) {
       });
     }, 3600);
     return () => window.clearTimeout(timer);
-  }, [activeNotice?.text, activeNotice?.tone, activeNotice?.seq, noticePaused, viewKey]);
+  }, [activeNotice, pausedNotice, viewKey]);
 
   return {
     feedback,
     setFeedback,
     activeNotice,
-    noticePaused,
     setNoticePaused,
     notify,
   };

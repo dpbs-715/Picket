@@ -32,11 +32,15 @@ export interface WorkbenchMessages {
     worktreeChangesCount(count: number): string;
     worktreeClean: string;
     remoteDetails: string;
-    untracked: string;
+    noRemoteTargetShort: string;
+    noRemoteTarget: string;
+    remoteUnknownShort: string;
+    remoteUnknown: string;
     trackedRemoteBranch: string;
-    remoteCountTipLabel: string;
-    remoteCountTipText: string;
-    aheadBehind(ahead: number, behind: number): string;
+    basedOnLocalRecords(summary: string): string;
+    commitsToPush(count: number): string;
+    commitsToPull(count: number): string;
+    noCommitDifferences: string;
     syncing: string;
     pullAndRebase: string;
   };
@@ -154,7 +158,6 @@ export interface WorkbenchMessages {
     noModelBadge: string;
     status: {
       noRepo: string;
-      clean: string;
       readError: string;
       detachedHead: string;
       noneSelected(total: number): string;
@@ -184,6 +187,9 @@ export interface WorkbenchMessages {
     openModelSettingsAction: string;
     pullRebaseTrackedDone(branch: string): string;
     pullRebaseDone: string;
+    pullRebaseFailed: string;
+    showNoticeDetails: string;
+    hideNoticeDetails: string;
     openFileMismatchError: string;
     openedInEditor(shortName: string, action: GitOpenFileAction, fileName: string, line?: number): string;
     branchMismatchError: string;
@@ -234,12 +240,16 @@ export const workbenchEn: WorkbenchMessages = {
     worktreeUnavailable: 'Unavailable',
     worktreeChangesCount: (count) => `${count} changed`,
     worktreeClean: 'Clean',
-    remoteDetails: 'Remote Details',
-    untracked: 'Untracked',
-    trackedRemoteBranch: 'Tracked Remote Branch',
-    remoteCountTipLabel: 'Remote count info',
-    remoteCountTipText: 'Based on local tracking refs only (not fetched over network yet). Click "Pull & Rebase" to sync with remote.',
-    aheadBehind: (ahead, behind) => `${ahead} ahead · ${behind} behind`,
+    remoteDetails: 'Sync Status',
+    noRemoteTargetShort: 'No target',
+    noRemoteTarget: 'No remote branch set for sync',
+    remoteUnknownShort: 'Unknown',
+    remoteUnknown: 'Cannot confirm sync status',
+    trackedRemoteBranch: 'Remote Branch',
+    basedOnLocalRecords: (summary) => `${summary} · Based on local records`,
+    commitsToPush: (count) => `${count} commit${count === 1 ? '' : 's'} to push`,
+    commitsToPull: (count) => `${count} remote commit${count === 1 ? '' : 's'} to pull`,
+    noCommitDifferences: 'No known commit differences',
     syncing: 'Syncing…',
     pullAndRebase: 'Pull & Rebase',
   },
@@ -273,7 +283,7 @@ export const workbenchEn: WorkbenchMessages = {
     openLocalRepository: 'Open Local Repository…',
     worktreeUnavailableTitle: 'Worktree Status Unavailable',
     retryRead: 'Retry Read',
-    workingTreeClean: 'Working Tree Clean',
+    workingTreeClean: 'No uncommitted changes',
     rootDirectory: '(root)',
     selectDirectory: (directory) => `Select directory ${directory}`,
     deselectDirectory: (directory) => `Deselect directory ${directory}`,
@@ -361,7 +371,6 @@ export const workbenchEn: WorkbenchMessages = {
     noModelBadge: 'No model',
     status: {
       noRepo: 'Open a repository ▸',
-      clean: 'Working tree clean',
       readError: 'Status unavailable ▸',
       detachedHead: 'Detached HEAD ▸',
       noneSelected: (total) => `0/${total} selected ▸`,
@@ -389,8 +398,11 @@ export const workbenchEn: WorkbenchMessages = {
     readPinFailedFallback: 'Unable to read window pin state. Try pinning the window again.',
     setPinFailedFallback: 'Unable to change window pin state.',
     openModelSettingsAction: 'Model Settings',
-    pullRebaseTrackedDone: (branch) => `Pull & rebase complete (${branch}); working tree changes preserved.`,
-    pullRebaseDone: 'Pull & rebase complete.',
+    pullRebaseTrackedDone: (branch) => `Pull & rebase complete · ${branch}`,
+    pullRebaseDone: 'Pull & rebase complete',
+    pullRebaseFailed: 'Pull & rebase failed',
+    showNoticeDetails: 'View details',
+    hideNoticeDetails: 'Hide details',
     openFileMismatchError: 'Desktop did not return a matching editor launch result.',
     openedInEditor: (shortName, action, fileName, line) => {
       if (action === 'goto') return `Jumped to ${fileName}:${line} in ${shortName}`;
@@ -448,12 +460,16 @@ export const workbenchZh: WorkbenchMessages = {
     worktreeUnavailable: '不可用',
     worktreeChangesCount: (count) => `${count} 项`,
     worktreeClean: '干净',
-    remoteDetails: '远端详情',
-    untracked: '未同步',
-    trackedRemoteBranch: '跟踪远端分支',
-    remoteCountTipLabel: '远端计数说明',
-    remoteCountTipText: '仅基于本地跟踪引用，尚未联网检查远端；点击“拉取并变基”可联网同步。',
-    aheadBehind: (ahead, behind) => `领先 ${ahead} 个提交　落后 ${behind} 个提交`,
+    remoteDetails: '同步状态',
+    noRemoteTargetShort: '未设目标',
+    noRemoteTarget: '未设置要同步的远程分支',
+    remoteUnknownShort: '状态未知',
+    remoteUnknown: '无法确认同步状态',
+    trackedRemoteBranch: '远程分支',
+    basedOnLocalRecords: (summary) => `${summary} · 按本机记录`,
+    commitsToPush: (count) => `${count} 个提交待推送`,
+    commitsToPull: (count) => `远程有 ${count} 个提交待拉取`,
+    noCommitDifferences: '未发现提交差异',
     syncing: '同步中…',
     pullAndRebase: '拉取并变基',
   },
@@ -487,7 +503,7 @@ export const workbenchZh: WorkbenchMessages = {
     openLocalRepository: '打开本机仓库…',
     worktreeUnavailableTitle: '工作树状态不可用',
     retryRead: '重试读取',
-    workingTreeClean: '工作区干净',
+    workingTreeClean: '没有未提交的改动',
     rootDirectory: '(根目录)',
     selectDirectory: (directory) => `选择目录 ${directory}`,
     deselectDirectory: (directory) => `取消选择目录 ${directory}`,
@@ -574,7 +590,6 @@ export const workbenchZh: WorkbenchMessages = {
     noModelBadge: '未配模型',
     status: {
       noRepo: '打开仓库 ▸',
-      clean: '工作区干净',
       readError: '状态不可用 ▸',
       detachedHead: '分离 HEAD ▸',
       noneSelected: (total) => `已选 0/${total} ▸`,
@@ -602,8 +617,11 @@ export const workbenchZh: WorkbenchMessages = {
     readPinFailedFallback: '无法读取窗口置顶状态，请重试窗口置顶操作。',
     setPinFailedFallback: '无法设置窗口置顶',
     openModelSettingsAction: '模型设置',
-    pullRebaseTrackedDone: (branch) => `已完成拉取并变基（${branch}），工作区改动已保全。`,
-    pullRebaseDone: '已完成拉取并变基。',
+    pullRebaseTrackedDone: (branch) => `已拉取并变基 · ${branch}`,
+    pullRebaseDone: '已完成拉取并变基',
+    pullRebaseFailed: '拉取并变基失败',
+    showNoticeDetails: '查看详情',
+    hideNoticeDetails: '收起详情',
     openFileMismatchError: '桌面层未返回匹配的编辑器联动结果。',
     openedInEditor: (shortName, action, fileName, line) => {
       const detail = action === 'goto' ? `定位到 ${fileName}:${line}`

@@ -568,6 +568,7 @@ export async function runRepositoryAndWorkflowChecks(harness: BrowserCheckHarnes
   const m5Sub: { receive?: (event: WorkbenchEvent) => void } = {};
   const m5Cmds: WorkbenchCommand[] = [];
   let reconcileCalls = 0;
+  let pullFails = true;
   let pullCreatesConflict = false;
   const m5InitState = fixture('empty');
   m5InitState.connections = [{ id: 'conn-anthropic', name: 'Anthropic', provider: 'anthropic', keyHint: 'sk-a…test' }];
@@ -601,6 +602,7 @@ export async function runRepositoryAndWorkflowChecks(harness: BrowserCheckHarnes
     async execute(command) {
       m5Cmds.push(command);
       if (command.kind === 'runRecovery' && command.action.kind === 'pullRebase') {
+        if (pullFails) throw new Error('Cannot connect to remote mirror.');
         const pullSnap = repositoryReply(command.requestId, nextReadSequence()).snapshot!;
         if (pullCreatesConflict) {
           return {
@@ -705,12 +707,30 @@ export async function runRepositoryAndWorkflowChecks(harness: BrowserCheckHarnes
     },
   });
   await click('Open Local Repository…');
-  await click('Remote Details');
-  assert(text().includes('not fetched over network yet'), 'localOnly remote state should display local-tracking-ref tooltip');
+  await click('Sync Status');
+  assert(document.querySelector('.remote-status-info')?.textContent?.includes('2 commits to push · 1 remote commit to pull · Based on local records'), 'Sync status should explain both counts and show the data source without hovering');
+  const remoteTarget = document.querySelector('.remote-status-target')!;
+  const remoteBranchName = remoteTarget.querySelector('.remote-status-branch')!;
+  assert(
+    getComputedStyle(remoteBranchName).fontSize === getComputedStyle(button('Pull & Rebase')).fontSize
+      && Math.abs(remoteTarget.firstElementChild!.getBoundingClientRect().top - remoteBranchName.getBoundingClientRect().top) < 4,
+    'A short remote branch name should share the label row and use the same font size as the pull action',
+  );
+  await click('Pull & Rebase');
+  const failedPullNotice = document.querySelector('.operation-notice');
+  assert(
+    failedPullNotice?.textContent?.includes('Pull & rebase failed')
+      && failedPullNotice.textContent.includes('Cannot connect to remote mirror.')
+      && !document.querySelector('.message-expanded'),
+    'A non-conflict pull failure should preserve the reason in the bottom notice, not open the session dock',
+  );
+  await click('Dismiss notice');
+  pullFails = false;
+  await click('Sync Status');
   await click('Pull & Rebase');
   assert(text().includes('Pull & rebase complete') && text().includes('↓ 0'), 'Pull & Rebase completion did not update behind count');
-  await click('Remote Details');
-  assert(!text().includes('not fetched over network yet'), 'Network-synced remote should clear localOnly tooltip');
+  await click('Sync Status');
+  assert(document.querySelector('.remote-status-info')?.textContent?.includes('2 commits to push') && !text().includes('Based on local records'), 'Network-synced remote should show the new counts without the local-only label');
   await act(async () => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
 
   await act(async () => {
@@ -740,7 +760,7 @@ export async function runRepositoryAndWorkflowChecks(harness: BrowserCheckHarnes
 
   pullCreatesConflict = true;
   await click('Collapse Message');
-  await click('Remote Details');
+  await click('Sync Status');
   await click('Pull & Rebase');
   assert(text().includes('Merge conflict while syncing remote changes') && !!document.querySelector('.message-expanded'), 'Conflict during Pull & Rebase did not expand conflict card');
   await click('Merge Manually');
