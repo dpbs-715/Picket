@@ -1,0 +1,45 @@
+{
+  "git": false,
+  "npm": false,
+  "github": false,
+  "gitlab": false,
+  "plugins": {
+    "@j-ulrich/release-it-regex-bumper": {
+      "in": {
+        "file": "package.json",
+        "search": {
+          "pattern": "^  \"version\": \"({{semver}})\"",
+          "flags": "m",
+          "versionCaptureGroup": 1
+        }
+      },
+      "strict": "errorIfNoChange",
+      "out": [
+        {
+          "files": ["package.json", "src-tauri/tauri.conf.json"],
+          "search": {
+            "pattern": "^  \"version\": \"{{semver}}\"",
+            "flags": "m"
+          },
+          "replace": "  \"version\": \"{{version}}\""
+        },
+        {
+          "file": "src-tauri/Cargo.toml",
+          "search": {
+            "pattern": "^(\\[package\\][ \\t]*\\r?\\n(?:(?!\\[)[^\\r\\n]*\\r?\\n)*?version[ \\t]*=[ \\t]*\"){{semver}}\"",
+            "flags": "m"
+          },
+          "replace": "$<1>{{version}}\""
+        },
+        {
+          "file": "src-tauri/Cargo.lock",
+          "search": {
+            "pattern": "^(\\[\\[package\\]\\]\\r?\\nname = \"picket\"\\r?\\nversion = \"){{semver}}\"",
+            "flags": "m"
+          },
+          "replace": "$<1>{{version}}\""
+        }
+      ]
+    }
+  }
+}
