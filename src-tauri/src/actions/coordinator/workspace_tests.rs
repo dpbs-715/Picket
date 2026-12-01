@@ -27,7 +27,7 @@ use crate::{
     repository::{
         RepositoryStore,
         remote::RebaseSyncOutcome,
-        types::{CommitSelection, ReadTarget},
+        types::{CommitRequest, CommitSelection, ReadTarget},
     },
     skills::RuntimeSkillSnapshot,
 };
@@ -444,6 +444,118 @@ echo "versionVerified=true tag=$1"
         fs::read_to_string(root.join("local.txt")).unwrap(),
         "keep-me=2\n"
     );
+}
+
+#[tokio::test]
+async fn release_commits_do_not_reuse_request_ids_after_restart() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("repo");
+    let storage = temp.path().join("storage");
+    fs::create_dir_all(&root).unwrap();
+    fs::create_dir_all(&storage).unwrap();
+    git(&root, &["init", "-b", "main"]);
+    git(&root, &["config", "user.name", "Picket Test"]);
+    git(&root, &["config", "user.email", "test@picket.local"]);
+    fs::write(root.join("manifest.txt"), "version=0\n").unwrap();
+    git(&root, &["add", "manifest.txt"]);
+    git(&root, &["commit", "-m", "chore: baseline"]);
+
+    // Write a real journal entry using the identity issued by the previous implementation.
+    fs::write(root.join("manifest.txt"), "version=1\n").unwrap();
+    let store = RepositoryStore::default();
+    let snap = store.open(&root).await.unwrap();
+    let tree = &snap.worktrees[0];
+    let file = &tree.files[0];
+    let target = ReadTarget {
+        repository_id: tree.repository_id.clone(),
+        worktree_id: tree.worktree_id.clone(),
+        session_id: "release-session".into(),
+        scope_version: tree.status_version.clone(),
+    };
+    store
+        .commit(&CommitRequest {
+            request_id: "act-commit-1".into(),
+            target,
+            selections: vec![CommitSelection {
+                file_id: file.id.clone(),
+                commit_token: file.commit_token.clone(),
+            }],
+            message: "chore(release): bump to version 1".into(),
+            push: false,
+            locale: LanguageKind::En,
+        })
+        .await
+        .unwrap();
+    drop(store);
+    let journal = root.join(".git/picket/commits");
+    let legacy = fs::read(journal.join("act-commit-1.json")).unwrap();
+
+    for (run_id, old_version, new_version) in [("release-2", 1, 2), ("release-3", 2, 3)] {
+        let store = RepositoryStore::default();
+        let snap = store.open(&root).await.unwrap();
+        let tree = &snap.worktrees[0];
+        let ctx = ActionToolContext {
+            coordinator: CustomActionCoordinator::default(),
+            store,
+            profile: ActionProfileKind::CustomAction.profile(),
+            emit: Arc::new(|_, _, _, _| {}),
+            raw_emit: Arc::new(|_| {}),
+            run_state: Arc::new(Mutex::new(ActionRunState::default())),
+            grants: Arc::new(Mutex::new(SessionAuthGrants::default())),
+            skills: Arc::new(RuntimeSkillSnapshot::load_from_data_dir(&storage)),
+            root: root.clone(),
+            storage_dir: storage.clone(),
+            bundled_node_path: storage.join("picket-node"),
+            remotes: Vec::new(),
+            frozen_selections: Vec::new(),
+            live_changes: Vec::new(),
+            local_keep_paths: HashSet::new(),
+            target: ReadTarget {
+                repository_id: tree.repository_id.clone(),
+                worktree_id: tree.worktree_id.clone(),
+                session_id: "release-session".into(),
+                scope_version: tree.status_version.clone(),
+            },
+            request_id: run_id.into(),
+            run_id: run_id.into(),
+            action_id: "release".into(),
+            action_label: "Release".into(),
+            expected_hash: "release-prompt-hash".into(),
+            locale: LanguageKind::En,
+            commit_language: LanguageKind::En,
+            approval_mode: ActionApprovalMode::Auto,
+        };
+        let edit = handle_edit_repo_file(
+            &ctx,
+            "tc-1",
+            &json!({
+                "path": "manifest.txt",
+                "oldText": format!("version={old_version}"),
+                "newText": format!("version={new_version}"),
+            }),
+        )
+        .await;
+        assert!(edit.ok, "{}", edit.content);
+        let args = json!({
+            "editedPaths": ["manifest.txt"],
+            "message": format!("chore(release): bump to version {new_version}"),
+            "push": false,
+        });
+        let result = handle_commit_exact_scope(&ctx, "tc-2", &args).await;
+        assert!(result.ok, "version {new_version}: {}", result.content);
+        assert_eq!(
+            git(&root, &["show", "HEAD:manifest.txt"]),
+            format!("version={new_version}")
+        );
+        let repeated = handle_commit_exact_scope(&ctx, "tc-2", &args).await;
+        assert!(
+            !repeated.ok,
+            "Repeated tool call must not create another commit"
+        );
+    }
+    assert_eq!(git(&root, &["rev-list", "--count", "HEAD"]), "4");
+    assert_eq!(fs::read(journal.join("act-commit-1.json")).unwrap(), legacy);
+    assert_eq!(fs::read_dir(journal).unwrap().count(), 3);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

@@ -905,7 +905,7 @@ async fn deduplicates_identical_requests_rejects_mismatched_or_interrupted_recor
             .await
             .unwrap_err()
             .message
-            .contains("already bound")
+            .contains("No new commit was created")
     );
 
     // Interrupted journal record must never auto-repeat:

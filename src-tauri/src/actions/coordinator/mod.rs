@@ -33,7 +33,7 @@ use std::{
     path::PathBuf,
     sync::{
         Arc, Mutex,
-        atomic::{AtomicU64, AtomicUsize, Ordering},
+        atomic::{AtomicUsize, Ordering},
     },
     time::Duration,
 };
@@ -48,7 +48,6 @@ pub(super) struct CoordinatorInner {
     pending_questions: Mutex<HashMap<(String, String), PendingQuestion>>,
     active_pi_requests: Mutex<HashMap<String, String>>,
     override_cli_dirs: Mutex<Option<Vec<PathBuf>>>,
-    pub(super) seq: AtomicU64,
     worktree_gates: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     pub(super) active_sessions: Mutex<HashMap<String, StoredActionSession>>,
     pub(super) processed_requests: Mutex<BoundedMap<String, ActionCommandReply>>,
@@ -68,7 +67,6 @@ impl CoordinatorInner {
             pending_questions: Mutex::default(),
             active_pi_requests: Mutex::default(),
             override_cli_dirs: Mutex::default(),
-            seq: AtomicU64::default(),
             worktree_gates: Mutex::default(),
             active_sessions: Mutex::default(),
             processed_requests: Mutex::new(BoundedMap::with_capacity(MAX_PROCESSED_REQUESTS)),

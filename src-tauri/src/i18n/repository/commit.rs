@@ -229,8 +229,8 @@ pub const fn commit_hook_mutated_content_error(locale: LanguageKind) -> &'static
 pub const fn commit_request_id_reused_error(locale: LanguageKind) -> &'static str {
     tr(
         locale,
-        "Commit request identity is already bound to a different scope or message and will not write again; refresh to verify Git status",
-        "提交请求身份已被其他范围或说明占用，不会重复写入；请刷新核对 Git 状态",
+        "This commit request conflicts with an earlier request. No new commit was created. Refresh Changes and check Git history before trying again.",
+        "这次提交的请求编号与之前的请求冲突，未创建新提交。请刷新变更并核对提交历史后再试。",
     )
 }
 

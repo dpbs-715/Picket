@@ -36,7 +36,7 @@ use std::{
     collections::{HashMap, HashSet},
     fs,
     path::Path,
-    sync::{Arc, atomic::Ordering},
+    sync::Arc,
 };
 
 pub(super) async fn handle_commit_exact_scope(
@@ -48,7 +48,9 @@ pub(super) async fn handle_commit_exact_scope(
         CommitCoveragePolicy::ExactAllSelected => {
             handle_exact_all_selected_commit(ctx, call_id, args).await
         }
-        CommitCoveragePolicy::SubsetOrEdited => handle_subset_or_edited_commit(ctx, args).await,
+        CommitCoveragePolicy::SubsetOrEdited => {
+            handle_subset_or_edited_commit(ctx, call_id, args).await
+        }
     }
 }
 
@@ -539,6 +541,7 @@ fn parse_subset_groups(args: &Value) -> Result<Vec<ParsedSubsetGroup>, String> {
 
 async fn handle_subset_or_edited_commit(
     ctx: &ActionToolContext,
+    call_id: &str,
     args: &Value,
 ) -> PiToolExecutionResult {
     let groups = match parse_subset_groups(args) {
@@ -642,6 +645,8 @@ async fn handle_subset_or_edited_commit(
         resolved_groups.push((canonical_ids, clean_edited, group.message));
     }
 
+    // The Git journal survives app restarts. A tool call's counter alone is only unique within its run.
+    let commit_call_id = sha256_hex(format!("{}\0{call_id}", ctx.request_id).as_bytes());
     let mut landed_commits: Vec<CPushLandedCommit> = Vec::with_capacity(resolved_groups.len());
     let mut latest_snap: Option<RepositorySnapshot> = None;
 
@@ -790,9 +795,8 @@ async fn handle_subset_or_edited_commit(
             }
         }
 
-        let step_n = ctx.coordinator.inner.seq.fetch_add(1, Ordering::SeqCst) + 1;
         let commit_req = CommitRequest {
-            request_id: format!("act-commit-{step_n}"),
+            request_id: format!("act-commit-{commit_call_id}-{}", group_idx + 1),
             target: ctx.target.clone(),
             selections: matched_selections,
             message,
