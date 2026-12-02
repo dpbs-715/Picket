@@ -1,45 +1,58 @@
+import { AnimatePresence, useIsPresent } from 'motion/react';
 import { useMemo, useRef, useState, type RefObject } from 'react';
 import type { GitHistoryContext, GitHistoryDetail, GitHistoryFile } from '../../../shared/git-history-protocol';
 import { openDesktopGitHistoryDiff } from '../../desktop/gitHistory';
 import { useI18n } from '../../i18n';
 import { Icon, IconButton } from '../../ui/controls';
+import { m } from '../../ui/motion';
 import { formatHistoryDate, shortHistoryOid } from './GitHistoryCommitList';
+import { historyPendingMotion, historySwapMotion } from './historyMotion';
 
 interface Props {
   context: GitHistoryContext;
   oid: string | undefined;
   detail: GitHistoryDetail | undefined;
   error: string | undefined;
+  animated: boolean;
+  readingCommits: boolean;
   backRef: RefObject<HTMLButtonElement | null>;
   onBack(): void;
   onRetry(): void;
 }
 
-export function GitHistoryDetails({ context, oid, detail, error, backRef, onBack, onRetry }: Props) {
+export function GitHistoryDetails({ context, oid, detail, error, animated, readingCommits, backRef, onBack, onRetry }: Props) {
   const { t: { gitHistory: t } } = useI18n();
+  const pendingDetail = Boolean(oid && !detail && !error);
   return (
-    <section className="git-history-details" aria-label={t.commitDetails}>
+    <section className="git-history-details" aria-label={t.commitDetails} aria-busy={readingCommits || pendingDetail || undefined}>
       <header className="git-history-heading git-history-details-heading">
         <button type="button" className="icon-button git-history-back" aria-label={t.commits} ref={backRef} onClick={onBack}>
           <Icon name="left" />
         </button>
         <h2>{detail ? t.changedFiles(detail.files.length) : t.commitDetails}</h2>
       </header>
-      {detail ? <CommitDetails key={detail.commit.oid} context={context} detail={detail} /> : (
-        <div className="git-history-scroll">
-          <p className={`git-history-note${error ? ' is-error' : ''}`} role={error ? 'alert' : undefined}>
-            {error || (oid ? t.loadingDetails : t.noSelection)}
-          </p>
-          {error && <button type="button" className="git-history-more" onClick={onRetry}>{t.retry}</button>}
-        </div>
-      )}
+      <AnimatePresence mode={animated ? 'wait' : 'sync'}>
+        {detail ? <CommitDetails key={detail.commit.oid} context={context} detail={detail} animated={animated} /> : (
+          <div key="placeholder" className="git-history-scroll">
+            {error ? (
+              <>
+                <p className="git-history-note is-error" role="alert">{error}</p>
+                <button type="button" className="git-history-more" onClick={onRetry}>{t.retry}</button>
+              </>
+            ) : pendingDetail ? (
+              <m.p key={oid} className="git-history-note" role="status" {...historyPendingMotion(animated)}>{t.loadingDetails}</m.p>
+            ) : !readingCommits && <p className="git-history-note">{t.noSelection}</p>}
+          </div>
+        )}
+      </AnimatePresence>
     </section>
   );
 }
 
-function CommitDetails({ context, detail }: { context: GitHistoryContext; detail: GitHistoryDetail }) {
+function CommitDetails({ context, detail, animated }: { context: GitHistoryContext; detail: GitHistoryDetail; animated: boolean }) {
   const { locale, t: { gitHistory: t } } = useI18n();
   const { commit } = detail;
+  const present = useIsPresent();
   const dateFormat = useMemo(() => new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }), [locale]);
   const opening = useRef(false);
   const [pendingPath, setPendingPath] = useState<string>();
@@ -47,7 +60,7 @@ function CommitDetails({ context, detail }: { context: GitHistoryContext; detail
   const [showFullHash, setShowFullHash] = useState(false);
 
   async function openDiff(file: GitHistoryFile) {
-    if (opening.current) return;
+    if (!present || opening.current) return;
     opening.current = true;
     setPendingPath(file.path);
     setNotice(undefined);
@@ -62,6 +75,7 @@ function CommitDetails({ context, detail }: { context: GitHistoryContext; detail
   }
 
   async function copyHash() {
+    if (!present) return;
     try {
       await navigator.clipboard.writeText(commit.oid);
       setShowFullHash(false);
@@ -73,7 +87,7 @@ function CommitDetails({ context, detail }: { context: GitHistoryContext; detail
   }
 
   return (
-    <>
+    <m.div className="git-history-detail-content" inert={!present} {...historySwapMotion(animated)}>
       {detail.comparisonParent && commit.parents.length > 1 && (
         <p className="git-history-parent-note" title={detail.comparisonParent}>{t.firstParent(shortHistoryOid(detail.comparisonParent))}</p>
       )}
@@ -108,6 +122,6 @@ function CommitDetails({ context, detail }: { context: GitHistoryContext; detail
         <p className="git-history-details-author">{commit.author} · {formatHistoryDate(commit.authoredAt, dateFormat)}</p>
         <p className="git-history-message">{detail.message.trim() || commit.subject || t.noSubject}</p>
       </div>
-    </>
+    </m.div>
   );
 }

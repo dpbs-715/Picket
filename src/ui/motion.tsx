@@ -26,18 +26,18 @@ export function isInstantMotionEnabled(): boolean {
   return prefersReducedMotion() || isDocumentHidden();
 }
 
-export function useInstantMotion(): boolean {
-  const [reduced, setReduced] = useState<boolean>(() => prefersReducedMotion());
+export function useInstantMotion({ respectReducedMotion = true }: { respectReducedMotion?: boolean } = {}): boolean {
+  const [reduced, setReduced] = useState<boolean>(() => respectReducedMotion && prefersReducedMotion());
   const [hidden, setHidden] = useState<boolean>(() => isDocumentHidden());
 
   useEffect(() => {
-    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    if (!respectReducedMotion || typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
     const query = window.matchMedia('(prefers-reduced-motion: reduce)');
     const sync = () => setReduced(query.matches);
     sync();
     query.addEventListener('change', sync);
     return () => query.removeEventListener('change', sync);
-  }, []);
+  }, [respectReducedMotion]);
 
   useEffect(() => {
     if (typeof document === 'undefined') return;
@@ -53,7 +53,7 @@ export function useInstantMotion(): boolean {
   ) {
     return true;
   }
-  return reduced || hidden;
+  return (respectReducedMotion && reduced) || hidden;
 }
 
 export function MotionRoot({ children }: { children: ReactNode }) {

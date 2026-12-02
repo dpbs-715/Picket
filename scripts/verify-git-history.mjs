@@ -81,8 +81,64 @@ export async function verifyGitHistory({ send, evaluate, navigate, capture }) {
     check();
   })`);
   const click = (selector) => evaluate(`document.querySelector(${JSON.stringify(selector)}).click()`);
+  const expectFadeSwap = async (trigger, surface, staleAction = null) => {
+    const selector = JSON.stringify(surface);
+    await waitFor(`getComputedStyle(document.querySelector(${selector})).opacity === '1'`, 'Wait for the current Git Log content to settle');
+    return evaluate(`new Promise((resolve, reject) => {
+      const current = () => document.querySelector(${selector});
+      const before = current();
+      const scrollHost = document.querySelector('.git-history-commit-scroll');
+      const detailHeading = document.querySelector('.git-history-details-heading');
+      const button = document.querySelector(${JSON.stringify(trigger)});
+      const staleButton = ${JSON.stringify(staleAction)};
+      const deadline = performance.now() + 5000;
+      let fadedOut = false;
+      let fadedIn = false;
+      let attemptedStaleAction = false;
+      const sample = () => {
+        if (before.isConnected && before.inert) {
+          const opacity = Number(getComputedStyle(before).opacity);
+          fadedOut ||= opacity > 0 && opacity < 0.99;
+          if (staleButton && !attemptedStaleAction) {
+            attemptedStaleAction = true;
+            before.querySelector(staleButton).click();
+          }
+        }
+        const next = current();
+        if (!next || next === before || before.isConnected) return false;
+        const style = getComputedStyle(next);
+        const opacity = Number(style.opacity);
+        fadedIn ||= opacity > 0 && opacity < 0.99 && style.transform === 'none';
+        return fadedOut && fadedIn && opacity === 1;
+      };
+      const observer = new MutationObserver(sample);
+      observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['inert'] });
+      button.focus();
+      button.click();
+      function check() {
+        if (sample()) {
+          observer.disconnect();
+          resolve(document.activeElement === button && scrollHost === document.querySelector('.git-history-commit-scroll')
+            && detailHeading === document.querySelector('.git-history-details-heading'));
+        } else if (performance.now() >= deadline) {
+          observer.disconnect();
+          reject(new Error('Expected Git Log content to fade out and in: ' + ${selector}
+            + ' ' + JSON.stringify({ fadedOut, fadedIn, attemptedStaleAction })));
+        } else requestAnimationFrame(check);
+      }
+      check();
+    })`);
+  };
+  const motionPreference = (value) => send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value }] });
   const tabs = 'document.querySelectorAll(\'[role="tab"]\')';
   const pane = '.tools-window-pane:not([hidden])';
+  const captureSettled = async (name) => {
+    if (!capture) return;
+    await waitFor(`[...document.querySelectorAll('${pane} .git-history-commit-list, ${pane} .git-history-detail-content')]
+      .every((surface) => getComputedStyle(surface).opacity === '1' && getComputedStyle(surface).transform === 'none')`,
+    'Git Log should settle before capturing a screenshot');
+    await capture(name);
+  };
   const firstOid = fixture.page.commits[0].oid;
   const detailLoaded = `${`document.querySelector('${pane} .git-history-message')` }?.textContent.includes('Keep payment retries')`;
   await waitFor(`${tabs}.length === 2 && ${detailLoaded}`, 'Cold opening Git Log should activate the requested repository alongside Run Logs');
@@ -100,7 +156,7 @@ export async function verifyGitHistory({ send, evaluate, navigate, capture }) {
   await click('.git-history-more');
   await waitFor(`document.querySelectorAll('.git-history-commit').length === 4`, 'Older commits must append without replacing the selected row');
   assert(await evaluate(`document.querySelector('[data-oid="${firstOid}"]').matches('[aria-pressed="true"]')`));
-  await capture?.('git-log-dark.png');
+  await captureSettled('git-log-dark.png');
 
   await click('button[aria-label="Copy full hash"]');
   assert.deepEqual(await evaluate('window.historyFixture.copied'), [firstOid]);
@@ -111,7 +167,21 @@ export async function verifyGitHistory({ send, evaluate, navigate, capture }) {
   const diffRequests = await evaluate(`window.historyFixture.requests.filter(({ command }) => command === 'open_git_history_diff').map(({ request }) => ({ oid: request.oid, path: request.path, editor: request.editor, target: request.target }))`);
   assert.deepEqual(diffRequests, [{ oid: firstOid, path: fixture.detail.files[0].path, editor: 'idea', target: fixture.page.target }]);
 
-  await click('.git-history-branch-item[title="retry"]');
+  const nextOid = fixture.page.commits[1].oid;
+  assert(await expectFadeSwap(`[data-oid="${nextOid}"]`, '.git-history-detail-content', '.git-history-file .icon-button'),
+    'Selecting a commit should transition details without replacing the header, scroll host, or focus');
+  assert(await evaluate(`document.querySelector('.git-history-details-meta code').title === '${nextOid}'`));
+  assert.equal(await evaluate(`window.historyFixture.requests.filter(({ command }) => command === 'open_git_history_diff').length`), 1,
+    'An outgoing commit must not launch a diff during the fade');
+
+  await motionPreference('reduce');
+  await waitFor(`matchMedia('(prefers-reduced-motion: reduce)').matches`, 'Chrome should emulate Reduce Motion');
+  assert(await expectFadeSwap(`[data-oid="${firstOid}"]`, '.git-history-detail-content'),
+    'Reduce Motion should still allow the stationary detail fades');
+  assert(await evaluate(detailLoaded));
+  assert(await expectFadeSwap('.git-history-branch-item[title="retry"]', '.git-history-commit-list'),
+    'Choosing a branch should transition the list without moving the panes or losing focus');
+  await motionPreference('no-preference');
   await waitFor(`document.querySelectorAll('.git-history-commit').length === 2 && !document.querySelector('[data-oid="${firstOid}"]')`, 'Choosing a branch must read only that branch history');
   const lastListRequest = await evaluate(`window.historyFixture.requests.filter(({ command }) => command === 'list_git_history').at(-1).request`);
   assert.deepEqual(lastListRequest.scope, { kind: 'branch', name: 'refs/heads/retry' });
@@ -126,6 +196,7 @@ export async function verifyGitHistory({ send, evaluate, navigate, capture }) {
   await waitFor(`document.querySelectorAll('.git-history-commit').length === 1 && !document.querySelector('.git-history-graph')`, 'Filtered search results should not draw false ancestry');
   await click('[role="tab"][aria-label^="Orders API"]');
   await waitFor(`document.querySelector('[role="log"]')?.textContent === 'Orders API ready'`, 'The service tab should still load its logs');
+  assert(await evaluate(`document.querySelector('.git-history-panel').dataset.motionMode === 'instant'`), 'A background Git Log tab should not animate');
   await evaluate(`window.historyFixture.openHistory('repo-orders', 'orders'); window.historyFixture.refreshProcesses()`);
   await waitFor(`${tabs}.length === 2 && document.querySelector('${pane} .git-history-search input')?.value === '${search}'`, 'Reopening the same repo should reuse its tab and keep the search');
 
@@ -138,7 +209,7 @@ export async function verifyGitHistory({ send, evaluate, navigate, capture }) {
   assert(await evaluate(`document.activeElement?.matches('.git-history-back')`));
   await evaluate(`window.historyFixture.setAppearance('zh', 'light')`);
   await waitFor(`document.documentElement.lang === 'zh-CN' && document.documentElement.dataset.theme === 'light'`, 'Git Log should follow locale and theme');
-  await capture?.('git-log-light-detail.png');
+  await captureSettled('git-log-light-detail.png');
   await click('.git-history-back');
   await waitFor(`document.querySelector('.git-history-commits').getClientRects().length > 0 && document.querySelector('.git-history-search input').value === '${search}'`, 'Back should restore the commit list and search');
 

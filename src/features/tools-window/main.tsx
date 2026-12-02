@@ -104,7 +104,7 @@ function ToolsWindowApp() {
         const id = historyTabId(history.target.repositoryId);
         return (
           <div className="tools-window-pane" key={`${id}:${history.target.worktreeId}`} hidden={activeId !== id}>
-            <GitHistoryPanel context={history} />
+            <GitHistoryPanel context={history} active={activeId === id} />
           </div>
         );
       })}

@@ -1,0 +1,61 @@
+// Injected only by the packaged smoke harness into its own tools window.
+(() => {
+  const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+  const opacity = (node) => Number(getComputedStyle(node).opacity);
+
+  async function waitFor(check, label, timeout = 4000) {
+    const deadline = performance.now() + timeout;
+    while (performance.now() < deadline) {
+      const value = check();
+      if (value) return value;
+      await frame();
+    }
+    const mode = document.querySelector('.git-history-panel')?.dataset.motionMode;
+    throw new Error(`${label} (visibility=${document.visibilityState}, motion=${mode})`);
+  }
+
+  async function verifyFade(button, selector) {
+    const before = await waitFor(() => {
+      const node = document.querySelector(selector);
+      return node && !node.inert && opacity(node) === 1 ? node : null;
+    }, `Initial ${selector} did not settle`);
+    const heading = document.querySelector('.git-history-details-heading');
+    const list = document.querySelector('.git-history-commit-scroll');
+    let fadedOut = false;
+    let fadedIn = false;
+    button.focus();
+    button.click();
+    await waitFor(() => {
+      if (before.isConnected && before.inert) {
+        const alpha = opacity(before);
+        fadedOut ||= alpha > 0 && alpha < 0.99;
+      }
+      const next = document.querySelector(selector);
+      if (!next || next === before || before.isConnected) return false;
+      const alpha = opacity(next);
+      fadedIn ||= alpha > 0 && alpha < 0.99;
+      return fadedOut && fadedIn && alpha === 1;
+    }, `Expected rendered fade-out and fade-in for ${selector}`);
+    if (document.activeElement !== button || heading !== document.querySelector('.git-history-details-heading')
+      || list !== document.querySelector('.git-history-commit-scroll')) {
+      throw new Error(`Git Log lost focus or replaced a fixed region when switching ${selector}`);
+    }
+  }
+
+  async function verify() {
+    const commit = await waitFor(() => document.querySelector('.git-history-commit[aria-pressed="false"]'), 'Git Log did not load multiple fixture commits');
+    await verifyFade(commit, '.git-history-detail-content');
+    const currentBranch = document.querySelector('.git-history-branch-item[aria-pressed="true"]')?.title;
+    const branch = [...document.querySelectorAll('.git-history-branch-group[open] .git-history-branch-item')]
+      .find((button) => button.title !== currentBranch);
+    if (!branch) throw new Error('Git Log did not load a second fixture branch');
+    await verifyFade(branch, '.git-history-commit-list');
+    return { commitFadeVerified: true, branchFadeVerified: true };
+  }
+
+  void verify().catch((error) => ({ error: String(error) })).then((payload) => {
+    return window.__TAURI_INTERNALS__.invoke('plugin:event|emit', {
+      event: 'picket:git-history-motion-smoke', payload,
+    });
+  });
+})();

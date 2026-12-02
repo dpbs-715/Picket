@@ -211,6 +211,7 @@ fn main() {
             commands::smoke::verify_repository_commit_smoke,
             commands::smoke::verify_repository_ide_smoke,
             commands::smoke::verify_repository_persistence_smoke,
+            commands::smoke::git_history_motion::verify_git_history_motion_smoke,
         ])
         .on_page_load(|window, payload| {
             if window.label() == "main"

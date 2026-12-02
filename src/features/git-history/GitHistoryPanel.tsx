@@ -2,14 +2,18 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import type { GitHistoryContext, GitHistoryScope } from '../../../shared/git-history-protocol';
 import { useI18n } from '../../i18n';
 import { Icon, IconButton } from '../../ui/controls';
+import { useInstantMotion } from '../../ui/motion';
 import { GitHistoryBranches, GitHistoryBranchSelect } from './GitHistoryBranches';
 import { GitHistoryCommitList } from './GitHistoryCommitList';
 import { GitHistoryDetails } from './GitHistoryDetails';
 import { useGitHistory } from './useGitHistory';
 import './git-history.css';
 
-export function GitHistoryPanel({ context }: { context: GitHistoryContext }) {
+export function GitHistoryPanel({ context, active }: { context: GitHistoryContext; active: boolean }) {
   const { locale, t: { gitHistory: t } } = useI18n();
+  // Keep the stationary fades, but skip them for hidden views.
+  const instantMotion = useInstantMotion({ respectReducedMotion: false });
+  const animated = active && !instantMotion;
   const history = useGitHistory(context.target, locale);
   const [showNarrowDetails, setShowNarrowDetails] = useState(false);
   const listRef = useRef<HTMLDivElement>(null);
@@ -17,10 +21,6 @@ export function GitHistoryPanel({ context }: { context: GitHistoryContext }) {
   const returnScroll = useRef<number | null>(null);
   const repositoryLocation = context.worktreeLabel === context.repositoryName
     ? context.repositoryName : `${context.repositoryName} / ${context.worktreeLabel}`;
-
-  useLayoutEffect(() => {
-    if (listRef.current) listRef.current.scrollTop = 0;
-  }, [history.key]);
 
   useLayoutEffect(() => {
     if (showNarrowDetails) {
@@ -45,7 +45,7 @@ export function GitHistoryPanel({ context }: { context: GitHistoryContext }) {
 
   const branches = { refs: history.refs, headRef: history.headRef, scope: history.scope, onSelect: chooseScope };
   return (
-    <div className="git-history-panel">
+    <div className="git-history-panel" data-motion-mode={animated ? 'animated' : 'instant'}>
       <div className="git-history-toolbar">
         <div className="git-history-location" title={repositoryLocation}>
           <Icon name="folder" /><strong className="truncate">{context.repositoryName}</strong>
@@ -64,7 +64,8 @@ export function GitHistoryPanel({ context }: { context: GitHistoryContext }) {
       <div className="git-history-workspace" data-show-details={showNarrowDetails && !!history.selected}>
         <GitHistoryBranches {...branches} />
         <GitHistoryCommitList listRef={listRef} page={history.page} query={history.query} selected={history.selected}
-          reading={history.reading} error={history.error} onLoadMore={history.loadMore} onChoose={(commit, showDetails) => {
+          resultKey={history.key} animated={animated} reading={history.reading} error={history.error}
+          onLoadMore={history.loadMore} onChoose={(commit, showDetails) => {
             history.selectCommit(commit.oid);
             if (showDetails) {
               returnScroll.current = listRef.current?.scrollTop ?? 0;
@@ -72,6 +73,7 @@ export function GitHistoryPanel({ context }: { context: GitHistoryContext }) {
             }
           }} />
         <GitHistoryDetails context={context} oid={history.selected?.oid} detail={history.detail} error={history.detailError}
+          animated={animated} readingCommits={!history.page && history.reading}
           backRef={backRef} onBack={() => setShowNarrowDetails(false)} onRetry={history.retryDetail} />
       </div>
     </div>

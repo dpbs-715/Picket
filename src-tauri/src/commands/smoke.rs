@@ -1,6 +1,8 @@
 //! M0 diagnostic probes and packaged UI / restart smoke-test verification commands.
 //! All commands here are gated behind debug assertions or explicit smoke-mode flags.
 
+pub mod git_history_motion;
+
 use super::{picket_data_dir, runtime_paths};
 use crate::{
     actions::CustomActionCoordinator,

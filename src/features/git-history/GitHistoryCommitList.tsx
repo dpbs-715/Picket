@@ -1,7 +1,10 @@
-import { useMemo, type RefObject } from 'react';
+import { AnimatePresence, useIsPresent } from 'motion/react';
+import { useLayoutEffect, useMemo, type RefObject } from 'react';
 import type { GitHistoryCommit, GitHistoryPage } from '../../../shared/git-history-protocol';
 import { useI18n } from '../../i18n';
+import { m } from '../../ui/motion';
 import { buildHistoryGraph, type HistoryGraphRow } from './historyGraph';
+import { historyPendingMotion, historySwapMotion } from './historyMotion';
 
 const ROW_HEIGHT = 44;
 const LANE_STEP_PX = 11;
@@ -37,74 +40,99 @@ interface CommitListProps {
   page: GitHistoryPage | undefined;
   query: string;
   selected: GitHistoryCommit | undefined;
+  resultKey: string;
+  animated: boolean;
   reading: boolean;
   error: string | undefined;
   onChoose(commit: GitHistoryCommit, showDetails: boolean): void;
   onLoadMore(): void;
 }
 
-export function GitHistoryCommitList({ listRef, page, query, selected, reading, error, onChoose, onLoadMore }: CommitListProps) {
+export function GitHistoryCommitList({ page, resultKey, ...rows }: CommitListProps) {
+  const { t: { gitHistory: t } } = useI18n();
+  const { listRef, query, animated, reading, error } = rows;
+  return (
+    <section className="git-history-commits" aria-label={t.commits}>
+      <h2 className="git-history-heading">{t.commits}</h2>
+      <div className="git-history-scroll git-history-commit-scroll" ref={listRef} aria-busy={reading || undefined}>
+        <AnimatePresence mode={animated ? 'wait' : 'sync'}>
+          {page && page.commits.length > 0 ? (
+            <CommitRows key={resultKey} page={page} {...rows} />
+          ) : error ? (
+            <p key="error" className="git-history-note is-error" role="alert">{error}</p>
+          ) : reading ? (
+            <m.p key="pending" className="git-history-note" role="status" {...historyPendingMotion(animated)}>{t.loading}</m.p>
+          ) : (
+            <p key="empty" className="git-history-note">{query ? t.noMatches : t.noCommits}</p>
+          )}
+        </AnimatePresence>
+      </div>
+    </section>
+  );
+}
+
+type CommitRowsProps = Omit<CommitListProps, 'page' | 'resultKey'> & { page: GitHistoryPage };
+
+function CommitRows({ page, query, selected, listRef, animated, reading, error, onChoose, onLoadMore }: CommitRowsProps) {
   const { locale, t: { gitHistory: t } } = useI18n();
+  const present = useIsPresent();
+  useLayoutEffect(() => {
+    if (listRef.current) listRef.current.scrollTop = 0;
+  }, [listRef]);
   const dateFormat = useMemo(() => new Intl.DateTimeFormat(locale, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }), [locale]);
-  const graph = useMemo(() => query || !page ? undefined : buildHistoryGraph(page.commits), [query, page]);
+  const graph = useMemo(() => query ? undefined : buildHistoryGraph(page.commits), [query, page.commits]);
   const refsByOid = useMemo(() => {
     const byOid = new Map<string, string[]>();
-    for (const ref of page?.refs ?? []) {
+    for (const ref of page.refs) {
       const labels = byOid.get(ref.oid);
       if (labels) labels.push(ref.name);
       else byOid.set(ref.oid, [ref.name]);
     }
     return byOid;
-  }, [page?.refs]);
+  }, [page.refs]);
   return (
-    <section className="git-history-commits" aria-label={t.commits}>
-      <h2 className="git-history-heading">{t.commits}</h2>
-      <div className="git-history-scroll git-history-commit-scroll" ref={listRef} aria-busy={reading || undefined}>
-        {!page?.commits.length && !error && <p className="git-history-note">{reading ? t.loading : query ? t.noMatches : t.noCommits}</p>}
-        {page && page.commits.length > 0 && (
-          <ul className="git-history-commit-list">
-            {page.commits.map((commit, index) => {
-              const labels = refsByOid.get(commit.oid) ?? [];
-              const head = page.headOid === commit.oid;
-              return (
-                <li key={commit.oid}>
-                  <button type="button" className="git-history-commit" data-oid={commit.oid}
-                    aria-pressed={selected?.oid === commit.oid} tabIndex={selected?.oid === commit.oid ? 0 : -1}
-                    onClick={() => onChoose(commit, true)} onKeyDown={(event) => {
-                      if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
-                      const next = page.commits[index + (event.key === 'ArrowDown' ? 1 : -1)];
-                      if (!next) return;
-                      event.preventDefault();
-                      listRef.current?.querySelector<HTMLButtonElement>(`[data-oid="${next.oid}"]`)?.focus();
-                      onChoose(next, false);
-                    }}>
-                    {graph && <GraphRow row={graph.rows[index]} laneCount={graph.laneCount} />}
-                    <span className="git-history-commit-copy">
-                      <span className="git-history-subject-line">
-                        <span className="git-history-subject truncate" title={commit.subject}>{commit.subject || t.noSubject}</span>
-                        {head && <span className="git-history-head-marker">HEAD</span>}
-                        {labels.length > 0 && (
-                          <span className="git-history-ref-label truncate" title={labels.join(' · ')}>
-                            {labels[0]}{labels.length > 1 ? ` +${labels.length - 1}` : ''}
-                          </span>
-                        )}
-                      </span>
-                      <span className="git-history-commit-meta">
-                        <span className="truncate">{commit.author} · {formatHistoryDate(commit.authoredAt, dateFormat)}</span>
-                        <code>{shortHistoryOid(commit.oid)}</code>
-                      </span>
+    <m.ul className="git-history-commit-list" inert={!present} {...historySwapMotion(animated)}>
+      {page.commits.map((commit, index) => {
+        const labels = refsByOid.get(commit.oid) ?? [];
+        const head = page.headOid === commit.oid;
+        return (
+          <li key={commit.oid}>
+            <button type="button" className="git-history-commit" data-oid={commit.oid}
+              aria-pressed={selected?.oid === commit.oid} tabIndex={selected?.oid === commit.oid ? 0 : -1}
+              onClick={() => { if (present) onChoose(commit, true); }} onKeyDown={(event) => {
+                if (!present || (event.key !== 'ArrowDown' && event.key !== 'ArrowUp')) return;
+                const next = page.commits[index + (event.key === 'ArrowDown' ? 1 : -1)];
+                if (!next) return;
+                event.preventDefault();
+                listRef.current?.querySelector<HTMLButtonElement>(`[data-oid="${next.oid}"]`)?.focus();
+                onChoose(next, false);
+              }}>
+              {graph && <GraphRow row={graph.rows[index]} laneCount={graph.laneCount} />}
+              <span className="git-history-commit-copy">
+                <span className="git-history-subject-line">
+                  <span className="git-history-subject truncate" title={commit.subject}>{commit.subject || t.noSubject}</span>
+                  {head && <span className="git-history-head-marker">HEAD</span>}
+                  {labels.length > 0 && (
+                    <span className="git-history-ref-label truncate" title={labels.join(' · ')}>
+                      {labels[0]}{labels.length > 1 ? ` +${labels.length - 1}` : ''}
                     </span>
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-        )}
-        {error && <p className="git-history-note is-error" role="alert">{error}</p>}
-        {page?.nextOffset != null && (
-          <button type="button" className="git-history-more" disabled={reading} onClick={onLoadMore}>{reading ? t.loading : t.loadMore}</button>
-        )}
-      </div>
-    </section>
+                  )}
+                </span>
+                <span className="git-history-commit-meta">
+                  <span className="truncate">{commit.author} · {formatHistoryDate(commit.authoredAt, dateFormat)}</span>
+                  <code>{shortHistoryOid(commit.oid)}</code>
+                </span>
+              </span>
+            </button>
+          </li>
+        );
+      })}
+      {error && <li className="git-history-note is-error" role="alert">{error}</li>}
+      {page.nextOffset !== null && (
+        <li><button type="button" className="git-history-more" disabled={reading || !present} onClick={onLoadMore}>
+          {reading ? t.loading : t.loadMore}
+        </button></li>
+      )}
+    </m.ul>
   );
 }

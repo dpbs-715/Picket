@@ -69,6 +69,8 @@ function verifyReleaseBundleNoSmokeBackdoors(bundleDir, distDir) {
     'verify_cpush_m4_smoke',
     'verify_m5_conflict_smoke',
     'verify_tray_smoke',
+    'verify_git_history_motion_smoke',
+    'picket:git-history-motion-smoke',
     'picket:foundation-smoke',
     '__PICKET_UI_SMOKE__',
   ];
@@ -241,6 +243,10 @@ try {
     if (!syncM5?.remotePushVerified || !syncM5.conflictAgentMergeVerified || !syncM5.disjointDirtyPreservedAcrossRebase) {
       throw new Error('M5 remote push, Agent conflict merge, or disjoint dirty-worktree preservation did not pass');
     }
+    const gitLogMotion = events.find((event) => event.type === 'uiSmokeGitLogMotionProof');
+    if (!gitLogMotion?.commitFadeVerified || !gitLogMotion.branchFadeVerified) {
+      throw new Error('The native Git Log window did not verify both fade transitions');
+    }
     if (children.length !== 2) throw new Error('WebView IPC / close-window verification did not pass');
     for (const child of children) assertGone(child.pid);
 
@@ -279,6 +285,7 @@ try {
       piScopedCPushPlanVerified: true,
       cPushSplitAndSessionVerified: true,
       m5RemotePushAndConflictMergeVerified: true,
+      nativeGitLogMotionVerified: true,
       coldProcessRestartAndLeakScanVerified: true,
       webviewIpcVerified: true,
       windowClosedDuringStream: true,

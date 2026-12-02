@@ -594,6 +594,12 @@ export function registerUiSmoke() {
       await checkBranchOperations();
       await checkPersistenceOperations();
       await checkModelAndPreviewPlanOperations();
+      await waitForUi(() => !!document.querySelector('button[aria-label="Open Git Log"]:not(:disabled)'), 'git-log-ready');
+      const gitLog = document.querySelector<HTMLButtonElement>('button[aria-label="Open Git Log"]')!;
+      gitLog.click();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      await waitForUi(() => !gitLog.disabled, 'git-log-opened');
+      await invoke('verify_git_history_motion_smoke');
       // Leave both Pin and Compact Mode active before shutdown so Launch 2 verifies cold-process pinned compact window restoration:
       await waitForUi(
         () => !!document.querySelector('button[aria-label="Pin Window"]:not(:disabled)')
