@@ -261,6 +261,14 @@ button:disabled {
   background: var(--logs-surface);
 }
 
+@media (max-height: 340px) {
+  .run-logs-toolbar {
+    /* Make room for a space-reserving URL scrollbar without shrinking the controls. */
+    row-gap: 1px;
+    padding-block: 2px;
+  }
+}
+
 .run-logs-command {
   display: flex;
   align-items: center;

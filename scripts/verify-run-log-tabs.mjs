@@ -133,22 +133,42 @@ export async function verifyRunLogTabs({ send, evaluate, navigate, capture }) {
   await evaluate(`window.runLogsFixture.setAppearance('zh', 'light')`);
   await waitFor(`document.documentElement.dataset.theme === 'light' && document.documentElement.lang === 'zh-CN'
     && document.querySelector('.run-logs-status.is-failed').textContent !== 'Failed'`, 'Run Logs did not apply the light theme and Chinese labels');
-  const layout = await evaluate(`(() => {
-    const bounds = (selector) => document.querySelector(selector).getBoundingClientRect();
-    const toolbar = bounds('.run-logs-toolbar');
-    const viewport = bounds('.run-logs-viewport');
-    const footer = bounds('.run-logs-footer');
-    const links = document.querySelector('.run-logs-urls');
-    return {
-      ordered: toolbar.bottom <= viewport.top && viewport.bottom <= footer.top && footer.bottom <= innerHeight + 1,
-      controlsFit: bounds('.run-logs-command').right <= bounds('.run-logs-actions').left
-        && links.getBoundingClientRect().right <= toolbar.right,
-      linksScroll: links.scrollWidth > links.clientWidth,
-      outputHeight: viewport.height,
-    };
-  })()`);
-  assert(layout.ordered && layout.controlsFit && layout.linksScroll && layout.outputHeight >= 180,
-    `Long paths and URLs must not squeeze out the output at 480×320: ${JSON.stringify(layout)}`);
+  const minOutputHeight = 180;
+  const classicScrollbarHeight = 15;
+  // Reproduce a space-reserving scrollbar without changing macOS settings.
+  const classicScrollbarStyle = `
+    .run-logs-urls { scrollbar-width: auto; scrollbar-color: auto; }
+    .run-logs-urls::-webkit-scrollbar { height: ${classicScrollbarHeight}px; }
+  `;
+  for (const scrollbar of ['system', 'classic']) {
+    const layout = await evaluate(`(() => {
+      const style = document.createElement('style');
+      style.textContent = ${JSON.stringify(scrollbar === 'classic' ? classicScrollbarStyle : '')};
+      document.head.append(style);
+      try {
+        const bounds = (selector) => document.querySelector(selector).getBoundingClientRect();
+        const toolbar = bounds('.run-logs-toolbar');
+        const viewport = bounds('.run-logs-viewport');
+        const footer = bounds('.run-logs-footer');
+        const links = document.querySelector('.run-logs-urls');
+        return {
+          ordered: toolbar.bottom <= viewport.top && viewport.bottom <= footer.top && footer.bottom <= innerHeight + 1,
+          controlsFit: bounds('.run-logs-command').right <= bounds('.run-logs-actions').left
+            && links.getBoundingClientRect().right <= toolbar.right,
+          linksScroll: links.scrollWidth > links.clientWidth,
+          urlScrollbarHeight: links.offsetHeight - links.clientHeight,
+          outputHeight: viewport.height,
+        };
+      } finally {
+        style.remove();
+      }
+    })()`);
+    if (scrollbar === 'classic') {
+      assert.equal(layout.urlScrollbarHeight, classicScrollbarHeight, 'The classic URL scrollbar must take up layout space');
+    }
+    assert(layout.ordered && layout.controlsFit && layout.linksScroll && layout.outputHeight >= minOutputHeight,
+      `Long paths and URLs must not squeeze out the output at 480×320 (${scrollbar} scrollbars): ${JSON.stringify(layout)}`);
+  }
   await capture?.('run-logs-light-min.png');
   await evaluate(`document.querySelector('.run-logs-url-chip:last-child').focus()`);
   assert(await evaluate(`document.querySelector('.run-logs-urls').scrollLeft > 0`), 'The last local URL should be reachable by keyboard');
