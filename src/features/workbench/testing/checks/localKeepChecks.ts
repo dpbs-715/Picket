@@ -2,6 +2,7 @@ import { act, createElement } from 'react';
 import type { GitOpenFileReply } from '../../../../../shared/ide-protocol';
 import type { WorkbenchRestoreReply } from '../../../../../shared/workbench-persistence-protocol';
 import { Workbench } from '../../Workbench';
+import { ROW_HEIGHT_LIST_FILE_PX } from '../../components/changesPanelVirtual';
 import { disconnectedBackend } from '../../commands';
 import { fixture } from '../fixtures';
 import { repositorySnapshot } from '../repository-fixture';
@@ -78,6 +79,15 @@ export async function runLocalKeepChecks(harness: BrowserCheckHarness) {
 
   // IDEA-style single-click, Shift+Click range, Cmd+Click multi-select, and batch right-click Keep Locally:
   const rowByPath = (path: string) => document.querySelector<HTMLElement>(`.file-row[data-file-path="${path}"]`)!;
+  const rootFile = rowByPath('RELEASE_NOTES.md');
+  const nestedFile = rowByPath('src/service/Order.ts');
+  assert(
+    rootFile.getBoundingClientRect().height === ROW_HEIGHT_LIST_FILE_PX
+      && nestedFile.getBoundingClientRect().height === ROW_HEIGHT_LIST_FILE_PX
+      && rootFile.querySelector('.file-directory')?.textContent === '(root)'
+      && nestedFile.querySelector('.file-directory')?.textContent === 'src/service',
+    'Flat list rows must have equal heights and show the root or directory below the filename',
+  );
   const clickRowWithMods = async (path: string, init: MouseEventInit = {}) => {
     await act(async () => {
       rowByPath(path).querySelector<HTMLButtonElement>('.file-open')!.dispatchEvent(
@@ -189,6 +199,10 @@ export async function runLocalKeepChecks(harness: BrowserCheckHarness) {
 
   const keptRow = document.querySelector<HTMLElement>('.local-keep-list .file-row[data-file-path="RELEASE_NOTES.md"]')!;
   const keptRowRect = keptRow.getBoundingClientRect();
+  assert(
+    keptRowRect.height === ROW_HEIGHT_LIST_FILE_PX && keptRow.querySelector('.file-directory')?.textContent === '(root)',
+    'Local Keep must use the same two-line layout for root files in list view',
+  );
   const normalZone = document.querySelector<HTMLElement>('.normal-changes-zone')!;
   const normalZoneRect = normalZone.getBoundingClientRect();
   await act(async () => {
@@ -445,9 +459,11 @@ export async function runLocalKeepChecks(harness: BrowserCheckHarness) {
 
     const listNameEl = document.querySelector<HTMLElement>(`.file-row[data-file-path="${longJavaPath}"] .file-name`)!;
     const listRowEl = listNameEl.closest<HTMLElement>('.file-row')!;
+    const directoryEl = listRowEl.querySelector('.file-directory');
     assert(
-      listRowEl.classList.contains('has-directory'),
-      'List view must stack directory below filename',
+      directoryEl && directoryEl.getBoundingClientRect().top >= listNameEl.getBoundingClientRect().bottom
+        && listRowEl.getBoundingClientRect().height === ROW_HEIGHT_LIST_FILE_PX,
+      'List view must stack the directory below the filename at a fixed height',
     );
     assertSingleLineFileName(listNameEl, '.java', 'List view long Java filename');
 
@@ -513,7 +529,7 @@ export async function runLocalKeepChecks(harness: BrowserCheckHarness) {
     await click('Switch to list view');
     assert(
       document.querySelectorAll('.local-keep-list .directory-heading').length === 0
-        && document.querySelectorAll('.local-keep-list .file-row.has-directory').length === 12,
+        && document.querySelectorAll('.local-keep-list .file-row:not(.grouped) .file-directory').length === 12,
       'Local Keep must switch back to flat list rows when list view is active',
     );
     await clickElement(keepHeader());

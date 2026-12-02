@@ -4,6 +4,7 @@ import { useI18n } from '../../../i18n';
 import { Icon } from '../../../ui/controls';
 import { splitPath, type Change, type Worktree } from '../state/workbench';
 import { splitFileNameExt, treeGuideOffsets, treeIndentPx } from './changesPanelTree';
+import { ROW_HEIGHT_LIST_FILE_PX } from './changesPanelVirtual';
 
 export function FileName({ name }: { name: string }) {
   const { stem, ext } = splitFileNameExt(name);
@@ -77,7 +78,6 @@ export function ChangeFileRow({
 }: ChangeFileRowProps) {
   const { t } = useI18n();
   const { name, directory } = splitPath(file.path);
-  const hasDirectory = !grouped && Boolean(directory);
   const effectiveDepth = grouped ? (treeDepth ?? 1) : 0;
   const guideOffsets = grouped ? treeGuideOffsets(effectiveDepth) : [];
   const action = file.status === 'U'
@@ -90,10 +90,10 @@ export function ChangeFileRow({
 
   return (
     <div
-      className={`file-row ${grouped ? 'grouped' : ''} ${hasDirectory ? 'has-directory' : ''} ${file.status === 'U' ? 'conflicted' : ''} ${file.localKeep ? 'local-keep-row' : ''} ${isRowSelected ? 'is-selected' : ''} ${isDraggingThis ? 'dragging' : ''}`}
+      className={`file-row ${grouped ? 'grouped' : ''} ${file.status === 'U' ? 'conflicted' : ''} ${file.localKeep ? 'local-keep-row' : ''} ${isRowSelected ? 'is-selected' : ''} ${isDraggingThis ? 'dragging' : ''}`}
       data-file-path={file.path}
       data-selected={isRowSelected ? 'true' : undefined}
-      style={grouped ? { paddingLeft: `${treeIndentPx(effectiveDepth)}px` } : undefined}
+      style={grouped ? { paddingLeft: `${treeIndentPx(effectiveDepth)}px` } : { height: ROW_HEIGHT_LIST_FILE_PX }}
       onPointerDown={(event) => onPointerDown(event, file, name)}
       onContextMenu={(event) => onContextMenu(event, file)}
       onClickCapture={(event) => {
@@ -128,7 +128,7 @@ export function ChangeFileRow({
               ? <span className="file-badge danger">{t.changes.conflictBadge}</span>
               : file.range.kind === 'partial' && <span className="file-badge warning">{t.changes.partialStagedBadge}</span>}
           </span>
-          {hasDirectory && <span className="mono file-directory truncate">{directory}</span>}
+          {!grouped && <span className="mono file-directory truncate">{directory || t.changes.rootDirectory}</span>}
         </span>
         {!file.submodule && <span className="file-stats mono">
           {file.binary

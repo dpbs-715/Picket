@@ -1,11 +1,10 @@
 import { useEffect, useState, type RefObject } from 'react';
-import { splitPath, type Change } from '../state/workbench';
+import type { Change } from '../state/workbench';
 import type { DirectoryTreeNode } from './changesPanelTree';
 
 export const VIRTUALIZE_ROW_THRESHOLD = 120;
 export const VIRTUALIZE_OVERSCAN_ROWS = 16;
-export const ROW_HEIGHT_LIST_ROOT_PX = 28;
-export const ROW_HEIGHT_LIST_NESTED_PX = 40;
+export const ROW_HEIGHT_LIST_FILE_PX = 40;
 export const ROW_HEIGHT_TREE_FILE_PX = 26;
 export const ROW_HEIGHT_TREE_DIR_PX = 26;
 export const ROW_HEIGHT_TREE_MODULE_DIR_PX = 28;
@@ -47,16 +46,13 @@ export function flattenChangesForRender(options: {
   keyPrefix: string;
 }): VirtualChangeRow[] {
   if (options.view === 'list') {
-    return options.files.map((file) => {
-      const { directory } = splitPath(file.path);
-      return {
-        kind: 'file',
-        key: file.id,
-        file,
-        grouped: false,
-        estimatedHeightPx: directory ? ROW_HEIGHT_LIST_NESTED_PX : ROW_HEIGHT_LIST_ROOT_PX,
-      };
-    });
+    return options.files.map((file) => ({
+      kind: 'file',
+      key: file.id,
+      file,
+      grouped: false,
+      estimatedHeightPx: ROW_HEIGHT_LIST_FILE_PX,
+    }));
   }
 
   const rows: VirtualChangeRow[] = [];

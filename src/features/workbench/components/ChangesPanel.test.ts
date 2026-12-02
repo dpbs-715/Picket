@@ -255,7 +255,7 @@ describe('ChangesPanel hierarchical compressed directory tree', () => {
 });
 
 describe('ChangesPanel virtualized windowing for large change sets', () => {
-  it('stays non-virtualized at or below threshold while tracking exact mixed row heights', () => {
+  it('keeps root and nested list rows at the same height below the virtualization threshold', () => {
     const files: Change[] = [
       makeChange('root-1', 'README.md'),
       makeChange('nested-1', 'src/app.ts'),
@@ -268,7 +268,7 @@ describe('ChangesPanel virtualized windowing for large change sets', () => {
       collapsedDirs: new Set(),
       keyPrefix: 'wt:normal',
     });
-    expect(rows.map((row) => row.estimatedHeightPx)).toEqual([28, 40, 40]);
+    expect(rows.map((row) => row.estimatedHeightPx)).toEqual([40, 40, 40]);
 
     const win = computeVirtualWindow(rows, 0, 400);
     expect(win).toEqual({
@@ -277,7 +277,7 @@ describe('ChangesPanel virtualized windowing for large change sets', () => {
       endIndex: 3,
       topSpacerPx: 0,
       bottomSpacerPx: 0,
-      totalHeightPx: 108,
+      totalHeightPx: 120,
     });
   });
 
