@@ -3,6 +3,7 @@ import { invokeDesktop } from './errors';
 import { LogicalPosition, LogicalSize, PhysicalPosition } from '@tauri-apps/api/dpi';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { isPermissionGranted, onAction, requestPermission, sendNotification } from '@tauri-apps/plugin-notification';
+import type { AnimateWindowFrameRequest } from '../../shared/generated';
 import { DEFAULT_APP_LOCALE, type AppLocale } from '../../shared/language-protocol';
 import type { AppTheme, ResolvedTheme } from '../../shared/theme-protocol';
 import {
@@ -14,18 +15,6 @@ import { getMessages } from '../i18n/messages';
 
 export const WINDOW_MODE_ANIMATION_MS = 185;
 export const COMPACT_DRAWER_ANIMATION_MS = 145;
-
-export interface AnimateWindowFrameRequest {
-  width?: number;
-  height: number;
-  minWidth: number;
-  minHeight: number;
-  placement: 'anchorTopLeft' | 'restorePosition';
-  targetX?: number;
-  targetY?: number;
-  durationMs: number;
-  pinned?: boolean;
-}
 
 export interface AnimateWindowFrameReply {
   pinned: boolean;
@@ -87,6 +76,7 @@ export interface NativeWindowHandle {
   scaleFactor(): Promise<number>;
   outerPosition(): Promise<{ x: number; y: number }>;
   innerSize(): Promise<{ width: number; height: number }>;
+  setResizable(resizable: boolean): Promise<void>;
   setMinSize(size: LogicalSize): Promise<void>;
   setSize(size: LogicalSize): Promise<void>;
   setPosition(position: LogicalPosition | PhysicalPosition): Promise<void>;
@@ -231,6 +221,7 @@ export async function applyWindowModeWith(
       ...(targetX !== undefined && targetY !== undefined ? { targetX, targetY } : {}),
       durationMs,
       pinned: options.pinned,
+      compactMode: options.compactMode,
     });
     return {
       pinned: reply.pinned,
@@ -261,6 +252,7 @@ export async function applyWindowModeWith(
   if (win.setVisibleOnAllWorkspaces) {
     await win.setVisibleOnAllWorkspaces(options.pinned);
   }
+  await win.setResizable(!options.compactMode);
 
   if (options.compactMode) {
     const compactWidth = normalizeCompactWidth(options.compactWidth);

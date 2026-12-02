@@ -242,6 +242,7 @@ impl StartupSplashCoordinator {
                 plan.min_width,
                 plan.min_height,
                 plan.pinned,
+                plan.compact_mode,
             );
         }
 

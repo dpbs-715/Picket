@@ -1,8 +1,12 @@
 //! Non-macOS fallback window motion implementation using standard Tauri window APIs.
 
-use super::geometry::{
-    AnimateWindowFrameReply, LogicalExtent, LogicalPoint, MonitorWorkArea, ScaledMonitorWorkAreas,
-    ValidatedRequest, WindowFramePlacement, resolve_visible_window_position,
+use super::{
+    apply_main_window_resize_policy,
+    geometry::{
+        AnimateWindowFrameReply, LogicalExtent, LogicalPoint, MonitorWorkArea,
+        ScaledMonitorWorkAreas, ValidatedRequest, WindowFramePlacement,
+        resolve_visible_window_position,
+    },
 };
 use crate::repository::types::WindowPosition;
 
@@ -60,10 +64,12 @@ pub fn configure_main_window_startup_on_main(
     min_width: f64,
     min_height: f64,
     pinned: bool,
+    compact_mode: bool,
 ) -> Result<(), String> {
     window
         .set_always_on_top(pinned)
         .map_err(|e| e.to_string())?;
+    apply_main_window_resize_policy(window, compact_mode)?;
     window
         .set_min_size(Some(tauri::LogicalSize::new(
             min_width.min(width),
@@ -194,6 +200,9 @@ pub(super) async fn animate_main_window(
         window
             .set_always_on_top(pinned)
             .map_err(|e| e.to_string())?;
+    }
+    if let Some(compact_mode) = req.compact_mode {
+        apply_main_window_resize_policy(&window, compact_mode)?;
     }
     let target_w = req.width.unwrap_or(f64::from(previous_size.width));
     let pre_min_w = req

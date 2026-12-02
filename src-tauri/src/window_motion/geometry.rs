@@ -48,6 +48,7 @@ pub(super) fn next_collection_behavior(current: usize, visible_on_all_spaces: bo
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub enum WindowFramePlacement {
     AnchorTopLeft,
@@ -55,6 +56,7 @@ pub enum WindowFramePlacement {
 }
 
 #[derive(Clone, Debug, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(optional_fields))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct AnimateWindowFrameRequest {
     /// Target logical width. When omitted, preserves the window's live logical width.
@@ -67,6 +69,8 @@ pub struct AnimateWindowFrameRequest {
     pub target_y: Option<f64>,
     pub duration_ms: u32,
     pub pinned: Option<bool>,
+    /// User resizing follows the target mode. Geometry-only updates leave it unchanged.
+    pub compact_mode: Option<bool>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -126,6 +130,7 @@ pub(super) struct ValidatedRequest {
     pub(super) target_y: Option<f64>,
     pub(super) duration_ms: u32,
     pub(super) pinned: Option<bool>,
+    pub(super) compact_mode: Option<bool>,
 }
 
 fn validate_dimension(value: f64, min: f64, label: &str) -> Result<f64, String> {
@@ -174,6 +179,7 @@ pub(super) fn validate_request(
         target_y,
         duration_ms: req.duration_ms.min(MAX_DURATION_MS),
         pinned: req.pinned,
+        compact_mode: req.compact_mode,
     })
 }
 

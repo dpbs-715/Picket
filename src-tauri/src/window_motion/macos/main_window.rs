@@ -10,10 +10,13 @@ use super::ffi::{
 };
 use crate::{
     repository::types::WindowPosition,
-    window_motion::geometry::{
-        AnimateWindowFrameReply, LogicalExtent, LogicalPoint, NSRect, NSSize, ValidatedRequest,
-        WindowFramePlacement, appkit_frame_to_top_left, compute_target_frame,
-        content_size_to_extent, frames_within_epsilon, resolve_visible_window_position,
+    window_motion::{
+        apply_main_window_resize_policy,
+        geometry::{
+            AnimateWindowFrameReply, LogicalExtent, LogicalPoint, NSRect, NSSize, ValidatedRequest,
+            WindowFramePlacement, appkit_frame_to_top_left, compute_target_frame,
+            content_size_to_extent, frames_within_epsilon, resolve_visible_window_position,
+        },
     },
 };
 use block2::RcBlock;
@@ -69,6 +72,9 @@ pub(crate) async fn animate_main_window(
                     let primary_height = primary_screen_height(ns_window);
                     let previous_position = appkit_frame_to_top_left(before_frame, primary_height);
                     let previous_size = content_size_to_extent(before_content.size);
+                    if let Some(compact_mode) = req.compact_mode {
+                        apply_main_window_resize_policy(&win_for_main, compact_mode)?;
+                    }
                     let target_content_w = req.width.unwrap_or(before_content.size.width);
                     let clamped_req = if req.placement == WindowFramePlacement::RestorePosition
                         && let (Some(tx_pos), Some(ty_pos)) = (req.target_x, req.target_y)
@@ -335,10 +341,12 @@ pub fn configure_main_window_startup_on_main(
     min_width: f64,
     min_height: f64,
     pinned: bool,
+    compact_mode: bool,
 ) -> Result<(), String> {
     autoreleasepool(|_| {
         let ns_window = unsafe { ns_window_ref(window, "Native NSWindow pointer is unavailable") }?;
         let _ = apply_pinned_on_main(window, ns_window, pinned)?;
+        apply_main_window_resize_policy(window, compact_mode)?;
         let before_frame = window_frame(ns_window);
         let before_content = window_content_rect(ns_window, before_frame);
         let primary_height = primary_screen_height(ns_window);
@@ -352,6 +360,7 @@ pub fn configure_main_window_startup_on_main(
             target_y: Some(target_y),
             duration_ms: 0,
             pinned: Some(pinned),
+            compact_mode: Some(compact_mode),
         };
         let target_frame =
             compute_target_frame(before_frame, before_content.size, primary_height, req);

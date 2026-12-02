@@ -16,18 +16,12 @@ fn anchor_top_left_keeps_top_edge_invariant_across_compact_and_full_transitions(
         LogicalPoint { x: 121, y: 92 }
     );
 
-    let collapse_req = validate_request(&AnimateWindowFrameRequest {
-        width: Some(400.0),
-        height: 86.0,
-        min_width: 400.0,
-        min_height: 82.0,
-        placement: WindowFramePlacement::AnchorTopLeft,
-        target_x: None,
-        target_y: None,
-        duration_ms: 185,
-        pinned: Some(true),
-    })
+    let collapse_request = serde_json::from_str(include_str!(
+        "../../../shared/fixtures/animate-window-frame.json"
+    ))
     .unwrap();
+    let collapse_req = validate_request(&collapse_request).unwrap();
+    assert_eq!(collapse_req.compact_mode, Some(true));
 
     let compact_frame =
         compute_target_frame(full_frame, full_frame.size, primary_height, collapse_req);
@@ -47,18 +41,12 @@ fn anchor_top_left_keeps_top_edge_invariant_across_compact_and_full_transitions(
             height: 86.0,
         },
     };
-    let drawer_req = validate_request(&AnimateWindowFrameRequest {
-        width: None,
-        height: 240.0,
-        min_width: 400.0,
-        min_height: 82.0,
-        placement: WindowFramePlacement::AnchorTopLeft,
-        target_x: None,
-        target_y: None,
-        duration_ms: 145,
-        pinned: None,
-    })
+    let drawer_request = serde_json::from_str(
+        r#"{"height":240,"minWidth":400,"minHeight":82,"placement":"anchorTopLeft","durationMs":145}"#,
+    )
     .unwrap();
+    let drawer_req = validate_request(&drawer_request).unwrap();
+    assert_eq!(drawer_req.compact_mode, None);
     let drawer_frame =
         compute_target_frame(wide_compact, wide_compact.size, primary_height, drawer_req);
     assert_eq!(drawer_frame.size.width, 460.0);
@@ -83,6 +71,7 @@ fn restore_position_round_trips_top_left_coordinates_including_secondary_display
         target_y: Some(-120.0),
         duration_ms: 185,
         pinned: Some(false),
+        compact_mode: Some(true),
     })
     .unwrap();
     let current = NSRect {
@@ -113,9 +102,11 @@ fn request_validation_clamps_duration_and_rejects_unknown_or_invalid_fields() {
         target_y: None,
         duration_ms: 5000,
         pinned: None,
+        compact_mode: Some(false),
     })
     .unwrap();
     assert_eq!(valid.duration_ms, MAX_DURATION_MS);
+    assert_eq!(valid.compact_mode, Some(false));
 
     assert!(
         validate_request(&AnimateWindowFrameRequest {
@@ -128,6 +119,7 @@ fn request_validation_clamps_duration_and_rejects_unknown_or_invalid_fields() {
             target_y: None,
             duration_ms: 185,
             pinned: None,
+            compact_mode: None,
         })
         .is_err()
     );
@@ -142,6 +134,7 @@ fn request_validation_clamps_duration_and_rejects_unknown_or_invalid_fields() {
             target_y: None,
             duration_ms: 185,
             pinned: None,
+            compact_mode: None,
         })
         .is_err()
     );

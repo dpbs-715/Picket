@@ -68,6 +68,7 @@ use crate::{
         CancelUpdateRequest, CheckUpdateRequest, InstallUpdateRequest, OpenReleasePageRequest,
         UpdateInstallBlocker, UpdatePhase, UpdateStateSnapshot,
     },
+    window_motion::AnimateWindowFrameRequest,
 };
 use std::{
     collections::BTreeMap,
@@ -88,6 +89,7 @@ fn export_all_bindings(dir: &Path) {
     EditorKind::export_all(&cfg).unwrap();
     WindowSize::export_all(&cfg).unwrap();
     WindowPosition::export_all(&cfg).unwrap();
+    AnimateWindowFrameRequest::export_all(&cfg).unwrap();
     PersistedWindowPreferences::export_all(&cfg).unwrap();
     ReadTarget::export_all(&cfg).unwrap();
     OpenRequest::export_all(&cfg).unwrap();

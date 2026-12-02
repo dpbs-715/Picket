@@ -114,6 +114,17 @@ pub async fn read_main_window_visible_on_all_spaces(
     platform::read_main_window_visible_on_all_spaces(window).await
 }
 
+fn apply_main_window_resize_policy(
+    window: &tauri::WebviewWindow,
+    compact_mode: bool,
+) -> Result<(), String> {
+    let resizable = !compact_mode;
+    if window.is_resizable().map_err(|e| e.to_string())? != resizable {
+        window.set_resizable(resizable).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn animate_window_frame(
     app: tauri::AppHandle,

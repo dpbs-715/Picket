@@ -100,7 +100,7 @@ Use **Custom Actions** for recurring Git tasks, or switch to **Run** to manage l
 
 ### 4. Pinned Compact Mode & Native macOS Experience
 
-- **Compact Mode.** Double-click the blank top bar or use the toolbar toggle to switch to the two-row view. Pin it above other windows and use its drawers to switch branches, select files, or control services.
+- **Compact Mode.** Double-click the blank top bar or use the toolbar toggle to switch to the two-row view. Drag the top bar to move the window; its edges and corners cannot be dragged to resize it in Compact Mode. Pin it above other windows and use its drawers to switch branches, select files, or control services.
 - **Operation feedback**: Short receipts appear above the footer in Full Mode or in the existing status row in Compact Mode. Long errors can be expanded for details without opening the action session drawer.
 - **Menu bar controls.** Closing the main window leaves active tasks and local services running. The menu bar shows repository status and lets you open logs or stop services.
 - **Appearance and updates.** Switch between English and Simplified Chinese and choose System, Dark, or Light appearance. Find signed app updates in **Settings → About & Updates**.

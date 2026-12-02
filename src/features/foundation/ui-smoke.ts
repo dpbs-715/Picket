@@ -2,7 +2,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { version as PACKAGE_VERSION } from '../../../package.json';
 import { runGitProbe, runPiProbe } from '../../desktop/foundation';
-import { setWindowPinned } from '../../desktop/window';
+import { desktopWindowController, setWindowPinned } from '../../desktop/window';
 
 function waitForUi(check: () => boolean, label = 'state', timeoutMs = 8000): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -95,13 +95,14 @@ async function checkDefaultWorkbench() {
       () => !document.querySelector('.compact-bar') && !!document.querySelector('button[aria-label="Unpin Window"]:not(:disabled)'),
       'pin-stayed-full',
     );
-    const [pinnedInFull, pinnedInFullAllSpaces, pinnedFullSize] = await Promise.all([
+    const [pinnedInFull, pinnedInFullAllSpaces, pinnedFullSize, fullResizable] = await Promise.all([
       window.isAlwaysOnTop(),
       invoke<boolean>('read_smoke_window_spaces_state'),
       window.outerSize(),
+      window.isResizable(),
     ]);
-    if (!pinnedInFull || !pinnedInFullAllSpaces || Math.abs(pinnedFullSize.height / pinScale - initialLogicalHeight) > 2) {
-      throw new Error(`Pin in Full Mode did not keep full window height and join all spaces (pinned=${pinnedInFull}, allSpaces=${pinnedInFullAllSpaces}, h=${pinnedFullSize.height / pinScale})`);
+    if (!pinnedInFull || !pinnedInFullAllSpaces || !fullResizable || Math.abs(pinnedFullSize.height / pinScale - initialLogicalHeight) > 2) {
+      throw new Error(`Pin in Full Mode did not keep full window height, allow resizing, and join all spaces (pinned=${pinnedInFull}, allSpaces=${pinnedInFullAllSpaces}, h=${pinnedFullSize.height / pinScale}, resizable=${fullResizable})`);
     }
 
     // 2. Collapse button enters ~86px Compact Mode while keeping pinned=true, all-spaces visibility, and top-left anchored:
@@ -113,25 +114,36 @@ async function checkDefaultWorkbench() {
         && !!document.querySelector('button[aria-label="Settings"]:not(:disabled)'),
       'collapse-entered-compact',
     );
-    const [compactPinned, compactAllSpaces, compactOuterPos, compactOuterSize] = await Promise.all([
+    const [compactPinned, compactAllSpaces, compactOuterPos, compactOuterSize, compactResizable] = await Promise.all([
       window.isAlwaysOnTop(),
       invoke<boolean>('read_smoke_window_spaces_state'),
       window.outerPosition(),
       window.outerSize(),
+      window.isResizable(),
     ]);
     const compactLogicalHeight = compactOuterSize.height / pinScale;
     if (
       !compactPinned
       || !compactAllSpaces
+      || compactResizable
       || compactLogicalHeight < 80
       || compactLogicalHeight > 112
       || Math.abs(compactOuterPos.x - initialOuterPos.x) > 2
       || Math.abs(compactOuterPos.y - initialOuterPos.y) > 2
     ) {
       throw new Error(
-        `Collapse -> Compact did not shrink height with fixed top-left and all-spaces (pinned=${compactPinned}, allSpaces=${compactAllSpaces}, h=${compactLogicalHeight}, pos=${JSON.stringify(compactOuterPos)}, initialPos=${JSON.stringify(initialOuterPos)})`,
+        `Collapse -> Compact must lock resizing and preserve top-left and all-spaces (pinned=${compactPinned}, allSpaces=${compactAllSpaces}, h=${compactLogicalHeight}, resizable=${compactResizable}, pos=${JSON.stringify(compactOuterPos)}, initialPos=${JSON.stringify(initialOuterPos)})`,
       );
     }
+
+    // Drawers can still grow the native frame without unlocking manual resizing.
+    const drawerHeight = 200;
+    await desktopWindowController.adjustCompactHeight(drawerHeight);
+    const [drawerSize, drawerResizable] = await Promise.all([window.outerSize(), window.isResizable()]);
+    if (drawerResizable || Math.abs(drawerSize.height / pinScale - drawerHeight) > 2) {
+      throw new Error(`Compact drawer resize failed or unlocked the window (h=${drawerSize.height / pinScale}, resizable=${drawerResizable})`);
+    }
+    await desktopWindowController.adjustCompactHeight(compactLogicalHeight);
 
     // 3. Unpin in Compact Mode toggles always-on-top and all-spaces off while staying in Compact Mode:
     document.querySelector<HTMLButtonElement>('button[aria-label="Unpin Window"]')!.click();
@@ -139,13 +151,14 @@ async function checkDefaultWorkbench() {
       () => !!document.querySelector('.compact-bar') && !!document.querySelector('button[aria-label="Pin Window"]:not(:disabled)'),
       'unpin-stayed-compact',
     );
-    const [unpinnedInCompact, unpinnedAllSpaces, unpinnedCompactSize] = await Promise.all([
+    const [unpinnedInCompact, unpinnedAllSpaces, unpinnedCompactSize, unpinnedResizable] = await Promise.all([
       window.isAlwaysOnTop(),
       invoke<boolean>('read_smoke_window_spaces_state'),
       window.outerSize(),
+      window.isResizable(),
     ]);
-    if (unpinnedInCompact || unpinnedAllSpaces || unpinnedCompactSize.height / pinScale > 112) {
-      throw new Error(`Unpin in Compact Mode did not clear pin/all-spaces and stay compact (pinned=${unpinnedInCompact}, allSpaces=${unpinnedAllSpaces}, h=${unpinnedCompactSize.height / pinScale})`);
+    if (unpinnedInCompact || unpinnedAllSpaces || unpinnedResizable || unpinnedCompactSize.height / pinScale > 112) {
+      throw new Error(`Unpin must clear all-spaces but keep the window compact and resize-locked (pinned=${unpinnedInCompact}, allSpaces=${unpinnedAllSpaces}, h=${unpinnedCompactSize.height / pinScale}, resizable=${unpinnedResizable})`);
     }
 
     // 4. Permanent Settings button in Compact Mode enlarges directly to standalone Settings (preserving unpinned, never flashing workbench); closing Settings restores compact geometry:
@@ -165,20 +178,22 @@ async function checkDefaultWorkbench() {
           && !!document.querySelector('button[aria-label="Close Settings"]:not(:disabled)'),
         'compact-settings-expanded',
       );
-      const [settingsPinned, expandedOuterPos, expandedOuterSize] = await Promise.all([
+      const [settingsPinned, expandedOuterPos, expandedOuterSize, settingsResizable] = await Promise.all([
         window.isAlwaysOnTop(),
         window.outerPosition(),
         window.outerSize(),
+        window.isResizable(),
       ]);
       const expandedLogicalHeight = expandedOuterSize.height / pinScale;
       if (
         settingsPinned
+        || !settingsResizable
         || Math.abs(expandedLogicalHeight - initialLogicalHeight) > 2
         || Math.abs(expandedOuterPos.x - initialOuterPos.x) > 2
         || Math.abs(expandedOuterPos.y - initialOuterPos.y) > 2
       ) {
         throw new Error(
-          `Settings from Compact did not restore full height with fixed top-left (pinned=${settingsPinned}, h=${expandedLogicalHeight}, pos=${JSON.stringify(expandedOuterPos)})`,
+          `Settings from Compact must restore full height and resizing with fixed top-left (pinned=${settingsPinned}, h=${expandedLogicalHeight}, resizable=${settingsResizable}, pos=${JSON.stringify(expandedOuterPos)})`,
         );
       }
       document.querySelector<HTMLButtonElement>('button[aria-label="Close Settings"]')!.click();
@@ -188,12 +203,12 @@ async function checkDefaultWorkbench() {
           && !!document.querySelector('button[aria-label="Expand Workbench"]:not(:disabled)'),
         'compact-settings-closed-back-to-compact',
       );
-      const returnedCompactSize = await window.outerSize();
+      const [returnedCompactSize, returnedResizable] = await Promise.all([window.outerSize(), window.isResizable()]);
       if (sawWorkbenchInEmptyCompactSettings) {
         throw new Error('Compact -> Settings -> Compact flashed full workbench content');
       }
-      if (returnedCompactSize.height / pinScale > 112) {
-        throw new Error(`Closing Settings opened from Compact did not return to Compact Mode (h=${returnedCompactSize.height / pinScale})`);
+      if (returnedResizable || returnedCompactSize.height / pinScale > 112) {
+        throw new Error(`Closing Settings must restore Compact Mode and lock resizing (h=${returnedCompactSize.height / pinScale}, resizable=${returnedResizable})`);
       }
     } finally {
       emptyCompactSettingsObserver.disconnect();
@@ -204,6 +219,7 @@ async function checkDefaultWorkbench() {
       () => !document.querySelector('.compact-bar') && !!document.querySelector('button[aria-label="Collapse to Compact Mode"]:not(:disabled)'),
       'expand-back-to-full-for-smoke',
     );
+    if (!(await window.isResizable())) throw new Error('Full Mode must restore manual resizing');
   } finally {
     await setWindowPinned(wasPinned);
   }
@@ -641,16 +657,17 @@ export function registerUiSmoke() {
           && (document.querySelector('.compact-branch')?.textContent ?? '').includes('feat/branch-proof'),
         'restart-compact-bar-hydrated',
       );
-      const [coldPinned, coldAllSpaces, coldSize, coldPos, coldScale] = await Promise.all([
+      const [coldPinned, coldAllSpaces, coldSize, coldPos, coldScale, coldResizable] = await Promise.all([
         win.isAlwaysOnTop(),
         invoke<boolean>('read_smoke_window_spaces_state'),
         win.outerSize(),
         win.outerPosition(),
         win.scaleFactor(),
+        win.isResizable(),
       ]);
       const coldHeight = coldSize.height / coldScale;
-      if (!coldPinned || !coldAllSpaces || coldHeight < 80 || coldHeight > 112) {
-        throw new Error(`Cold restart did not restore pinned compact window geometry and all-spaces (pinned=${coldPinned}, allSpaces=${coldAllSpaces}, height=${coldHeight})`);
+      if (!coldPinned || !coldAllSpaces || coldResizable || coldHeight < 80 || coldHeight > 112) {
+        throw new Error(`Cold restart must restore pinned Compact Mode with resizing locked (pinned=${coldPinned}, allSpaces=${coldAllSpaces}, height=${coldHeight}, resizable=${coldResizable})`);
       }
 
       // Path 1 real WKWebView verification: Compact -> Standalone Settings -> Compact without mounting/flashing full workbench:

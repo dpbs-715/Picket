@@ -1,6 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { LogicalPosition, PhysicalPosition } from '@tauri-apps/api/dpi';
 import { describe, expect, it } from 'vitest';
+import compactFrameFixture from '../../shared/fixtures/animate-window-frame.json';
+import type { AnimateWindowFrameRequest } from '../../shared/generated';
 import {
   COMPACT_DRAWER_ANIMATION_MS,
   WINDOW_MODE_ANIMATION_MS,
@@ -11,7 +13,6 @@ import {
   normalizeCompactWidth,
   setWindowPinned,
   setWindowPinnedWith,
-  type AnimateWindowFrameRequest,
   type NativeWindowEnvironment,
 } from './window';
 
@@ -22,11 +23,13 @@ const trayCapability = JSON.parse(readFileSync(new URL('../../src-tauri/capabili
 
 function createMockWindowEnv(initial?: {
   pinned?: boolean;
+  resizable?: boolean;
   scaleFactor?: number;
   outerPos?: { x: number; y: number };
   innerSize?: { width: number; height: number };
 }) {
   let pinned = initial?.pinned ?? false;
+  let resizable = initial?.resizable ?? true;
   let visibleOnAllWorkspaces = initial?.pinned ?? false;
   const scaleFactor = initial?.scaleFactor ?? 2;
   let outerPos = { ...(initial?.outerPos ?? { x: 240, y: 180 }) };
@@ -52,6 +55,9 @@ function createMockWindowEnv(initial?: {
       scaleFactor: async () => scaleFactor,
       outerPosition: async () => ({ ...outerPos }),
       innerSize: async () => ({ ...innerSize }),
+      setResizable: async (next) => {
+        resizable = next;
+      },
       setMinSize: async (size) => {
         calls.push(`minSize:${size.width}x${size.height}`);
         minSize = { width: size.width, height: size.height };
@@ -87,6 +93,7 @@ function createMockWindowEnv(initial?: {
     getOuterPos: () => outerPos,
     getInnerSize: () => innerSize,
     getMinSize: () => minSize,
+    isResizable: () => resizable,
     isVisibleOnAllWorkspaces: () => visibleOnAllWorkspaces,
   };
 }
@@ -99,6 +106,7 @@ describe('macOS native overlaid titlebar and compact window configuration', () =
       height: 700,
       minWidth: 400,
       minHeight: 480,
+      resizable: true,
       decorations: true,
       titleBarStyle: 'Overlay',
       hiddenTitle: true,
@@ -129,7 +137,7 @@ describe('macOS native overlaid titlebar and compact window configuration', () =
     expect(trayCapability.permissions).toEqual(['core:default']);
   });
 
-  it('keeps top-left physical coordinates fixed when collapsing and expanding on macOS Retina displays', async () => {
+  it('locks manual resizing only in Compact Mode and preserves the physical top-left through size changes', async () => {
     const mock = createMockWindowEnv({ outerPos: { x: 241, y: 183 }, innerSize: { width: 800, height: 1400 }, scaleFactor: 2 });
 
     // Collapse to 2-row compact mode (~86px): lowers minSize BEFORE setSize and re-anchors exact physical top-left:
@@ -141,12 +149,14 @@ describe('macOS native overlaid titlebar and compact window configuration', () =
       placement: 'anchorTopLeft',
     });
     expect(collapsed.pinned).toBe(true);
+    expect(mock.isResizable()).toBe(false);
     expect(collapsed.size).toEqual({ width: 400, height: 86 });
     expect(mock.getOuterPos()).toEqual({ x: 241, y: 183 });
     expect(mock.calls.indexOf('minSize:400x82')).toBeLessThan(mock.calls.indexOf('size:400x86'));
 
     // Temporarily expand compact height for project/files drawer (~240px) while preserving physical top-left:
     await adjustCompactHeightWith(mock.env, 240);
+    expect(mock.isResizable()).toBe(false);
     expect(mock.getInnerSize()).toEqual({ width: 800, height: 480 });
     expect(mock.getOuterPos()).toEqual({ x: 241, y: 183 });
 
@@ -163,6 +173,7 @@ describe('macOS native overlaid titlebar and compact window configuration', () =
       placement: 'anchorTopLeft',
     });
     expect(expanded.size).toEqual({ width: 400, height: 700 });
+    expect(mock.isResizable()).toBe(true);
     expect(mock.getMinSize()).toEqual({ width: 400, height: 480 });
     expect(mock.getOuterPos()).toEqual({ x: 241, y: 183 });
   });
@@ -171,6 +182,7 @@ describe('macOS native overlaid titlebar and compact window configuration', () =
     const mock = createMockWindowEnv({
       outerPos: { x: 420, y: 1200 },
       innerSize: { width: 920, height: 180 },
+      resizable: false,
       scaleFactor: 2,
     });
 
@@ -184,6 +196,7 @@ describe('macOS native overlaid titlebar and compact window configuration', () =
     expect(opened.previousPosition).toEqual({ x: 210, y: 600 });
     expect(opened.previousSize).toEqual({ width: 460, height: 90 });
     expect(opened.size).toEqual({ width: 400, height: 700 });
+    expect(mock.isResizable()).toBe(true);
 
     // 2. Restore exact pre-settings compact width, height, and logical position:
     const restored = await applyWindowModeWith(mock.env, {
@@ -197,6 +210,7 @@ describe('macOS native overlaid titlebar and compact window configuration', () =
     });
     expect(restored.size).toEqual({ width: 460, height: 90 });
     expect(restored.position).toEqual({ x: 210, y: 600 });
+    expect(mock.isResizable()).toBe(false);
 
     // 3. Drawer height adjustment preserves custom compact width (460) instead of snapping back to 400:
     await adjustCompactHeightWith(mock.env, 210);
@@ -237,15 +251,8 @@ describe('macOS native overlaid titlebar and compact window configuration', () =
       placement: 'anchorTopLeft',
     });
     expect(collapsed.size).toEqual({ width: 400, height: 86 });
-    expect(requests.at(-1)).toMatchObject({
-      width: 400,
-      height: 86,
-      minWidth: 400,
-      minHeight: 82,
-      placement: 'anchorTopLeft',
-      durationMs: WINDOW_MODE_ANIMATION_MS,
-      pinned: true,
-    });
+    expect(requests.at(-1)).toEqual(compactFrameFixture);
+    expect(requests.at(-1)?.durationMs).toBe(WINDOW_MODE_ANIMATION_MS);
 
     // Startup hydration with `instant: true` uses durationMs: 0 and forwards raw target coords for Rust clamping:
     await applyWindowModeWith(animatedEnv, {
@@ -266,9 +273,10 @@ describe('macOS native overlaid titlebar and compact window configuration', () =
       targetY: -100,
       durationMs: 0,
       pinned: false,
+      compactMode: false,
     });
 
-    // Compact drawer height adjustment animates without overriding width or pin state:
+    // Compact drawer height adjustment animates without overriding width, pinning, or resize policy:
     await adjustCompactHeightWith(animatedEnv, 240);
     expect(requests.at(-1)).toEqual({
       height: 240,

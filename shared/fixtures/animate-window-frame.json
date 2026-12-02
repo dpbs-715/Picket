@@ -1,0 +1,10 @@
+{
+  "width": 400,
+  "height": 86,
+  "minWidth": 400,
+  "minHeight": 82,
+  "placement": "anchorTopLeft",
+  "durationMs": 185,
+  "pinned": true,
+  "compactMode": true
+}
