@@ -58,7 +58,6 @@ export function CompactProjectsDrawer({
     >
       <RepositoryMenuList
         state={state}
-        itemClassName="compact-project-item"
         onSwitch={(worktreeId) => {
           onCloseDrawer();
           onSwitchWorktree(worktreeId);

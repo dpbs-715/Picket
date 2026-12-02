@@ -631,6 +631,15 @@ export async function runCoreWorkbenchChecks(harness: BrowserCheckHarness) {
   assert(!menuDot('kept-file-only'), 'A Local Keep file alone should not show a dot, even if checked');
   assert(!menuDot('kept-submodule-only'), 'A read-only submodule change at a Local Keep path should not show a dot');
   const list = document.querySelector<HTMLElement>('.repository-menu-list')!;
+  const rows = Array.from(list.querySelectorAll('.repository-menu-item'), (row) => row.getBoundingClientRect());
+  assert(rows.length > 1 && rows.every((row, index) => row.height === 44
+    && (index === 0 || Math.abs(row.top - rows[index - 1].bottom - 4) <= 0.5)),
+    'Repository rows should keep a 44px target with 4px of separation instead of adding menu height');
+  const currentMark = activeEntry.querySelector('.repository-menu-current');
+  assert(currentMark?.getAttribute('aria-hidden') === 'true'
+    && list.querySelectorAll('.repository-menu-current').length === 1
+    && changeDot.getBoundingClientRect().right < currentMark.getBoundingClientRect().left,
+    'Only the current repository should have a checkmark, separate from the change indicator');
   const openRepository = document.querySelector('.repository-menu .menu-divider button')!;
   const openRepositoryTop = openRepository.getBoundingClientRect().top;
   list.scrollTop = list.scrollHeight;
@@ -649,5 +658,5 @@ export async function runCoreWorkbenchChecks(harness: BrowserCheckHarness) {
   assert(document.querySelector<HTMLElement>('[data-overlay-back]')!.getBoundingClientRect().left >= 80 && document.querySelectorAll('.overlay-heading h1')[1].getBoundingClientRect().left >= 84, 'Add Provider nav header overlapped native window controls');
   assert(!document.querySelector('.overlay-heading button[data-tauri-drag-region]'), 'Overlay close button must not carry drag region');
   document.documentElement.classList.remove('native-titlebar');
-  checks.push('Native titlebar clearance, two-line repository entries, Local Keep excluded from change dots, pinned menu action, and overlay drag boundaries');
+  checks.push('Native titlebar clearance, compact two-line repository rows with gaps and a current checkmark, Local Keep excluded from change dots, pinned menu action, and overlay drag boundaries');
 }

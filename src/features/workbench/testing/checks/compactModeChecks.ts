@@ -213,8 +213,11 @@ export async function runCompactModeChecks(harness: BrowserCheckHarness) {
       && winMock2.getPos().y === 145,
     `Opening Project Drawer in Compact Mode must grow window downward without shifting top-left (size=${JSON.stringify(winMock2.getSize())})`,
   );
-  const cliProjectBtn = [...document.querySelectorAll<HTMLButtonElement>('.compact-project-item')]
-    .find((item) => item.textContent?.includes('picket-cli'))!;
+  const projectItems = [...document.querySelectorAll<HTMLButtonElement>('.compact-projects-drawer .repository-menu-item')];
+  const [currentProject, nextProject] = projectItems.map((item) => item.getBoundingClientRect());
+  assert(currentProject.height === 44 && Math.abs(nextProject.top - currentProject.bottom - 4) <= 0.5
+    && projectItems[0].querySelector('.repository-menu-current'), 'Compact project drawer should share row spacing and current marker with Full Mode');
+  const cliProjectBtn = projectItems.find((item) => item.textContent?.includes('picket-cli'))!;
   const cliNameRect = cliProjectBtn.querySelector('.repository-menu-name')!.getBoundingClientRect();
   const cliBranch = cliProjectBtn.querySelector('.repository-menu-branch')!;
   const cliBranchRect = cliBranch.getBoundingClientRect();
@@ -245,7 +248,7 @@ export async function runCompactModeChecks(harness: BrowserCheckHarness) {
   // Switch back to my-order-service:
   await clickElement(document.querySelector<HTMLButtonElement>('.compact-repo-button')!);
   await tick();
-  const ordersProjectBtn = [...document.querySelectorAll<HTMLButtonElement>('.compact-project-item')]
+  const ordersProjectBtn = [...document.querySelectorAll<HTMLButtonElement>('.compact-projects-drawer .repository-menu-item')]
     .find((item) => item.textContent?.includes('my-order-service'))!;
   await clickElement(ordersProjectBtn);
   await tick();
