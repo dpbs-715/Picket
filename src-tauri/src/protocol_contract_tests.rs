@@ -13,10 +13,15 @@ use crate::{
         },
     },
     i18n::LanguageKind,
+    repository::history::types::{
+        GitHistoryCommit, GitHistoryContext, GitHistoryDetail, GitHistoryFile, GitHistoryPage,
+        GitHistoryRef, GitHistoryRefKind,
+    },
     repository::types::{
         Branch, Change, EditorKind, Range, ReadReply, ReadTarget, Remote, RemoteBranch,
         RepositoryInfo, RepositorySnapshot, ThemeKind, WorkbenchSaveRequest, WorktreeSnapshot,
     },
+    tools_window::ToolsWindowSelection,
     tray::{TraySessionStatus, TrayStateSnapshot},
 };
 use serde_json::Value;
@@ -26,6 +31,99 @@ const ACTION_SESSION_FIXTURE: &str = include_str!("../../shared/fixtures/action-
 const REPO_SNAPSHOT_FIXTURE: &str = include_str!("../../shared/fixtures/repository-snapshot.json");
 const TRAY_STATE_FIXTURE: &str = include_str!("../../shared/fixtures/tray-state.json");
 const WORKBENCH_SAVE_FIXTURE: &str = include_str!("../../shared/fixtures/workbench-save.json");
+
+#[test]
+fn git_history_matches_shared_golden_contract() {
+    let expected: Value =
+        serde_json::from_str(include_str!("../../shared/fixtures/git-history.json")).unwrap();
+    let target = ReadTarget {
+        repository_id: "repo-orders".into(),
+        worktree_id: "wt-orders".into(),
+        session_id: "session-orders".into(),
+        scope_version: "v1".into(),
+    };
+    let oid = |number: u8| number.to_string().repeat(40);
+    let commit = |number, parents: &[u8], author: &str, time, subject: &str| GitHistoryCommit {
+        oid: oid(number),
+        parents: parents.iter().map(|&parent| oid(parent)).collect(),
+        author: author.into(),
+        authored_at: time,
+        subject: subject.into(),
+    };
+    let merge = commit(
+        1,
+        &[2, 3],
+        "Lee Chen",
+        1796112000,
+        "Merge retry policy into main",
+    );
+    let reference = |kind, prefix: &str, name: &str, number| GitHistoryRef {
+        kind,
+        full_name: format!("refs/{prefix}/{name}"),
+        name: name.into(),
+        oid: oid(number),
+    };
+    let page = GitHistoryPage {
+        request_id: "history-list".into(),
+        target: target.clone(),
+        snapshot_id: "a".repeat(64),
+        head_oid: Some(oid(1)),
+        head_ref: Some("refs/heads/main".into()),
+        refs: vec![
+            reference(GitHistoryRefKind::Local, "heads", "main", 1),
+            reference(GitHistoryRefKind::Local, "heads", "retry", 3),
+            reference(GitHistoryRefKind::Remote, "remotes", "origin/main", 2),
+            reference(GitHistoryRefKind::Tag, "tags", "v1.4.0", 4),
+        ],
+        commits: vec![
+            merge.clone(),
+            commit(
+                3,
+                &[4],
+                "Alex Wu",
+                1796110800,
+                "fix: bound payment retry timeouts",
+            ),
+            commit(
+                2,
+                &[4],
+                "Lee Chen",
+                1796110500,
+                "feat: include order status in responses",
+            ),
+            commit(
+                4,
+                &[],
+                "Morgan Lin",
+                1796100000,
+                "chore: set up the orders service",
+            ),
+        ],
+        next_offset: None,
+    };
+    let detail = GitHistoryDetail {
+        request_id: "history-detail".into(), target: target.clone(), commit: merge,
+        message: "Merge retry policy into main\n\nKeep payment retries bounded and add a regression test.\n".into(),
+        comparison_parent: Some(oid(2)), files: vec![
+            GitHistoryFile { path: "src/payment/retry.ts".into(), previous_path: None, status: "M".into() },
+            GitHistoryFile { path: "test/payment/retry.test.ts".into(), previous_path: None, status: "A".into() },
+        ],
+    };
+    let selection = ToolsWindowSelection::GitHistory {
+        context: GitHistoryContext {
+            target,
+            repository_name: "orders".into(),
+            worktree_label: "payments".into(),
+            editor: EditorKind::Idea,
+        },
+    };
+    assert_eq!(serde_json::to_value(page).unwrap(), expected["page"]);
+    assert_eq!(serde_json::to_value(detail).unwrap(), expected["detail"]);
+    assert_eq!(
+        serde_json::to_value(selection).unwrap(),
+        expected["selection"]
+    );
+}
 
 #[test]
 fn cpush_session_matches_shared_golden_contract() {

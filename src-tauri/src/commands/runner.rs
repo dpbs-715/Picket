@@ -13,19 +13,15 @@ use crate::{
         GetRunLogsRequest, OpenRunLocalUrlRequest, OpenRunLogsWindowRequest,
         RUN_DISCOVER_PROGRESS_EVENT, RestartRunCommandRequest, RunProcessLogsReply,
         RunProcessManager, RunProcessSnapshot, StartRunCommandRequest, StopRunCommandRequest,
-        UserEnvSummary, discover, logs_window,
+        UserEnvSummary, discover, local_url,
     },
+    tools_window::{self, ToolsWindowSelection},
 };
 use tauri::{Emitter, State};
 
 #[tauri::command]
 pub fn list_run_processes(manager: State<'_, RunProcessManager>) -> Vec<RunProcessSnapshot> {
     manager.list_snapshots()
-}
-
-#[tauri::command]
-pub fn get_selected_run_logs_process(manager: State<'_, RunProcessManager>) -> Option<String> {
-    manager.selected_logs_process()
 }
 
 #[tauri::command]
@@ -97,16 +93,20 @@ pub fn clear_run_process_logs(
 }
 
 #[tauri::command]
-pub fn open_run_logs_window(
+pub async fn open_run_logs_window(
     app: tauri::AppHandle,
     request: OpenRunLogsWindowRequest,
 ) -> Result<(), AppError> {
-    logs_window::open_or_focus_logs_window(&app, request.process_id)
+    let selection = request
+        .process_id
+        .filter(|pid| !pid.trim().is_empty())
+        .map(|process_id| ToolsWindowSelection::RunLogs { process_id });
+    tools_window::open_or_focus(&app, selection).await
 }
 
 #[tauri::command]
 pub fn open_run_local_url(request: OpenRunLocalUrlRequest) -> Result<(), AppError> {
-    logs_window::open_local_url_in_browser(&request.url, request.locale)
+    local_url::open_local_url_in_browser(&request.url, request.locale)
 }
 
 #[tauri::command]

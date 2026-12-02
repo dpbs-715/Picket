@@ -4,6 +4,7 @@ import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { verifyGitHistory } from './verify-git-history.mjs';
 import { verifyRunLogTabs } from './verify-run-log-tabs.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -235,16 +236,15 @@ try {
   const screenshotOption = process.argv.find((argument) => argument.startsWith('--screenshots='));
   const screenshotDestination = screenshotOption && resolve(screenshotOption.slice('--screenshots='.length));
   if (screenshotDestination) mkdirSync(screenshotDestination, { recursive: true });
-  await verifyRunLogTabs({
-    send, evaluate, navigate,
-    capture: screenshotDestination ? async (name) => {
-      const screenshot = await send('Page.captureScreenshot', { format: 'png' });
-      writeFileSync(join(screenshotDestination, name), Buffer.from(screenshot.data, 'base64'));
-    } : undefined,
-  });
+  const capture = screenshotDestination ? async (name) => {
+    const screenshot = await send('Page.captureScreenshot', { format: 'png' });
+    writeFileSync(join(screenshotDestination, name), Buffer.from(screenshot.data, 'base64'));
+  } : undefined;
+  await verifyRunLogTabs({ send, evaluate, navigate, capture });
+  await verifyGitHistory({ send, evaluate, navigate, capture });
   await send('Emulation.setDeviceMetricsOverride', { width: 400, height: 700, deviceScaleFactor: 1, mobile: false });
   if (browserErrors.length) throw new Error(`Viewport geometry browser console errors:\n${browserErrors.join('\n')}`);
-  console.log(JSON.stringify({ minFullViewport400x480Verified: true, fileDiffButtonPressVerified: true, compactViewport400x86Verified: true, runLogTabsVerified: true }));
+  console.log(JSON.stringify({ minFullViewport400x480Verified: true, fileDiffButtonPressVerified: true, compactViewport400x86Verified: true, runLogTabsVerified: true, gitLogVerified: true }));
   const { build } = await import('vite');
   const production = await build({ root, logLevel: 'warn', build: { write: false } });
   const builds = Array.isArray(production) ? production : [production];
@@ -282,7 +282,7 @@ try {
     detail = await send('Page.captureScreenshot', { format: 'png' });
     writeFileSync(join(destination, 'add-model.png'), Buffer.from(detail.data, 'base64'));
     if (browserErrors.length) throw new Error(`Screenshot page console errors:\n${browserErrors.join('\n')}`);
-    console.log(`Workbench and Run Logs fixture screenshots written to: ${destination}`);
+    console.log(`Workbench and tools window fixture screenshots written to: ${destination}`);
   }
 } finally {
   if (socket?.readyState === WebSocket.OPEN) {

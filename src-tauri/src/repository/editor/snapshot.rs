@@ -30,7 +30,7 @@ pub(super) fn safe_snapshot_filename(repo_path: &str) -> String {
     }
 }
 
-pub(super) fn ensure_safe_repo_path(path: &str) -> Result<()> {
+pub(in crate::repository) fn ensure_safe_repo_path(path: &str) -> Result<()> {
     parse::relative(path)?;
     if path
         .split('/')

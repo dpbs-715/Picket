@@ -129,7 +129,6 @@ impl ManagedProcess {
 
 struct ManagerInner {
     processes: Mutex<HashMap<String, ManagedProcess>>,
-    selected_logs_process_id: Mutex<Option<String>>,
     cancelled_discover_ids: Mutex<HashSet<String>>,
     closing: AtomicBool,
     generation_seq: AtomicU64,
@@ -142,7 +141,6 @@ impl Default for ManagerInner {
     fn default() -> Self {
         Self {
             processes: Mutex::default(),
-            selected_logs_process_id: Mutex::default(),
             cancelled_discover_ids: Mutex::default(),
             closing: AtomicBool::new(false),
             generation_seq: AtomicU64::new(1),
@@ -296,20 +294,6 @@ impl RunProcessManager {
 
     pub async fn refresh_user_env(&self, locale: LanguageKind) -> UserEnvSummary {
         self.inner.user_env.refresh().await.summary(locale)
-    }
-
-    pub fn set_selected_logs_process(&self, process_id: Option<String>) {
-        if let Ok(mut guard) = self.inner.selected_logs_process_id.lock() {
-            *guard = process_id.filter(|id| !id.trim().is_empty());
-        }
-    }
-
-    pub fn selected_logs_process(&self) -> Option<String> {
-        self.inner
-            .selected_logs_process_id
-            .lock()
-            .ok()
-            .and_then(|guard| guard.clone())
     }
 
     pub fn mark_discover_cancelled(&self, request_id: &str) {

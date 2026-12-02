@@ -1,6 +1,7 @@
 import { DEFAULT_APP_LOCALE, type AppLocale } from '../../shared/language-protocol';
 import { commonEn, commonZh, type CommonMessages } from './catalog/common';
 import { desktopEn, desktopZh, type DesktopMessages } from './catalog/desktop';
+import { gitHistoryEn, gitHistoryZh, type GitHistoryMessages } from './catalog/gitHistory';
 import { runnerEn, runnerZh, type RunnerMessages } from './catalog/runner';
 import { settingsEn, settingsZh, type SettingsMessages } from './catalog/settings';
 import { workbenchEn, workbenchZh, type WorkbenchMessages } from './catalog/workbench';
@@ -16,6 +17,7 @@ export type Messages = CommonMessages
   & WorkflowMessages
   & SettingsMessages
   & DesktopMessages
+  & GitHistoryMessages
   & RunnerMessages;
 
 const en: Messages = {
@@ -24,6 +26,7 @@ const en: Messages = {
   ...workflowsEn,
   ...settingsEn,
   ...desktopEn,
+  ...gitHistoryEn,
   ...runnerEn,
 };
 
@@ -33,6 +36,7 @@ const zh: Messages = {
   ...workflowsZh,
   ...settingsZh,
   ...desktopZh,
+  ...gitHistoryZh,
   ...runnerZh,
 };
 

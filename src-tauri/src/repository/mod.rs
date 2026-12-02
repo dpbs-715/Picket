@@ -10,6 +10,7 @@ mod edge_tests;
 pub mod editor;
 #[cfg(test)]
 mod editor_tests;
+pub mod history;
 mod local_keep;
 mod parse;
 pub mod persistence;

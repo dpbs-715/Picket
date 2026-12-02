@@ -55,6 +55,7 @@ Use **Custom Actions** for recurring Git tasks, or switch to **Run** to manage l
 - Select **staged submodule pointers** individually in the parent worktree and commit them with C-Push. Pointer rows start unchecked, and `.gitmodules` has its own checkbox.
 - **Local Keep**: Drag or right-click local-only edits (such as `.env.local`) into **Local Keep** to exclude them from **Select All**, **C-Push**, and **Custom Actions** across every worktree of the repository — without touching `.gitignore`, `.git/info/exclude`, `skip-worktree`, or `assume-unchanged`.
 - **Repository switcher**: See the destination branch under each repository name. A dot marks uncommitted file changes outside **Local Keep** on that worktree.
+- **Git Log**: In the full Git view, use the Git Log icon beside Refresh to open history alongside service logs. Start on the current branch or choose a local or remote-tracking branch. Follow the commit graph, search within that branch by commit message or hash, and inspect the changed files. Open a file's historical diff in your configured IDE without changing branches or the working tree.
 - **Clean workspace navigation & recovery**: Switch between **List View** and **Directory Tree View** (with tri-state folder selection), manage local/remote branches and linked worktrees from an IDEA-style menu with live external sync, run lossless **Pull & Rebase**, **Retry Push** without re-committing, and resolve conflicts via explicitly authorized Agent merge or external IDE handoff. **Sync Status** distinguishes uncommitted file changes from commits waiting to be pushed, and labels counts based only on local records.
 
 ### 2. Unified Action Engine, Custom Actions & Git Skills
@@ -82,7 +83,7 @@ Use **Custom Actions** for recurring Git tasks, or switch to **Run** to manage l
 - **Git and Run views.** Start and stop development servers, APIs, and scripts without a model. The Run view shows the latest log line and clickable local ports.
 - **AI Project Scan.** Discover commands in single- and multi-module projects such as npm/pnpm workspaces, Maven, Gradle, Cargo, and Go. Use collapsible groups and filters to find commands, or add them manually.
 - **Shell environment and cleanup.** Services inherit your login shell environment and support shared variables and per-command overrides. Stopping a service or quitting Picket cleans up its child processes.
-- **Run Logs window.** Tabs put service names first, with command details, local URLs, and Clear and Stop controls in the selected tab. Scroll up to read earlier output without following new lines, then use **Jump to latest** in the footer to resume. Closing a log tab keeps the service running.
+- **Run Logs window.** The separate window also hosts Git Log tabs. Service tabs put names first, with command details, local URLs, and Clear and Stop controls in the selected tab. Scroll up to read earlier output without following new lines, then use **Jump to latest** in the footer to resume. Closing a log tab keeps the service running.
 
 <table>
   <tr>

@@ -51,7 +51,7 @@ function installRunLogsFixture() {
         case 'plugin:event|unlisten': return;
         case 'read_tray_state': return { locale: 'en', theme: 'dark' };
         case 'list_run_processes': return processes;
-        case 'get_selected_run_logs_process': return 'build';
+        case 'get_tools_window_selection': return { kind: 'runLogs', processId: 'build' };
         case 'get_run_process_logs': return { lines: lines.get(args.request.processId) };
         case 'open_run_local_url': openedUrls.push(args.request); return;
         case 'clear_run_process_logs':
@@ -67,7 +67,7 @@ function installRunLogsFixture() {
     processControls, openedUrls,
     completeClear(accepted) { finishClear(accepted); },
     refreshProcesses() { emit('picket:run-state', processes.map((process) => ({ ...process, logLineCount: 2 }))); },
-    openLogs(processId) { emit('picket:run-logs-select', processId); },
+    openLogs(processId) { emit('picket:tools-window-select', { kind: 'runLogs', processId }); },
     setAppearance(locale, theme) { emit('picket:tray-state', { locale, theme }); },
     appendOutput(processId, output) {
       const saved = lines.get(processId);

@@ -6,8 +6,6 @@ import { applyClearToBucket, applyLogBatchToBucket, mergeLoadedLogBucket, type R
 
 export interface RunLogsPanelProps {
   process: RunProcessSnapshot | undefined;
-  id: string;
-  labelledBy: string;
   loadLogs: (processId: string) => Promise<RunLogLine[]>;
   subscribeLogs: (receive: (batch: RunLogBatchEvent) => void) => () => void;
   onStop: (processId: string) => Promise<void>;
@@ -19,7 +17,7 @@ type RunLogAction = 'clear' | 'stop';
 const EMPTY_LINES: readonly RunLogLine[] = [];
 const FOLLOW_BOTTOM_THRESHOLD_PX = 32;
 
-export function RunLogsPanel({ process, id, labelledBy, loadLogs, subscribeLogs, onStop, onClear, onOpenUrl }: RunLogsPanelProps) {
+export function RunLogsPanel({ process, loadLogs, subscribeLogs, onStop, onClear, onOpenUrl }: RunLogsPanelProps) {
   const { t: { run: t } } = useI18n();
   const [logsByProcess, setLogsByProcess] = useState<Record<string, RunLogBucket>>({});
   const actionLock = useRef(new Map<string, RunLogAction>());
@@ -104,7 +102,7 @@ export function RunLogsPanel({ process, id, labelledBy, loadLogs, subscribeLogs,
   }
 
   return (
-    <section className="run-logs-panel" id={id} role="tabpanel" aria-labelledby={labelledBy}>
+    <section className="run-logs-panel">
       <div className="run-logs-toolbar">
         <div className="run-logs-command" title={process.command}>
           <span className="run-logs-prompt" aria-hidden="true">$</span>{' '}

@@ -27,6 +27,7 @@ const iconPaths = {
   shield: 'M12 2 3 6v6c0 5 9 10 9 10s9-5 9-10V6zM8 12l3 3 5-6',
   send: 'm22 2-7 20-4-9-9-4zM22 2 11 13',
   commit: 'M2 12h5m10 0h5M17 12a5 5 0 1 1-10 0 5 5 0 0 1 10 0',
+  gitLog: 'M6 7v3m0 4v3M8 5a2 2 0 1 0-4 0 2 2 0 1 0 4 0M8 12a2 2 0 1 0-4 0 2 2 0 1 0 4 0M8 19a2 2 0 1 0-4 0 2 2 0 1 0 4 0M12 5h8m-8 7h8m-8 7h6',
   upload: 'M12 16V3m-5 5 5-5 5 5M4 16v5h16v-5',
   cpu: 'M6 6h12v12H6zM9 9h6v6H9zM9 2v4m6-4v4M9 18v4m6-4v4M2 9h4m-4 6h4m12-6h4m-4 6h4',
   trash: 'M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7',

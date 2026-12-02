@@ -92,6 +92,8 @@ button:disabled {
 }
 
 .run-logs-shell,
+.tools-window-contents,
+.tools-window-pane,
 .run-logs-panel {
   display: flex;
   flex-direction: column;
@@ -99,6 +101,22 @@ button:disabled {
 
 .run-logs-shell {
   height: 100%;
+}
+
+.tools-window-contents,
+.tools-window-pane {
+  flex: 1;
+  min-height: 0;
+}
+
+.tools-window-pane[hidden] {
+  display: none;
+}
+
+.tools-window-tab-icon {
+  width: 13px;
+  height: 13px;
+  color: var(--logs-indigo);
 }
 
 .run-logs-titlebar {

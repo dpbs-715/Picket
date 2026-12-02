@@ -4,7 +4,6 @@ import type { AppLocale } from '../../shared/language-protocol';
 import {
   RUN_DISCOVER_PROGRESS_EVENT,
   RUN_LOG_BATCH_EVENT,
-  RUN_LOGS_SELECT_EVENT,
   RUN_STATE_EVENT,
   decodeDiscoverRunCommandsReply,
   type ClearRunLogsRequest,
@@ -28,12 +27,6 @@ export async function listDesktopRunProcesses(): Promise<RunProcessSnapshot[]> {
   if (!isTauri()) return [];
   const raw = await invokeDesktop<RunProcessSnapshot[]>('list_run_processes');
   return Array.isArray(raw) ? raw : [];
-}
-
-export async function getSelectedDesktopRunLogsProcess(): Promise<string | null> {
-  if (!isTauri()) return null;
-  const raw = await invokeDesktop<string | null>('get_selected_run_logs_process');
-  return typeof raw === 'string' && raw ? raw : null;
 }
 
 export async function startDesktopRunCommand(
@@ -142,26 +135,6 @@ export function subscribeDesktopRunLogBatch(
   let unlisten: (() => void) | null = null;
   void listen<RunLogBatchEvent>(RUN_LOG_BATCH_EVENT, (event) => {
     if (!disposed && event.payload) {
-      receive(event.payload);
-    }
-  }).then((fn) => {
-    if (disposed) fn();
-    else unlisten = fn;
-  }).catch(() => {});
-  return () => {
-    disposed = true;
-    unlisten?.();
-  };
-}
-
-export function subscribeDesktopRunLogsSelect(
-  receive: (processId: string) => void,
-): () => void {
-  if (!isTauri()) return () => {};
-  let disposed = false;
-  let unlisten: (() => void) | null = null;
-  void listen<string>(RUN_LOGS_SELECT_EVENT, (event) => {
-    if (!disposed && typeof event.payload === 'string' && event.payload) {
       receive(event.payload);
     }
   }).then((fn) => {

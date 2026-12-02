@@ -7,6 +7,7 @@ import { runLocalKeepChecks } from './checks/localKeepChecks';
 import { runMessageDockTransitionChecks } from './checks/messageDockTransitionChecks';
 import { runRepositoryAndWorkflowChecks } from './checks/repositoryAndWorkflowChecks';
 import { runRunCommandsChecks } from './checks/runCommandsChecks';
+import { runGitHistoryEntryChecks } from './checks/gitHistoryEntryChecks';
 import { runSettingsUpdaterMotionChecks } from './checks/settingsUpdaterMotionChecks';
 import { runSkillsAndSyncChecks } from './checks/skillsAndSyncChecks';
 import { runTrayThemeTransitionsChecks } from './checks/trayThemeTransitionsChecks';
@@ -25,6 +26,7 @@ export async function verifyWorkbench(root: Root) {
     await runSkillsAndSyncChecks(harness);
     await runTrayThemeTransitionsChecks(harness);
     await runRunCommandsChecks(harness);
+    await runGitHistoryEntryChecks(harness);
 
     return {
       environment: 'Chrome headless · development fixtures only (not real Git or live model acceptance)',

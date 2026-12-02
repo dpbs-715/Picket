@@ -9,6 +9,7 @@ import type {
   SessionRecoveryAction,
 } from '../../../shared/custom-action-protocol';
 import type { GitBranchReply } from '../../../shared/git-branch-protocol';
+import type { OpenGitHistoryRequest } from '../../../shared/git-history-protocol';
 import type { GitOpenFileReply } from '../../../shared/ide-protocol';
 import type { AppLocale, CommitLanguage } from '../../../shared/language-protocol';
 import type {
@@ -94,6 +95,7 @@ export type WorkbenchCommandReply =
 export interface WorkbenchBackend {
   repositoryReadsAvailable?: boolean;
   execute(command: WorkbenchCommand): Promise<WorkbenchCommandReply>;
+  openGitHistoryWindow?(request: OpenGitHistoryRequest): Promise<void>;
   respondActionQuestion?(request: RespondActionQuestionRequest): Promise<boolean>;
   generateCustomAction?(
     request: GenerateCustomActionRequest,

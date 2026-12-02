@@ -11,9 +11,7 @@ use std::collections::HashSet;
 pub const RUN_PROTOCOL_VERSION: u8 = 1;
 pub const RUN_STATE_EVENT: &str = "picket:run-state";
 pub const RUN_LOG_BATCH_EVENT: &str = "picket:run-log-batch";
-pub const RUN_LOGS_SELECT_EVENT: &str = "picket:run-logs-select";
 pub const RUN_DISCOVER_PROGRESS_EVENT: &str = "picket:run-discover-progress";
-pub const RUN_LOGS_WINDOW_LABEL: &str = "run-logs";
 
 pub const MAX_RUN_COMMANDS_PER_REPO: usize = 64;
 pub const MAX_RUN_COMMAND_ID_CHARS: usize = 64;

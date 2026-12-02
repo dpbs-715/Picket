@@ -17,6 +17,7 @@ import { OperationNoticeBar } from './components/OperationNoticeBar';
 import { WorkbenchOverlays } from './components/WorkbenchOverlays';
 import { useDockResize } from './hooks/useDockResize';
 import { useNoticeFeedback } from './hooks/useNoticeFeedback';
+import { useOpenGitHistory } from './hooks/useOpenGitHistory';
 import { useRunProcesses } from './hooks/useRunProcesses';
 import { useSettingsServices } from './hooks/useSettingsServices';
 import { useWindowMode } from './hooks/useWindowMode';
@@ -143,6 +144,7 @@ export function Workbench({
   const selected = worktree ? selectedFiles(worktree) : [];
 
   const { setFeedback, activeNotice, setNoticePaused, notify } = useNoticeFeedback(viewKey);
+  const gitHistory = useOpenGitHistory(backend.openGitHistoryWindow, worktree, activeEditor, state.locale, notify);
 
   function clearTransientOverlays() {
     setModelOverlay({ kind: 'closed' });
@@ -464,6 +466,8 @@ export function Workbench({
                   onSelectFiles={(fileIds) => { if (worktree) { dispatch({ type: 'selectFiles', worktreeId: worktree.worktreeId, fileIds }); } }}
                   onSetLocalKeep={commands.setLocalKeep}
                   onOpenFile={commands.openFile}
+                  onOpenGitHistory={gitHistory.open}
+                  gitHistoryOpening={gitHistory.busy}
                   refreshing={refreshing}
                   onRefresh={() => { if (worktree) void commands.execute({ kind: 'refresh', target: targetOf(worktree), requestId: crypto.randomUUID(), locale: state.locale }); }}
                 />

@@ -16,6 +16,7 @@ import {
   runDesktopSessionRecovery,
   startDesktopAction,
 } from './actions';
+import { openDesktopGitHistoryWindow } from './gitHistory';
 import {
   cancelDesktopModelRequest,
   createDesktopProviderConnection,
@@ -63,6 +64,7 @@ function emitWorkbenchEvent(event: WorkbenchEvent) {
 export const desktopWorkbenchBackend: WorkbenchBackend = {
   ...disconnectedBackend,
   repositoryReadsAvailable: true,
+  openGitHistoryWindow: openDesktopGitHistoryWindow,
   testModel: testDesktopModelConnection,
   listProviderModels: listDesktopProviderModels,
   createProviderConnection: createDesktopProviderConnection,

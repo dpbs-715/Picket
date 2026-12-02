@@ -24,7 +24,6 @@ import type {
 export const RUN_PROTOCOL_VERSION = 1;
 export const RUN_STATE_EVENT = 'picket:run-state';
 export const RUN_LOG_BATCH_EVENT = 'picket:run-log-batch';
-export const RUN_LOGS_SELECT_EVENT = 'picket:run-logs-select';
 export const RUN_DISCOVER_PROGRESS_EVENT = 'picket:run-discover-progress';
 
 export const RUN_COMMAND_LIMITS = {

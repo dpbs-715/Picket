@@ -1,0 +1,149 @@
+import assert from 'node:assert/strict';
+import fixture from '../shared/fixtures/git-history.json' with { type: 'json' };
+
+function installGitHistoryFixture({ selection, page, detail }) {
+  const listeners = new Map();
+  const requests = [];
+  const copied = [];
+  let nextId = 0;
+  const emit = (event, payload) => {
+    for (const [id, listener] of listeners) if (listener.event === event) listener.handler({ id, event, payload });
+  };
+  const process = {
+    processId: 'service', repositoryId: 'repo-orders', repositoryName: 'orders', worktreeId: 'wt-orders',
+    worktreeLabel: 'payments', commandId: 'service', generation: 1, label: 'Orders API', command: 'pnpm dev',
+    cwd: '.', status: 'running', detectedUrls: [], startedAtMs: 1, logLineCount: 1,
+  };
+  window.isTauri = true;
+  window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener(_event, id) { listeners.delete(id); } };
+  Object.defineProperty(navigator, 'clipboard', { value: { async writeText(text) { copied.push(text); } } });
+  window.__TAURI_INTERNALS__ = {
+    transformCallback: (callback) => callback,
+    async invoke(command, args = {}) {
+      const { request } = args;
+      switch (command) {
+        case 'plugin:event|listen': listeners.set(++nextId, args); return nextId;
+        case 'plugin:event|unlisten': return;
+        case 'read_tray_state': return { locale: 'en', theme: 'dark' };
+        case 'get_tools_window_selection': return selection;
+        case 'list_run_processes': return [process];
+        case 'get_run_process_logs': return { lines: [{ seq: 1, text: 'Orders API ready', stream: 'stdout', timestampMs: 1 }] };
+        case 'list_git_history': {
+          requests.push({ command, request });
+          const inScope = request.scope.kind === 'branch' ? page.commits.filter((commit) => commit.oid[0] === '3' || commit.oid[0] === '4') : page.commits;
+          const results = request.query ? inScope.filter((commit) => commit.subject.includes(request.query) || commit.oid.startsWith(request.query)) : inScope;
+          const limit = 3;
+          const nextOffset = request.offset + limit < results.length ? request.offset + limit : null;
+          return { ...page, requestId: request.requestId, target: request.target, commits: results.slice(request.offset, request.offset + limit), nextOffset };
+        }
+        case 'get_git_history_detail': {
+          requests.push({ command, request });
+          const commit = page.commits.find((entry) => entry.oid === request.oid);
+          const message = request.oid === detail.commit.oid ? detail.message : `${commit.subject}\n\nFixture details for the selected commit.`;
+          return { ...detail, requestId: request.requestId, target: request.target, commit, message, comparisonParent: commit.parents[0] ?? null };
+        }
+        case 'open_git_history_diff':
+          requests.push({ command, request });
+          await new Promise((resolve) => setTimeout(resolve, 50));
+          return;
+        default: throw new Error(`Unexpected Git Log command: ${command}`);
+      }
+    },
+  };
+  window.historyFixture = {
+    requests, copied,
+    openHistory(repositoryId, repositoryName) {
+      const original = selection.context;
+      const target = { ...original.target, repositoryId, scopeVersion: 'v2' };
+      emit('picket:tools-window-select', { kind: 'gitHistory', context: { ...original, repositoryName, target } });
+    },
+    setAppearance(locale, theme) { emit('picket:tray-state', { locale, theme }); },
+    refreshProcesses() { emit('picket:run-state', [{ ...process, logLineCount: 2 }]); },
+  };
+}
+
+export async function verifyGitHistory({ send, evaluate, navigate, capture }) {
+  const size = (width, height) => send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+  const { identifier } = await send('Page.addScriptToEvaluateOnNewDocument', {
+    source: `(${installGitHistoryFixture.toString()})(${JSON.stringify(fixture)})`,
+  });
+  await size(760, 500);
+  try { await navigate('', 'run-logs.html'); }
+  finally { await send('Page.removeScriptToEvaluateOnNewDocument', { identifier }); }
+
+  const waitFor = (condition, message) => evaluate(`new Promise((resolve, reject) => {
+    const deadline = performance.now() + 5000;
+    function check() {
+      if (${condition}) resolve(true);
+      else if (performance.now() >= deadline) reject(new Error(${JSON.stringify(message)}));
+      else requestAnimationFrame(check);
+    }
+    check();
+  })`);
+  const click = (selector) => evaluate(`document.querySelector(${JSON.stringify(selector)}).click()`);
+  const tabs = 'document.querySelectorAll(\'[role="tab"]\')';
+  const pane = '.tools-window-pane:not([hidden])';
+  const firstOid = fixture.page.commits[0].oid;
+  const detailLoaded = `${`document.querySelector('${pane} .git-history-message')` }?.textContent.includes('Keep payment retries')`;
+  await waitFor(`${tabs}.length === 2 && ${detailLoaded}`, 'Cold opening Git Log should activate the requested repository alongside Run Logs');
+  const threeColumns = await evaluate(`(() => {
+    const bounds = (c) => document.querySelector(c).getBoundingClientRect();
+    const left = bounds('.git-history-branches');
+    const center = bounds('.git-history-commits');
+    const right = bounds('.git-history-details');
+    return left.width > 0 && center.width > right.width && center.width > left.width && left.right === center.left && center.right === right.left;
+  })()`);
+  assert(threeColumns, 'Git Log must fit three separate columns at the existing window size');
+  assert(await evaluate(`!document.querySelector('.git-history-branches').textContent.includes('All branches')`),
+    'Git Log should not offer a combined branch scope in the sidebar');
+  assert.equal(await evaluate(`document.querySelector('[data-oid="${firstOid}"] .git-history-graph').querySelectorAll('path').length`), 2);
+  await click('.git-history-more');
+  await waitFor(`document.querySelectorAll('.git-history-commit').length === 4`, 'Older commits must append without replacing the selected row');
+  assert(await evaluate(`document.querySelector('[data-oid="${firstOid}"]').matches('[aria-pressed="true"]')`));
+  await capture?.('git-log-dark.png');
+
+  await click('button[aria-label="Copy full hash"]');
+  assert.deepEqual(await evaluate('window.historyFixture.copied'), [firstOid]);
+  await evaluate(`(() => {
+    const diff = document.querySelector('.git-history-file .icon-button');
+    diff.click(); diff.click();
+  })()`);
+  const diffRequests = await evaluate(`window.historyFixture.requests.filter(({ command }) => command === 'open_git_history_diff').map(({ request }) => ({ oid: request.oid, path: request.path, editor: request.editor, target: request.target }))`);
+  assert.deepEqual(diffRequests, [{ oid: firstOid, path: fixture.detail.files[0].path, editor: 'idea', target: fixture.page.target }]);
+
+  await click('.git-history-branch-item[title="retry"]');
+  await waitFor(`document.querySelectorAll('.git-history-commit').length === 2 && !document.querySelector('[data-oid="${firstOid}"]')`, 'Choosing a branch must read only that branch history');
+  const lastListRequest = await evaluate(`window.historyFixture.requests.filter(({ command }) => command === 'list_git_history').at(-1).request`);
+  assert.deepEqual(lastListRequest.scope, { kind: 'branch', name: 'refs/heads/retry' });
+  assert.deepEqual(lastListRequest.target, fixture.page.target);
+
+  const search = 'bound payment';
+  await evaluate(`(() => {
+    const input = document.querySelector('.git-history-search input');
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, '${search}');
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  })()`);
+  await waitFor(`document.querySelectorAll('.git-history-commit').length === 1 && !document.querySelector('.git-history-graph')`, 'Filtered search results should not draw false ancestry');
+  await click('[role="tab"][aria-label^="Orders API"]');
+  await waitFor(`document.querySelector('[role="log"]')?.textContent === 'Orders API ready'`, 'The service tab should still load its logs');
+  await evaluate(`window.historyFixture.openHistory('repo-orders', 'orders'); window.historyFixture.refreshProcesses()`);
+  await waitFor(`${tabs}.length === 2 && document.querySelector('${pane} .git-history-search input')?.value === '${search}'`, 'Reopening the same repo should reuse its tab and keep the search');
+
+  await size(480, 320);
+  await waitFor(`document.querySelector('.git-history-branch-select').getClientRects().length > 0 && document.querySelector('.git-history-branches').getClientRects().length === 0`, 'Narrow Git Log must collapse the branch sidebar');
+  assert.deepEqual(await evaluate(`Array.from(document.querySelector('.git-history-branch-select').options, option => option.value)`),
+    ['@head', 'refs/heads/main', 'refs/heads/retry', 'refs/remotes/origin/main']);
+  await click('.git-history-commit');
+  await waitFor(`document.querySelector('.git-history-details').getClientRects().length > 0 && document.querySelector('.git-history-commits').getClientRects().length === 0`, 'Narrow commit selection should open the detail view');
+  assert(await evaluate(`document.activeElement?.matches('.git-history-back')`));
+  await evaluate(`window.historyFixture.setAppearance('zh', 'light')`);
+  await waitFor(`document.documentElement.lang === 'zh-CN' && document.documentElement.dataset.theme === 'light'`, 'Git Log should follow locale and theme');
+  await capture?.('git-log-light-detail.png');
+  await click('.git-history-back');
+  await waitFor(`document.querySelector('.git-history-commits').getClientRects().length > 0 && document.querySelector('.git-history-search input').value === '${search}'`, 'Back should restore the commit list and search');
+
+  await evaluate(`window.historyFixture.setAppearance('en', 'dark'); window.historyFixture.openHistory('repo-other', 'another repo')`);
+  await waitFor(`${tabs}.length === 3 && document.querySelector('${pane} .git-history-location')?.textContent.includes('another repo')`, 'A different repository should open a separate history tab');
+  await click('button[aria-label="Close Git Log for another repo"]');
+  await waitFor(`${tabs}.length === 2 && document.querySelector('${pane} .git-history-search input')?.value === '${search}'`, 'Closing one history tab must preserve the other repository');
+}

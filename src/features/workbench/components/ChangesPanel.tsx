@@ -75,6 +75,8 @@ interface Props {
   onSelectFiles(fileIds: string[]): void;
   onSetLocalKeep(paths: string[], keep: boolean): void;
   onOpenFile(fileId: string): void;
+  onOpenGitHistory?(): void;
+  gitHistoryOpening?: boolean;
   onRefresh(): void;
   refreshing: boolean;
 }
@@ -374,6 +376,16 @@ export function ChangesPanel(props: Props) {
                 icon={view === 'list' ? 'tree' : 'list'}
                 label={view === 'list' ? t.changes.switchToTreeView : t.changes.switchToListView}
                 onClick={() => setView(view === 'list' ? 'tree' : 'list')}
+              />
+            )}
+            {props.onOpenGitHistory && (
+              <IconButton
+                icon={props.gitHistoryOpening ? 'loader' : 'gitLog'}
+                label={t.gitHistory.open}
+                className={props.gitHistoryOpening ? 'spinning' : undefined}
+                aria-busy={props.gitHistoryOpening || undefined}
+                disabled={props.gitHistoryOpening}
+                onClick={props.onOpenGitHistory}
               />
             )}
             <IconButton

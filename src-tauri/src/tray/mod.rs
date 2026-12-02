@@ -25,7 +25,7 @@ use crate::{
     i18n::LanguageKind,
     lifecycle::request_app_quit,
     repository::{RepositoryStore, types::ThemeKind},
-    runner::RUN_LOGS_WINDOW_LABEL,
+    tools_window::{self, TOOLS_WINDOW_LABEL},
     window_motion::{self, MonitorWorkArea},
 };
 use popover::{
@@ -285,16 +285,16 @@ impl TrayCoordinator {
             let main_visible = app
                 .get_webview_window("main")
                 .is_some_and(|w| w.is_visible().unwrap_or(false));
-            let logs_visible = app
-                .get_webview_window(RUN_LOGS_WINDOW_LABEL)
+            let tools_visible = app
+                .get_webview_window(TOOLS_WINDOW_LABEL)
                 .is_some_and(|w| w.is_visible().unwrap_or(false));
-            main_visible || logs_visible
+            main_visible || tools_visible
         });
         apply_dock_visibility_on_main(app, show);
     }
 
     /// Hides the main window into the menu bar and automatically hides the Dock icon on macOS
-    /// (unless the pop-out Run Logs window is currently open).
+    /// (unless the shared tools window is currently open).
     pub fn hide_main_to_tray_on_main(&self, app: &AppHandle) {
         if let Some(main) = app.get_webview_window("main") {
             let _ = main.hide();
@@ -331,7 +331,7 @@ impl TrayCoordinator {
             if let Some(popover) = app_for_main.get_webview_window(TRAY_POPOVER_LABEL) {
                 let _ = popover.destroy();
             }
-            crate::runner::logs_window::destroy_logs_window_on_main(&app_for_main);
+            tools_window::destroy_on_main(&app_for_main);
             let _ = app_for_main.remove_tray_by_id(TRAY_ID);
         });
     }

@@ -22,6 +22,7 @@ mod skills;
 mod startup_splash;
 mod storage;
 mod time;
+mod tools_window;
 mod tray;
 mod updater;
 mod window_motion;
@@ -87,6 +88,7 @@ fn main() {
         .manage(PiSupervisor::default())
         .manage(CustomActionCoordinator::with_write_coordinator(repo_writes))
         .manage(runner::RunProcessManager::default())
+        .manage(tools_window::ToolsWindowState::default())
         .manage(SkillManager::default())
         .manage(UpdateManager::default())
         .manage(startup_splash::StartupSplashCoordinator::default())
@@ -142,6 +144,11 @@ fn main() {
                 commands::repository::set_repository_local_keep,
                 commands::repository::change_repository_branch,
                 commands::repository::open_in_editor,
+                commands::git_history::open_git_history_window,
+                commands::git_history::list_git_history,
+                commands::git_history::get_git_history_detail,
+                commands::git_history::open_git_history_diff,
+                tools_window::get_tools_window_selection,
                 commands::repository::load_workbench_state,
                 commands::repository::save_workbench_state,
                 commands::models::test_model_connection,
@@ -166,7 +173,6 @@ fn main() {
                 commands::skills::set_enabled_skills,
                 commands::skills::reset_skills_to_bundled,
                 commands::runner::list_run_processes,
-                commands::runner::get_selected_run_logs_process,
                 commands::runner::start_run_command,
                 commands::runner::stop_run_command,
                 commands::runner::restart_run_command,
@@ -252,9 +258,9 @@ fn main() {
                     .state::<tray::TrayCoordinator>()
                     .hide_popover_on_main(window.app_handle());
             }
-            (runner::RUN_LOGS_WINDOW_LABEL, tauri::WindowEvent::CloseRequested { api, .. }) => {
+            (tools_window::TOOLS_WINDOW_LABEL, tauri::WindowEvent::CloseRequested { api, .. }) => {
                 api.prevent_close();
-                runner::logs_window::hide_logs_window_on_main(window.app_handle());
+                tools_window::hide_on_main(window.app_handle());
             }
             _ => {}
         })

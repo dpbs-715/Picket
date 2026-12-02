@@ -11,6 +11,7 @@ use crate::{
     i18n::LanguageKind,
     repository::{RepositoryStore, types::ThemeKind},
     runner::RunProcessManager,
+    tools_window::TOOLS_WINDOW_LABEL,
     updater::UpdateManager,
     window_motion,
 };
@@ -72,17 +73,24 @@ impl TrayCoordinator {
     fn publish_snapshot_on_main(&self, app: &AppHandle, snapshot: &TrayStateSnapshot) {
         let attention = tray_needs_attention(snapshot);
         let tooltip = build_tray_tooltip(snapshot);
-        let (icon_changed, tooltip_changed, snapshot_changed) = {
+        let (icon_changed, tooltip_changed, snapshot_changed, appearance_changed) = {
             let Ok(mut guard) = self.state.lock() else {
                 return;
             };
             let icon_changed = guard.badge_active != attention;
             let tooltip_changed = guard.last_tooltip != tooltip;
             let snapshot_changed = guard.snapshot != *snapshot;
+            let appearance_changed =
+                guard.snapshot.locale != snapshot.locale || guard.snapshot.theme != snapshot.theme;
             guard.snapshot = snapshot.clone();
             guard.badge_active = attention;
             guard.last_tooltip = tooltip.clone();
-            (icon_changed, tooltip_changed, snapshot_changed)
+            (
+                icon_changed,
+                tooltip_changed,
+                snapshot_changed,
+                appearance_changed,
+            )
         };
 
         if let Some(tray) = app.tray_by_id(TRAY_ID) {
@@ -98,6 +106,9 @@ impl TrayCoordinator {
         if snapshot_changed && let Some(popover) = app.get_webview_window(TRAY_POPOVER_LABEL) {
             let _ = window_motion::apply_window_theme(&popover, snapshot.theme, false);
             let _ = popover.emit(TRAY_STATE_EVENT, snapshot);
+        } else if appearance_changed && let Some(tools) = app.get_webview_window(TOOLS_WINDOW_LABEL)
+        {
+            let _ = tools.emit_to(TOOLS_WINDOW_LABEL, TRAY_STATE_EVENT, snapshot);
         }
     }
 }

@@ -1,0 +1,42 @@
+{
+  "selection": {
+    "kind": "gitHistory",
+    "context": {
+      "target": { "repositoryId": "repo-orders", "worktreeId": "wt-orders", "sessionId": "session-orders", "scopeVersion": "v1" },
+      "repositoryName": "orders",
+      "worktreeLabel": "payments",
+      "editor": "idea"
+    }
+  },
+  "page": {
+    "requestId": "history-list",
+    "target": { "repositoryId": "repo-orders", "worktreeId": "wt-orders", "sessionId": "session-orders", "scopeVersion": "v1" },
+    "snapshotId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "headOid": "1111111111111111111111111111111111111111",
+    "headRef": "refs/heads/main",
+    "refs": [
+      { "kind": "local", "fullName": "refs/heads/main", "name": "main", "oid": "1111111111111111111111111111111111111111" },
+      { "kind": "local", "fullName": "refs/heads/retry", "name": "retry", "oid": "3333333333333333333333333333333333333333" },
+      { "kind": "remote", "fullName": "refs/remotes/origin/main", "name": "origin/main", "oid": "2222222222222222222222222222222222222222" },
+      { "kind": "tag", "fullName": "refs/tags/v1.4.0", "name": "v1.4.0", "oid": "4444444444444444444444444444444444444444" }
+    ],
+    "commits": [
+      { "oid": "1111111111111111111111111111111111111111", "parents": ["2222222222222222222222222222222222222222", "3333333333333333333333333333333333333333"], "author": "Lee Chen", "authoredAt": 1796112000, "subject": "Merge retry policy into main" },
+      { "oid": "3333333333333333333333333333333333333333", "parents": ["4444444444444444444444444444444444444444"], "author": "Alex Wu", "authoredAt": 1796110800, "subject": "fix: bound payment retry timeouts" },
+      { "oid": "2222222222222222222222222222222222222222", "parents": ["4444444444444444444444444444444444444444"], "author": "Lee Chen", "authoredAt": 1796110500, "subject": "feat: include order status in responses" },
+      { "oid": "4444444444444444444444444444444444444444", "parents": [], "author": "Morgan Lin", "authoredAt": 1796100000, "subject": "chore: set up the orders service" }
+    ],
+    "nextOffset": null
+  },
+  "detail": {
+    "requestId": "history-detail",
+    "target": { "repositoryId": "repo-orders", "worktreeId": "wt-orders", "sessionId": "session-orders", "scopeVersion": "v1" },
+    "commit": { "oid": "1111111111111111111111111111111111111111", "parents": ["2222222222222222222222222222222222222222", "3333333333333333333333333333333333333333"], "author": "Lee Chen", "authoredAt": 1796112000, "subject": "Merge retry policy into main" },
+    "message": "Merge retry policy into main\n\nKeep payment retries bounded and add a regression test.\n",
+    "comparisonParent": "2222222222222222222222222222222222222222",
+    "files": [
+      { "path": "src/payment/retry.ts", "previousPath": null, "status": "M" },
+      { "path": "test/payment/retry.test.ts", "previousPath": null, "status": "A" }
+    ]
+  }
+}

@@ -34,6 +34,10 @@ use crate::{
         SaveModelInput, SavedModelConfiguration, SavedProviderConnection, TestConnectionInput,
         UpdateProviderConnectionInput,
     },
+    repository::history::types::{
+        GitHistoryDetail, GitHistoryDetailRequest, GitHistoryListRequest, GitHistoryPage,
+        OpenGitHistoryDiffRequest, OpenGitHistoryRequest,
+    },
     repository::types::{
         Branch, BranchAction, BranchReply, BranchRequest, Change, CommitSelection, EditorKind,
         LocalKeepReply, LocalKeepRequest, OpenFileAction, OpenFileReply, OpenFileRequest,
@@ -55,6 +59,7 @@ use crate::{
         GetSkillsStateRequest, ResetSkillsRequest, SkillCatalogItem, SkillsStateSnapshot,
         SyncSkillsRequest, UpdateEnabledSkillsRequest,
     },
+    tools_window::ToolsWindowSelection,
     tray::state::{
         TrayMainWindowAction, TrayRepositorySummary, TrayRunningServiceSummary, TraySessionStatus,
         TrayStateSnapshot, TrayUiContextUpdate,
@@ -96,6 +101,13 @@ fn export_all_bindings(dir: &Path) {
     OpenFileRequest::export_all(&cfg).unwrap();
     OpenFileAction::export_all(&cfg).unwrap();
     OpenFileReply::export_all(&cfg).unwrap();
+    OpenGitHistoryRequest::export_all(&cfg).unwrap();
+    GitHistoryListRequest::export_all(&cfg).unwrap();
+    GitHistoryPage::export_all(&cfg).unwrap();
+    GitHistoryDetailRequest::export_all(&cfg).unwrap();
+    GitHistoryDetail::export_all(&cfg).unwrap();
+    OpenGitHistoryDiffRequest::export_all(&cfg).unwrap();
+    ToolsWindowSelection::export_all(&cfg).unwrap();
     WorkbenchTab::export_all(&cfg).unwrap();
     PersistedCustomAction::export_all(&cfg).unwrap();
     PersistedRepositorySettings::export_all(&cfg).unwrap();

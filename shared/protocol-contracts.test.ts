@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { decodeActionSessionSnapshot } from './custom-action-protocol';
+import { decodeGitHistoryDetail, decodeGitHistoryPage, decodeToolsWindowSelection } from './git-history-protocol';
 import { decodeGitReadReply } from './git-read-protocol';
 import type { TrayStateSnapshot } from './tray-protocol';
 import {
@@ -71,6 +72,20 @@ describe('Cross-language TS <-> Rust protocol golden contracts', () => {
     expect(restored.locale).toBe('zh');
     expect(restored.actionSessions).toHaveLength(2);
     expect(restored.snapshots).toHaveLength(1);
+  });
+
+  it('decodes the Git history scope, merge graph, and immutable diff metadata', () => {
+    const raw = readFixture('git-history.json') as Record<string, unknown>;
+    const selection = decodeToolsWindowSelection(raw.selection);
+    const page = decodeGitHistoryPage(raw.page);
+    const detail = decodeGitHistoryDetail(raw.detail);
+    expect(selection).toMatchObject({ kind: 'gitHistory', context: { target: page.target, editor: 'idea' } });
+    expect(page.commits[0].parents).toHaveLength(2);
+    expect(detail.comparisonParent).toBe(page.commits[0].parents[0]);
+    expect(detail.files[0].path).toBe('src/payment/retry.ts');
+    expect(() => decodeGitHistoryDetail({ ...detail, comparisonParent: 'HEAD' })).toThrow();
+    expect(() => decodeGitHistoryDetail({ ...detail, files: [{ ...detail.files[0], path: '../outside' }] })).toThrow();
+    expect(() => decodeGitHistoryPage({ ...page, commits: [{ ...page.commits[0], parents: ['HEAD~1'] }] })).toThrow();
   });
 
   it('validates golden TrayStateSnapshot fixture shape', () => {
