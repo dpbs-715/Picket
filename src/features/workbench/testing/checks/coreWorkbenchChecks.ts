@@ -307,11 +307,10 @@ export async function runCoreWorkbenchChecks(harness: BrowserCheckHarness) {
 
   // 7. Single branch trigger, IDEA-style collapsible Local/Remote branch groups, and protected branch direct C-Push:
   const single = fixture('single');
-  single.repositories[1].remoteBranches!.push({
-    name: 'origin/103-shan-dao-bug-xiu-gai-very-long-branch-name',
-    remote: 'origin',
-    localName: '103-shan-dao-bug-xiu-gai-very-long-branch-name',
-  });
+  single.repositories[1].remoteBranches!.push(
+    { name: 'origin/103-shan-dao-bug-xiu-gai-very-long-branch-name', remote: 'origin', localName: '103-shan-dao-bug-xiu-gai-very-long-branch-name' },
+    { name: 'origin/release/archive/v0', remote: 'origin', localName: 'release/archive/v0' },
+  );
   await mount(single);
   const outerBranchLabel = document.querySelector<HTMLElement>('.branch-anchor > button .truncate')!;
   assert(!document.querySelector('.worktree-anchor') && outerBranchLabel.scrollWidth <= outerBranchLabel.clientWidth, 'Header should render single branch trigger without truncating short branch names');
@@ -328,17 +327,48 @@ export async function runCoreWorkbenchChecks(harness: BrowserCheckHarness) {
     'Single-worktree branch menu should render IDEA-style Local/Remote collapsible sections and Protected badge',
   );
   await act(async () => { groupToggles[1].click(); });
-  const branchMenuRect = document.querySelector('.branch-menu')!.getBoundingClientRect();
-  const remoteItems = [...document.querySelectorAll<HTMLButtonElement>('[data-branch-group="remote"] .branch-item')];
+  const remoteTree = document.querySelector('[data-branch-group="remote"]')!;
+  const origin = remoteTree.querySelector<HTMLButtonElement>('.remote-branch-folder[title="origin"]')!;
+  const release = remoteTree.querySelector<HTMLButtonElement>('.remote-branch-folder[title="release"]')!;
   assert(
-    groupToggles[1].getAttribute('aria-expanded') === 'true'
-      && (document.querySelector('[data-branch-group="remote"]')?.textContent ?? '').includes('origin/release/v1')
+    groupToggles[1].getAttribute('aria-expanded') === 'true' && origin?.getAttribute('aria-expanded') === 'true'
+      && release?.getAttribute('aria-expanded') === 'false'
+      && !remoteTree.querySelector('[title="origin/release/v1"]'),
+    'Remote names should open as groups, with unrelated slash prefixes folded',
+  );
+  const siblings = [...origin.parentElement!.querySelectorAll<HTMLButtonElement>(':scope > ul > li > button')];
+  const main = siblings.at(-1)!;
+  assert(siblings[0] === release && main.title === 'origin/main', 'Sibling folders should sort before branch names');
+  const localMain = document.querySelector<HTMLButtonElement>('[data-branch-group="local"] .branch-item[title="main"]')!;
+  const leftOf = (row: HTMLButtonElement, selector: string) => row.querySelector(selector)!.getBoundingClientRect().left;
+  const rowColumnsAlign = (left: HTMLButtonElement, right: HTMLButtonElement) => (
+    ['.branch-menu-kind-icon', '.branch-menu-name'].every((selector) => Math.abs(leftOf(left, selector) - leftOf(right, selector)) < 1)
+  );
+  assert(
+    leftOf(release, '.chevron-rotator') < leftOf(release, '.branch-menu-kind-icon') && rowColumnsAlign(release, main),
+    'Same-level remote folders and branches should align their icons and labels in separate columns from the chevron',
+  );
+  assert(
+    !localMain.querySelector('.chevron-rotator') && rowColumnsAlign(localMain, origin),
+    'Local branch icons and names should align with the remote root folders without showing an expand arrow',
+  );
+  await clickElement(release);
+  const archive = remoteTree.querySelector<HTMLButtonElement>('.remote-branch-folder[title="archive"]')!;
+  await clickElement(archive);
+  const archivedBranch = remoteTree.querySelector<HTMLButtonElement>('[aria-label="origin/release/archive/v0"]')!;
+  const branchMenuRect = document.querySelector('.branch-menu')!.getBoundingClientRect();
+  const remoteItems = [...remoteTree.querySelectorAll<HTMLButtonElement>('.branch-item')];
+  assert(
+    archivedBranch?.title === 'origin/release/archive/v0' && archivedBranch.querySelector('.mono')?.textContent === 'v0'
+      && Number.parseFloat(getComputedStyle(archivedBranch).paddingInlineStart) > Number.parseFloat(getComputedStyle(archive).paddingInlineStart)
       && branchMenuRect.left >= 0 && branchMenuRect.right <= innerWidth
       && remoteItems.every((item) => item.getBoundingClientRect().height <= 32),
-    'Expanded Remote Branches section should stay within viewport bounds without wrapping item metadata',
+    'Expanded remote branches should use nested indentation and short labels without losing full names or overflowing',
   );
+  await clickElement(origin);
+  assert(!remoteTree.querySelector('.remote-branch-leaf'), 'Collapsing a remote should hide all its branch rows');
   await act(async () => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
-  checks.push('Single branch entry, IDEA-style Local/Remote collapsible menu, and Protected branch direct C-Push');
+  checks.push('IDEA-style branch menu, sorted remote tree, aligned local and remote branch rows, and Protected branch direct C-Push');
 
   // 8. Provider connection fields, collapsible Advanced options (API Format + token defaults), and disconnected boundaries:
   await mount(fixture('no-model'));

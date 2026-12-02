@@ -6,6 +6,8 @@ import { Collapse, MotionPresence } from '../../../ui/motion';
 import { describeRemoteStatus } from '../state/remoteStatus';
 import { isActiveSession, isProtected, orderedMessages } from '../state/workbench';
 import type { Repository, WorkbenchState, Worktree } from '../state/workbench';
+import { BranchMenuItem } from './BranchMenuItem';
+import { RemoteBranchTree } from './RemoteBranchTree';
 import { RemoteStatusDetails } from './RemoteStatusDetails';
 import { RepositoryMenuList } from './RepositoryMenuList';
 
@@ -132,11 +134,25 @@ export function ContextHeader(props: Props) {
                 </button>
                 <Collapse open={expandedSections.local}>
                   <div className="branch-group-list" data-branch-group="local">
-                    {repository?.branches.length ? repository.branches.map((branch) => <button type="button" className="branch-item" key={branch.name} disabled={!branch.worktreeId && branchDisabled} aria-pressed={!worktree.detached && branch.name === worktree.branch} onClick={() => {
-                      if (branch.worktreeId) switchTree(branch.worktreeId);
-                      else { void submitBranch('switchBranch', branch.name); }
-                    }}><span className="row min-width-zero branch-item-main"><span className="mono truncate">{branch.name}</span>{isProtected(branch.name) && <span className="branch-tag">{t.common.protectedBranch}</span>}</span>{branch.worktreeId && branch.worktreeId !== worktree.worktreeId ? <span className="branch-item-meta truncate">{t.header.jumpToWorktree(state.worktrees.find((tree) => tree.worktreeId === branch.worktreeId)?.label ?? '')}</span> : !worktree.detached && branch.name === worktree.branch && <Icon name="check" />}</button>)
-                      : <p className="muted menu-note">{t.header.noLocalBranches}</p>}
+                    {repository?.branches.length ? repository.branches.map((branch) => (
+                      <BranchMenuItem
+                        key={branch.name}
+                        label={branch.name}
+                        badge={isProtected(branch.name) ? t.common.protectedBranch : undefined}
+                        disabled={!branch.worktreeId && branchDisabled}
+                        aria-pressed={!worktree.detached && branch.name === worktree.branch}
+                        onClick={() => {
+                          if (branch.worktreeId) switchTree(branch.worktreeId);
+                          else void submitBranch('switchBranch', branch.name);
+                        }}
+                      >
+                        {branch.worktreeId && branch.worktreeId !== worktree.worktreeId ? (
+                          <span className="branch-item-meta truncate">
+                            {t.header.jumpToWorktree(state.worktrees.find((tree) => tree.worktreeId === branch.worktreeId)?.label ?? '')}
+                          </span>
+                        ) : !worktree.detached && branch.name === worktree.branch && <Icon name="check" />}
+                      </BranchMenuItem>
+                    )) : <p className="muted menu-note">{t.header.noLocalBranches}</p>}
                   </div>
                 </Collapse>
               </div>
@@ -146,24 +162,14 @@ export function ContextHeader(props: Props) {
                   <span className="branch-group-count muted small">{remoteBranches.length}</span>
                 </button>
                 <Collapse open={expandedSections.remote}>
-                  <div className="branch-group-list" data-branch-group="remote">
-                    {remoteBranches.length ? remoteBranches.map((remoteBranch) => {
-                      const existingLocal = repository?.branches.find((item) => item.name === remoteBranch.localName);
-                      const isCurrent = !worktree.detached && worktree.branch === remoteBranch.localName;
-                      return <button type="button" className="branch-item" key={remoteBranch.name} disabled={!existingLocal?.worktreeId && branchDisabled} aria-pressed={isCurrent} onClick={() => {
-                        if (existingLocal?.worktreeId) switchTree(existingLocal.worktreeId);
-                        else if (existingLocal) { void submitBranch('switchBranch', existingLocal.name); }
-                        else { void submitBranch('checkoutRemoteBranch', remoteBranch.name); }
-                      }}>
-                        <span className="row min-width-zero branch-item-main"><span className="mono truncate">{remoteBranch.name}</span></span>
-                        {existingLocal?.worktreeId && existingLocal.worktreeId !== worktree.worktreeId
-                          ? <span className="branch-item-meta truncate">{t.header.jumpToWorktree(state.worktrees.find((tree) => tree.worktreeId === existingLocal.worktreeId)?.label ?? '')}</span>
-                          : isCurrent
-                            ? <Icon name="check" />
-                            : <span className="branch-item-meta branch-item-hover">{existingLocal ? t.header.switchAction : t.header.checkoutAction}</span>}
-                      </button>;
-                    }) : <p className="muted menu-note">{t.header.noRemoteBranches}</p>}
-                  </div>
+                  <RemoteBranchTree
+                    repository={repository}
+                    worktree={worktree}
+                    repoWorktrees={repoWorktrees}
+                    branchDisabled={branchDisabled}
+                    onSwitchWorktree={switchTree}
+                    onSubmitBranch={submitBranch}
+                  />
                 </Collapse>
               </div>
               {repoWorktrees.length > 1 && <div className="branch-group-section">

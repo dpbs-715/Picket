@@ -3,6 +3,8 @@ import { useI18n } from '../../../i18n';
 import { Icon, RotatingChevron } from '../../../ui/controls';
 import { MOTION_DURATION, MOTION_EASE, m, useInstantMotion } from '../../../ui/motion';
 import { isProtected, type Repository, type WorkbenchState, type Worktree } from '../state/workbench';
+import { BranchMenuItem } from './BranchMenuItem';
+import { RemoteBranchTree } from './RemoteBranchTree';
 
 export type BranchSection = 'local' | 'remote' | 'worktree';
 
@@ -58,10 +60,10 @@ export function CompactBranchesDrawer({
         {expandedSections.local && (
           <div className="branch-group-list" data-branch-group="local">
             {repository?.branches.length ? repository.branches.map((branch) => (
-              <button
-                type="button"
-                className="branch-item"
+              <BranchMenuItem
                 key={branch.name}
+                label={branch.name}
+                badge={isProtected(branch.name) ? t.common.protectedBranch : undefined}
                 disabled={!branch.worktreeId && branchDisabled}
                 aria-pressed={!worktree.detached && branch.name === worktree.branch}
                 onClick={() => {
@@ -73,10 +75,6 @@ export function CompactBranchesDrawer({
                   }
                 }}
               >
-                <span className="row min-width-zero branch-item-main">
-                  <span className="mono truncate">{branch.name}</span>
-                  {isProtected(branch.name) && <span className="branch-tag">{t.common.protectedBranch}</span>}
-                </span>
                 {branch.worktreeId && branch.worktreeId !== worktree.worktreeId ? (
                   <span className="branch-item-meta truncate">
                     {t.header.jumpToWorktree(state.worktrees.find((tree) => tree.worktreeId === branch.worktreeId)?.label ?? '')}
@@ -84,7 +82,7 @@ export function CompactBranchesDrawer({
                 ) : (
                   !worktree.detached && branch.name === worktree.branch && <Icon name="check" />
                 )}
-              </button>
+              </BranchMenuItem>
             )) : (
               <p className="muted menu-note">{t.header.noLocalBranches}</p>
             )}
@@ -102,48 +100,17 @@ export function CompactBranchesDrawer({
           <span className="branch-group-count muted small">{remoteBranches.length}</span>
         </button>
         {expandedSections.remote && (
-          <div className="branch-group-list" data-branch-group="remote">
-            {remoteBranches.length ? remoteBranches.map((remoteBranch) => {
-              const existingLocal = repository?.branches.find((item) => item.name === remoteBranch.localName);
-              const isCurrent = !worktree.detached && worktree.branch === remoteBranch.localName;
-              return (
-                <button
-                  type="button"
-                  className="branch-item"
-                  key={remoteBranch.name}
-                  disabled={!existingLocal?.worktreeId && branchDisabled}
-                  aria-pressed={isCurrent}
-                  onClick={() => {
-                    if (existingLocal?.worktreeId) {
-                      onCloseDrawer();
-                      onSwitchWorktree(existingLocal.worktreeId);
-                    } else if (existingLocal) {
-                      void onSubmitBranch('switchBranch', existingLocal.name);
-                    } else {
-                      void onSubmitBranch('checkoutRemoteBranch', remoteBranch.name);
-                    }
-                  }}
-                >
-                  <span className="row min-width-zero branch-item-main">
-                    <span className="mono truncate">{remoteBranch.name}</span>
-                  </span>
-                  {existingLocal?.worktreeId && existingLocal.worktreeId !== worktree.worktreeId ? (
-                    <span className="branch-item-meta truncate">
-                      {t.header.jumpToWorktree(state.worktrees.find((tree) => tree.worktreeId === existingLocal.worktreeId)?.label ?? '')}
-                    </span>
-                  ) : isCurrent ? (
-                    <Icon name="check" />
-                  ) : (
-                    <span className="branch-item-meta branch-item-hover">
-                      {existingLocal ? t.header.switchAction : t.header.checkoutAction}
-                    </span>
-                  )}
-                </button>
-              );
-            }) : (
-              <p className="muted menu-note">{t.header.noRemoteBranches}</p>
-            )}
-          </div>
+          <RemoteBranchTree
+            repository={repository}
+            worktree={worktree}
+            repoWorktrees={repoWorktrees}
+            branchDisabled={branchDisabled}
+            onSwitchWorktree={(worktreeId) => {
+              onCloseDrawer();
+              onSwitchWorktree(worktreeId);
+            }}
+            onSubmitBranch={onSubmitBranch}
+          />
         )}
       </div>
       {repoWorktrees.length > 1 && (

@@ -268,11 +268,21 @@ export async function runCompactModeChecks(harness: BrowserCheckHarness) {
   await clickElement(compactRemoteGroupToggle);
   await tick();
   assert(
-    (document.querySelector('.compact-branches-drawer [data-branch-group="remote"]')?.textContent ?? '').includes('upstream/feat/reconcile'),
-    'Compact Branches Drawer must expand Remote Branches list',
+    document.querySelector('.compact-branches-drawer .remote-branch-folder[title="feat"][aria-expanded="true"]')
+      && document.querySelector('.compact-branches-drawer .remote-branch-leaf[title="upstream/feat/reconcile"] .mono')?.textContent === 'reconcile',
+    'Compact Branches Drawer must share the remote tree and reveal the current branch prefix',
   );
   const fixBranchItem = [...document.querySelectorAll<HTMLButtonElement>('.compact-branches-drawer [data-branch-group="local"] .branch-item')]
     .find((item) => item.textContent?.includes('fix/npe'))!;
+  const upstreamFolder = document.querySelector('.compact-branches-drawer .remote-branch-folder[title="upstream"]')!;
+  assert(
+    ['.branch-menu-kind-icon', '.branch-menu-name'].every((selector) => {
+      const local = fixBranchItem.querySelector(selector);
+      const remote = upstreamFolder.querySelector(selector);
+      return local && remote && Math.abs(local.getBoundingClientRect().left - remote.getBoundingClientRect().left) < 1;
+    }),
+    'Compact local branches should also align with the remote root icon and label columns',
+  );
   await clickElement(fixBranchItem);
   await tick();
   assert(

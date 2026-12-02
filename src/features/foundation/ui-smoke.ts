@@ -327,13 +327,19 @@ async function checkBranchOperations() {
   if (!remoteToggle) throw new Error('Missing Remote Branches collapsible header');
   remoteToggle.click();
   await waitForUi(() => !!document.querySelector('[data-branch-group="remote"]'), 'remote-group-expanded');
-  const remoteGroupText = document.querySelector('[data-branch-group="remote"]')!.textContent ?? '';
-  if (remoteGroupText.includes('/HEAD')) {
-    throw new Error(`Remote branch list leaked symbolic HEAD: ${remoteGroupText}`);
+  const remoteTree = document.querySelector('[data-branch-group="remote"]')!;
+  const feat = remoteTree.querySelector<HTMLButtonElement>('.remote-branch-folder[title="feat"]');
+  if (!feat) throw new Error('Remote branch tree did not group the feat prefix');
+  if (feat.getAttribute('aria-expanded') === 'false') feat.click();
+  const target = '.remote-branch-leaf[aria-label="origin/feat/remote-checkout"]';
+  await waitForUi(() => !!remoteTree.querySelector(target), 'remote-branch-leaf');
+  if (remoteTree.querySelector('.remote-branch-leaf[title$="/HEAD"]')) {
+    throw new Error('Remote branch tree leaked symbolic HEAD');
   }
-  const remoteCheckoutBtn = [...document.querySelectorAll<HTMLButtonElement>('[data-branch-group="remote"] button')]
-    .find((button) => button.textContent?.includes('origin/feat/remote-checkout'));
-  if (!remoteCheckoutBtn) throw new Error('Missing origin/feat/remote-checkout in remote branch list');
+  const remoteCheckoutBtn = remoteTree.querySelector<HTMLButtonElement>(target)!;
+  if (remoteCheckoutBtn.querySelector('.mono')?.textContent !== 'remote-checkout') {
+    throw new Error('Remote branch tree did not render its leaf name');
+  }
   remoteCheckoutBtn.click();
   await waitForUi(() => document.querySelector('.branch-anchor > button')?.textContent?.includes('feat/remote-checkout') === true, 'remote-branch-checked-out');
   if (document.querySelector<HTMLTextAreaElement>('.prompt-textarea')?.value !== 'read-proof: keep extra instruction'

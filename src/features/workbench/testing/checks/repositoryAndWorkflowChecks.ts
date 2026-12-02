@@ -157,9 +157,9 @@ export async function runRepositoryAndWorkflowChecks(harness: BrowserCheckHarnes
   await act(async () => {
     [...document.querySelectorAll<HTMLButtonElement>('.branch-menu .branch-group-toggle')].find((btn) => btn.textContent?.includes('Remote Branches'))!.click();
   });
-  await act(async () => {
-    [...document.querySelectorAll<HTMLButtonElement>('[data-branch-group="remote"] button')].find((btn) => btn.textContent?.includes('mirror/feat/reconcile'))!.click();
-  });
+  await clickElement(document.querySelector<HTMLButtonElement>('[data-branch-group="remote"] .remote-branch-folder[title="feat"]')!);
+  assert(branchCallCount === 1, 'Expanding a remote branch prefix must not submit a Git command');
+  await click('mirror/feat/reconcile');
   const remoteCmd = branchResponse.command as Extract<WorkbenchCommand, { kind: 'switchBranch' | 'checkoutRemoteBranch' }> | undefined;
   assert((branchCallCount as number) === 2 && remoteCmd?.kind === 'checkoutRemoteBranch' && remoteCmd.branch === 'mirror/feat/reconcile', 'Clicking remote branch did not dispatch checkoutRemoteBranch');
   const remoteCheckoutSnapshot = repositoryReply(remoteCmd.requestId, nextReadSequence()).snapshot!;
