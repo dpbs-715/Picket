@@ -76,6 +76,30 @@ async function startMockOpenAiServer(
 const HEAD_SHA = '1111111111111111111111111111111111111111';
 const PROMO_SHA = '2222222222222222222222222222222222222222';
 
+const chineseSubmit: RunCustomActionCommand = {
+  type: 'runCustomAction',
+  requestId: 'req-submit',
+  context: { repositoryId: 'r1', worktreeId: 'w1', sessionId: 's1', scopeVersion: 'v1' },
+  model: {
+    provider: 'openai',
+    apiFormat: 'openai-completions',
+    modelId: 'mock-model',
+    baseUrl: 'http://127.0.0.1:9999/v1',
+    apiKey: 'sk-test',
+  },
+  branch: 'main',
+  detached: false,
+  remoteBranches: ['origin/main', 'origin/v1.9.0', 'origin/test', 'origin/41-fix-denglu-chaoshi'],
+  actionLabel: 'Submit to v1.9.0 then test',
+  actionPrompt: 'submit -ch to v1.9.0 then test',
+  extraPrompt: '',
+  selectedFiles: [],
+  unselectedPaths: [],
+  localKeepPaths: [],
+  locale: 'zh',
+  commitLanguage: 'zh',
+};
+
 describe('Phase 3 submit full-chain sidecar tools and resume checkpoint', () => {
   const closers: Array<() => Promise<void>> = [];
 
@@ -85,29 +109,9 @@ describe('Phase 3 submit full-chain sidecar tools and resume checkpoint', () => 
     }
   });
 
-  it('decodes previousCheckpoint and injects <previous_session_checkpoint> into custom action prompts', () => {
+  it('injects the previous checkpoint and preserves the Chinese commit preference', () => {
     const raw: RunCustomActionCommand = {
-      type: 'runCustomAction',
-      requestId: 'req-resume-decode',
-      context: { repositoryId: 'r1', worktreeId: 'w1', sessionId: 's1', scopeVersion: 'v1' },
-      model: {
-        provider: 'openai',
-        apiFormat: 'openai-completions',
-        modelId: 'mock-model',
-        baseUrl: 'http://127.0.0.1:9999/v1',
-        apiKey: 'sk-test',
-      },
-      branch: 'main',
-      detached: false,
-      remoteBranches: ['origin/main', 'origin/v1.9.0', 'origin/test'],
-      actionLabel: 'Submit to v1.9.0 then test',
-      actionPrompt: 'submit -ch to v1.9.0 then test',
-      extraPrompt: '',
-      selectedFiles: [],
-      unselectedPaths: [],
-      localKeepPaths: [],
-      locale: 'zh',
-      commitLanguage: 'zh',
+      ...chineseSubmit,
       previousCheckpoint: 'Previous runId=run-old status=interrupted\nPR #101: https://github.com/acme/demo/pull/101',
     };
     const decoded = decodeCommand(JSON.stringify(raw)) as RunCustomActionCommand;
@@ -121,9 +125,47 @@ describe('Phase 3 submit full-chain sidecar tools and resume checkpoint', () => 
     expect(systemPrompt).toContain('Before removing a submitted branch or its isolated worktree');
     expect(systemPrompt).toContain('cleanup_submit_duplicates({ userConfirmed: true })');
     expect(systemPrompt).toContain('Never recreate a deleted branch');
+    expect(systemPrompt).toContain('Write Git commit subjects & `- ` bullets in Chinese');
     expect(systemPrompt).toContain('record_action_checkpoint');
     expect(userPrompt).toContain('<previous_session_checkpoint>');
     expect(userPrompt).toContain('https://github.com/acme/demo/pull/101');
+  });
+
+  it('loads the bundled branch naming rule when previewing a Chinese submit', async () => {
+    let guidance = '';
+    const srv = await startMockOpenAiServer((body, callIndex) => {
+      if (callIndex === 1) {
+        return {
+          toolCalls: [
+            { id: 'submit-doc', name: 'read_skill_doc', arguments: { skill: 'submit' } },
+            { id: 'preview-doc', name: 'read_skill_doc', arguments: { skill: 'submit', path: 'references/preview.md' } },
+            { id: 'issue-doc', name: 'read_skill_doc', arguments: { skill: 'create-issues' } },
+          ],
+        };
+      }
+      const messages = body.messages as Array<{ role: string; content: string }>;
+      guidance = messages.filter((message) => message.role === 'tool')
+        .map((message) => message.content).join(' ').replace(/\s+/g, ' ');
+      return { text: JSON.stringify({ summary: 'Preview only.', links: [] }) };
+    });
+    closers.push(srv.close);
+
+    const events: ProbeEvent[] = [];
+    await createTaskRunner({
+      ...chineseSubmit,
+      requestId: 'req-submit-preview',
+      model: { ...chineseSubmit.model, baseUrl: srv.url },
+      actionLabel: 'Preview submit',
+      actionPrompt: 'Preview submit -ch to v1.9.0 without submitting.',
+    }, (event) => events.push(event)).run();
+
+    expect(guidance).toContain('skill://create-issues/SKILL.md');
+    expect(guidance).toContain('The whole workflow stays read-only');
+    expect(guidance).toContain('use a short English description of the issue when generating a branch name, including in previews and with `-ch`.');
+    expect(guidance).toContain('Treat existing pinyin branch names as legacy.');
+    expect(guidance).toContain('GitLab branches must start with `<IID>-` and contain no `/`');
+    expect(events.some((event) => event.type === 'toolCall')).toBe(false);
+    expect(events.find((event) => event.type === 'customActionCompleted')).toMatchObject({ summary: 'Preview only.' });
   });
 
   it('executes a full submit two-stage promotion workflow tool loop end-to-end', async () => {

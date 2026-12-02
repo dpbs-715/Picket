@@ -132,7 +132,12 @@ remote default branch, and inspect the working tree. After the issue number is
 known, check that the proposed branch does not already exist. Never stash,
 discard, reset, overwrite, or force-push user work.
 
-Follow a documented repository convention, subject to the GitLab rule below. Otherwise use:
+Follow a documented repository convention, subject to the GitLab rule below.
+By default, use a short English description of the issue when generating a
+branch name, including in previews and with `-ch`. Treat existing pinyin branch
+names as legacy.
+
+Use the following format when the repository has no documented branch format.
 
 ```text
 <issue-number>-<type>-<short-description>
