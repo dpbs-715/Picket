@@ -18,11 +18,11 @@ use crate::{
             ActionApprovalMode, ActionCommandReply, ActionProfileKind, ActionProgressEvent,
             ActionSessionSnapshot, ActionSessionStatus, CPushLandedCommit, CPushQaItem,
             CustomActionDraft, DismissSessionDoneRequest, GenerateCustomActionProgressEvent,
-            GenerateCustomActionReply, GenerateCustomActionRequest, ReconcileSessionRequest,
-            RespondActionQuestionRequest, SessionRecoveryAction, SessionRecoveryRequest,
-            StartActionRequest, TrustedActionUpdate, WorkflowLink, WorkflowMessageCommitSummary,
-            WorkflowMessageFileChip, WorkflowMessageOption, WorkflowMessageProgress,
-            WorkflowTimelineItem, WorkflowUiMessage,
+            GenerateCustomActionReply, GenerateCustomActionRequest, OpenActionLinkRequest,
+            ReconcileSessionRequest, RespondActionQuestionRequest, SessionRecoveryAction,
+            SessionRecoveryRequest, StartActionRequest, TrustedActionUpdate, WorkflowLink,
+            WorkflowMessageCommitSummary, WorkflowMessageFileChip, WorkflowMessageOption,
+            WorkflowMessageProgress, WorkflowTimelineItem, WorkflowUiMessage,
         },
     },
     error::{AppError, AppErrorCode, ErrorCategory},
@@ -224,6 +224,7 @@ fn export_all_bindings(dir: &Path) {
     GenerateCustomActionProgressEvent::export_all(&cfg).unwrap();
     GenerateCustomActionReply::export_all(&cfg).unwrap();
     DismissSessionDoneRequest::export_all(&cfg).unwrap();
+    OpenActionLinkRequest::export_all(&cfg).unwrap();
 
     // Generate deterministic barrel file for convenient imports:
     let mut names: Vec<String> = fs::read_dir(dir)

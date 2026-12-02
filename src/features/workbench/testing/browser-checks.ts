@@ -1,4 +1,5 @@
 import type { Root } from 'react-dom/client';
+import { runActionLinkChecks } from './checks/actionLinkChecks';
 import { runCompactModeChecks } from './checks/compactModeChecks';
 import { runCoreWorkbenchChecks } from './checks/coreWorkbenchChecks';
 import { runCustomActionsChecks } from './checks/customActionsChecks';
@@ -16,6 +17,7 @@ export async function verifyWorkbench(root: Root) {
   const harness = createBrowserCheckHarness(root);
   harness.setInstantMotion(true);
   try {
+    await runActionLinkChecks(harness);
     await runMessageDockTransitionChecks(harness);
     await runCoreWorkbenchChecks(harness);
     await runRepositoryAndWorkflowChecks(harness);

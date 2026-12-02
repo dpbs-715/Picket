@@ -5,6 +5,7 @@ import type {
   GenerateCustomActionProgressEvent,
   GenerateCustomActionReply,
   GenerateCustomActionRequest,
+  OpenActionLinkRequest,
   RespondActionQuestionRequest,
   SessionRecoveryAction,
 } from '../../../shared/custom-action-protocol';
@@ -96,6 +97,7 @@ export interface WorkbenchBackend {
   repositoryReadsAvailable?: boolean;
   execute(command: WorkbenchCommand): Promise<WorkbenchCommandReply>;
   openGitHistoryWindow?(request: OpenGitHistoryRequest): Promise<void>;
+  openActionLink?(request: OpenActionLinkRequest): Promise<void>;
   respondActionQuestion?(request: RespondActionQuestionRequest): Promise<boolean>;
   generateCustomAction?(
     request: GenerateCustomActionRequest,

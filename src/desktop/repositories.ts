@@ -11,6 +11,7 @@ import {
   cancelDesktopAction,
   dismissDesktopSessionDone,
   generateDesktopCustomAction,
+  openDesktopActionLink,
   reconcileDesktopActionSession,
   respondDesktopActionQuestion,
   runDesktopSessionRecovery,
@@ -95,6 +96,7 @@ export const desktopWorkbenchBackend: WorkbenchBackend = {
   respondActionQuestion: respondDesktopActionQuestion,
   generateCustomAction: generateDesktopCustomAction,
   cancelAction: cancelDesktopAction,
+  openActionLink: openDesktopActionLink,
   subscribe(receive) {
     eventSubscribers.add(receive);
     return () => { eventSubscribers.delete(receive); };

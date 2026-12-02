@@ -42,6 +42,22 @@ pub const fn action_empty_fields_error(locale: LanguageKind) -> &'static str {
     )
 }
 
+pub const fn action_link_unavailable(locale: LanguageKind) -> &'static str {
+    tr(
+        locale,
+        "This link is invalid or no longer available in this action.",
+        "链接无效，或已不在此次动作的结果中。",
+    )
+}
+
+pub const fn action_link_open_failed(locale: LanguageKind) -> &'static str {
+    tr(
+        locale,
+        "Could not open the link in your default browser.",
+        "无法在默认浏览器中打开此链接。",
+    )
+}
+
 pub const fn action_question_inactive_error(locale: LanguageKind) -> &'static str {
     tr(
         locale,

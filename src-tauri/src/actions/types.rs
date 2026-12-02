@@ -239,6 +239,19 @@ pub struct WorkflowUiMessage {
 
 pub type CustomActionLink = WorkflowLink;
 
+/// Selects a recorded link from the originating action run; the URL is not an open destination by itself.
+#[derive(Clone, Debug, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct OpenActionLinkRequest {
+    pub target: ReadTarget,
+    pub run_id: String,
+    pub url: String,
+    #[serde(default, deserialize_with = "deserialize_language_or_default")]
+    #[cfg_attr(test, ts(as = "Option<LanguageKind>", optional))]
+    pub locale: LanguageKind,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

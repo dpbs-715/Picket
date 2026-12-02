@@ -8,8 +8,8 @@ use crate::{
         types::{
             ActionCommandReply, ActionProgressEvent, DismissSessionDoneRequest,
             GenerateCustomActionProgressEvent, GenerateCustomActionReply,
-            GenerateCustomActionRequest, ReconcileSessionRequest, RespondActionQuestionRequest,
-            SessionRecoveryRequest, StartActionRequest,
+            GenerateCustomActionRequest, OpenActionLinkRequest, ReconcileSessionRequest,
+            RespondActionQuestionRequest, SessionRecoveryRequest, StartActionRequest,
         },
     },
     error::{AppError, AppErrorCode},
@@ -158,6 +158,22 @@ pub fn cancel_action(
     supervisor
         .cancel(&active_pi_request_id)
         .map_err(|msg| AppError::action(AppErrorCode::ActionFailed, msg))
+}
+
+#[tauri::command]
+pub async fn open_action_link(
+    window: tauri::WebviewWindow,
+    actions: State<'_, CustomActionCoordinator>,
+    request: OpenActionLinkRequest,
+) -> Result<(), AppError> {
+    if window.label() != "main" {
+        return Err(AppError::action(
+            AppErrorCode::ActionPolicyDenied,
+            crate::i18n::actions::action_link_unavailable(request.locale),
+        ));
+    }
+    let data_dir = picket_data_dir().map_err(AppError::storage)?;
+    actions.open_action_link(data_dir, request).await
 }
 
 #[tauri::command]

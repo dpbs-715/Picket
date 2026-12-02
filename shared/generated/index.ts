@@ -70,6 +70,7 @@ export type { ModelListReply } from './ModelListReply';
 export type { ModelMutateReply } from './ModelMutateReply';
 export type { ModelSaveReply } from './ModelSaveReply';
 export type { ModelTestReply } from './ModelTestReply';
+export type { OpenActionLinkRequest } from './OpenActionLinkRequest';
 export type { OpenFileAction } from './OpenFileAction';
 export type { OpenFileReply } from './OpenFileReply';
 export type { OpenFileRequest } from './OpenFileRequest';

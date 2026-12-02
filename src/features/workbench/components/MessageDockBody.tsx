@@ -27,6 +27,8 @@ interface MessageDockBodyProps {
   onScrollStickChange(atBottom: boolean): void;
   onOpenFile(fileId: string): void;
   onOpenRepoPath(path: string, line?: number): void;
+  onOpenActionLink?(url: string): void;
+  openingActionLinkUrl?: string;
 }
 
 function TraceDetails({
@@ -80,6 +82,8 @@ export function MessageDockBody({
   onScrollStickChange,
   onOpenFile,
   onOpenRepoPath,
+  onOpenActionLink,
+  openingActionLinkUrl,
 }: MessageDockBodyProps) {
   const { t } = useI18n();
 
@@ -143,18 +147,32 @@ export function MessageDockBody({
 
       {!!effectiveLinks?.length && (
         <div className="d2-pill-row">
-          {effectiveLinks.map((link) => (
-            <a
-              key={`${link.label}:${link.url}`}
-              className="d2-pill d2-link-pill"
-              href={link.url}
-              target="_blank"
-              rel="noreferrer"
-            >
-              <span className="truncate">{link.label}</span>
-              <Icon name="arrowUpRight" />
-            </a>
-          ))}
+          {effectiveLinks.map((link) => {
+            const key = `${link.label}:${link.url}`;
+            const isOpening = openingActionLinkUrl === link.url;
+            const content = (
+              <>
+                <span className="truncate">{link.label}</span>
+                <Icon name={isOpening ? 'loader' : 'arrowUpRight'} className={isOpening ? 'spinning' : undefined} />
+              </>
+            );
+            return onOpenActionLink ? (
+              <button
+                key={key}
+                type="button"
+                className="d2-pill d2-link-pill"
+                disabled={openingActionLinkUrl !== undefined}
+                aria-busy={isOpening || undefined}
+                onClick={() => onOpenActionLink(link.url)}
+              >
+                {content}
+              </button>
+            ) : (
+              <a key={key} className="d2-pill d2-link-pill" href={link.url} target="_blank" rel="noreferrer">
+                {content}
+              </a>
+            );
+          })}
         </div>
       )}
 

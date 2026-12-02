@@ -106,6 +106,7 @@ export interface WorkbenchMessages {
     qaLogLabel: string;
     qaEntry(question: string, answer: string): string;
     detailsToggle: string;
+    openLinkFailed: string;
     openConflictInEditor(editorShort: string): string;
     openInEditor(editorShort: string): string;
     dismissDone: string;
@@ -321,6 +322,7 @@ export const workbenchEn: WorkbenchMessages = {
     qaLogLabel: 'Session Q&A log',
     qaEntry: (question, answer) => `Q&A: ${question} → ${answer}`,
     detailsToggle: 'Execution details',
+    openLinkFailed: 'Could not open the link in your default browser.',
     openConflictInEditor: (editorShort) => `Open conflicted file in ${editorShort}`,
     openInEditor: (editorShort) => `Open in ${editorShort}`,
     dismissDone: 'Dismiss completed notice',
@@ -542,6 +544,7 @@ export const workbenchZh: WorkbenchMessages = {
     qaLogLabel: '会话问答记录',
     qaEntry: (question, answer) => `问答：${question} → ${answer}`,
     detailsToggle: '执行过程',
+    openLinkFailed: '无法在默认浏览器中打开此链接。',
     openConflictInEditor: (editorShort) => `在 ${editorShort} 中打开冲突文件`,
     openInEditor: (editorShort) => `在 ${editorShort} 打开`,
     dismissDone: '关闭已完成提示',

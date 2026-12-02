@@ -13,6 +13,7 @@ import {
   type GenerateCustomActionProgressEvent,
   type GenerateCustomActionReply,
   type GenerateCustomActionRequest,
+  type OpenActionLinkRequest,
   type ReconcileSessionRequest,
   type RespondActionQuestionRequest,
   type SessionRecoveryRequest,
@@ -146,6 +147,10 @@ export async function generateDesktopCustomAction(
 
 export async function cancelDesktopAction(requestId: string): Promise<void> {
   await invokeDesktop('cancel_action', { requestId });
+}
+
+export async function openDesktopActionLink(request: OpenActionLinkRequest): Promise<void> {
+  await invokeDesktop('open_action_link', { request });
 }
 
 export async function dismissDesktopSessionDone(

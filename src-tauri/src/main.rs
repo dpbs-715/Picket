@@ -167,6 +167,7 @@ fn main() {
                 commands::actions::reconcile_action_session,
                 commands::actions::generate_custom_action,
                 commands::actions::cancel_action,
+                commands::actions::open_action_link,
                 commands::actions::dismiss_session_done,
                 commands::skills::get_skills_state,
                 commands::skills::sync_skills,

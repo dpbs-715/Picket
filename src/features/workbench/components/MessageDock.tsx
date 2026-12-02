@@ -32,6 +32,8 @@ interface Props {
   ): void | Promise<boolean | void>;
   onOpenFile(fileId: string): void;
   onOpenRepoPath(path: string, line?: number): void;
+  onOpenActionLink?(url: string): void;
+  openingActionLinkUrl?: string;
   onCancelCustomAction?(): void | boolean | Promise<boolean | void>;
   onFollowUpCustomAction?(message: Message, text: string): void | boolean | Promise<boolean | void>;
 }
@@ -336,6 +338,8 @@ export function MessageDock(props: Props) {
                 onScrollStickChange={(atBottom) => { stickToBottomRef.current = atBottom; }}
                 onOpenFile={props.onOpenFile}
                 onOpenRepoPath={props.onOpenRepoPath}
+                onOpenActionLink={props.onOpenActionLink}
+                openingActionLinkUrl={props.openingActionLinkUrl}
               />
 
               {hasBottomTray && (

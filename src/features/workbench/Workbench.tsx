@@ -17,6 +17,7 @@ import { OperationNoticeBar } from './components/OperationNoticeBar';
 import { WorkbenchOverlays } from './components/WorkbenchOverlays';
 import { useDockResize } from './hooks/useDockResize';
 import { useNoticeFeedback } from './hooks/useNoticeFeedback';
+import { useOpenActionLink } from './hooks/useOpenActionLink';
 import { useOpenGitHistory } from './hooks/useOpenGitHistory';
 import { useRunProcesses } from './hooks/useRunProcesses';
 import { useSettingsServices } from './hooks/useSettingsServices';
@@ -144,6 +145,7 @@ export function Workbench({
   const selected = worktree ? selectedFiles(worktree) : [];
 
   const { setFeedback, activeNotice, setNoticePaused, notify } = useNoticeFeedback(viewKey);
+  const actionLink = useOpenActionLink(backend.openActionLink, worktree?.activeRun, state.locale, notify);
   const gitHistory = useOpenGitHistory(backend.openGitHistoryWindow, worktree, activeEditor, state.locale, notify);
 
   function clearTransientOverlays() {
@@ -515,6 +517,8 @@ export function Workbench({
                     onRespond={(message, answer) => commands.respond(message, answer)}
                     onOpenFile={commands.openFile}
                     onOpenRepoPath={commands.openRepoPath}
+                    onOpenActionLink={actionLink.open}
+                    openingActionLinkUrl={actionLink.openingUrl}
                     onCancelCustomAction={commands.cancelActiveCustomAction}
                     onFollowUpCustomAction={(message, text) => commands.followUpCustomAction(message, text)}
                   />

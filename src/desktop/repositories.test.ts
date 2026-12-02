@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
-import { decodeActionCommandReply, type ActionCommandReply } from '../../shared/custom-action-protocol';
+import { decodeActionCommandReply, type ActionCommandReply, type OpenActionLinkRequest } from '../../shared/custom-action-protocol';
+import openActionLinkFixture from '../../shared/fixtures/open-action-link.json';
 import { decodeGitBranchReply } from '../../shared/git-branch-protocol';
 import type { GitBranchReply } from '../../shared/git-branch-protocol';
 import { decodeGitOpenFileReply } from '../../shared/ide-protocol';
@@ -59,6 +60,14 @@ describe('Desktop Git adapter and shared protocols', () => {
     const result = await desktopWorkbenchBackend.execute({ kind: 'openRepository', requestId: 'open-1' });
     expect(result && 'snapshot' in result ? result.snapshot?.repository.id : undefined).toBe('orders');
     expect(observed).toEqual([['open_repository', { request: { requestId: 'open-1' } }]]);
+  });
+
+  it('sends the originating action run and exact link selector to Rust', async () => {
+    const request: OpenActionLinkRequest = { ...openActionLinkFixture, locale: 'en' };
+    const invoke = vi.fn();
+    mockIPC(invoke);
+    await desktopWorkbenchBackend.openActionLink!(request);
+    expect(invoke).toHaveBeenCalledExactlyOnceWith('open_action_link', { request: openActionLinkFixture });
   });
 
   it('cancelling directory picker returns null without fabricating an empty repository', async () => {

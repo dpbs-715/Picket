@@ -1,0 +1,11 @@
+{
+  "target": {
+    "repositoryId": "orders",
+    "worktreeId": "pay-tree",
+    "sessionId": "session-at-submit",
+    "scopeVersion": "scope-at-submit"
+  },
+  "runId": "run-link-submit",
+  "url": "http://gitlab.example.test:8080/team/orders/-/merge_requests/17?tab=changes#diff-1",
+  "locale": "en"
+}
