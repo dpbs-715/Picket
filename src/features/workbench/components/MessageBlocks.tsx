@@ -7,6 +7,12 @@ import type {
 } from '../../../../shared/message-user-protocol';
 import { useI18n } from '../../../i18n';
 import { Icon } from '../../../ui/controls';
+import { Badge } from '../../../ui/shadcn/badge';
+import { Button } from '../../../ui/shadcn/button';
+import { Spinner } from '../../../ui/shadcn/spinner';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../../../ui/shadcn/collapsible';
+import { EmptyDescription } from '../../../ui/shadcn/empty';
+import { ButtonTooltip } from '../../../ui/shadcn/tooltip';
 import { splitPath } from '../state/workbench';
 
 interface Props {
@@ -211,7 +217,7 @@ function ChecklistStatusIcon({ status }: { status: MessageChecklistItem['status'
     case 'warn':
       return <span className="d2-check-icon is-warn"><Icon name="alertCircle" /></span>;
     case 'running':
-      return <span className="d2-check-icon is-running"><Icon name="loader" className="spinning" /></span>;
+      return <span className="d2-check-icon is-running"><Spinner /></span>;
     default:
       return <span className="d2-check-icon is-skip" aria-hidden="true"><span className="d2-skip-dot" /></span>;
   }
@@ -296,7 +302,7 @@ export function MessageBlocks({ blocks, editorShort, onOpenRepoPath }: Props) {
                 {block.items.length === 0 ? (
                   <div className="d2-group-row d2-findings-empty">
                     <span className="d2-check-icon is-pass"><Icon name="checkCircle" /></span>
-                    <span>{block.emptyText || t.dock.emptyFindingsDefault}</span>
+                    <EmptyDescription render={<span />}>{block.emptyText || t.dock.emptyFindingsDefault}</EmptyDescription>
                   </div>
                 ) : (
                   block.items.map((finding, fIdx) => {
@@ -307,9 +313,9 @@ export function MessageBlocks({ blocks, editorShort, onOpenRepoPath }: Props) {
                     const inner = (
                       <>
                         <div className="d2-finding-head">
-                          <span className={`d2-sev-tag mono ${findingSeverityClass(finding.severity)}`}>
+                          <Badge className={`d2-sev-tag mono ${findingSeverityClass(finding.severity)}`}>
                             {tagText}
-                          </span>
+                          </Badge>
                           <span className="d2-finding-title">{finding.title}</span>
                         </div>
                         <div className="d2-finding-detail">{finding.detail}</div>
@@ -328,16 +334,15 @@ export function MessageBlocks({ blocks, editorShort, onOpenRepoPath }: Props) {
                     );
                     if (clickable) {
                       return (
-                        <button
+                        <Button
                           key={fIdx}
-                          type="button"
                           className="d2-group-row is-clickable"
                           data-finding-path={finding.path}
                           data-finding-line={finding.line}
                           onClick={() => onOpenRepoPath!(finding.path!, finding.line)}
                         >
                           {inner}
-                        </button>
+                        </Button>
                       );
                     }
                     return (
@@ -348,27 +353,21 @@ export function MessageBlocks({ blocks, editorShort, onOpenRepoPath }: Props) {
                   })
                 )}
                 {block.skipped && block.skipped.length > 0 && (
-                  <div className="d2-skipped-wrap">
-                    <button
-                      type="button"
-                      className="d2-skipped-toggle"
-                      aria-expanded={skipOpen}
-                      onClick={() => setSkippedOpenMap((prev) => ({ ...prev, [idx]: !prev[idx] }))}
-                    >
+                  <Collapsible className="d2-skipped-wrap" open={skipOpen}
+                    onOpenChange={(open) => setSkippedOpenMap((prev) => ({ ...prev, [idx]: open }))}>
+                    <CollapsibleTrigger className="d2-skipped-toggle">
                       <Icon name={skipOpen ? 'down' : 'right'} />
                       <span>{t.dock.skippedFilesToggle(block.skipped.length)}</span>
-                    </button>
-                    {skipOpen && (
-                      <div className="d2-skipped-list">
-                        {block.skipped.map((entry, sIdx) => (
-                          <div key={`${entry.path}:${sIdx}`} className="d2-skipped-item">
-                            <span className="mono d2-skipped-path">{entry.path}</span>
-                            <span> · {entry.reason}</span>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
+                    </CollapsibleTrigger>
+                    <CollapsibleContent className="d2-skipped-list">
+                      {block.skipped.map((entry, sIdx) => (
+                        <div key={`${entry.path}:${sIdx}`} className="d2-skipped-item">
+                          <span className="mono d2-skipped-path">{entry.path}</span>
+                          <span> · {entry.reason}</span>
+                        </div>
+                      ))}
+                    </CollapsibleContent>
+                  </Collapsible>
                 )}
               </div>
             </div>
@@ -402,45 +401,34 @@ export function MessageBlocks({ blocks, editorShort, onOpenRepoPath }: Props) {
           const open = codeOpenMap[idx] !== undefined ? codeOpenMap[idx] : defaultOpen;
           const isCopied = copiedIdx === idx;
           return (
-            <div key={idx} className="d2-group d2-code-well">
+            <Collapsible key={idx} className="d2-group d2-code-well" open={open}
+              onOpenChange={(next) => setCodeOpenMap((prev) => ({ ...prev, [idx]: next }))}>
               <div className="d2-code-bar">
-                <button
-                  type="button"
-                  className="d2-code-title-btn min-width-zero"
-                  aria-expanded={open}
-                  onClick={() => setCodeOpenMap((prev) => ({ ...prev, [idx]: !open }))}
-                >
+                <CollapsibleTrigger className="d2-code-title-btn min-width-zero">
                   <Icon name="terminal" className="d2-code-term-icon" />
                   <span className="truncate">{block.title || t.dock.defaultCodeTitle}</span>
                   <span className="mono d2-code-lines">{t.dock.codeLines(lineCount)}</span>
-                </button>
+                </CollapsibleTrigger>
                 <div className="d2-code-actions">
-                  <button
-                    type="button"
+                  <Button
                     className={`d2-ibtn ${isCopied ? 'is-copied' : ''}`}
-                    title={isCopied ? t.dock.copiedCode : t.dock.copyCode}
+                    tooltip={isCopied ? t.dock.copiedCode : t.dock.copyCode}
                     aria-label={isCopied ? t.dock.copiedCode : t.dock.copyCode}
                     onClick={() => handleCopyCode(idx, block.content)}
                   >
                     <Icon name={isCopied ? 'check' : 'copy'} />
-                  </button>
-                  <button
-                    type="button"
-                    className="d2-ibtn"
-                    title={open ? t.dock.collapseCode : t.dock.expandCode}
-                    aria-label={open ? t.dock.collapseCode : t.dock.expandCode}
-                    onClick={() => setCodeOpenMap((prev) => ({ ...prev, [idx]: !open }))}
-                  >
-                    <Icon name={open ? 'up' : 'down'} />
-                  </button>
+                  </Button>
+                  <ButtonTooltip text={open ? t.dock.collapseCode : t.dock.expandCode}>
+                    <CollapsibleTrigger className="d2-ibtn" aria-label={open ? t.dock.collapseCode : t.dock.expandCode}>
+                      <Icon name={open ? 'up' : 'down'} />
+                    </CollapsibleTrigger>
+                  </ButtonTooltip>
                 </div>
               </div>
-              {open && (
-                <pre className="d2-pre mono scroll-area">
-                  <code>{block.content}</code>
-                </pre>
-              )}
-            </div>
+              <CollapsibleContent render={<pre />} className="d2-pre mono scroll-area">
+                <code>{block.content}</code>
+              </CollapsibleContent>
+            </Collapsible>
           );
         }
 
@@ -452,9 +440,8 @@ export function MessageBlocks({ blocks, editorShort, onOpenRepoPath }: Props) {
                 const { name } = splitPath(item.path);
                 const label = `${name}${item.line ? `:${item.line}` : ''}`;
                 return (
-                  <button
+                  <Button
                     key={`${item.path}:${item.line ?? ''}:${fIdx}`}
-                    type="button"
                     className="d2-pill"
                     title={item.path}
                     disabled={!onOpenRepoPath}
@@ -462,8 +449,8 @@ export function MessageBlocks({ blocks, editorShort, onOpenRepoPath }: Props) {
                   >
                     <Icon name="fileCode" />
                     <span className="mono truncate">{label}</span>
-                    {item.badge && <span className="d2-pill-badge">{item.badge}</span>}
-                  </button>
+                    {item.badge && <Badge className="d2-pill-badge">{item.badge}</Badge>}
+                  </Button>
                 );
               })}
             </div>

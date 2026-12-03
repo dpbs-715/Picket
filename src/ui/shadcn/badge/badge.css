@@ -1,0 +1,6 @@
+:where([data-slot='badge']) {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  white-space: nowrap;
+}

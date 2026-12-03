@@ -87,61 +87,6 @@ export function MotionPresence({
   );
 }
 
-export function Collapse({
-  open,
-  children,
-  className = '',
-  id,
-}: {
-  open: boolean;
-  children: ReactNode;
-  className?: string;
-  id?: string;
-}) {
-  const instant = useInstantMotion();
-  const [overflowVisible, setOverflowVisible] = useState(open);
-
-  useEffect(() => {
-    if (!open || instant) {
-      setOverflowVisible(open && instant);
-    }
-  }, [open, instant]);
-
-  // Keep a stable AnimatePresence -> m.div tree across `instant` transitions so inputs
-  // inside Collapse (such as the + Prompt textarea and Advanced model options) never
-  // unmount or lose cursor/state on visibilitychange or reduced-motion changes.
-  return (
-    <AnimatePresence initial={false}>
-      {open && (
-        <m.div
-          key="collapse-body"
-          id={id}
-          className={`motion-collapse ${className}`.trim()}
-          data-motion-mode={instant ? 'instant' : 'animated'}
-          initial={instant ? false : { height: 0, opacity: 0 }}
-          animate={{ height: 'auto', opacity: 1 }}
-          exit={instant ? undefined : { height: 0, opacity: 0 }}
-          transition={instant ? { duration: 0 } : {
-            height: { duration: MOTION_DURATION.base, ease: MOTION_EASE },
-            opacity: { duration: MOTION_DURATION.fast, ease: MOTION_EASE },
-          }}
-          style={{ overflow: instant || overflowVisible ? 'visible' : 'hidden' }}
-          onAnimationStart={() => {
-            if (!instant) setOverflowVisible(false);
-          }}
-          onAnimationComplete={(definition) => {
-            if (open && typeof definition === 'object' && definition !== null && 'height' in definition) {
-              setOverflowVisible(true);
-            }
-          }}
-        >
-          {children}
-        </m.div>
-      )}
-    </AnimatePresence>
-  );
-}
-
 export function PresenceNotice({
   show,
   motionKey,

@@ -215,7 +215,7 @@ export async function runTrayThemeTransitionsChecks(harness: BrowserCheckHarness
       kind: 'progress',
       title: 'Merge test',
       description: 'Run glab label',
-      progress: { completed: 60, total: 100, label: 'Run glab label' },
+      progress: { completed: 3, total: 5, label: 'Run glab label' },
     }];
     await mount(progressState);
     const headerEl = document.querySelector<HTMLElement>('.message-expanded .d2-header')!;
@@ -226,6 +226,7 @@ export async function runTrayThemeTransitionsChecks(harness: BrowserCheckHarness
       Boolean(pinnedProgress)
         && !scrollArea.contains(pinnedProgress)
         && !fallbackDesc
+        && !!pinnedProgress.querySelector('[role="progressbar"][aria-label="Task progress"][aria-valuenow="3"][aria-valuemax="5"]')
         && (pinnedProgress.textContent ?? '').includes('Run glab label')
         && (pinnedProgress.textContent ?? '').includes('17/18')
         && pinnedProgress.getBoundingClientRect().top >= headerEl.getBoundingClientRect().bottom - 1
@@ -355,6 +356,10 @@ export async function runTrayThemeTransitionsChecks(harness: BrowserCheckHarness
       );
     });
     assert(currentDocTheme() === 'light', 'TrayPopover must apply light theme when snapshot.theme is light');
+    assert(
+      document.querySelector('.tray-empty[data-slot="empty"] [data-slot="empty-title"]')?.textContent === 'No repositories opened yet',
+      'The tray must render the empty state with its title when no repositories are open',
+    );
     await act(async () => {
       root.render(
         createElement(TrayPopover, {

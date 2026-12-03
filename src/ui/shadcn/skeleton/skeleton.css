@@ -1,0 +1,4 @@
+[data-slot='skeleton'] {
+  border-radius: var(--skeleton-radius, 4px);
+  background: var(--skeleton-fill, var(--fill-8));
+}

@@ -2,7 +2,10 @@ import { useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import type { CustomActionConfig } from '../../../../shared/custom-action-protocol';
 import { useI18n } from '../../../i18n';
 import { Icon, IconButton, RotatingChevron } from '../../../ui/controls';
-import { Collapse } from '../../../ui/motion';
+import { Badge } from '../../../ui/shadcn/badge';
+import { Button } from '../../../ui/shadcn/button';
+import { AnimatedCollapsibleContent, Collapsible, CollapsibleTrigger } from '../../../ui/shadcn/collapsible';
+import { Textarea } from '../../../ui/shadcn/textarea';
 import type { Worktree } from '../state/workbench';
 import type { WorkbenchDispatch } from '../types';
 
@@ -11,6 +14,7 @@ interface Props {
   viewKey: string;
   promptText: string;
   showPromptBox: boolean;
+  promptPanelId: string;
   activeCustomAction: CustomActionConfig | undefined;
   inert?: boolean;
   stripRef: RefObject<HTMLDivElement | null>;
@@ -25,6 +29,7 @@ export function ActionContextStrip({
   viewKey,
   promptText,
   showPromptBox,
+  promptPanelId,
   activeCustomAction,
   inert = false,
   stripRef,
@@ -55,80 +60,77 @@ export function ActionContextStrip({
   return (
     <div className="action-context-strip" ref={stripRef} inert={inert}>
       {activeCustomAction && (
-        <>
+        <Collapsible key={activeCustomAction.id} open={actionPreviewOpen} onOpenChange={setActionPreviewOpen}>
           <div className="action-context-bar">
-            <button
-              type="button"
+            <CollapsibleTrigger
               className={`action-context-pill min-width-zero ${actionPreviewOpen ? 'is-open' : ''}`}
-              aria-expanded={actionPreviewOpen}
               aria-label={actionPreviewOpen ? t.actions.collapseActionPreview : t.actions.expandActionPreview}
-              onClick={() => setActionPreviewOpen((prev) => !prev)}
             >
               <Icon name="sparkles" className="accent" />
               <span className="action-context-name truncate">{activeCustomAction.label}</span>
               <span className="action-context-summary muted truncate">{activeCustomAction.prompt.replace(/\s+/g, ' ')}</span>
               <RotatingChevron open={actionPreviewOpen} direction="down-up" className="action-context-chevron" />
-            </button>
+            </CollapsibleTrigger>
           </div>
 
-          <Collapse key={`action-preview:${activeCustomAction.id}`} open={actionPreviewOpen}>
+          <AnimatedCollapsibleContent>
             <div className="action-context-drawer">
               <div className="action-context-drawer-head">
                 <div className="custom-action-preview-meta">
-                  <span className="action-meta-badge is-accent">{t.actions.customActionBadge}</span>
+                  <Badge className="action-meta-badge is-accent">{t.actions.customActionBadge}</Badge>
                 </div>
                 <div className="custom-action-preview-actions">
-                  <button
-                    type="button"
+                  <Button
                     className="secondary compact"
                     onClick={() => onEditAction(activeCustomAction)}
                   >
                     <Icon name="pencil" />
                     {t.actions.previewEditAction}
-                  </button>
+                  </Button>
                   {worktree && (
-                    <button
-                      type="button"
+                    <Button
                       className="secondary compact"
                       onClick={() => dispatch({ type: 'selectActiveAction', repositoryId: worktree.repositoryId, actionId: null })}
                     >
                       {t.actions.switchBackCPush}
-                    </button>
+                    </Button>
                   )}
                 </div>
               </div>
               <pre className="custom-action-prompt-preview mono scroll-area">{activeCustomAction.prompt}</pre>
             </div>
-          </Collapse>
-        </>
+          </AnimatedCollapsibleContent>
+        </Collapsible>
       )}
 
-      <Collapse key={`prompt:${viewKey}`} open={showPromptBox}>
-        <div className={`prompt-box-wrap ${activeCustomAction ? 'has-action-above' : ''}`}>
-          <div className="prompt-box">
-            <textarea
-              ref={textareaRef}
-              className="prompt-textarea"
-              aria-label={t.commit.promptLabel}
-              rows={2}
-              value={promptText}
-              onChange={(event) => dispatch({ type: 'prompt', worktreeId: worktree?.worktreeId ?? null, text: event.target.value })}
-              placeholder={t.commit.promptPlaceholder}
-              spellCheck={false}
-            />
-            <IconButton
-              icon="close"
-              label={promptText ? t.commit.clearPromptLabel : t.commit.hidePromptLabel}
-              onClick={() => {
-                if (promptText) {
-                  dispatch({ type: 'clearPrompt', worktreeId: worktree?.worktreeId ?? null });
-                }
-                onClosePrompt();
-              }}
-            />
+      <Collapsible key={`prompt:${viewKey}`} open={showPromptBox}>
+        <AnimatedCollapsibleContent id={promptPanelId}>
+          <div className={`prompt-box-wrap ${activeCustomAction ? 'has-action-above' : ''}`}>
+            <div className="prompt-box">
+              <Textarea
+                ref={textareaRef}
+                className="prompt-textarea"
+                aria-label={t.commit.promptLabel}
+                rows={2}
+                value={promptText}
+                onChange={(event) => dispatch({ type: 'prompt', worktreeId: worktree?.worktreeId ?? null, text: event.target.value })}
+                placeholder={t.commit.promptPlaceholder}
+                spellCheck={false}
+              />
+              <IconButton
+                icon="close"
+                label={promptText ? t.commit.clearPromptLabel : t.commit.hidePromptLabel}
+                onClick={() => {
+                  if (promptText) {
+                    dispatch({ type: 'clearPrompt', worktreeId: worktree?.worktreeId ?? null });
+                  }
+                  onClosePrompt();
+                }}
+              />
+            </div>
           </div>
-        </div>
-      </Collapse>
+        </AnimatedCollapsibleContent>
+      </Collapsible>
     </div>
   );
 }

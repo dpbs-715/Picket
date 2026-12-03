@@ -60,6 +60,7 @@ export async function runCompactModeChecks(harness: BrowserCheckHarness) {
         && compactSettingsBtn.getBoundingClientRect().right <= 400
         && expandBtn.getBoundingClientRect().width === 26
         && unpinBtn.getBoundingClientRect().width === 26
+        && unpinBtn.matches('[data-slot="toggle"][aria-pressed="true"]')
         && compactSettingsBtn.getBoundingClientRect().width === 26
         && JSON.stringify(compactToolLabels) === JSON.stringify(['Expand Workbench', 'Unpin Window', 'Settings'])
         && !document.querySelector('[aria-label="C-Push Session History"]')
@@ -111,11 +112,13 @@ export async function runCompactModeChecks(harness: BrowserCheckHarness) {
   );
 
   // Clicking Pin only toggles always-on-top while staying in Full Mode (height & position unchanged):
+  assert(button('Pin Window').matches('[data-slot="toggle"][aria-pressed="false"]'), 'An unpinned window must have an unpressed toggle');
   await click('Pin Window');
   await tick();
   assert(
     !document.querySelector('.compact-bar')
       && winMock2.getPinned() === true
+      && button('Unpin Window').matches('[data-slot="toggle"][aria-pressed="true"]')
       && winMock2.getPos().x === 210
       && winMock2.getPos().y === 145
       && winMock2.getSize().height === 700,
@@ -421,7 +424,11 @@ export async function runCompactModeChecks(harness: BrowserCheckHarness) {
   assert(!!document.querySelector('.compact-bar') && winMock2.getPinned(), 'Pin in Compact Mode must stay in Compact Mode');
   await click('Unpin Window');
   await tick();
-  assert(!!document.querySelector('.compact-bar') && !winMock2.getPinned(), 'Unpin in Compact Mode must stay in Compact Mode');
+  assert(
+    !!document.querySelector('.compact-bar') && !winMock2.getPinned()
+      && button('Pin Window').matches('[data-slot="toggle"][aria-pressed="false"]'),
+    'Unpin in Compact Mode must update the toggle while keeping the compact window',
+  );
 
   // Path 1 (Compact -> Settings -> Compact): standalone Settings expands without EVER mounting .workbench-content / .changes-panel / .lower-workspace / .action-footer, and restores exact pre-settings compact size & position even if Settings was dragged:
   await act(async () => {

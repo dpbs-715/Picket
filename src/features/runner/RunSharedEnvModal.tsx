@@ -2,6 +2,8 @@ import { useState } from 'react';
 import type { RunEnvEntry } from '../../../shared/run-protocol';
 import { useI18n } from '../../i18n';
 import { Icon, Overlay } from '../../ui/controls';
+import { Alert } from '../../ui/shadcn/alert';
+import { Button } from '../../ui/shadcn/button';
 import { FieldLabel } from '../../ui/shadcn/field';
 import { Textarea } from '../../ui/shadcn/textarea';
 import { appendRunEnvPreset, formatRunEnvEntries, parseRunEnvText } from './runEnv';
@@ -58,9 +60,8 @@ export function RunSharedEnvModal(props: Props) {
 
             <div className="run-env-presets" role="group" aria-label={t.run.sharedEnvPresetsLabel}>
               {SHARED_ENV_PRESETS.map((preset) => (
-                <button
+                <Button
                   key={preset.key}
-                  type="button"
                   className="secondary compact mono run-env-preset-chip"
                   onClick={() => {
                     setEnvText((prev) => appendRunEnvPreset(prev, preset.key, preset.value));
@@ -68,7 +69,7 @@ export function RunSharedEnvModal(props: Props) {
                   }}
                 >
                   + {preset.label}
-                </button>
+                </Button>
               ))}
             </div>
 
@@ -85,14 +86,13 @@ export function RunSharedEnvModal(props: Props) {
               />
             </FieldLabel>
 
-            {error && <p className="error-text small">{error}</p>}
+            {error && <Alert render={<p />} className="error-text small">{error}</Alert>}
           </div>
 
           <div className="overlay-footer">
             <div className="form-actions">
               {envText.trim().length > 0 ? (
-                <button
-                  type="button"
+                <Button
                   className="secondary"
                   onClick={() => {
                     setEnvText('');
@@ -100,15 +100,15 @@ export function RunSharedEnvModal(props: Props) {
                   }}
                 >
                   {t.run.sharedEnvClearButton}
-                </button>
+                </Button>
               ) : <span />}
               <div className="row">
-                <button type="button" className="secondary" onClick={props.onClose}>
+                <Button className="secondary" onClick={props.onClose}>
                   {t.common.cancel}
-                </button>
-                <button type="submit" className="primary">
+                </Button>
+                <Button type="submit" className="primary">
                   {t.run.sharedEnvSaveButton}
-                </button>
+                </Button>
               </div>
             </div>
           </div>

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useReducer, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import type { AppTheme } from '../../../shared/theme-protocol';
 import { desktopWindowController, type WindowController } from '../../desktop/window';
@@ -62,6 +62,7 @@ export function Workbench({
   const [runOverlay, setRunOverlay] = useState<RunOverlayState>({ kind: 'closed' });
   const [activeMainView, setActiveMainView] = useState<WorkbenchMainView>('git');
   const [promptOpen, setPromptOpen] = useState(false);
+  const promptPanelId = useId();
   const [hydrated, setHydrated] = useState(() => !!initialState || !backend.loadWorkbenchState);
 
   const workbenchRef = useRef<HTMLElement>(null);
@@ -489,6 +490,7 @@ export function Workbench({
                     viewKey={viewKey}
                     promptText={promptText}
                     showPromptBox={showPromptBox}
+                    promptPanelId={promptPanelId}
                     activeCustomAction={activeCustomAction}
                     inert={hasExpandedDock}
                     stripRef={contextStripRef}
@@ -539,6 +541,7 @@ export function Workbench({
                   activeAction={activeCustomAction}
                   busy={busy}
                   promptOpen={showPromptBox && !hasExpandedDock}
+                  promptPanelId={promptPanelId}
                   hasPromptText={promptText.length > 0}
                   hasPromptAbove={showPromptBox && !hasExpandedDock && !hasCollapsedDockBar}
                   onTogglePrompt={handleTogglePrompt}

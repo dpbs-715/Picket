@@ -46,7 +46,7 @@
     const commit = await waitFor(() => document.querySelector('.git-history-commit[aria-pressed="false"]'), 'Git Log did not load multiple fixture commits');
     await verifyFade(commit, '.git-history-detail-content');
     const currentBranch = document.querySelector('.git-history-branch-item[aria-pressed="true"]')?.title;
-    const branch = [...document.querySelectorAll('.git-history-branch-group[open] .git-history-branch-item')]
+    const branch = [...document.querySelectorAll('.git-history-branch-group[data-open] .git-history-branch-item')]
       .find((button) => button.title !== currentBranch);
     if (!branch) throw new Error('Git Log did not load a second fixture branch');
     await verifyFade(branch, '.git-history-commit-list');

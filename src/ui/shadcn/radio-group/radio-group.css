@@ -1,0 +1,20 @@
+[data-slot='radio-group-mark'] {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border: 1px solid var(--line-control);
+  border-radius: 50%;
+}
+
+[data-slot='radio-group-item'][data-checked] [data-slot='radio-group-mark'] {
+  border-color: var(--indigo);
+}
+
+[data-slot='radio-group-indicator'] {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--indigo);
+}

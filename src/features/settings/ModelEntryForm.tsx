@@ -7,9 +7,11 @@ import type {
   TestConnectionInput,
 } from '../../../shared/model-protocol';
 import { useI18n } from '../../i18n';
-import { Icon, Overlay, type OverlayVariant } from '../../ui/controls';
+import { Overlay, type OverlayVariant } from '../../ui/controls';
 import { MOTION_DURATION, MOTION_EASE, m, useInstantMotion } from '../../ui/motion';
+import { Alert } from '../../ui/shadcn/alert';
 import { Button } from '../../ui/shadcn/button';
+import { Spinner } from '../../ui/shadcn/spinner';
 import { FieldLabel } from '../../ui/shadcn/field';
 import { Input } from '../../ui/shadcn/input';
 import { ModelAdvancedFields } from './ModelAdvancedFields';
@@ -348,7 +350,7 @@ export function ModelEntryForm({
             contextWindowText={contextWindowText}
             maxOutputTokensText={maxOutputTokensText}
             defaultLimits={defaultLimits}
-            onToggle={() => setAdvancedOpen((open) => !open)}
+            onOpenChange={setAdvancedOpen}
             onChangeApiFormat={changeApiFormat}
             onChangeContextWindow={(value) => {
               resetAsyncState();
@@ -363,16 +365,18 @@ export function ModelEntryForm({
 
         <div className="overlay-footer">
           {result && (
-            <m.p
+            <Alert
               key={result.text}
               role="status"
               className={`form-result ${result.ok ? 'success' : 'danger'}`}
-              initial={instantMotion ? false : { opacity: 0, y: 3 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: MOTION_DURATION.fast, ease: MOTION_EASE }}
+              render={<m.p
+                initial={instantMotion ? false : { opacity: 0, y: 3 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: MOTION_DURATION.fast, ease: MOTION_EASE }}
+              />}
             >
               {result.text}
-            </m.p>
+            </Alert>
           )}
           <div className="form-actions">
             <Button
@@ -380,7 +384,7 @@ export function ModelEntryForm({
               disabled={operation !== 'idle'}
               onClick={() => void submit('testing')}
             >
-              {operation === 'testing' && <Icon name="refresh" className="spinning" />}
+              {operation === 'testing' && <Spinner icon="refresh" />}
               {operation === 'testing' ? t.modelForm.testing : t.modelForm.testConnection}
             </Button>
             <div className="row">

@@ -7,7 +7,7 @@ import type { WorkbenchEvent } from '../../state/workbench';
 import { fixture } from '../fixtures';
 import { checkCancelExecution } from './cancelExecutionCheck';
 import { repositorySnapshot } from '../repository-fixture';
-import { assert, checkboxState, click, clickElement, openSettingsTab, text, tick, type, type BrowserCheckHarness } from './harness';
+import { assert, checkboxState, click, clickElement, openSettingsTab, pressKey, text, tick, type, type BrowserCheckHarness } from './harness';
 
 export async function runCustomActionsChecks(harness: BrowserCheckHarness) {
   const { root, checks, nextKey, createReadsBackend, setInstantMotion, waitUntil, mount } = harness;
@@ -186,7 +186,10 @@ export async function runCustomActionsChecks(harness: BrowserCheckHarness) {
     // C-Push must stay disabled on clean tree, while Split Button toggle is available:
     assert(!document.querySelector('.action-dropdown'), 'Split Button must never reuse legacy .action-dropdown selector');
     const splitToggle = document.querySelector<HTMLButtonElement>('.action-split-toggle')!;
-    assert(Boolean(splitToggle), 'Full mode footer must render Split Button switcher toggle');
+    assert(
+      splitToggle?.closest('.primary-button-group[role="group"][data-slot="button-group"]'),
+      'Full mode footer must group the primary action and its switcher',
+    );
     await clickElement(splitToggle);
     const switcherMenu = document.querySelector<HTMLElement>('.action-switcher-menu');
     assert(Boolean(switcherMenu), 'Clicking Split Button toggle must open action switcher menu');
@@ -266,7 +269,7 @@ export async function runCustomActionsChecks(harness: BrowserCheckHarness) {
         && cancelOptBtn.disabled
         && approveBtn.getAttribute('aria-busy') === 'true'
         && approvalShell.classList.contains('is-loading')
-        && Boolean(approveBtn.querySelector('.d2-opt-spinner .icon.spinning')),
+        && Boolean(approveBtn.querySelector('.d2-opt-spinner [data-slot="spinner"]')),
       'Clicking a decision option must immediately lock all choices and keep a spinning loader until backend transitions',
     );
     // Repeated clicks while awaiting backend transition must be completely ignored:
@@ -328,6 +331,7 @@ export async function runCustomActionsChecks(harness: BrowserCheckHarness) {
     // Phase 2 + Pinned Space-switch resilience: verify Create with Pi, ProviderConnectionForm, MessageDock questionnaire, and + Prompt Collapse never unmount or lose state across visibilitychange (visible -> hidden -> visible) with real animations enabled:
     {
       const cancelledGenRuns: string[] = [];
+      const submittedSpaceChoices: string[] = [];
       let resolveSpaceGen: (() => void) | null = null;
       const spaceSwitchState = fixture('typing');
       spaceSwitchState.windowPrefs.pinned = true;
@@ -362,15 +366,24 @@ export async function runCustomActionsChecks(harness: BrowserCheckHarness) {
             statusLabel: 'Confirm branch target',
             pendingCallId: 'space-gen-tc-1',
             questionnaire: {
-              questions: [{
-                id: 'q-target',
-                header: 'Target',
-                question: 'Which branch should this action target?',
-                options: [
-                  { id: 'test-branch', label: 'test', description: 'Push to test branch', recommended: true },
-                  { id: 'staging-branch', label: 'staging', description: 'Push to staging branch' },
-                ],
-              }],
+              questions: [
+                {
+                  id: 'q-target',
+                  header: 'Target',
+                  question: 'Which branch should this action target?',
+                  options: [
+                    { id: 'test-branch', label: 'test', description: 'Push to test branch', recommended: true },
+                    { id: 'staging-branch', label: 'staging', description: 'Push to staging branch' },
+                  ],
+                },
+                {
+                  id: 'q-checks',
+                  header: 'Checks',
+                  question: 'Which checks should this action run?',
+                  multiSelect: true,
+                  options: [{ id: 'dry-run', label: 'Dry run', description: 'Check before pushing' }],
+                },
+              ],
             },
           });
           await new Promise<void>((resolve) => { resolveSpaceGen = resolve; });
@@ -388,6 +401,7 @@ export async function runCustomActionsChecks(harness: BrowserCheckHarness) {
         },
         async respondActionQuestion(request) {
           if (request.callId === 'space-gen-tc-1') {
+            submittedSpaceChoices.push(...request.response.answers.flatMap((answer) => answer.selectedOptionIds));
             resolveSpaceGen?.();
             resolveSpaceGen = null;
           }
@@ -420,7 +434,7 @@ export async function runCustomActionsChecks(harness: BrowserCheckHarness) {
         // 1) + Prompt textarea inside <Collapse> and MessageDock questionnaire selections survive Space switch:
         const promptBefore = document.querySelector<HTMLTextAreaElement>('.prompt-textarea')!;
         assert(Boolean(promptBefore), 'Expected + Prompt textarea inside Collapse');
-        await clickElement(document.querySelector<HTMLButtonElement>('.message-expanded .d2-opt-btn[data-option-id="opt-a"]')!);
+        await clickElement(document.querySelector<HTMLLabelElement>('.message-expanded .d2-opt-btn[data-option-id="opt-a"]')!);
         const dockCustomInput = document.querySelector<HTMLInputElement>('.message-expanded .d2-composer input')!;
         type(dockCustomInput, 'keep this note');
         const dockDontAsk = document.querySelector<HTMLElement>('.message-expanded .dont-ask-toggle [role="checkbox"]')!;
@@ -428,7 +442,7 @@ export async function runCustomActionsChecks(harness: BrowserCheckHarness) {
         await simulateSpaceSwitch();
         assert(
           document.querySelector<HTMLTextAreaElement>('.prompt-textarea') === promptBefore
-            && document.querySelector('.message-expanded .d2-opt-btn[data-option-id="opt-a"]')?.classList.contains('is-selected')
+            && checkboxState(document.querySelector('.message-expanded .d2-opt-btn[data-option-id="opt-a"] [role="checkbox"]')) === 'true'
             && document.querySelector<HTMLInputElement>('.message-expanded .d2-composer input')?.value === 'keep this note'
             && checkboxState(document.querySelector('.message-expanded .dont-ask-toggle [role="checkbox"]')) === 'true',
           'Space switch (visibilitychange) must not unmount Collapse prompt or wipe MessageDock questionnaire state',
@@ -446,17 +460,35 @@ export async function runCustomActionsChecks(harness: BrowserCheckHarness) {
         await click('Generate Draft');
         await waitUntil(() => Boolean(document.querySelector('.create-pi-pane .create-pi-question')), 'space-switch-create-pi-question');
         const questionNodeBefore = document.querySelector('.create-pi-pane .create-pi-question');
+        const staging = document.querySelector<HTMLButtonElement>('.option-card[role="radio"][data-option-id="staging-branch"]')!;
+        const test = document.querySelector<HTMLButtonElement>('.option-card[role="radio"][data-option-id="test-branch"]')!;
+        await clickElement(staging);
+        await act(async () => { staging.focus(); });
+        await pressKey(staging, 'ArrowLeft');
+        assert(
+          document.activeElement === test && test.getAttribute('aria-checked') === 'true',
+          'ArrowLeft must focus and select the previous Create with Pi option',
+        );
+        await click('Checks');
+        const dryRun = document.querySelector<HTMLLabelElement>('.option-card[data-option-id="dry-run"]')!;
+        await clickElement(dryRun);
         await simulateSpaceSwitch();
         assert(
           cancelledGenRuns.length === 0
+            && submittedSpaceChoices.length === 0
             && document.querySelector('.create-pi-pane .create-pi-question') === questionNodeBefore
+            && checkboxState(dryRun.querySelector('[role="checkbox"]')) === 'true'
             && document.querySelector<HTMLTextAreaElement>('.create-pi-pane textarea')?.value === 'Submit my changes to test branch',
           `Create with Pi session vanished or remounted across Space switch (cancelled=${JSON.stringify(cancelledGenRuns)})`,
         );
-        await clickElement(document.querySelector<HTMLButtonElement>('.create-pi-pane .option-card[data-option-id="test-branch"]')!);
+        await click('Submit');
         await waitUntil(
           () => document.querySelector<HTMLInputElement>('.custom-action-form input')?.value === 'Deploy Test',
           'space-switch-create-pi-draft-completed',
+        );
+        assert(
+          submittedSpaceChoices.join(',') === 'test-branch,dry-run',
+          'Create with Pi must submit the chosen radio and checkbox only after clicking Submit',
         );
         await click('Cancel');
         await waitUntil(() => !document.querySelector('.overlay'), 'space-switch-create-modal-close');

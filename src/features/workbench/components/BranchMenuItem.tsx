@@ -1,5 +1,7 @@
 import type { ButtonHTMLAttributes, ReactNode } from 'react';
 import { Icon, RotatingChevron } from '../../../ui/controls';
+import { Badge } from '../../../ui/shadcn/badge';
+import { Button } from '../../../ui/shadcn/button';
 import { treeIndentPx } from './changesPanelTree';
 
 interface BranchMenuItemProps extends Pick<ButtonHTMLAttributes<HTMLButtonElement>,
@@ -15,9 +17,8 @@ interface BranchMenuItemProps extends Pick<ButtonHTMLAttributes<HTMLButtonElemen
 export function BranchMenuItem({ label, depth = 0, expanded, badge, children, className, title = label, ...buttonProps }: BranchMenuItemProps) {
   const isFolder = expanded !== undefined;
   return (
-    <button
+    <Button
       {...buttonProps}
-      type="button"
       className={className ? `branch-item ${className}` : 'branch-item'}
       style={{ paddingInlineStart: treeIndentPx(depth) }}
       title={title}
@@ -28,10 +29,10 @@ export function BranchMenuItem({ label, depth = 0, expanded, badge, children, cl
         <Icon name={isFolder ? 'folder' : 'branch'} className="branch-menu-kind-icon" />
         <span className="row min-width-zero branch-menu-caption">
           <span className="mono truncate branch-menu-name">{label}</span>
-          {badge && <span className="branch-tag">{badge}</span>}
+          {badge && <Badge className="branch-tag">{badge}</Badge>}
         </span>
       </span>
       {children}
-    </button>
+    </Button>
   );
 }

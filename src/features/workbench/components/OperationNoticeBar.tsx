@@ -1,8 +1,10 @@
 import { useIsPresent } from 'motion/react';
-import { useId, useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { useI18n } from '../../../i18n';
 import { Icon, IconButton } from '../../../ui/controls';
 import { MOTION_DURATION, MOTION_EASE, MotionPresence, m, useInstantMotion } from '../../../ui/motion';
+import { Button } from '../../../ui/shadcn/button';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../../../ui/shadcn/collapsible';
 import type { NoticeItem } from '../types';
 
 export function isPersistentNotice(notice: NoticeItem) {
@@ -24,7 +26,6 @@ function NoticeCard({ notice, ...actions }: NoticeActions & { notice: NoticeItem
   const { t } = useI18n();
   const instant = useInstantMotion();
   const isPresent = useIsPresent();
-  const bodyId = useId();
   const textRef = useRef<HTMLDivElement>(null);
   const [expanded, setExpanded] = useState(false);
   const [hasMore, setHasMore] = useState(false);
@@ -55,40 +56,35 @@ function NoticeCard({ notice, ...actions }: NoticeActions & { notice: NoticeItem
       onMouseLeave={() => actions.onPauseChange(false)}
     >
       <Icon name={noticeIcon(notice)} className="operation-notice-icon" />
-      <div className="operation-notice-copy">
+      <Collapsible className="operation-notice-copy" open={expanded} onOpenChange={setExpanded}>
         <div role={persistent ? 'alert' : 'status'}>
           {notice.title && <div className="operation-notice-title">{notice.title}</div>}
-          <div
-            ref={textRef}
-            id={bodyId}
-            className={`operation-notice-text ${expanded ? 'is-expanded' : ''}`}
-            title={persistent ? undefined : notice.text}
-            tabIndex={expanded ? 0 : undefined}
-          >
-            {notice.text}
-          </div>
+          {!expanded && (
+            <div ref={textRef} className="operation-notice-text" title={persistent ? undefined : notice.text}>
+              {notice.text}
+            </div>
+          )}
+          {persistent && (
+            <CollapsibleContent className="operation-notice-details" tabIndex={0}>
+              {notice.text}
+            </CollapsibleContent>
+          )}
         </div>
         {(hasMore || notice.showModelSettings) && (
           <div className="operation-notice-actions">
             {hasMore && (
-              <button
-                type="button"
-                className="operation-notice-action"
-                aria-expanded={expanded}
-                aria-controls={bodyId}
-                onClick={() => setExpanded((open) => !open)}
-              >
+              <CollapsibleTrigger render={<Button className="operation-notice-action" />}>
                 {expanded ? t.workbench.hideNoticeDetails : t.workbench.showNoticeDetails}
-              </button>
+              </CollapsibleTrigger>
             )}
             {notice.showModelSettings && (
-              <button type="button" className="operation-notice-action" onClick={actions.onOpenModelSettings}>
+              <Button className="operation-notice-action" onClick={actions.onOpenModelSettings}>
                 {t.workbench.openModelSettingsAction}
-              </button>
+              </Button>
             )}
           </div>
         )}
-      </div>
+      </Collapsible>
       {persistent && <IconButton icon="close" label={t.common.dismissNotice} onClick={actions.onDismiss} />}
     </m.div>
   );

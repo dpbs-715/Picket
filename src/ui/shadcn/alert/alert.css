@@ -1,0 +1,9 @@
+[data-slot='alert'].form-result {
+  padding: 8px 10px;
+  border: 1px solid currentColor;
+  border-radius: 6px;
+  font-size: 11px;
+  line-height: 1.6;
+  background: var(--fill-3);
+  overflow-wrap: anywhere;
+}

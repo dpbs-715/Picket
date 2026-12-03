@@ -99,6 +99,7 @@ export interface SettingsMessages {
       upToDate: string;
       availableTitle(version: string): string;
       updateAndRestart: string;
+      downloadProgressLabel: string;
       downloading(percent: number, downloadedMb: string, totalMb: string): string;
       downloadingUnknown(downloadedMb: string): string;
       installing: string;
@@ -276,6 +277,7 @@ export const settingsEn: SettingsMessages = {
       upToDate: 'Up to date',
       availableTitle: (version) => `v${version} available`,
       updateAndRestart: 'Update & Restart',
+      downloadProgressLabel: 'Download progress',
       downloading: (percent, downloadedMb, totalMb) => `Downloading… ${percent}% (${downloadedMb} / ${totalMb} MB)`,
       downloadingUnknown: (downloadedMb) => `Downloading… ${downloadedMb} MB`,
       installing: 'Installing & restarting…',
@@ -463,6 +465,7 @@ export const settingsZh: SettingsMessages = {
       upToDate: '已是最新',
       availableTitle: (version) => `发现新版本 v${version}`,
       updateAndRestart: '更新并重启',
+      downloadProgressLabel: '下载进度',
       downloading: (percent, downloadedMb, totalMb) => `正在下载… ${percent}%（${downloadedMb} / ${totalMb} MB）`,
       downloadingUnknown: (downloadedMb) => `正在下载… ${downloadedMb} MB`,
       installing: '正在安装并重启…',

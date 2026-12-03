@@ -1,0 +1,10 @@
+[data-slot='alert-dialog-portal'] {
+  position: relative;
+  z-index: 3;
+}
+
+/* Base UI adds a fixed backdrop. Keep the in-flow confirmation above it. */
+[data-slot='alert-dialog-content'] {
+  position: relative;
+  z-index: 1;
+}

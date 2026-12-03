@@ -1,7 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useI18n } from '../../i18n';
 import { Icon, IconButton, RotatingChevron } from '../../ui/controls';
-import { Collapse } from '../../ui/motion';
+import { Badge } from '../../ui/shadcn/badge';
+import { Button } from '../../ui/shadcn/button';
+import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '../../ui/shadcn/empty';
+import { AnimatedCollapsibleContent, Collapsible, CollapsibleTrigger } from '../../ui/shadcn/collapsible';
+import { ProviderDeleteConfirmation } from './ProviderDeleteConfirmation';
 import {
   formatTokenCount,
   providerFor,
@@ -17,7 +21,7 @@ interface ModelsSectionProps {
   onSelectModel(id: string): void;
   onAddProvider(): void;
   onEditProvider(connection: ProviderConnection): void;
-  onDeleteProvider(connectionId: string): void;
+  onDeleteProvider(connectionId: string): Promise<void>;
   onAddModel(connection: ProviderConnection): void;
   onEditModel(connection: ProviderConnection, model: ModelConfiguration): void;
   onDeleteModel(id: string): void;
@@ -26,16 +30,26 @@ interface ModelsSectionProps {
 export function ModelsSection(props: ModelsSectionProps) {
   const { t } = useI18n();
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
-  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [deletion, setDeletion] = useState<{ id: string; phase: 'confirm' | 'deleting' } | null>(null);
+  const deleteTrigger = useRef<HTMLButtonElement>(null);
+  const deleteInFlight = useRef(false);
 
   useEffect(() => {
-    if (confirmDeleteId && !props.connections.some((c) => c.id === confirmDeleteId)) {
-      setConfirmDeleteId(null);
+    if (deletion?.phase === 'confirm' && !props.connections.some((c) => c.id === deletion.id)) {
+      setDeletion(null);
     }
-  }, [confirmDeleteId, props.connections]);
+  }, [deletion, props.connections]);
 
-  function toggleConnection(connectionId: string) {
-    setCollapsed((prev) => ({ ...prev, [connectionId]: !prev[connectionId] }));
+  async function deleteConfirmedConnection(connectionId: string) {
+    if (deleteInFlight.current || deletion?.id !== connectionId) return;
+    deleteInFlight.current = true;
+    setDeletion({ id: connectionId, phase: 'deleting' });
+    try {
+      await props.onDeleteProvider(connectionId);
+    } finally {
+      deleteInFlight.current = false;
+      setDeletion(null);
+    }
   }
 
   return (
@@ -43,23 +57,23 @@ export function ModelsSection(props: ModelsSectionProps) {
       <div className="section-heading">
         <div className="row">
           <h2>{t.settings.modelsHeading}</h2>
-          <span className="model-count mono">{props.models.length}</span>
+          <Badge className="model-count mono">{props.models.length}</Badge>
         </div>
         {props.connections.length > 0 && (
-          <button type="button" className="secondary compact" onClick={props.onAddProvider}>
+          <Button className="secondary compact" onClick={props.onAddProvider}>
             <Icon name="plus" />{t.settings.addProvider}
-          </button>
+          </Button>
         )}
       </div>
 
       {!props.connections.length ? (
-        <div className="model-empty">
-          <span className="empty-badge" aria-hidden="true"><Icon name="cpu" /></span>
-          <div className="empty-copy"><p className="empty-title">{t.settings.noModelsConfigured}</p></div>
-          <button type="button" className="primary model-empty-action" onClick={props.onAddProvider}>
+        <Empty className="model-empty">
+          <EmptyMedia className="empty-badge"><Icon name="cpu" /></EmptyMedia>
+          <EmptyHeader className="empty-copy"><EmptyTitle className="empty-title">{t.settings.noModelsConfigured}</EmptyTitle></EmptyHeader>
+          <Button className="primary model-empty-action" onClick={props.onAddProvider}>
             {t.settings.addFirstProvider}
-          </button>
-        </div>
+          </Button>
+        </Empty>
       ) : (
         <div className="provider-list">
           {props.connections.map((conn) => {
@@ -68,18 +82,13 @@ export function ModelsSection(props: ModelsSectionProps) {
             const providerDefaults = providerFor(conn.provider);
             const providerLabel = t.providers[conn.provider];
             const includesActive = childModels.some((item) => item.id === props.activeModelId);
-            const confirmingDelete = confirmDeleteId === conn.id;
+            const confirmingDelete = deletion?.id === conn.id;
 
             return (
-              <div className="provider-card" key={conn.id} data-connection-id={conn.id}>
+              <Collapsible className="provider-card" key={conn.id} data-connection-id={conn.id} open={isExpanded}
+                onOpenChange={(open) => setCollapsed((prev) => ({ ...prev, [conn.id]: !open }))}>
                 <div className="provider-card-header">
-                  <button
-                    type="button"
-                    className="provider-card-toggle"
-                    aria-expanded={isExpanded}
-                    aria-label={t.settings.toggleConnectionLabel(conn.name, isExpanded)}
-                    onClick={() => toggleConnection(conn.id)}
-                  >
+                  <CollapsibleTrigger className="provider-card-toggle" aria-label={t.settings.toggleConnectionLabel(conn.name, isExpanded)}>
                     <RotatingChevron open={isExpanded} />
                     <span className="provider-card-title-group min-width-zero">
                       <strong className="truncate">{conn.name}</strong>
@@ -99,7 +108,7 @@ export function ModelsSection(props: ModelsSectionProps) {
                         )}
                       </span>
                     </span>
-                  </button>
+                  </CollapsibleTrigger>
                   <div className="model-actions">
                     <IconButton
                       icon="pencil"
@@ -111,36 +120,32 @@ export function ModelsSection(props: ModelsSectionProps) {
                       icon="trash"
                       className="model-delete"
                       label={t.settings.deleteConnectionLabel(conn.name)}
-                      onClick={() => setConfirmDeleteId(confirmingDelete ? null : conn.id)}
+                      aria-haspopup="dialog"
+                      disabled={deletion?.phase === 'deleting'}
+                      onClick={(event) => {
+                        deleteTrigger.current = event.currentTarget;
+                        setDeletion({ id: conn.id, phase: 'confirm' });
+                      }}
                     />
                   </div>
                 </div>
 
-                <Collapse open={confirmingDelete}>
-                  <div className="provider-delete-confirm" role="alertdialog" aria-label={t.settings.confirmDeleteConnection}>
-                    <p className="help">{t.settings.deleteConnectionConfirm(conn.name, childModels.length, includesActive)}</p>
-                    <div className="row provider-delete-actions">
-                      <button type="button" className="compact" onClick={() => setConfirmDeleteId(null)}>
-                        {t.common.cancel}
-                      </button>
-                      <button
-                        type="button"
-                        className="compact danger-action"
-                        onClick={() => {
-                          setConfirmDeleteId(null);
-                          props.onDeleteProvider(conn.id);
-                        }}
-                      >
-                        {t.settings.confirmDeleteConnection}
-                      </button>
-                    </div>
-                  </div>
-                </Collapse>
+                {confirmingDelete && (
+                  <ProviderDeleteConfirmation
+                    name={conn.name}
+                    modelCount={childModels.length}
+                    includesActive={includesActive}
+                    deleting={deletion.phase === 'deleting'}
+                    returnFocus={deleteTrigger}
+                    onCancel={() => setDeletion(null)}
+                    onConfirm={() => void deleteConfirmedConnection(conn.id)}
+                  />
+                )}
 
-                <Collapse open={isExpanded}>
+                <AnimatedCollapsibleContent>
                   <div className="provider-card-body">
                     {childModels.length === 0 ? (
-                      <p className="muted help provider-empty-note">{t.settings.emptyConnectionHint}</p>
+                      <EmptyDescription className="muted help provider-empty-note">{t.settings.emptyConnectionHint}</EmptyDescription>
                     ) : (
                       <div className="provider-model-list">
                         {childModels.map((model) => {
@@ -163,8 +168,7 @@ export function ModelsSection(props: ModelsSectionProps) {
                           });
                           return (
                             <div className={`model-row ${active ? 'is-active' : ''}`} key={model.id}>
-                              <button
-                                type="button"
+                              <Button
                                 className="model-select"
                                 aria-pressed={active}
                                 title={detailTitle}
@@ -174,9 +178,9 @@ export function ModelsSection(props: ModelsSectionProps) {
                                   <span className="model-title-row">
                                     <strong className="truncate">{model.name}</strong>
                                     {active && (
-                                      <span className="model-active-badge">
+                                      <Badge className="model-active-badge">
                                         <span className="status-dot" />{t.settings.activeModelBadge}
-                                      </span>
+                                      </Badge>
                                     )}
                                   </span>
                                   <span className="model-meta-row">
@@ -191,7 +195,7 @@ export function ModelsSection(props: ModelsSectionProps) {
                                     <span className="mono model-tokens">{tokenSummary}</span>
                                   </span>
                                 </span>
-                              </button>
+                              </Button>
                               <div className="model-actions">
                                 <IconButton
                                   icon="pencil"
@@ -211,17 +215,16 @@ export function ModelsSection(props: ModelsSectionProps) {
                         })}
                       </div>
                     )}
-                    <button
-                      type="button"
+                    <Button
                       className="provider-add-model"
                       onClick={() => props.onAddModel(conn)}
                     >
                       <Icon name="plus" />
                       <span>{t.settings.addChildModel}</span>
-                    </button>
+                    </Button>
                   </div>
-                </Collapse>
-              </div>
+                </AnimatedCollapsibleContent>
+              </Collapsible>
             );
           })}
         </div>

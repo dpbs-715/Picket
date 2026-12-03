@@ -12,12 +12,17 @@ import type {
 } from '../../../shared/message-user-protocol';
 import { useI18n } from '../../i18n';
 import { Icon } from '../../ui/controls';
+import { Badge } from '../../ui/shadcn/badge';
+import { Alert } from '../../ui/shadcn/alert';
 import { Button } from '../../ui/shadcn/button';
+import { Spinner } from '../../ui/shadcn/spinner';
+import { Empty } from '../../ui/shadcn/empty';
 import { FieldLabel } from '../../ui/shadcn/field';
 import { Input } from '../../ui/shadcn/input';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../ui/shadcn/tabs';
 import { Textarea } from '../../ui/shadcn/textarea';
 import { MessageBlocks } from '../workbench/components/MessageBlocks';
+import { QuestionnaireChoice, QuestionnaireChoices } from '../workbench/components/QuestionnaireChoices';
 
 interface PendingGenerateQuestion {
   runId: string;
@@ -200,23 +205,39 @@ export function CreateWithPiPane(props: CreateWithPiPaneProps) {
     ? pendingQuestions[Math.min(activeQuestionIdx, pendingQuestions.length - 1)]
     : undefined;
   const isSingleQuick = pendingQuestions.length === 1 && !pendingQuestions[0].multiSelect;
+  const choiceMode = isSingleQuick ? 'quick' : currentQuestion?.multiSelect ? 'multiple' : 'single';
   const currentSelectedIds = selectedByQ[activeQuestionIdx] ?? [];
   const currentCustom = customByQ[activeQuestionIdx] ?? '';
   const hasAnyAnswer = pendingQuestions.some((_, idx) => (
     (selectedByQ[idx]?.length ?? 0) > 0 || Boolean((customByQ[idx] ?? '').trim())
   ));
 
+  function chooseOption(id: string) {
+    if (!currentQuestion) return;
+    if (isSingleQuick) {
+      void submitInlineAnswer({ [activeQuestionIdx]: [id] }, customByQ, false);
+      return;
+    }
+    setSelectedByQ((previous) => {
+      const selected = previous[activeQuestionIdx] ?? [];
+      const next = currentQuestion.multiSelect
+        ? (selected.includes(id) ? selected.filter((item) => item !== id) : [...selected, id])
+        : [id];
+      return { ...previous, [activeQuestionIdx]: next };
+    });
+  }
+
   return (
     <div className="create-pi-pane">
       {!props.hasModel ? (
         <div className="custom-action-shell-body scroll-area">
-          <div className="model-empty">
+          <Empty className="model-empty">
             <p className="muted">{t.actions.createNeedsModel}</p>
-            <button type="button" className="primary compact" onClick={props.onConfigureModel}>
+            <Button className="primary compact" onClick={props.onConfigureModel}>
               <Icon name="settings" />
               {t.primaryActions.configureModel}
-            </button>
-          </div>
+            </Button>
+          </Empty>
         </div>
       ) : (
         <>
@@ -236,7 +257,7 @@ export function CreateWithPiPane(props: CreateWithPiPaneProps) {
 
             {props.generating && !pendingQuestion && (
               <div className="create-pi-status" role="status" aria-live="polite">
-                <Icon name="loader" className="spinning" />
+                <Spinner />
                 <span className="truncate">{statusLabel || t.actions.createInspectingStatus}</span>
               </div>
             )}
@@ -266,39 +287,30 @@ export function CreateWithPiPane(props: CreateWithPiPaneProps) {
                 <TabsContent className="questionnaire-content" value={activeQuestionIdx} tabIndex={-1}
                   role={pendingQuestions.length > 1 ? 'tabpanel' : undefined}>
                   <p className="create-pi-question-text">{currentQuestion.question}</p>
-                  <div className="option-card-list">
+                  <QuestionnaireChoices className="option-card-list" mode={choiceMode} label={currentQuestion.question}
+                    selectedId={currentSelectedIds[0]} onChoose={chooseOption}>
                     {currentQuestion.options.map((opt) => {
                       const isSelected = currentSelectedIds.includes(opt.id);
                       return (
-                        <Button
+                        <QuestionnaireChoice
                           key={opt.id}
-                          data-option-id={opt.id}
+                          id={opt.id}
+                          mode={choiceMode}
+                          selected={isSelected}
                           className={`option-card ${opt.recommended ? 'is-recommended' : ''} ${isSelected ? 'is-selected' : ''}`}
-                          onClick={() => {
-                            if (isSingleQuick) {
-                              void submitInlineAnswer({ [activeQuestionIdx]: [opt.id] }, customByQ, false);
-                              return;
-                            }
-                            setSelectedByQ((prev) => {
-                              const cur = prev[activeQuestionIdx] ?? [];
-                              const next = currentQuestion.multiSelect
-                                ? (cur.includes(opt.id) ? cur.filter((id) => id !== opt.id) : [...cur, opt.id])
-                                : [opt.id];
-                              return { ...prev, [activeQuestionIdx]: next };
-                            });
-                          }}
+                          onChoose={chooseOption}
                         >
                           <span className="option-card-content">
                             <span className="option-card-title-row">
                               <span className="option-card-label">{opt.label}</span>
-                              {opt.recommended && <span className="option-recommended-badge">{t.dock.recommendedBadge}</span>}
+                              {opt.recommended && <Badge className="option-recommended-badge">{t.dock.recommendedBadge}</Badge>}
                             </span>
                             <span className="option-card-desc muted">{opt.description}</span>
                           </span>
-                        </Button>
+                        </QuestionnaireChoice>
                       );
                     })}
-                  </div>
+                  </QuestionnaireChoices>
                   <div className="message-reply">
                     <Input
                       value={currentCustom}
@@ -313,13 +325,13 @@ export function CreateWithPiPane(props: CreateWithPiPaneProps) {
                     />
                   </div>
                   <div className="questionnaire-footer">
-                    <button type="button" className="secondary compact" onClick={() => void submitInlineAnswer(undefined, undefined, true)}>
+                    <Button className="secondary compact" onClick={() => void submitInlineAnswer(undefined, undefined, true)}>
                       {t.dock.cancelQuestion}
-                    </button>
+                    </Button>
                     {!isSingleQuick && (
-                      <button type="button" className="primary compact" disabled={!hasAnyAnswer} onClick={() => void submitInlineAnswer()}>
+                      <Button className="primary compact" disabled={!hasAnyAnswer} onClick={() => void submitInlineAnswer()}>
                         {t.dock.submitAnswers}
-                      </button>
+                      </Button>
                     )}
                   </div>
                 </TabsContent>
@@ -328,25 +340,24 @@ export function CreateWithPiPane(props: CreateWithPiPaneProps) {
           </div>
 
           <div className="overlay-footer">
-            {props.error && <div className="form-result danger" role="alert">{props.error}</div>}
+            {props.error && <Alert className="form-result danger">{props.error}</Alert>}
             <div className="form-actions">
-              <button type="button" className="secondary" onClick={props.onBackOrClose}>
+              <Button className="secondary" onClick={props.onBackOrClose}>
                 {t.common.cancel}
-              </button>
+              </Button>
               {props.generating ? (
-                <button type="button" className="secondary" onClick={handleCancelGenerate}>
+                <Button className="secondary" onClick={handleCancelGenerate}>
                   {t.actions.cancelGenerateButton}
-                </button>
+                </Button>
               ) : (
-                <button
-                  type="button"
+                <Button
                   className="primary"
                   disabled={!props.canGenerateWithPi || !props.nlRequest.trim()}
                   onClick={() => void handleGenerate()}
                 >
                   <Icon name="sparkles" />
                   {t.actions.generateButton}
-                </button>
+                </Button>
               )}
             </div>
           </div>

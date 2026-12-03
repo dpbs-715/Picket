@@ -3,6 +3,7 @@ import type { GitBranchAction } from '../../../../shared/git-branch-protocol';
 import type { GitRemoteBranch } from '../../../../shared/git-read-protocol';
 import { useI18n } from '../../../i18n';
 import { Icon } from '../../../ui/controls';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../../../ui/shadcn/collapsible';
 import type { Repository, Worktree } from '../state/workbench';
 import { BranchMenuItem } from './BranchMenuItem';
 import { buildRemoteBranchTree, containsLocalBranch, type RemoteBranchTreeNodes } from './remoteBranchGroups';
@@ -68,31 +69,25 @@ interface BranchTreeLevelProps {
   nodes: RemoteBranchTreeNodes;
   depth: number;
   currentBranch: string | undefined;
+  collapsible?: boolean;
   renderBranch(branch: GitRemoteBranch, label: string, depth: number): ReactNode;
 }
 
-function BranchTreeLevel({ nodes, depth, currentBranch, renderBranch }: BranchTreeLevelProps) {
-  return (
-    <ul className="remote-branch-tree">
-      {Array.from(nodes, ([key, node]) => node.kind === 'folder' ? (
-        <BranchFolder key={key} label={node.label} nodes={node.children} depth={depth} currentBranch={currentBranch} renderBranch={renderBranch} />
-      ) : <li key={key}>{renderBranch(node.branch, node.label, depth)}</li>)}
-    </ul>
-  );
+function BranchTreeLevel({ nodes, depth, currentBranch, renderBranch, collapsible = false }: BranchTreeLevelProps) {
+  const items = Array.from(nodes, ([key, node]) => node.kind === 'folder' ? (
+    <BranchFolder key={key} label={node.label} nodes={node.children} depth={depth} currentBranch={currentBranch} renderBranch={renderBranch} />
+  ) : <li key={key}>{renderBranch(node.branch, node.label, depth)}</li>);
+  return collapsible
+    ? <CollapsibleContent render={<ul />} className="remote-branch-tree">{items}</CollapsibleContent>
+    : <ul className="remote-branch-tree">{items}</ul>;
 }
 
 function BranchFolder({ label, nodes, depth, currentBranch, renderBranch }: BranchTreeLevelProps & { label: string }) {
   const [expanded, setExpanded] = useState(() => depth === 0 || (currentBranch !== undefined && containsLocalBranch(nodes, currentBranch)));
   return (
-    <li>
-      <BranchMenuItem
-        className="remote-branch-folder"
-        label={label}
-        depth={depth}
-        expanded={expanded}
-        onClick={() => setExpanded((open) => !open)}
-      />
-      {expanded && <BranchTreeLevel nodes={nodes} depth={depth + 1} currentBranch={currentBranch} renderBranch={renderBranch} />}
-    </li>
+    <Collapsible render={<li />} open={expanded} onOpenChange={setExpanded}>
+      <CollapsibleTrigger render={<BranchMenuItem className="remote-branch-folder" label={label} depth={depth} expanded={expanded} />} />
+      <BranchTreeLevel nodes={nodes} depth={depth + 1} currentBranch={currentBranch} renderBranch={renderBranch} collapsible />
+    </Collapsible>
   );
 }

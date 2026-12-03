@@ -1,6 +1,9 @@
 import type { GitHistoryRef, GitHistoryScope } from '../../../shared/git-history-protocol';
 import { useI18n } from '../../i18n';
 import { Icon } from '../../ui/controls';
+import { Badge } from '../../ui/shadcn/badge';
+import { Button } from '../../ui/shadcn/button';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../../ui/shadcn/collapsible';
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger } from '../../ui/shadcn/select';
 import type { RefObject } from 'react';
 
@@ -21,16 +24,20 @@ export function GitHistoryBranches({ refs, headRef, scope, onSelect }: GitHistor
 
   function branchGroup(branches: GitHistoryRef[], title: string, open = false) {
     return branches.length > 0 && (
-      <details className="git-history-branch-group" open={open || undefined}>
-        <summary>{title}</summary>
-        {branches.map((ref) => (
-          <button key={ref.fullName} type="button" className="git-history-branch-item" title={ref.name}
-            aria-pressed={scope.kind === 'branch' && scope.name === ref.fullName}
-            onClick={() => onSelect({ kind: 'branch', name: ref.fullName })}>
-            <Icon name="branch" /><span className="truncate">{ref.name}</span>
-          </button>
-        ))}
-      </details>
+      <Collapsible className="git-history-branch-group" defaultOpen={open}>
+        <CollapsibleTrigger className="git-history-branch-toggle">
+          <Icon name="right" />{title}
+        </CollapsibleTrigger>
+        <CollapsibleContent>
+          {branches.map((ref) => (
+            <Button key={ref.fullName} className="git-history-branch-item" title={ref.name}
+              aria-pressed={scope.kind === 'branch' && scope.name === ref.fullName}
+              onClick={() => onSelect({ kind: 'branch', name: ref.fullName })}>
+              <Icon name="branch" /><span className="truncate">{ref.name}</span>
+            </Button>
+          ))}
+        </CollapsibleContent>
+      </Collapsible>
     );
   }
 
@@ -38,12 +45,12 @@ export function GitHistoryBranches({ refs, headRef, scope, onSelect }: GitHistor
     <aside className="git-history-branches" aria-label={t.branches}>
       <h2 className="git-history-heading">{t.branches}</h2>
       <div className="git-history-scroll git-history-branch-scroll">
-        <button type="button" className="git-history-branch-item" aria-pressed={scope.kind === 'head'}
+        <Button className="git-history-branch-item" aria-pressed={scope.kind === 'head'}
           onClick={() => onSelect({ kind: 'head' })} title={currentBranch}>
           <Icon name="branch" />
           <span className="truncate">{currentBranch || t.currentBranch}</span>
-          {currentBranch && <span className="git-history-head-marker">HEAD</span>}
-        </button>
+          {currentBranch && <Badge className="git-history-head-marker">HEAD</Badge>}
+        </Button>
         {branchGroup(local, t.localBranches, true)}
         {branchGroup(remote, t.remoteBranches)}
       </div>

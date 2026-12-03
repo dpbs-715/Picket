@@ -1,6 +1,8 @@
 import { useI18n } from '../../i18n';
 import { Icon } from '../../ui/controls';
+import { Badge } from '../../ui/shadcn/badge';
 import { Checkbox } from '../../ui/shadcn/checkbox';
+import { FieldLabel } from '../../ui/shadcn/field';
 import type {
   classifyCustomActionSyncTarget,
   CustomActionSyncRepoTarget,
@@ -41,7 +43,7 @@ export function ActionSyncRepoPicker({
         </span>
       </div>
       <div className="action-sync-card is-picker">
-        <label className={`action-sync-select-all ${selectableSyncIds.length === 0 ? 'is-disabled' : ''}`}>
+        <FieldLabel className={`action-sync-select-all ${selectableSyncIds.length === 0 ? 'is-disabled' : ''}`}>
           <Checkbox
             data-sync-select-all
             checked={allSyncSelected}
@@ -52,7 +54,7 @@ export function ActionSyncRepoPicker({
           />
           <span className="action-sync-select-all-label">{t.actions.syncSelectAllLabel}</span>
           <span className="action-sync-on-save-hint">{t.actions.syncOnSaveHint}</span>
-        </label>
+        </FieldLabel>
         <div className="action-sync-repo-list scroll-area" role="group" aria-label={t.actions.syncReposSectionTitle}>
           {syncTargets.map((repo) => {
             const disabled = repo.status === 'full';
@@ -69,7 +71,7 @@ export function ActionSyncRepoPicker({
                   ? { text: t.actions.syncStatusFull, tone: 'muted' }
                   : null;
             return (
-              <label
+              <FieldLabel
                 key={repo.id}
                 data-sync-repo-id={repo.id}
                 className={`action-sync-repo-row ${checked ? 'is-checked' : ''} ${disabled ? 'is-disabled' : ''}`}
@@ -83,9 +85,9 @@ export function ActionSyncRepoPicker({
                 <Icon name="folder" />
                 <span className="mono truncate action-sync-repo-name" title={repo.name}>{repo.name}</span>
                 {badge && (
-                  <span className={`action-sync-badge is-${badge.tone}`}>{badge.text}</span>
+                  <Badge className={`action-sync-badge is-${badge.tone}`}>{badge.text}</Badge>
                 )}
-              </label>
+              </FieldLabel>
             );
           })}
         </div>

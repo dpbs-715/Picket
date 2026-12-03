@@ -5,6 +5,10 @@ import { openDesktopGitHistoryDiff } from '../../desktop/gitHistory';
 import { useI18n } from '../../i18n';
 import { Icon, IconButton } from '../../ui/controls';
 import { m } from '../../ui/motion';
+import { Alert } from '../../ui/shadcn/alert';
+import { Badge } from '../../ui/shadcn/badge';
+import { Button } from '../../ui/shadcn/button';
+import { Empty } from '../../ui/shadcn/empty';
 import { formatHistoryDate, shortHistoryOid } from './GitHistoryCommitList';
 import { historyPendingMotion, historySwapMotion } from './historyMotion';
 
@@ -26,9 +30,9 @@ export function GitHistoryDetails({ context, oid, detail, error, animated, readi
   return (
     <section className="git-history-details" aria-label={t.commitDetails} aria-busy={readingCommits || pendingDetail || undefined}>
       <header className="git-history-heading git-history-details-heading">
-        <button type="button" className="icon-button git-history-back" aria-label={t.commits} ref={backRef} onClick={onBack}>
+        <Button className="icon-button git-history-back" aria-label={t.commits} ref={backRef} onClick={onBack}>
           <Icon name="left" />
-        </button>
+        </Button>
         <h2>{detail ? t.changedFiles(detail.files.length) : t.commitDetails}</h2>
       </header>
       <AnimatePresence mode={animated ? 'wait' : 'sync'}>
@@ -36,12 +40,12 @@ export function GitHistoryDetails({ context, oid, detail, error, animated, readi
           <div key="placeholder" className="git-history-scroll">
             {error ? (
               <>
-                <p className="git-history-note is-error" role="alert">{error}</p>
-                <button type="button" className="git-history-more" onClick={onRetry}>{t.retry}</button>
+                <Alert render={<p />} className="git-history-note is-error">{error}</Alert>
+                <Button className="git-history-more" onClick={onRetry}>{t.retry}</Button>
               </>
             ) : pendingDetail ? (
               <m.p key={oid} className="git-history-note" role="status" {...historyPendingMotion(animated)}>{t.loadingDetails}</m.p>
-            ) : !readingCommits && <p className="git-history-note">{t.noSelection}</p>}
+            ) : !readingCommits && <Empty className="git-history-note">{t.noSelection}</Empty>}
           </div>
         )}
       </AnimatePresence>
@@ -92,14 +96,14 @@ function CommitDetails({ context, detail, animated }: { context: GitHistoryConte
         <p className="git-history-parent-note" title={detail.comparisonParent}>{t.firstParent(shortHistoryOid(detail.comparisonParent))}</p>
       )}
       <div className="git-history-scroll git-history-file-scroll">
-        {detail.files.length === 0 ? <p className="git-history-note">{t.noFiles}</p> : (
+        {detail.files.length === 0 ? <Empty className="git-history-note">{t.noFiles}</Empty> : (
           <ul className="git-history-file-list">
             {detail.files.map((file) => {
               const slash = file.path.lastIndexOf('/');
               const location = file.previousPath ? `${file.previousPath} → ${file.path}` : file.path;
               return (
                 <li key={file.path} className="git-history-file" title={location} onDoubleClick={() => void openDiff(file)}>
-                  <span className={`git-history-file-status status-${file.status}`}>{file.status}</span>
+                  <Badge className={`git-history-file-status status-${file.status}`}>{file.status}</Badge>
                   <span className="git-history-file-path">
                     <span className="truncate">{file.path.slice(slash + 1)}</span>
                     {(slash >= 0 || file.previousPath) && <small className="truncate">{file.previousPath ? location : file.path.slice(0, slash)}</small>}
@@ -113,7 +117,10 @@ function CommitDetails({ context, detail, animated }: { context: GitHistoryConte
           </ul>
         )}
       </div>
-      {notice && <p className={`git-history-notice${notice.error ? ' is-error' : ''}`} role={notice.error ? 'alert' : 'status'}>{notice.text}</p>}
+      {notice && (
+        <Alert render={<p />} className={`git-history-notice${notice.error ? ' is-error' : ''}`}
+          role={notice.error ? 'alert' : 'status'}>{notice.text}</Alert>
+      )}
       <div className="git-history-scroll git-history-details-copy">
         <div className="git-history-details-meta">
           <code title={commit.oid}>{showFullHash ? commit.oid : shortHistoryOid(commit.oid)}</code>

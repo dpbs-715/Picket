@@ -6,6 +6,8 @@ import type { AppLocale, CommitLanguage } from '../../../shared/language-protoco
 import { APP_THEMES, type AppTheme } from '../../../shared/theme-protocol';
 import type { UpdateStateSnapshot } from '../../../shared/update-protocol';
 import { LANGUAGE_OPTIONS, useI18n } from '../../i18n';
+import { Badge } from '../../ui/shadcn/badge';
+import { EmptyDescription } from '../../ui/shadcn/empty';
 import { ToggleGroup, ToggleGroupItem } from '../../ui/shadcn/toggle-group';
 import { HelpTip, Icon } from '../../ui/controls';
 import { editors, type EditorId } from '../workbench/state/workbench';
@@ -48,7 +50,7 @@ export function GeneralSection(props: GeneralSectionProps) {
         <div className="section-heading">
           <div className="row min-width-zero">
             <h2>{props.repositoryName ? t.settings.currentProject : t.settings.projectDefaults}</h2>
-            <span className="model-count project-badge mono truncate" title={badgeText}>{badgeText}</span>
+            <Badge className="model-count project-badge mono truncate" title={badgeText}>{badgeText}</Badge>
           </div>
         </div>
 
@@ -58,7 +60,7 @@ export function GeneralSection(props: GeneralSectionProps) {
           </div>
           {visibleEditors.length === 0 ? (
             <div className="settings-empty-inline">
-              <p className="muted help">{t.settings.noEditorsDetected}</p>
+              <EmptyDescription className="muted help">{t.settings.noEditorsDetected}</EmptyDescription>
             </div>
           ) : (
             <ToggleGroup className="editor-grid" data-setting-group="editor" aria-label={t.settings.preferredEditor} value={editor.id} onValueChange={props.onEditor}>

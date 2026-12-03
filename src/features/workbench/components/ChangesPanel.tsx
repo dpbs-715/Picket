@@ -1,7 +1,10 @@
 import { useMemo, useState } from 'react';
 import { useI18n } from '../../../i18n';
 import { Icon, IconButton, RotatingChevron } from '../../../ui/controls';
-import { Collapse } from '../../../ui/motion';
+import { Badge } from '../../../ui/shadcn/badge';
+import { Button } from '../../../ui/shadcn/button';
+import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '../../../ui/shadcn/empty';
+import { AnimatedCollapsibleContent, Collapsible, CollapsibleTrigger } from '../../../ui/shadcn/collapsible';
 import { pendingPushText } from '../state/remoteStatus';
 import {
   localKeepChanges,
@@ -276,8 +279,7 @@ export function ChangesPanel(props: Props) {
           label={groupAllSelected ? t.changes.deselectDirectory(node.fullPath) : t.changes.selectDirectory(node.fullPath)}
           onChange={() => props.onSelectFiles(node.allFiles.map((file) => file.id))}
         />
-        <button
-          type="button"
+        <Button
           className="directory-toggle min-width-zero"
           aria-expanded={!isCollapsed}
           aria-label={isCollapsed ? t.changes.expandDirectory(node.fullPath) : t.changes.collapseDirectory(node.fullPath)}
@@ -299,7 +301,7 @@ export function ChangesPanel(props: Props) {
             <span className="directory-conflict-dot" title={t.changes.localKeepConflicts(conflictCount)} aria-hidden="true" />
           )}
           {showCount && <span className="directory-count">{node.allFiles.length}</span>}
-        </button>
+        </Button>
       </div>
     );
   }
@@ -380,8 +382,7 @@ export function ChangesPanel(props: Props) {
               <IconButton
                 icon={props.gitHistoryOpening ? 'loader' : 'gitLog'}
                 label={t.gitHistory.open}
-                className={props.gitHistoryOpening ? 'spinning' : undefined}
-                aria-busy={props.gitHistoryOpening || undefined}
+                busy={props.gitHistoryOpening}
                 disabled={props.gitHistoryOpening}
                 onClick={props.onOpenGitHistory}
               />
@@ -390,7 +391,7 @@ export function ChangesPanel(props: Props) {
               icon="refresh"
               label={t.changes.refreshChanges}
               disabled={props.refreshing}
-              className={props.refreshing ? 'spinning' : ''}
+              busy={props.refreshing}
               onClick={props.onRefresh}
             />
           </div>
@@ -399,13 +400,9 @@ export function ChangesPanel(props: Props) {
       {hasChanges && selectedKept.length > 0 && (
         <div className="change-notice local-keep-notice" role="status">
           <span className="truncate">{t.changes.localKeepSelectedNotice(selectedKept.length)}</span>
-          <button
-            type="button"
-            className="accent"
-            onClick={() => props.onSelectFiles(selectedKept.map((file) => file.id))}
-          >
+          <Button className="accent" onClick={() => props.onSelectFiles(selectedKept.map((file) => file.id))}>
             {t.changes.uncheckLocalKeepAction}
-          </button>
+          </Button>
         </div>
       )}
       <div
@@ -416,35 +413,35 @@ export function ChangesPanel(props: Props) {
       >
         {!worktree?.readError && <SubmoduleChanges paths={worktree?.submoduleChanges} />}
         {!worktree ? (
-          <div className="empty-state repository-empty">
-            <span className="empty-badge" aria-hidden="true"><Icon name="folder" /></span>
-            <div className="empty-copy">
-              <p className="empty-title">{t.changes.emptyRepoTitle}</p>
+          <Empty className="empty-state repository-empty">
+            <EmptyMedia className="empty-badge"><Icon name="folder" /></EmptyMedia>
+            <EmptyHeader className="empty-copy">
+              <EmptyTitle className="empty-title">{t.changes.emptyRepoTitle}</EmptyTitle>
               {!props.repositoryReadsAvailable && <p className="muted help">{t.changes.browserPreviewHint}</p>}
-            </div>
-            <button type="button" className="primary repository-open-button" disabled={props.opening} onClick={props.onOpenRepository}>
+            </EmptyHeader>
+            <Button className="primary repository-open-button" disabled={props.opening} onClick={props.onOpenRepository}>
               {props.opening ? t.changes.openingRepo : t.changes.openLocalRepository}
-            </button>
-          </div>
+            </Button>
+          </Empty>
         ) : worktree.readError ? (
-          <div className="empty-state">
-            <span className="empty-badge warning" aria-hidden="true"><Icon name="alert" /></span>
-            <div className="empty-copy">
-              <p className="empty-title">{t.changes.worktreeUnavailableTitle}</p>
+          <Empty className="empty-state">
+            <EmptyMedia className="empty-badge warning"><Icon name="alert" /></EmptyMedia>
+            <EmptyHeader className="empty-copy">
+              <EmptyTitle className="empty-title">{t.changes.worktreeUnavailableTitle}</EmptyTitle>
               <p className="warning help">{worktree.readError}</p>
-            </div>
-            <button type="button" className="secondary compact" disabled={props.refreshing} onClick={props.onRefresh}>
+            </EmptyHeader>
+            <Button className="secondary compact" disabled={props.refreshing} onClick={props.onRefresh}>
               {t.changes.retryRead}
-            </button>
-          </div>
+            </Button>
+          </Empty>
         ) : !worktree.files.length ? !worktree.submoduleChanges?.length && (
-          <div className="empty-state changes-clean-state">
-            <span className="empty-badge success" aria-hidden="true"><Icon name="check" /></span>
-            <div className="empty-copy">
-              <p className="empty-title">{t.changes.workingTreeClean}</p>
+          <Empty className="empty-state changes-clean-state">
+            <EmptyMedia className="empty-badge success"><Icon name="check" /></EmptyMedia>
+            <EmptyHeader className="empty-copy">
+              <EmptyTitle className="empty-title">{t.changes.workingTreeClean}</EmptyTitle>
               {pendingPush && <span className="changes-pending-push muted small">{pendingPush}</span>}
-            </div>
-          </div>
+            </EmptyHeader>
+          </Empty>
         ) : (
           <div
             className={`normal-changes-zone ${activeTargetZone === 'normal-changes' ? 'drop-zone-ready' : ''} ${dragState?.overZone === 'normal-changes' ? 'drop-zone-over' : ''}`}
@@ -455,7 +452,7 @@ export function ChangesPanel(props: Props) {
               <div className="drop-zone-banner accent">{t.changes.dropToChangesHint}</div>
             )}
             {normal.length === 0 ? (
-              <p className="normal-changes-empty muted help">{t.changes.noNormalChanges}</p>
+              <EmptyDescription className="normal-changes-empty muted help">{t.changes.noNormalChanges}</EmptyDescription>
             ) : normalWindow.virtualized ? (
               renderVirtualRows(
                 normalRows,
@@ -473,8 +470,10 @@ export function ChangesPanel(props: Props) {
         )}
       </div>
       {hasChanges && (
-        <div
+        <Collapsible
           ref={localKeepRef}
+          open={localKeepExpanded}
+          onOpenChange={setLocalKeepExpanded}
           className={`local-keep-section ${activeTargetZone === 'local-keep' ? 'drop-zone-ready' : ''} ${dragState?.overZone === 'local-keep' ? 'drop-zone-over' : ''} ${resizingLocalKeep ? 'is-resizing' : ''}`}
           data-drop-zone="local-keep"
         >
@@ -494,28 +493,25 @@ export function ChangesPanel(props: Props) {
               <span className="local-keep-resizer-pill" aria-hidden="true" />
             </div>
           )}
-          <button
-            type="button"
+          <CollapsibleTrigger
             className="local-keep-header"
-            aria-expanded={localKeepExpanded}
             onClick={(event) => {
-              if (consumeSuppressedClick(event)) return;
-              setLocalKeepExpanded((prev) => !prev);
+              if (consumeSuppressedClick(event)) event.preventBaseUIHandler();
             }}
           >
             <span className="local-keep-heading min-width-zero">
               <RotatingChevron open={localKeepExpanded} />
               <span className="local-keep-title truncate">{t.changes.localKeepTitle}</span>
               {keptConflictCount > 0 && (
-                <span className="local-keep-conflict-badge danger">{t.changes.localKeepConflicts(keptConflictCount)}</span>
+                <Badge className="local-keep-conflict-badge danger">{t.changes.localKeepConflicts(keptConflictCount)}</Badge>
               )}
               {dragState?.overZone === 'local-keep' && (
                 <span className="drop-zone-pill accent">{t.changes.dropToLocalKeepHint}</span>
               )}
             </span>
             <span className="dynamic-count local-keep-count">{kept.length}</span>
-          </button>
-          <Collapse open={localKeepExpanded}>
+          </CollapsibleTrigger>
+          <AnimatedCollapsibleContent>
             <div
               ref={localKeepListRef}
               className="local-keep-list scroll-area"
@@ -524,7 +520,7 @@ export function ChangesPanel(props: Props) {
               onScroll={() => { if (contextMenu) dismissContextMenu(); }}
             >
               {kept.length === 0
-                ? <p className="local-keep-empty muted help">{t.changes.localKeepEmptyHint}</p>
+                ? <EmptyDescription className="local-keep-empty muted help">{t.changes.localKeepEmptyHint}</EmptyDescription>
                 : keptWindow.virtualized
                   ? renderVirtualRows(
                       keptRows,
@@ -537,8 +533,8 @@ export function ChangesPanel(props: Props) {
                     ? kept.map((file) => renderFileRow(file, false))
                     : renderDirectoryNodes(keptTree, keepTreeKey)}
             </div>
-          </Collapse>
-        </div>
+          </AnimatedCollapsibleContent>
+        </Collapsible>
       )}
       <ChangesPanelOverlays
         contextMenu={contextMenu}

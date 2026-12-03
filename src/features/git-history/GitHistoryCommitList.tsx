@@ -3,6 +3,10 @@ import { useLayoutEffect, useMemo, type RefObject } from 'react';
 import type { GitHistoryCommit, GitHistoryPage } from '../../../shared/git-history-protocol';
 import { useI18n } from '../../i18n';
 import { m } from '../../ui/motion';
+import { Alert } from '../../ui/shadcn/alert';
+import { Badge } from '../../ui/shadcn/badge';
+import { Button } from '../../ui/shadcn/button';
+import { Empty } from '../../ui/shadcn/empty';
 import { buildHistoryGraph, type HistoryGraphRow } from './historyGraph';
 import { historyPendingMotion, historySwapMotion } from './historyMotion';
 
@@ -59,11 +63,11 @@ export function GitHistoryCommitList({ page, resultKey, ...rows }: CommitListPro
           {page && page.commits.length > 0 ? (
             <CommitRows key={resultKey} page={page} {...rows} />
           ) : error ? (
-            <p key="error" className="git-history-note is-error" role="alert">{error}</p>
+            <Alert key="error" render={<p />} className="git-history-note is-error">{error}</Alert>
           ) : reading ? (
             <m.p key="pending" className="git-history-note" role="status" {...historyPendingMotion(animated)}>{t.loading}</m.p>
           ) : (
-            <p key="empty" className="git-history-note">{query ? t.noMatches : t.noCommits}</p>
+            <Empty key="empty" className="git-history-note">{query ? t.noMatches : t.noCommits}</Empty>
           )}
         </AnimatePresence>
       </div>
@@ -97,7 +101,7 @@ function CommitRows({ page, query, selected, listRef, animated, reading, error, 
         const head = page.headOid === commit.oid;
         return (
           <li key={commit.oid}>
-            <button type="button" className="git-history-commit" data-oid={commit.oid}
+            <Button className="git-history-commit" data-oid={commit.oid}
               aria-pressed={selected?.oid === commit.oid} tabIndex={selected?.oid === commit.oid ? 0 : -1}
               onClick={() => { if (present) onChoose(commit, true); }} onKeyDown={(event) => {
                 if (!present || (event.key !== 'ArrowDown' && event.key !== 'ArrowUp')) return;
@@ -111,11 +115,11 @@ function CommitRows({ page, query, selected, listRef, animated, reading, error, 
               <span className="git-history-commit-copy">
                 <span className="git-history-subject-line">
                   <span className="git-history-subject truncate" title={commit.subject}>{commit.subject || t.noSubject}</span>
-                  {head && <span className="git-history-head-marker">HEAD</span>}
+                  {head && <Badge className="git-history-head-marker">HEAD</Badge>}
                   {labels.length > 0 && (
-                    <span className="git-history-ref-label truncate" title={labels.join(' · ')}>
+                    <Badge className="git-history-ref-label truncate" title={labels.join(' · ')}>
                       {labels[0]}{labels.length > 1 ? ` +${labels.length - 1}` : ''}
-                    </span>
+                    </Badge>
                   )}
                 </span>
                 <span className="git-history-commit-meta">
@@ -123,15 +127,15 @@ function CommitRows({ page, query, selected, listRef, animated, reading, error, 
                   <code>{shortHistoryOid(commit.oid)}</code>
                 </span>
               </span>
-            </button>
+            </Button>
           </li>
         );
       })}
-      {error && <li className="git-history-note is-error" role="alert">{error}</li>}
+      {error && <Alert render={<li />} className="git-history-note is-error">{error}</Alert>}
       {page.nextOffset !== null && (
-        <li><button type="button" className="git-history-more" disabled={reading || !present} onClick={onLoadMore}>
+        <li><Button className="git-history-more" disabled={reading || !present} onClick={onLoadMore}>
           {reading ? t.loading : t.loadMore}
-        </button></li>
+        </Button></li>
       )}
     </m.ul>
   );

@@ -1,10 +1,12 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { UpdateProviderConnectionInput } from '../../../shared/model-protocol';
 import { useI18n } from '../../i18n';
+import { Alert } from '../../ui/shadcn/alert';
 import { Button } from '../../ui/shadcn/button';
+import { Spinner } from '../../ui/shadcn/spinner';
 import { Field, FieldLabel } from '../../ui/shadcn/field';
 import { Input } from '../../ui/shadcn/input';
-import { HelpTip, Icon, IconButton, Overlay } from '../../ui/controls';
+import { HelpTip, IconButton, Overlay } from '../../ui/controls';
 import { MOTION_DURATION, MOTION_EASE, m, useInstantMotion } from '../../ui/motion';
 import { editProviderConnectionInput, providerFor } from './modelProviders';
 import {
@@ -290,16 +292,18 @@ export function EditProviderConnectionForm({
 
         <div className="overlay-footer">
           {result && (
-            <m.p
+            <Alert
               key={result.text}
               role="status"
               className={`form-result ${result.ok ? 'success' : 'danger'}`}
-              initial={instantMotion ? false : { opacity: 0, y: 3 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: MOTION_DURATION.fast, ease: MOTION_EASE }}
+              render={<m.p
+                initial={instantMotion ? false : { opacity: 0, y: 3 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: MOTION_DURATION.fast, ease: MOTION_EASE }}
+              />}
             >
               {result.text}
-            </m.p>
+            </Alert>
           )}
           <div className="form-actions">
             <Button
@@ -307,7 +311,7 @@ export function EditProviderConnectionForm({
               disabled={operation !== 'idle' || !canTestConnection}
               onClick={() => void submit('testing')}
             >
-              {operation === 'testing' && <Icon name="refresh" className="spinning" />}
+              {operation === 'testing' && <Spinner icon="refresh" />}
               {operation === 'testing' ? t.modelForm.testing : t.modelForm.testConnection}
             </Button>
             <div className="row">

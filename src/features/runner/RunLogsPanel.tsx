@@ -3,6 +3,8 @@ import { isRunProcessActive, type RunLogBatchEvent, type RunLogLine, type RunPro
 import { useI18n } from '../../i18n';
 import { Icon } from '../../ui/controls';
 import { Button } from '../../ui/shadcn/button';
+import { Empty, EmptyDescription, EmptyMedia, EmptyTitle } from '../../ui/shadcn/empty';
+import { Spinner } from '../../ui/shadcn/spinner';
 import { applyClearToBucket, applyLogBatchToBucket, mergeLoadedLogBucket, type RunLogBucket } from './runLogBuffer';
 
 export interface RunLogsPanelProps {
@@ -55,11 +57,11 @@ export function RunLogsPanel({ process, loadLogs, subscribeLogs, onStop, onClear
 
   if (!process) {
     return (
-      <div className="run-logs-empty">
-        <div className="run-logs-empty-icon"><Icon name="terminal" /></div>
-        <h2>{t.logsEmptyTitle}</h2>
-        <p>{t.logsEmptyDescription}</p>
-      </div>
+      <Empty className="run-logs-empty">
+        <EmptyMedia className="run-logs-empty-icon"><Icon name="terminal" /></EmptyMedia>
+        <EmptyTitle render={<h2 />}>{t.logsEmptyTitle}</EmptyTitle>
+        <EmptyDescription>{t.logsEmptyDescription}</EmptyDescription>
+      </Empty>
     );
   }
 
@@ -116,7 +118,7 @@ export function RunLogsPanel({ process, loadLogs, subscribeLogs, onStop, onClear
             aria-busy={pendingAction === 'clear' || undefined}
             onClick={() => void runAction('clear')}
           >
-            <Icon name={pendingAction === 'clear' ? 'loader' : 'trash'} />
+            {pendingAction === 'clear' ? <Spinner /> : <Icon name="trash" />}
             {t.logsClearButton}
           </Button>
           {isActive && (
@@ -126,7 +128,7 @@ export function RunLogsPanel({ process, loadLogs, subscribeLogs, onStop, onClear
               aria-busy={pendingAction === 'stop' || undefined}
               onClick={() => void runAction('stop')}
             >
-              <Icon name={pendingAction === 'stop' ? 'loader' : 'square'} />
+              {pendingAction === 'stop' ? <Spinner /> : <Icon name="square" />}
               {t.stopAction}
             </Button>
           )}
@@ -146,7 +148,7 @@ export function RunLogsPanel({ process, loadLogs, subscribeLogs, onStop, onClear
                 <Button
                   key={url}
                   className="run-logs-url-chip"
-                  title={t.logsOpenUrlTitle(url)}
+                  tooltip={t.logsOpenUrlTitle(url)}
                   aria-label={t.logsOpenUrlTitle(url)}
                   onClick={() => void onOpenUrl(url).catch(() => {})}
                 >
@@ -196,7 +198,7 @@ function RunLogsOutput({ lines }: { lines: readonly RunLogLine[] }) {
         }}
       >
         {lines.length === 0 ? (
-          <p className="run-logs-no-output">{t.logsNoOutputYet}</p>
+          <EmptyDescription className="run-logs-no-output">{t.logsNoOutputYet}</EmptyDescription>
         ) : lines.map((line) => (
           <div key={line.seq} className={`run-logs-line stream-${line.stream}`}>
             {line.text || '\u00a0'}

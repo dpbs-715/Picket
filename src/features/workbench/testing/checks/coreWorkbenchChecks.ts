@@ -7,18 +7,33 @@ import type { WorkbenchCommand } from '../../commands';
 import { targetOf } from '../../state/workbench';
 import type { WorkbenchEvent } from '../../state/workbench';
 import { fixture, releaseQuestion } from '../fixtures';
-import { assert, button, checkboxState, click, clickElement, openSettingsTab, pressKey, text, tick, type, type BrowserCheckHarness } from './harness';
+import { assert, button, checkboxState, click, clickElement, isPointerTarget, openSettingsTab, pressKey, text, tick, type, type BrowserCheckHarness } from './harness';
 
 export async function runCoreWorkbenchChecks(harness: BrowserCheckHarness) {
   const { checks, zh, zhLanguageLabel, mount } = harness;
   // 1. Default English zero-model empty state, extra-instructions box, Configure Model guidance, and cancel return:
   await mount(fixture('empty'));
   assert(document.documentElement.lang === 'en', 'Default document lang should be en');
-  assert(text().includes('Open Your Git Repository') && !text().includes('my-order-service'), 'Default empty state leaked sample repository');
+  assert(
+    document.querySelector('.repository-empty[data-slot="empty"]')?.textContent?.includes('Open Your Git Repository')
+      && !text().includes('my-order-service'),
+    'Default empty state must render the repository entry without a sample repository',
+  );
   assert(!document.querySelector('.changes-heading') && !document.querySelector('[aria-label="Switch to directory tree view"]') && !document.querySelector('[aria-label="Refresh Changes"]'), 'Empty repository state must not render changes toolbar');
   assert(document.querySelector<HTMLButtonElement>('.repository-open-button')?.classList.contains('primary'), 'Open Local Repository should be the single primary action in upper empty state');
   assert(document.querySelector('.changes-panel')?.getAttribute('data-layout-mode') === 'idle' && !document.querySelector('.lower-workspace .tab-list'), 'Idle workbench must expand ChangesPanel without legacy commit/review tabs');
   assert(!document.querySelector('.action-dropdown') && !text().includes('Write Manually'), 'Manual commit dropdown and Write Manually button must be removed');
+  const settingsButton = button('Settings');
+  await act(async () => { settingsButton.focus(); });
+  await harness.waitUntil(
+    () => document.querySelector('[data-slot="tooltip-content"][data-open]')?.textContent === 'Settings',
+    'focused Settings icon tooltip',
+  );
+  await pressKey(settingsButton, 'Escape');
+  assert(
+    !document.querySelector('[data-slot="tooltip-content"][data-open]') && document.activeElement === settingsButton,
+    'Escape must dismiss the icon tooltip and keep focus on its button',
+  );
   const footerConfigBtn = document.querySelector<HTMLButtonElement>('.action-footer button.primary')!;
   assert(footerConfigBtn.textContent?.includes('Configure Model') && !footerConfigBtn.disabled, 'Zero-model footer primary button must guide to Configure Model');
   assert(
@@ -29,11 +44,34 @@ export async function runCoreWorkbenchChecks(harness: BrowserCheckHarness) {
     'Idle default state must place prompt icon inside footer with zero extra strip height until opened',
   );
   assert(!text().includes('Or click C-Push below') && !text().includes('Configure a model first'), 'Minimalist context strip must not render verbose filler descriptions');
+  await click('Open Repository');
+  assert(
+    document.querySelector('.repository-menu-list [data-slot="empty-description"]')?.textContent === 'No repository opened yet',
+    'The repository menu must show its inline empty description',
+  );
+  await click('Open Repository');
   await click('Open Local Repository…');
   assert(text().includes('not connected in browser preview'), `Disconnected openRepository should explain preview boundary: ${text()}`);
+  const promptToggle = button('+ Prompt');
+  await act(async () => { promptToggle.focus(); });
+  await harness.waitUntil(
+    () => document.querySelector('[data-slot="tooltip-content"][data-open]')?.textContent === 'Add extra instructions (optional)',
+    'focused prompt button shows its action hint',
+  );
+  await pressKey(promptToggle, 'Escape');
+  assert(
+    document.activeElement === promptToggle && !document.querySelector('[data-slot="tooltip-content"][data-open]')
+      && !document.querySelector('.prompt-textarea'),
+    'Escape should dismiss the hint without opening the prompt or moving focus',
+  );
   await click('+ Prompt');
   let promptArea = document.querySelector<HTMLTextAreaElement>('.prompt-textarea')!;
-  assert(!!promptArea && document.activeElement === promptArea, 'Clicking + Prompt must reveal and focus prompt textarea');
+  const promptPanelId = button('+ Prompt').getAttribute('aria-controls');
+  assert(
+    !!promptPanelId && document.getElementById(promptPanelId)?.contains(promptArea)
+      && document.activeElement === promptArea,
+    'Clicking + Prompt must reveal its controlled panel and focus the textarea',
+  );
   await click('+ Prompt');
   assert(!document.querySelector('.prompt-textarea'), 'Clicking + Prompt again while empty must collapse prompt box');
   await click('+ Prompt');
@@ -378,8 +416,25 @@ export async function runCoreWorkbenchChecks(harness: BrowserCheckHarness) {
     !!keyHelpTip && !document.querySelector('[data-slot="tooltip-content"][data-open]'),
     'An unfocused API Key HelpTip must not cover the form',
   );
+  assert(
+    document.querySelector('[data-slot="field-set"] > [data-slot="field-legend"]')?.textContent === 'Provider',
+    'The provider choices must keep a labelled form fieldset',
+  );
+  const closeProvider = button('Close Add Provider');
   await act(async () => {
     document.querySelector<HTMLInputElement>('[data-field="connection-name"]')!.focus();
+    closeProvider.focus();
+  });
+  await harness.waitUntil(
+    () => document.querySelector('.overlay [data-slot="tooltip-content"][data-open]')?.textContent === 'Close Add Provider',
+    'focused close button tooltip within the provider form',
+  );
+  await pressKey(closeProvider, 'Escape');
+  assert(
+    document.querySelector('[data-form-mode="create-provider"]') && !document.querySelector('[data-slot="tooltip-content"][data-open]'),
+    'Escape must dismiss the close-button tooltip and leave the provider form open',
+  );
+  await act(async () => {
     keyHelpTip.focus();
   });
   await harness.waitUntil(() => !!document.querySelector('.overlay [data-slot="tooltip-content"][data-open]'), 'focused API Key HelpTip');
@@ -389,6 +444,24 @@ export async function runCoreWorkbenchChecks(harness: BrowserCheckHarness) {
       && !document.querySelector('.model-form > p.help')
       && !document.querySelector('[data-field="api-format"]'),
     'Add Provider form should collapse Advanced fields by default, hide tooltip bubbles until hover/focus, and omit redundant footer paragraphs',
+  );
+  const anthropicRadio = button('Anthropic');
+  const openAiRadio = button('OpenAI');
+  assert(anthropicRadio.getAttribute('aria-checked') === 'true', 'The default provider must start selected');
+  await act(async () => { anthropicRadio.focus(); });
+  await pressKey(anthropicRadio, 'ArrowRight');
+  assert(
+    document.activeElement === openAiRadio && openAiRadio.getAttribute('aria-checked') === 'true'
+      && anthropicRadio.getAttribute('aria-checked') === 'false',
+    'ArrowRight must focus and select the next provider',
+  );
+  await pressKey(openAiRadio, 'ArrowLeft');
+  const providerName = document.querySelector<HTMLInputElement>('[data-field="connection-name"]')!;
+  type(providerName, 'Provider draft');
+  await clickElement(anthropicRadio);
+  assert(
+    anthropicRadio.getAttribute('aria-checked') === 'true' && providerName.value === 'Provider draft',
+    'Selecting the current provider again must preserve the form draft',
   );
   await clickElement(document.querySelector<HTMLButtonElement>('.advanced-toggle')!);
   const formatSelect = document.querySelector<HTMLButtonElement>('[data-field="api-format"]')!;
@@ -519,7 +592,8 @@ export async function runCoreWorkbenchChecks(harness: BrowserCheckHarness) {
   assert(
     text().includes('GPT-4.1')
       && !text().includes('Claude Sonnet 4')
-      && text().includes('No models yet.')
+      && document.querySelector('.provider-empty-note[data-slot="empty-description"]')?.textContent === 'No models yet.'
+      && document.querySelector('#settings-models-section .model-count[data-slot="badge"]')?.textContent === '1'
       && document.querySelectorAll('.provider-card').length === 2,
     'Deleting the last model under Anthropic must keep the empty Anthropic connection card and fall back to GPT-4.1',
   );
@@ -528,9 +602,20 @@ export async function runCoreWorkbenchChecks(harness: BrowserCheckHarness) {
   assert(button('GPT-4.1'), 'Settings and ActionFooter did not share active model');
   await click('Settings');
   await openSettingsTab('models');
-  await click('Delete connection Anthropic');
-  assert(!!document.querySelector('.provider-delete-confirm'), 'Deleting connection must show inline confirmation');
-  await click('Delete Connection');
+  const providerDeleteTrigger = button('Delete connection Anthropic');
+  await clickElement(providerDeleteTrigger);
+  const providerConfirm = document.querySelector('.provider-delete-confirm[role="alertdialog"]');
+  assert(providerConfirm, 'Deleting connection must show an inline alert dialog');
+  const providerCancel = button('Cancel');
+  await harness.waitUntil(() => document.activeElement === providerCancel && isPointerTarget(providerCancel), 'Provider delete Cancel is focused and above the backdrop');
+  await pressKey(providerCancel, 'Escape');
+  await harness.waitUntil(() => document.activeElement === providerDeleteTrigger && !document.querySelector('.provider-delete-confirm'), 'Provider delete Escape restores focus');
+  assert(!modelCalls.some((command) => command.kind === 'deleteProviderConnection'), 'Dismissal must not delete the connection');
+  await clickElement(providerDeleteTrigger);
+  const confirmProviderDelete = button('Delete Connection');
+  await harness.waitUntil(() => isPointerTarget(confirmProviderDelete), 'Provider Delete Connection can be reached by the pointer');
+  await act(async () => { confirmProviderDelete.click(); confirmProviderDelete.click(); });
+  assert(modelCalls.filter((command) => command.kind === 'deleteProviderConnection').length === 1, 'Confirming must delete the provider exactly once');
   assert(document.querySelectorAll('.provider-card').length === 1, 'Confirming delete must remove the provider connection card');
   await click('Delete connection OpenAI');
   await click('Delete Connection');

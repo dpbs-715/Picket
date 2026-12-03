@@ -5,7 +5,7 @@ import { effectiveEditorFor, targetOf } from '../../state/workbench';
 import { fixture } from '../fixtures';
 import { assert, button, createControlledWindow, type BrowserCheckHarness } from './harness';
 
-export async function runGitHistoryEntryChecks({ mount, checks }: BrowserCheckHarness) {
+export async function runGitHistoryEntryChecks({ mount, checks, waitUntil }: BrowserCheckHarness) {
   const state = fixture('clean');
   state.models = [];
   state.connections = [];
@@ -22,10 +22,19 @@ export async function runGitHistoryEntryChecks({ mount, checks }: BrowserCheckHa
   };
   await mount(state, backend);
   const entry = button('Open Git Log');
-  assert(entry.closest('.changes-heading') && entry.nextElementSibling?.matches('button[title="Refresh Changes"]'), 'Git Log should be beside Refresh in the changes header even on a clean worktree');
-  assert(entry.querySelector('svg.icon') && !entry.textContent?.trim() && entry.title === 'Open Git Log', 'The Git Log entry should remain icon-only with a descriptive tooltip');
+  assert(entry.closest('.changes-heading') && entry.nextElementSibling?.matches('button[aria-label="Refresh Changes"]'), 'Git Log should be beside Refresh in the changes header even on a clean worktree');
+  assert(entry.querySelector('svg.icon') && !entry.textContent?.trim(), 'The Git Log entry should remain icon-only');
+  await act(async () => { entry.focus(); });
+  await waitUntil(
+    () => document.querySelector('[data-slot="tooltip-content"][data-open]')?.textContent === 'Open Git Log',
+    'Git Log entry shows its tooltip when focused',
+  );
   await act(async () => { entry.click(); entry.click(); });
-  assert(entry.disabled && requests.length === 1, 'Git Log should lock duplicate opens before dispatch');
+  assert(
+    entry.disabled && entry.getAttribute('aria-busy') === 'true'
+      && entry.querySelector('[data-slot="spinner"]') && requests.length === 1,
+    'Git Log should show its spinner and lock duplicate opens before dispatch',
+  );
   assert(JSON.stringify(requests[0].target) === JSON.stringify(targetOf(tree)) && requests[0].editor === effectiveEditorFor(state, tree.repositoryId), 'Git Log should pass the exact originating worktree and its IDE preference');
   await act(async () => { finishOpen(); });
   assert(!entry.disabled, 'Git Log should be available when the window has opened');

@@ -6,6 +6,10 @@ import type {
 } from '../../../../shared/custom-action-protocol';
 import { useI18n } from '../../../i18n';
 import { Icon } from '../../../ui/controls';
+import { Badge } from '../../../ui/shadcn/badge';
+import { Button } from '../../../ui/shadcn/button';
+import { Spinner } from '../../../ui/shadcn/spinner';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../../../ui/shadcn/collapsible';
 import type { Message } from '../state/workbench';
 import { MessageBlocks } from './MessageBlocks';
 
@@ -118,17 +122,16 @@ export function MessageDockBody({
       {!!primary.files?.length && (
         <div className="d2-pill-row">
           {primary.files.map((file) => (
-            <button
-              type="button"
+            <Button
               key={file.id}
               className="d2-pill"
               onClick={() => onOpenFile(file.id)}
             >
               <Icon name="fileCode" />
               <span className="mono truncate">{file.label}</span>
-              {file.badge && <span className="d2-pill-badge warning">{file.badge}</span>}
+              {file.badge && <Badge className="d2-pill-badge warning">{file.badge}</Badge>}
               <Icon name="arrowUpRight" />
-            </button>
+            </Button>
           ))}
         </div>
       )}
@@ -153,20 +156,19 @@ export function MessageDockBody({
             const content = (
               <>
                 <span className="truncate">{link.label}</span>
-                <Icon name={isOpening ? 'loader' : 'arrowUpRight'} className={isOpening ? 'spinning' : undefined} />
+                {isOpening ? <Spinner /> : <Icon name="arrowUpRight" />}
               </>
             );
             return onOpenActionLink ? (
-              <button
+              <Button
                 key={key}
-                type="button"
                 className="d2-pill d2-link-pill"
                 disabled={openingActionLinkUrl !== undefined}
                 aria-busy={isOpening || undefined}
                 onClick={() => onOpenActionLink(link.url)}
               >
                 {content}
-              </button>
+              </Button>
             ) : (
               <a key={key} className="d2-pill d2-link-pill" href={link.url} target="_blank" rel="noreferrer">
                 {content}
@@ -178,18 +180,13 @@ export function MessageDockBody({
 
       {hasTraceDetails && (
         collapseTraceByDefault ? (
-          <div className="d2-trace-disclosure">
-            <button
-              type="button"
-              className="d2-skipped-toggle"
-              aria-expanded={detailsOpen}
-              onClick={onToggleDetails}
-            >
+          <Collapsible className="d2-trace-disclosure" open={detailsOpen} onOpenChange={onToggleDetails}>
+            <CollapsibleTrigger className="d2-skipped-toggle">
               <Icon name={detailsOpen ? 'down' : 'right'} />
               <span>{t.dock.detailsToggle}</span>
-            </button>
-            {detailsOpen && <TraceDetails timeline={timeline} qaLog={qaLog} />}
-          </div>
+            </CollapsibleTrigger>
+            <CollapsibleContent><TraceDetails timeline={timeline} qaLog={qaLog} /></CollapsibleContent>
+          </Collapsible>
         ) : (
           <TraceDetails timeline={timeline} qaLog={qaLog} />
         )

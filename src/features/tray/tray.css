@@ -184,14 +184,7 @@ button:focus-visible {
   cursor: default;
 }
 
-@keyframes tray-spin {
-  from { transform: rotate(0deg); }
-  to { transform: rotate(360deg); }
-}
-
-.tray-icon-btn.is-spinning .icon {
-  animation: tray-spin 900ms linear infinite;
-}
+.tray-icon-btn { --spinner-duration: 900ms; }
 
 .tray-body-scroll {
   max-height: 368px;

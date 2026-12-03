@@ -4,6 +4,10 @@ import type { MessageTone, MessageUserResponse } from '../../../../shared/messag
 import { useI18n } from '../../../i18n';
 import { Icon, IconButton, type IconName } from '../../../ui/controls';
 import { MOTION_DURATION, MOTION_EASE, MotionPresence, m, useInstantMotion } from '../../../ui/motion';
+import { Button } from '../../../ui/shadcn/button';
+import { Spinner } from '../../../ui/shadcn/spinner';
+import { Input } from '../../../ui/shadcn/input';
+import { Progress } from '../../../ui/shadcn/progress';
 import { orderedMessages } from '../state/workbench';
 import type { Message, Worktree } from '../state/workbench';
 import { MessageDockBody } from './MessageDockBody';
@@ -215,8 +219,7 @@ export function MessageDock(props: Props) {
             exit={instant ? undefined : { opacity: 0, transition: { duration: 0.08 } }}
             transition={instant ? { duration: 0 } : { duration: MOTION_DURATION.fast, ease: MOTION_EASE }}
           >
-            <button
-              type="button"
+            <Button
               className={`message-collapsed message-${primary.kind}`}
               onClick={() => props.onExpanded(true)}
               aria-label={t.dock.expandMessage(displayTitle)}
@@ -226,7 +229,7 @@ export function MessageDock(props: Props) {
               <span className="truncate">{displayTitle}{primary.scope ? ` · ${primary.scope}` : ''}</span>
               {!!secondary.length && <span className="dynamic-count">+{secondary.length}</span>}
               <Icon name="up" />
-            </button>
+            </Button>
             {canDismiss && (
               <IconButton
                 icon="close"
@@ -270,32 +273,30 @@ export function MessageDock(props: Props) {
 
               <header className="d2-header">
                 <div className={`d2-squircle tone-${sheetTone}`} aria-hidden="true">
-                  <Icon name={toneIcon.icon} className={toneIcon.spin ? 'spinning' : ''} />
+                  {toneIcon.spin ? <Spinner /> : <Icon name={toneIcon.icon} />}
                 </div>
                 <div className="d2-header-copy min-width-zero">
                   <h2 className="d2-title">{displayTitle}</h2>
                   {displaySubtitle && <div className="d2-subtitle truncate">{displaySubtitle}</div>}
                 </div>
                 <div className="d2-header-tools">
-                  <button
-                    type="button"
+                  <Button
                     className="d2-ibtn"
-                    title={t.dock.collapseMessage}
+                    tooltip={t.dock.collapseMessage}
                     aria-label={t.dock.collapseMessage}
                     onClick={() => props.onExpanded(false)}
                   >
                     <Icon name="down" />
-                  </button>
+                  </Button>
                   {canDismiss && (
-                    <button
-                      type="button"
+                    <Button
                       className="d2-ibtn"
-                      title={t.dock.dismissDone}
+                      tooltip={t.dock.dismissDone}
                       aria-label={t.dock.dismissDone}
                       onClick={dismissDone}
                     >
                       <Icon name="close" />
-                    </button>
+                    </Button>
                   )}
                 </div>
               </header>
@@ -312,9 +313,9 @@ export function MessageDock(props: Props) {
                       </span>
                     )}
                   </div>
-                  <progress
+                  <Progress
                     aria-label={t.dock.taskProgressLabel}
-                    max={primary.progress.total}
+                    max={primary.progress.total > 0 ? primary.progress.total : 1}
                     value={primary.progress.completed}
                   />
                 </div>
@@ -359,8 +360,7 @@ export function MessageDock(props: Props) {
                           {primary.options.map((option) => {
                             const isOptionLoading = pendingAction?.kind === 'option' && pendingAction.optionId === option.id;
                             return (
-                              <button
-                                type="button"
+                              <Button
                                 key={option.id}
                                 data-option-id={option.id}
                                 aria-busy={isOptionLoading || undefined}
@@ -377,30 +377,28 @@ export function MessageDock(props: Props) {
                                 </span>
                                 {isOptionLoading && (
                                   <span className="d2-opt-spinner" aria-hidden="true">
-                                    <Icon name="loader" className="spinning" />
+                                    <Spinner />
                                   </span>
                                 )}
-                              </button>
+                              </Button>
                             );
                           })}
                         </div>
                       )}
 
                       {primary.kind === 'waitingManual' && (
-                        <button
-                          type="button"
+                        <Button
                           className="d2-action-btn is-primary d2-centered-btn"
                           disabled={!primary.files?.length}
                           onClick={() => { const file = primary.files?.[0]; if (file) props.onOpenFile(file.id); }}
                         >
                           <Icon name="external" />
                           <span>{t.dock.openConflictInEditor(props.editorShort)}</span>
-                        </button>
+                        </Button>
                       )}
 
                       {isCancellableProgress && (
-                        <button
-                          type="button"
+                        <Button
                           className={`d2-action-btn d2-centered-btn ${pendingAction?.kind === 'cancelAction' ? 'is-loading' : ''}`}
                           aria-busy={pendingAction?.kind === 'cancelAction' || undefined}
                           disabled={cancelLocked}
@@ -410,10 +408,10 @@ export function MessageDock(props: Props) {
                           )}
                         >
                           {pendingAction?.kind === 'cancelAction' && (
-                            <Icon name="loader" className="spinning d2-btn-spinner" />
+                            <Spinner className="d2-btn-spinner" />
                           )}
                           <span>{t.dock.cancelAction}</span>
-                        </button>
+                        </Button>
                       )}
 
                       {(canReply || canFollowUpAction) && (
@@ -430,7 +428,7 @@ export function MessageDock(props: Props) {
                             ));
                           }}
                         >
-                          <input
+                          <Input
                             aria-label={t.dock.replyLabel}
                             value={text}
                             disabled={dockActionLocked}
@@ -443,19 +441,16 @@ export function MessageDock(props: Props) {
                                   : t.dock.questionReplyPlaceholder
                             }
                           />
-                          <button
+                          <Button
                             type="submit"
                             className="d2-send-btn"
                             aria-label={t.dock.sendReply}
                             aria-busy={pendingAction?.kind === 'reply' || undefined}
-                            title={t.dock.sendReply}
+                            tooltip={t.dock.sendReply}
                             disabled={!text.trim() || dockActionLocked}
                           >
-                            <Icon
-                              name={pendingAction?.kind === 'reply' ? 'loader' : 'sendUp'}
-                              className={pendingAction?.kind === 'reply' ? 'spinning' : ''}
-                            />
-                          </button>
+                            {pendingAction?.kind === 'reply' ? <Spinner /> : <Icon name="sendUp" />}
+                          </Button>
                         </form>
                       )}
                     </>

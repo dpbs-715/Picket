@@ -1,0 +1,19 @@
+[data-slot='progress-track'] {
+  width: 100%;
+  height: var(--progress-height, 5px);
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--progress-track-fill, var(--fill-8));
+}
+
+[data-slot='progress-indicator'] {
+  height: 100%;
+  border-radius: inherit;
+  background: var(--progress-fill, var(--indigo));
+  transition: width var(--progress-transition, 120ms ease);
+}
+
+[data-slot='progress-indicator'][data-indeterminate] {
+  width: var(--progress-indeterminate-width, 15%);
+  animation: var(--progress-indeterminate-animation, none);
+}

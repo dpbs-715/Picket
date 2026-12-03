@@ -7,6 +7,7 @@ import type { UpdateStateSnapshot } from '../../../shared/update-protocol';
 import { useI18n } from '../../i18n';
 import { Overlay, type OverlayVariant } from '../../ui/controls';
 import { useInstantMotion } from '../../ui/motion';
+import { Alert } from '../../ui/shadcn/alert';
 import { Tabs, TabsContent, TabsIndicator, TabsList, TabsTrigger } from '../../ui/shadcn/tabs';
 import type { EditorId } from '../workbench/state/workbench';
 import { GeneralSection } from './GeneralSection';
@@ -36,7 +37,7 @@ interface Props {
   onSelectModel(id: string): void;
   onAddProvider(): void;
   onEditProvider(connection: ProviderConnection): void;
-  onDeleteProvider(connectionId: string): void;
+  onDeleteProvider(connectionId: string): Promise<void>;
   onAddModel(connection: ProviderConnection): void;
   onEditModel(connection: ProviderConnection, model: ModelConfiguration): void;
   onDeleteModel(id: string): void;
@@ -127,7 +128,7 @@ export function SettingsPanel(props: Props) {
         <TabsContent className="settings-content scroll-area" value={activeTab} tabIndex={-1}>
           {props.error && (
             <div className="settings-global-error">
-              <p className="form-result danger" role="alert">{props.error}</p>
+              <Alert render={<p />} className="form-result danger">{props.error}</Alert>
             </div>
           )}
 

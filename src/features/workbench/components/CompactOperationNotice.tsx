@@ -1,5 +1,6 @@
 import { useI18n } from '../../../i18n';
 import { Icon, IconButton, RotatingChevron } from '../../../ui/controls';
+import { Button } from '../../../ui/shadcn/button';
 import type { NoticeItem } from '../types';
 import { isPersistentNotice, noticeIcon } from './OperationNoticeBar';
 
@@ -34,24 +35,23 @@ export function CompactNoticeStatus({
       onMouseLeave={() => onPauseChange?.(false)}
     >
       {persistent ? (
-        <button
-          type="button"
+        <Button
           className="compact-notice-trigger"
           aria-expanded={expanded}
           aria-controls={expanded ? detailsId : undefined}
-          title={expanded ? t.workbench.hideNoticeDetails : t.workbench.showNoticeDetails}
+          tooltip={expanded ? t.workbench.hideNoticeDetails : t.workbench.showNoticeDetails}
           onClick={onToggle}
         >
           {content}
           <RotatingChevron open={expanded} direction="down-up" className="compact-chevron" />
-        </button>
+        </Button>
       ) : (
         <div className="compact-notice-summary" title={notice.text}>{content}</div>
       )}
       {notice.showModelSettings && (
-        <button type="button" className="operation-notice-action" onClick={onOpenModelSettings}>
+        <Button className="operation-notice-action" onClick={onOpenModelSettings}>
           {t.workbench.openModelSettingsAction}
-        </button>
+        </Button>
       )}
     </div>
   );

@@ -8,7 +8,9 @@ import type {
 import { getMessages, I18nProvider } from '../../i18n';
 import { Icon, IconButton, RotatingChevron } from '../../ui/controls';
 import { Button } from '../../ui/shadcn/button';
+import { Spinner } from '../../ui/shadcn/spinner';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../../ui/shadcn/collapsible';
+import { Empty, EmptyTitle } from '../../ui/shadcn/empty';
 import { useResolvedTheme } from '../../ui/theme';
 import {
   isTrayRepoCleanIdle,
@@ -227,7 +229,8 @@ export function TrayPopover({
             <div className="tray-header-actions">
               <IconButton
                 icon="refresh"
-                className={`tray-icon-btn ${snapshot.refreshing ? 'is-spinning' : ''}`}
+                className="tray-icon-btn"
+                busy={snapshot.refreshing}
                 label={trayText.refresh}
                 disabled={snapshot.refreshing || snapshot.repositories.length === 0}
                 onClick={onRefresh}
@@ -255,7 +258,7 @@ export function TrayPopover({
                     <div key={svc.processId} className="tray-running-row">
                       <Button
                         className="tray-running-info"
-                        title={`${svc.label} · ${svc.repositoryName} — ${runText.trayOpenLogsTitle}`}
+                        tooltip={`${svc.label} · ${svc.repositoryName} — ${runText.trayOpenLogsTitle}`}
                         onClick={() => onOpenRunLogs?.(svc.processId)}
                       >
                         <span
@@ -280,7 +283,7 @@ export function TrayPopover({
                           aria-busy={stoppingIds.has(svc.processId) || undefined}
                           onClick={() => void stopService(svc.processId)}
                         >
-                          <Icon name={stoppingIds.has(svc.processId) ? 'loader' : 'square'} />
+                          {stoppingIds.has(svc.processId) ? <Spinner /> : <Icon name="square" />}
                           <span>{runText.trayStopButton}</span>
                         </Button>
                       </div>
@@ -290,10 +293,10 @@ export function TrayPopover({
               </div>
             )}
             {snapshot.repositories.length === 0 ? (
-              <div className="tray-empty">
-                <p className="tray-empty-title">{trayText.emptyTitle}</p>
+              <Empty className="tray-empty">
+                <EmptyTitle className="tray-empty-title">{trayText.emptyTitle}</EmptyTitle>
                 <p className="tray-empty-subtitle">{trayText.emptySubtitle}</p>
-              </div>
+              </Empty>
             ) : (
               <div className="tray-repo-list">
                 {primary.map((repo) => (

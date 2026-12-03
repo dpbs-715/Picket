@@ -51,7 +51,7 @@ export async function runRepositoryAndWorkflowChecks(harness: BrowserCheckHarnes
       && text().includes('6/8 selected'),
     'All normal changes including lockfiles must start selected by default on real snapshot',
   );
-  await act(async () => { document.querySelector<HTMLElement>('.submodule-changes summary')!.click(); });
+  await clickElement(document.querySelector<HTMLButtonElement>('.submodule-changes-toggle')!);
   const submodules = document.querySelector('.submodule-changes')!;
   assert(submodules.textContent?.includes('vendor/unstaged') && !submodules.querySelector('[role="checkbox"]'), 'Unstaged submodule change became selectable');
   const metadata = document.querySelector<HTMLElement>('[aria-label="Select .gitmodules"]')!;
@@ -394,7 +394,11 @@ export async function runRepositoryAndWorkflowChecks(harness: BrowserCheckHarnes
   });
   await tick();
   await click('Settings');
-  assert(!document.querySelector('[data-setting-group="editor"]') && text().includes('No supported editors detected'), 'Zero installed editors did not render empty state');
+  assert(
+    !document.querySelector('[data-setting-group="editor"]')
+      && document.querySelector('.settings-empty-inline [data-slot="empty-description"]')?.textContent === 'No supported editors detected',
+    'Zero installed editors did not render empty state',
+  );
   checks.push('Dynamic installed IDE filtering, fallback, and zero-editor empty state');
 
   // 16. API key redaction, rich message_user Direction 2 sheet (all 7 blocks + XSS safety + clean-tree IDE jump + fullHeight + dismissal):
@@ -453,6 +457,7 @@ export async function runRepositoryAndWorkflowChecks(harness: BrowserCheckHarnes
       && !!document.querySelector('.d2-callout.is-warning')
       && document.querySelectorAll('.d2-fact-seg').length === 4
       && document.querySelectorAll('.d2-group-row.is-clickable').length === 2
+      && document.querySelectorAll('.d2-sev-tag[data-slot="badge"]').length === 2
       && document.querySelectorAll('.d2-checklist-row').length === 2
       && !document.querySelector('.d2-code-well pre'),
     'Direction 2 MessageDock must render all 7 safe blocks (with >8-line code collapsed by default and zero raw HTML execution)',
@@ -471,9 +476,20 @@ export async function runRepositoryAndWorkflowChecks(harness: BrowserCheckHarnes
   const skippedToggle = document.querySelector<HTMLButtonElement>('.d2-skipped-wrap .d2-skipped-toggle')!;
   await clickElement(skippedToggle);
   assert(skippedToggle.getAttribute('aria-expanded') === 'true' && text().includes('pnpm-lock.yaml'), 'Skipped files disclosure did not reveal skipped lockfile reason');
-  // Expand collapsed >8-line code block and copy:
-  await clickElement(document.querySelector<HTMLButtonElement>('.d2-code-title-btn')!);
-  assert(!!document.querySelector('.d2-code-well pre')?.textContent?.includes('line 10'), 'Clicking collapsed code block header did not expand code preview');
+  // Expanding from the code toolbar must still work with its keyboard tooltip.
+  const expandCode = document.querySelector<HTMLButtonElement>('.d2-code-actions [aria-label="Expand"]')!;
+  await act(async () => { expandCode.focus(); });
+  await harness.waitUntil(
+    () => document.querySelector('[data-slot="tooltip-content"][data-open]')?.textContent === 'Expand',
+    'focused code disclosure shows its tooltip',
+  );
+  await clickElement(expandCode);
+  assert(
+    document.querySelector('.d2-code-well pre')?.textContent?.includes('line 10')
+      && expandCode.getAttribute('aria-expanded') === 'true'
+      && !document.querySelector('[data-slot="tooltip-content"][data-open]'),
+    'The code control must expand the preview and dismiss its tooltip',
+  );
   // Click files block pill -> invokes openFile with direct path/line:
   await clickElement(document.querySelector<HTMLButtonElement>('.d2-blocks .d2-pill')!);
   assert((richOpenCalls.length as number) === 2 && richOpenCalls[1]?.path === 'src/api/pay.ts' && richOpenCalls[1]?.line === 46, 'Clicking files block pill did not trigger openFile path jump');

@@ -1,0 +1,11 @@
+[data-slot='spinner'] {
+  animation: picket-spin var(--spinner-duration, 1s) linear infinite;
+}
+
+@keyframes picket-spin {
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-slot='spinner'] { animation: none; }
+}

@@ -202,7 +202,12 @@
   border-top: 1px solid var(--logs-border);
 }
 
-.git-history-branch-group summary {
+.git-history-branch-toggle {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  text-align: start;
   padding: 5px 3px;
   color: var(--logs-muted);
   font-size: 11px;
@@ -210,6 +215,8 @@
   cursor: pointer;
 }
 
+.git-history-branch-toggle .icon { width: 11px; height: 11px; }
+.git-history-branch-toggle[aria-expanded='true'] .icon { rotate: 90deg; }
 .git-history-branch-group .git-history-branch-item { padding-inline-start: 9px; }
 .git-history-toolbar .git-history-branch-select, .git-history-panel .git-history-back { display: none; }
 
@@ -267,6 +274,7 @@
 }
 
 .git-history-head-marker { color: var(--logs-indigo); }
+.git-history-ref-label { display: block; }
 
 .git-history-commit-meta,
 .git-history-file-path small {
@@ -308,6 +316,7 @@
 }
 
 .git-history-parent-note { padding-block: 6px; font-size: 10.5px; }
+.git-history-note[data-slot='empty'] { display: block; text-align: start; }
 .git-history-panel .is-error { color: var(--logs-red); }
 
 .git-history-more {

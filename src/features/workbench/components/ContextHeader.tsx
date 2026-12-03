@@ -2,8 +2,9 @@ import { useState } from 'react';
 import type { GitBranchAction } from '../../../../shared/git-branch-protocol';
 import { useI18n } from '../../../i18n';
 import { Icon, IconButton, RotatingChevron, handleDragRegionDoubleClick } from '../../../ui/controls';
-import { Collapse } from '../../../ui/motion';
+import { Badge } from '../../../ui/shadcn/badge';
 import { Button } from '../../../ui/shadcn/button';
+import { AnimatedCollapsibleContent, Collapsible, CollapsibleTrigger } from '../../../ui/shadcn/collapsible';
 import { Popover } from '../../../ui/shadcn/popover';
 import { ToggleGroup, ToggleGroupItem } from '../../../ui/shadcn/toggle-group';
 import { describeRemoteStatus } from '../state/remoteStatus';
@@ -13,6 +14,7 @@ import { BranchMenuItem } from './BranchMenuItem';
 import { RemoteBranchTree } from './RemoteBranchTree';
 import { RemoteStatusDetails } from './RemoteStatusDetails';
 import { RepositoryMenuList } from './RepositoryMenuList';
+import { WindowPinButton } from './WindowPinButton';
 
 export type WorkbenchMainView = 'git' | 'run';
 
@@ -67,8 +69,8 @@ export function ContextHeader(props: Props) {
   function changeMenu(name: NonNullable<Menu>, open: boolean) {
     setMenu((current) => open ? name : current === name ? null : current);
   }
-  function toggleSection(section: BranchSection) {
-    setExpandedSections((previous) => ({ ...previous, [section]: !previous[section] }));
+  function setSectionOpen(section: BranchSection, open: boolean) {
+    setExpandedSections((previous) => ({ ...previous, [section]: open }));
   }
   function switchTree(id: string, expand = false) { props.onSwitch(id, expand); setMenu(null); }
   const close = () => setMenu(null);
@@ -103,10 +105,10 @@ export function ContextHeader(props: Props) {
               {!state.worktrees.length && <p className="muted menu-note">{t.header.noSessionHistory}</p>}
               {state.worktrees.map((tree) => {
                 const message = orderedMessages(tree.messages)[0];
-                return <button type="button" className="history-entry" key={tree.worktreeId} onClick={() => switchTree(tree.worktreeId, !!message && isActiveSession(tree))}>
+                return <Button className="history-entry" key={tree.worktreeId} onClick={() => switchTree(tree.worktreeId, !!message && isActiveSession(tree))}>
                   <span className="row"><span className={`status-dot status-${tree.sessionStatus}`} /><span className="mono truncate">{tree.label}</span><span className="mono muted small truncate">{tree.branch}</span><span className="small muted">{message ? t.messageLabels[message.kind] : t.header.idle}</span></span>
                   <span className="muted small truncate">{message?.title ?? t.header.noActiveSession}</span>
-                </button>;
+                </Button>;
               })}
           </Popover>
         </div>
@@ -117,7 +119,7 @@ export function ContextHeader(props: Props) {
           onMouseDown={(event) => event.preventDefault()}
           onClick={() => { close(); props.onCollapse(); }}
         />
-        <IconButton icon="pin" className="pin-button" label={props.pinned ? t.header.unpinWindow : t.header.pinWindow} aria-pressed={props.pinned} disabled={props.pinBusy} onMouseDown={(event) => event.preventDefault()} onClick={props.onPin} />
+        <WindowPinButton pinned={props.pinned} disabled={props.pinBusy} onPin={props.onPin} />
         <IconButton icon="settings" label={t.header.settings} className={props.hasUpdate ? 'has-update' : ''} data-has-update={props.hasUpdate ? 'true' : undefined} onClick={() => { close(); props.onSettings(); }} />
       </div>
     </div>
@@ -133,12 +135,12 @@ export function ContextHeader(props: Props) {
               {worktree && <RotatingChevron open={menu === 'branch'} direction="down-up" />}
             </Button>}>
             {worktree && <>
-              <div className="branch-group-section">
-                <button type="button" className="branch-group-toggle" aria-expanded={expandedSections.local} onClick={() => toggleSection('local')}>
+              <Collapsible className="branch-group-section" open={expandedSections.local} onOpenChange={(open) => setSectionOpen('local', open)}>
+                <CollapsibleTrigger className="branch-group-toggle">
                   <span className="row"><RotatingChevron open={expandedSections.local} /><span>{t.header.localBranches}</span></span>
                   <span className="branch-group-count muted small">{repository?.branches.length ?? 0}</span>
-                </button>
-                <Collapse open={expandedSections.local}>
+                </CollapsibleTrigger>
+                <AnimatedCollapsibleContent>
                   <div className="branch-group-list" data-branch-group="local">
                     {repository?.branches.length ? repository.branches.map((branch) => (
                       <BranchMenuItem
@@ -160,14 +162,14 @@ export function ContextHeader(props: Props) {
                       </BranchMenuItem>
                     )) : <p className="muted menu-note">{t.header.noLocalBranches}</p>}
                   </div>
-                </Collapse>
-              </div>
-              <div className="branch-group-section">
-                <button type="button" className="branch-group-toggle" aria-expanded={expandedSections.remote} onClick={() => toggleSection('remote')}>
+                </AnimatedCollapsibleContent>
+              </Collapsible>
+              <Collapsible className="branch-group-section" open={expandedSections.remote} onOpenChange={(open) => setSectionOpen('remote', open)}>
+                <CollapsibleTrigger className="branch-group-toggle">
                   <span className="row"><RotatingChevron open={expandedSections.remote} /><span>{t.header.remoteBranches}</span></span>
                   <span className="branch-group-count muted small">{remoteBranches.length}</span>
-                </button>
-                <Collapse open={expandedSections.remote}>
+                </CollapsibleTrigger>
+                <AnimatedCollapsibleContent>
                   <RemoteBranchTree
                     repository={repository}
                     worktree={worktree}
@@ -176,21 +178,21 @@ export function ContextHeader(props: Props) {
                     onSwitchWorktree={switchTree}
                     onSubmitBranch={submitBranch}
                   />
-                </Collapse>
-              </div>
-              {repoWorktrees.length > 1 && <div className="branch-group-section">
-                <button type="button" className="branch-group-toggle" aria-expanded={expandedSections.worktree} onClick={() => toggleSection('worktree')}>
+                </AnimatedCollapsibleContent>
+              </Collapsible>
+              {repoWorktrees.length > 1 && <Collapsible className="branch-group-section" open={expandedSections.worktree} onOpenChange={(open) => setSectionOpen('worktree', open)}>
+                <CollapsibleTrigger className="branch-group-toggle">
                   <span className="row"><RotatingChevron open={expandedSections.worktree} /><span>{t.header.worktrees}</span></span>
                   <span className="branch-group-count muted small">{repoWorktrees.length}</span>
-                </button>
-                <Collapse open={expandedSections.worktree}>
+                </CollapsibleTrigger>
+                <AnimatedCollapsibleContent>
                   <div className="branch-group-list" data-branch-group="worktree">
-                    {repoWorktrees.map((tree) => <button type="button" className="branch-item" key={tree.worktreeId} aria-pressed={tree.worktreeId === worktree.worktreeId} onClick={() => switchTree(tree.worktreeId)}>
+                    {repoWorktrees.map((tree) => <Button className="branch-item" key={tree.worktreeId} aria-pressed={tree.worktreeId === worktree.worktreeId} onClick={() => switchTree(tree.worktreeId)}>
                       <span className="row min-width-zero branch-item-main"><span className={`status-dot status-${tree.sessionStatus}`} /><span className="mono truncate">{tree.label}</span><span className="mono muted small truncate">{tree.detached ? t.common.detachedHead : tree.branch}</span></span><span className="branch-item-meta">{tree.readError ? t.header.worktreeUnavailable : tree.files.length ? t.header.worktreeChangesCount(tree.files.length) : t.header.worktreeClean}</span>
-                    </button>)}
+                    </Button>)}
                   </div>
-                </Collapse>
-              </div>}
+                </AnimatedCollapsibleContent>
+              </Collapsible>}
             </>}
           </Popover>
         </div>
@@ -230,10 +232,10 @@ export function ContextHeader(props: Props) {
           >
             <span>{t.run.runTabLabel}</span>
             {activeRunCount > 0 && (
-              <span className="main-view-run-pill" aria-hidden="true">
+              <Badge className="main-view-run-pill" aria-hidden="true">
                 <span className="main-view-run-dot" />
                 <span>{activeRunCount}</span>
-              </span>
+              </Badge>
             )}
           </ToggleGroupItem>
         </ToggleGroup>

@@ -1,6 +1,11 @@
 import type { UpdateStateSnapshot } from '../../../shared/update-protocol';
 import { useI18n } from '../../i18n';
 import { Icon } from '../../ui/controls';
+import { Alert } from '../../ui/shadcn/alert';
+import { Badge } from '../../ui/shadcn/badge';
+import { Button } from '../../ui/shadcn/button';
+import { Spinner } from '../../ui/shadcn/spinner';
+import { Progress } from '../../ui/shadcn/progress';
 import { MOTION_DURATION, MOTION_EASE, m, useInstantMotion } from '../../ui/motion';
 
 function formatMegabytes(bytes: number): string {
@@ -26,13 +31,19 @@ export function UpdatesSection({
 }: UpdatesSectionProps) {
   const { t } = useI18n();
   const instantMotion = useInstantMotion();
+  const downloaded = updateState.downloadedBytes ?? 0;
+  const total = updateState.totalBytes ?? 0;
+  const downloadPercent = total > 0 ? Math.min(100, Math.round((downloaded / total) * 100)) : null;
+  const downloadText = downloadPercent === null
+    ? t.settings.updates.downloadingUnknown(formatMegabytes(downloaded))
+    : t.settings.updates.downloading(downloadPercent, formatMegabytes(downloaded), formatMegabytes(total));
 
   return (
     <div id="settings-updates-section" className="settings-updates-block" data-update-phase={updateState.phase}>
       <div className="settings-row-item settings-update-row">
         <div className="row min-width-zero">
           <span className="settings-row-label">{t.settings.updates.heading}</span>
-          <span className="model-count mono">{t.settings.updates.currentVersion(updateState.currentVersion)}</span>
+          <Badge className="model-count mono">{t.settings.updates.currentVersion(updateState.currentVersion)}</Badge>
           {updateState.phase === 'upToDate' && (
             <span className="settings-uptodate-inline" role="status">
               <Icon name="check" className="success" />
@@ -41,8 +52,7 @@ export function UpdatesSection({
           )}
         </div>
         {onCheckUpdate && (
-          <button
-            type="button"
+          <Button
             className="secondary compact"
             disabled={
               updateState.phase === 'checking'
@@ -51,9 +61,9 @@ export function UpdatesSection({
             }
             onClick={onCheckUpdate}
           >
-            {updateState.phase === 'checking' && <Icon name="refresh" className="spinning" />}
+            {updateState.phase === 'checking' && <Spinner icon="refresh" />}
             {updateState.phase === 'checking' ? t.settings.updates.checking : t.settings.updates.checkButton}
-          </button>
+          </Button>
         )}
       </div>
 
@@ -83,23 +93,22 @@ export function UpdatesSection({
                 <p className="help warning">{t.settings.updates.gitBusyNote}</p>
               )}
               {updateState.error && (
-                <p className="help danger" role="alert">{updateState.error}</p>
+                <Alert render={<p />} className="help danger">{updateState.error}</Alert>
               )}
               <div className="row update-actions">
                 {updateState.canInstall && onInstallUpdate && (
-                  <button
-                    type="button"
+                  <Button
                     className="primary compact"
                     disabled={gitBusyForUpdate}
                     onClick={() => onInstallUpdate?.(updateState.availableVersion!)}
                   >
                     {t.settings.updates.updateAndRestart}
-                  </button>
+                  </Button>
                 )}
                 {onOpenReleasePage && (
-                  <button type="button" className="secondary compact" onClick={onOpenReleasePage}>
+                  <Button className="secondary compact" onClick={onOpenReleasePage}>
                     {t.settings.updates.downloadFromGithub}
-                  </button>
+                  </Button>
                 )}
               </div>
             </div>
@@ -107,56 +116,42 @@ export function UpdatesSection({
 
           {updateState.phase === 'downloading' && (
             <div className="update-card" role="status">
-              {(() => {
-                const downloaded = updateState.downloadedBytes ?? 0;
-                const total = updateState.totalBytes;
-                const percent = total && total > 0 ? Math.min(100, Math.round((downloaded / total) * 100)) : null;
-                return (
-                  <>
-                    <div className="row update-progress-row">
-                      <span className="small">
-                        {percent !== null
-                          ? t.settings.updates.downloading(percent, formatMegabytes(downloaded), formatMegabytes(total!))
-                          : t.settings.updates.downloadingUnknown(formatMegabytes(downloaded))}
-                      </span>
-                      {onCancelUpdate && (
-                        <button type="button" className="compact" onClick={onCancelUpdate}>
-                          {t.common.cancel}
-                        </button>
-                      )}
-                    </div>
-                    <div className="update-progress-track" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent ?? undefined}>
-                      <div className="update-progress-fill" style={{ width: `${percent ?? 15}%` }} />
-                    </div>
-                  </>
-                );
-              })()}
+              <div className="row update-progress-row">
+                <span className="small">{downloadText}</span>
+                {onCancelUpdate && (
+                  <Button className="compact" onClick={onCancelUpdate}>
+                    {t.common.cancel}
+                  </Button>
+                )}
+              </div>
+              <Progress value={downloadPercent} aria-label={t.settings.updates.downloadProgressLabel}
+                aria-valuetext={downloadText} />
             </div>
           )}
 
           {updateState.phase === 'installing' && (
             <div className="update-card update-card-installing" role="status">
-              <Icon name="refresh" className="spinning" />
+              <Spinner icon="refresh" />
               <span>{t.settings.updates.installing}</span>
             </div>
           )}
 
           {updateState.phase === 'error' && (
-            <div className="update-card update-card-error" role="alert">
+            <Alert className="update-card update-card-error">
               {updateState.error && <p className="help danger">{updateState.error}</p>}
               <div className="row update-actions">
                 {onCheckUpdate && (
-                  <button type="button" className="secondary compact" onClick={onCheckUpdate}>
+                  <Button className="secondary compact" onClick={onCheckUpdate}>
                     {t.settings.updates.retry}
-                  </button>
+                  </Button>
                 )}
                 {onOpenReleasePage && (
-                  <button type="button" className="secondary compact" onClick={onOpenReleasePage}>
+                  <Button className="secondary compact" onClick={onOpenReleasePage}>
                     {t.settings.updates.downloadFromGithub}
-                  </button>
+                  </Button>
                 )}
               </div>
-            </div>
+            </Alert>
           )}
         </m.div>
       )}

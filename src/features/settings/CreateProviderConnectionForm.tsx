@@ -4,11 +4,14 @@ import type {
   RemoteModelOption,
 } from '../../../shared/model-protocol';
 import { useI18n } from '../../i18n';
-import { HelpTip, Icon, Overlay } from '../../ui/controls';
+import { HelpTip, Overlay } from '../../ui/controls';
 import { MOTION_DURATION, MOTION_EASE, m, useInstantMotion } from '../../ui/motion';
+import { Alert } from '../../ui/shadcn/alert';
 import { Button } from '../../ui/shadcn/button';
-import { Field, FieldLabel } from '../../ui/shadcn/field';
+import { Spinner } from '../../ui/shadcn/spinner';
+import { Field, FieldLabel, FieldLegend, FieldSet } from '../../ui/shadcn/field';
 import { Input } from '../../ui/shadcn/input';
+import { RadioGroup, RadioGroupItem } from '../../ui/shadcn/radio-group';
 import { ModelAdvancedFields } from './ModelAdvancedFields';
 import { ModelIdField } from './ModelIdField';
 import {
@@ -305,21 +308,17 @@ export function CreateProviderConnectionForm({
         }}
       >
         <div className="model-form-body scroll-area">
-          <fieldset>
-            <legend>{t.modelForm.providerLegend}</legend>
-            <div className="provider-grid" role="group" aria-label={t.modelForm.providerLegend}>
+          <FieldSet>
+            <FieldLegend>{t.modelForm.providerLegend}</FieldLegend>
+            <RadioGroup className="provider-grid" aria-label={t.modelForm.providerLegend}
+              value={input.provider} onValueChange={changeProvider} disabled={operation === 'saving'}>
               {providers.map((item) => (
-                <Button
-                  key={item.id}
-                  disabled={operation === 'saving'}
-                  aria-pressed={input.provider === item.id}
-                  onClick={() => changeProvider(item.id)}
-                >
+                <RadioGroupItem key={item.id} value={item.id}>
                   {t.providers[item.id]}
-                </Button>
+                </RadioGroupItem>
               ))}
-            </div>
-          </fieldset>
+            </RadioGroup>
+          </FieldSet>
 
           <div className="form-section-label">{t.modelForm.connectionSectionHeading}</div>
           <FieldLabel>
@@ -402,7 +401,7 @@ export function CreateProviderConnectionForm({
             contextWindowText={contextWindowText}
             maxOutputTokensText={maxOutputTokensText}
             defaultLimits={defaultLimits}
-            onToggle={() => setAdvancedOpen((open) => !open)}
+            onOpenChange={setAdvancedOpen}
             onChangeApiFormat={changeApiFormat}
             onChangeContextWindow={(value) => {
               resetAsyncState();
@@ -417,16 +416,18 @@ export function CreateProviderConnectionForm({
 
         <div className="overlay-footer">
           {result && (
-            <m.p
+            <Alert
               key={result.text}
               role="status"
               className={`form-result ${result.ok ? 'success' : 'danger'}`}
-              initial={instantMotion ? false : { opacity: 0, y: 3 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: MOTION_DURATION.fast, ease: MOTION_EASE }}
+              render={<m.p
+                initial={instantMotion ? false : { opacity: 0, y: 3 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: MOTION_DURATION.fast, ease: MOTION_EASE }}
+              />}
             >
               {result.text}
-            </m.p>
+            </Alert>
           )}
           <div className="form-actions">
             <Button
@@ -434,7 +435,7 @@ export function CreateProviderConnectionForm({
               disabled={operation !== 'idle'}
               onClick={() => void submit('testing')}
             >
-              {operation === 'testing' && <Icon name="refresh" className="spinning" />}
+              {operation === 'testing' && <Spinner icon="refresh" />}
               {operation === 'testing' ? t.modelForm.testing : t.modelForm.testConnection}
             </Button>
             <div className="row">

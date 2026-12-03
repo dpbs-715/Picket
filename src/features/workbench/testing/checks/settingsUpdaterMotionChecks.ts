@@ -334,7 +334,10 @@ export async function runSettingsUpdaterMotionChecks(harness: BrowserCheckHarnes
   // 19. In-app updater UI: disconnected honesty, indicator dot in Full & Compact without auto-expand, Settings update card, download progress/cancel, and blocker fallback:
   await mount(fixture('empty'));
   await click('Settings');
-  assert(!!document.querySelector('#settings-updates-section') && text().includes(`v${PACKAGE_VERSION}`), 'Settings must display About & Updates section with current version');
+  assert(
+    document.querySelector('#settings-updates-section .model-count[data-slot="badge"]')?.textContent === `v${PACKAGE_VERSION}`,
+    'Settings must display the current version badge in About & Updates',
+  );
   await click('Check for Updates');
   await tick();
   assert(text().includes('unavailable in browser preview') && !!button('Download on GitHub'), 'Browser preview Check for Updates must report honest error and offer GitHub fallback');
@@ -378,7 +381,6 @@ export async function runSettingsUpdaterMotionChecks(harness: BrowserCheckHarnes
           ...currentMockUpdate,
           phase: 'downloading',
           downloadedBytes: 24 * 1024 * 1024,
-          totalBytes: 48 * 1024 * 1024,
           canInstall: false,
         };
         return currentMockUpdate;
@@ -437,11 +439,21 @@ export async function runSettingsUpdaterMotionChecks(harness: BrowserCheckHarnes
   );
   await click('Update & Restart');
   await tick();
+  const downloadProgress = document.querySelector('[role="progressbar"][aria-label="Download progress"]');
+  assert(
+    downloadProgress && downloadProgress.hasAttribute('data-indeterminate') && !downloadProgress.hasAttribute('aria-valuenow')
+      && text().includes('Downloading… 24.0 MB'),
+    'An unknown update size must show downloaded bytes without reporting a percentage',
+  );
+  await act(async () => {
+    currentMockUpdate = { ...currentMockUpdate, totalBytes: 48 * 1024 * 1024 };
+    updateSub.receive?.(currentMockUpdate);
+  });
   assert(
     text().includes('50%')
-      && !!document.querySelector('[role="progressbar"]')
+      && downloadProgress.getAttribute('aria-valuenow') === '50'
       && !!button('Cancel'),
-    'Clicking Update & Restart must show download progress bar and Cancel button',
+    'A known update size must set the progress value and keep the Cancel button available',
   );
   await click('Cancel');
   await tick();
@@ -629,9 +641,20 @@ export async function runSettingsUpdaterMotionChecks(harness: BrowserCheckHarnes
   const errorBody = toastEl.querySelector<HTMLElement>('.operation-notice-text')!;
   assert(errorBody.scrollHeight > errorBody.clientHeight, 'Long errors should start with a two-line preview');
   await click('View details');
-  assert(errorBody.classList.contains('is-expanded') && errorBody.textContent === fullNoticeText && getComputedStyle(errorBody).overflowY === 'auto', 'Details must show the unchanged error with scrolling');
+  const hideDetails = button('Hide details');
+  const errorDetails = document.getElementById(hideDetails.getAttribute('aria-controls') ?? '');
+  assert(
+    hideDetails.getAttribute('aria-expanded') === 'true' && !!errorDetails
+      && errorDetails.textContent === fullNoticeText && getComputedStyle(errorDetails).overflowY === 'auto',
+    'Details must show the unchanged error in a scrollable panel controlled by the trigger',
+  );
   await click('Hide details');
-  assert(!errorBody.classList.contains('is-expanded') && button('Model Settings'), 'Collapsing details must preserve the direct model settings action');
+  assert(
+    !toastEl.querySelector('.operation-notice-details[data-open]')
+      && toastEl.querySelector('.operation-notice-text')?.textContent === fullNoticeText
+      && button('Model Settings'),
+    'Collapsing details must restore the preview and preserve the direct model settings action',
+  );
 
   await click(fixture('typing').repositories[0].name);
   const repoMenuEl = document.querySelector<HTMLElement>('.repository-menu');
@@ -747,13 +770,36 @@ export async function runSettingsUpdaterMotionChecks(harness: BrowserCheckHarnes
   });
   assert(document.querySelectorAll('.questionnaire-tab').length === 2, 'Multi-question dock must render one tab per question');
   await click('Preview');
-  assert(document.querySelector('.d2-preview-pre')?.textContent?.includes('git tag -a v0.2.0'), 'Clicking Preview must reveal inline preview snippet');
-  await clickElement(document.querySelector<HTMLButtonElement>('.d2-opt-btn[data-option-id="annotated"]')!);
+  const previewTrigger = document.querySelector<HTMLButtonElement>('.d2-preview-btn')!;
+  const previewId = previewTrigger.getAttribute('aria-controls');
+  assert(
+    previewTrigger.getAttribute('aria-expanded') === 'true' && !!previewId
+      && !!document.getElementById(previewId)?.textContent?.includes('git tag -a v0.2.0'),
+    'Clicking Preview must reveal the inline snippet in a panel controlled by the trigger',
+  );
+  const lightweight = document.querySelector<HTMLButtonElement>('.d2-opt-btn[role="radio"][data-option-id="lightweight"]')!;
+  const annotated = document.querySelector<HTMLButtonElement>('.d2-opt-btn[role="radio"][data-option-id="annotated"]')!;
+  await clickElement(lightweight);
+  await act(async () => { lightweight.focus(); });
+  await pressKey(lightweight, 'ArrowLeft');
+  assert(
+    document.activeElement === annotated && annotated.getAttribute('aria-checked') === 'true'
+      && lightweight.getAttribute('aria-checked') === 'false',
+    'ArrowLeft must update the single selection without submitting the questionnaire',
+  );
   const dontAskCheckbox = document.querySelector<HTMLElement>('.dont-ask-toggle [role="checkbox"]')!;
   await act(async () => { dontAskCheckbox.click(); });
   await clickElement(document.querySelectorAll<HTMLButtonElement>('.questionnaire-tab')[1]);
-  await clickElement(document.querySelector<HTMLButtonElement>('.d2-opt-btn[data-option-id="release"]')!);
-  await clickElement(document.querySelector<HTMLButtonElement>('.d2-opt-btn[data-option-id="changelog"]')!);
+  const release = document.querySelector<HTMLLabelElement>('.d2-opt-btn[data-option-id="release"]')!;
+  const changelog = document.querySelector<HTMLLabelElement>('.d2-opt-btn[data-option-id="changelog"]')!;
+  await clickElement(release);
+  await clickElement(changelog);
+  assert(
+    release.querySelector('[role="checkbox"]')?.getAttribute('aria-checked') === 'true'
+      && changelog.querySelector('[role="checkbox"]')?.getAttribute('aria-checked') === 'true'
+      && questionnaireRequests.length === 0,
+    'Both multiple-choice cards must stay checked until the user submits',
+  );
   await click('Submit');
   const submitted = questionnaireRequests[0];
   assert(

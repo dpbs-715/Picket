@@ -6,7 +6,12 @@ import {
   type RunProcessSnapshot,
 } from '../../../../shared/run-protocol';
 import { useI18n } from '../../../i18n';
+import { Badge } from '../../../ui/shadcn/badge';
+import { Button } from '../../../ui/shadcn/button';
 import { Checkbox } from '../../../ui/shadcn/checkbox';
+import { Empty, EmptyDescription } from '../../../ui/shadcn/empty';
+import { FieldLabel } from '../../../ui/shadcn/field';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../../../ui/shadcn/collapsible';
 import { Icon, IconButton, RotatingChevron } from '../../../ui/controls';
 import { MOTION_DURATION, MOTION_EASE, m, useInstantMotion } from '../../../ui/motion';
 import { RunCommandIcon } from '../../runner/RunCommandIcon';
@@ -65,8 +70,7 @@ export function CompactProjectsDrawer({
         }}
       />
       <div className="menu-divider">
-        <button
-          type="button"
+        <Button
           className="compact-open-repo-item"
           disabled={opening}
           onClick={() => {
@@ -80,7 +84,7 @@ export function CompactProjectsDrawer({
         >
           <Icon name="plus" />
           {t.header.openLocalRepository}
-        </button>
+        </Button>
       </div>
     </m.div>
   );
@@ -114,8 +118,7 @@ export function CompactRemoteDrawer({
     >
       <RemoteStatusDetails status={status} />
       <div className="menu-divider">
-        <button
-          type="button"
+        <Button
           className="secondary compact-pull-button"
           disabled={pullBusy || repoWorktrees.some(isActiveSession)}
           onClick={() => {
@@ -124,7 +127,7 @@ export function CompactRemoteDrawer({
           }}
         >
           {pullBusy ? t.header.syncing : t.header.pullAndRebase}
-        </button>
+        </Button>
       </div>
     </m.div>
   );
@@ -160,13 +163,13 @@ export function CompactFilesDrawer({
     >
       <SubmoduleChanges paths={worktree.submoduleChanges} />
       {normalFiles.length === 0 && (!worktree.submoduleChanges?.length || keptFiles.length > 0) && (
-        <p className="muted compact-files-empty">{t.changes.noNormalChanges}</p>
+        <EmptyDescription className="muted compact-files-empty">{t.changes.noNormalChanges}</EmptyDescription>
       )}
       {normalFiles.map((file) => {
         const { directory, name } = splitPath(file.path);
         const checked = worktree.selectedIds.includes(file.id);
         return (
-          <label className="compact-file-row" key={file.id} data-file-path={file.path} title={file.path}>
+          <FieldLabel className="compact-file-row" key={file.id} data-file-path={file.path} title={file.path}>
             <Checkbox
               className="file-checkbox"
               checked={checked}
@@ -176,46 +179,43 @@ export function CompactFilesDrawer({
             <span className={`git-status git-${file.status}`} aria-hidden="true">{file.status}</span>
             <FileName name={name} />
             {directory && <span className="file-directory mono truncate">{directory}</span>}
-            {file.submodule && <span className="file-badge muted">{t.changes.submoduleBadge}</span>}
+            {file.submodule && <Badge className="file-badge muted">{t.changes.submoduleBadge}</Badge>}
             {file.range.kind === 'partial' && (
-              <span className="accent file-badge">{t.changes.partialStagedBadge}</span>
+              <Badge className="accent file-badge">{t.changes.partialStagedBadge}</Badge>
             )}
-          </label>
+          </FieldLabel>
         );
       })}
       {keptFiles.length > 0 && (
-        <div className="compact-keep-group">
-          <button
-            type="button"
-            className="compact-keep-toggle"
-            aria-expanded={localKeepOpen}
-            onClick={onToggleLocalKeep}
-          >
+        <Collapsible className="compact-keep-group" open={localKeepOpen} onOpenChange={onToggleLocalKeep}>
+          <CollapsibleTrigger className="compact-keep-toggle">
             <span className="row min-width-zero">
               <RotatingChevron open={localKeepOpen} />
               <span className="truncate">{t.changes.localKeepTitle}</span>
             </span>
             <span className="muted small mono">{keptFiles.length}</span>
-          </button>
-          {localKeepOpen && keptFiles.map((file) => {
-            const { directory, name } = splitPath(file.path);
-            const checked = worktree.selectedIds.includes(file.id);
-            return (
-              <label className="compact-file-row compact-keep-row" key={file.id} data-file-path={file.path} title={file.path}>
-                <Checkbox
-                  className="file-checkbox"
-                  checked={checked}
-                  aria-label={t.changes.selectFile(file.path)}
-                  onCheckedChange={() => onSelect(file.id)}
-                />
-                <span className={`git-status git-${file.status}`} aria-hidden="true">{file.status}</span>
-                <FileName name={name} />
-                {directory && <span className="file-directory mono truncate">{directory}</span>}
-                {file.submodule && <span className="file-badge muted">{t.changes.submoduleBadge}</span>}
-              </label>
-            );
-          })}
-        </div>
+          </CollapsibleTrigger>
+          <CollapsibleContent>
+            {keptFiles.map((file) => {
+              const { directory, name } = splitPath(file.path);
+              const checked = worktree.selectedIds.includes(file.id);
+              return (
+                <FieldLabel className="compact-file-row compact-keep-row" key={file.id} data-file-path={file.path} title={file.path}>
+                  <Checkbox
+                    className="file-checkbox"
+                    checked={checked}
+                    aria-label={t.changes.selectFile(file.path)}
+                    onCheckedChange={() => onSelect(file.id)}
+                  />
+                  <span className={`git-status git-${file.status}`} aria-hidden="true">{file.status}</span>
+                  <FileName name={name} />
+                  {directory && <span className="file-directory mono truncate">{directory}</span>}
+                  {file.submodule && <Badge className="file-badge muted">{t.changes.submoduleBadge}</Badge>}
+                </FieldLabel>
+              );
+            })}
+          </CollapsibleContent>
+        </Collapsible>
       )}
     </m.div>
   );
@@ -249,8 +249,7 @@ export function CompactActionsDrawer({
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: MOTION_DURATION.fast, ease: MOTION_EASE }}
     >
-      <button
-        type="button"
+      <Button
         className="compact-action-item"
         aria-pressed={!activeAction}
         onClick={() => {
@@ -263,10 +262,9 @@ export function CompactActionsDrawer({
           <span className="muted small truncate">{t.footer.defaultCPushSubtitle}</span>
         </span>
         {!activeAction && <Icon name="check" className="success" />}
-      </button>
+      </Button>
       {customActions.map((item) => (
-        <button
-          type="button"
+        <Button
           key={item.id}
           className="compact-action-item"
           aria-pressed={activeAction?.id === item.id}
@@ -280,11 +278,10 @@ export function CompactActionsDrawer({
             <span className="muted small mono truncate">{item.prompt}</span>
           </span>
           {activeAction?.id === item.id && <Icon name="check" className="success" />}
-        </button>
+        </Button>
       ))}
       <div className="menu-divider compact-actions-divider">
-        <button
-          type="button"
+        <Button
           className="compact-open-repo-item"
           onClick={() => {
             onCloseDrawer();
@@ -293,9 +290,8 @@ export function CompactActionsDrawer({
         >
           <Icon name="sparkles" />
           {t.footer.createWithPiMenuItem}
-        </button>
-        <button
-          type="button"
+        </Button>
+        <Button
           className="compact-open-repo-item"
           onClick={() => {
             onCloseDrawer();
@@ -304,9 +300,8 @@ export function CompactActionsDrawer({
         >
           <Icon name="plus" />
           {t.footer.newActionMenuItem}
-        </button>
-        <button
-          type="button"
+        </Button>
+        <Button
           className="compact-open-repo-item"
           onClick={() => {
             onCloseDrawer();
@@ -315,7 +310,7 @@ export function CompactActionsDrawer({
         >
           <Icon name="settings" />
           {t.footer.manageActionsMenuItem}
-        </button>
+        </Button>
       </div>
     </m.div>
   );
@@ -360,27 +355,25 @@ export function CompactRunDrawer({
       transition={{ duration: MOTION_DURATION.fast, ease: MOTION_EASE }}
     >
       {commands.length === 0 ? (
-        <div className="compact-run-empty">
+        <Empty className="compact-run-empty">
           <p className="muted small">{t.run.compactEmptyHint}</p>
           <div className="row">
-            <button
-              type="button"
+            <Button
               className="primary compact"
               onClick={() => onManageInMain('discover')}
             >
               <Icon name="sparkles" />
               <span>{t.run.aiDiscoverButton}</span>
-            </button>
-            <button
-              type="button"
+            </Button>
+            <Button
               className="secondary compact"
               onClick={() => onManageInMain('create')}
             >
               <Icon name="plus" />
               <span>{t.run.addManualButton}</span>
-            </button>
+            </Button>
           </div>
-        </div>
+        </Empty>
       ) : (
         <>
           {commands.map((cmd) => {
@@ -398,8 +391,7 @@ export function CompactRunDrawer({
                 key={cmd.id}
                 className={`run-command-row compact-run-row ${active ? 'is-running' : ''} ${selectedCommandId === cmd.id ? 'is-selected' : ''}`}
               >
-                <button
-                  type="button"
+                <Button
                   className="run-command-info compact-run-select"
                   onClick={() => onSelectCommand?.(cmd.id)}
                 >
@@ -410,7 +402,7 @@ export function CompactRunDrawer({
                   <span className="run-command-preview mono muted small truncate" title={cmd.command}>
                     {cmd.command}
                   </span>
-                </button>
+                </Button>
                 <div className="run-command-controls">
                   {hasLogs && (
                     <IconButton
@@ -450,14 +442,14 @@ export function CompactRunDrawer({
             );
           })}
           <div className="menu-divider compact-run-footer">
-            <button type="button" onClick={() => onManageInMain('panel')}>
+            <Button onClick={() => onManageInMain('panel')}>
               <Icon name="expand" />
               <span>{t.run.compactManageInMain}</span>
-            </button>
-            <button type="button" onClick={() => onManageInMain('discover')}>
+            </Button>
+            <Button onClick={() => onManageInMain('discover')}>
               <Icon name="sparkles" />
               <span>{t.run.aiRediscoverButton}</span>
-            </button>
+            </Button>
           </div>
         </>
       )}

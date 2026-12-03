@@ -1,7 +1,7 @@
 import { useI18n } from '../../i18n';
 import { useId } from 'react';
 import { RotatingChevron } from '../../ui/controls';
-import { Collapse } from '../../ui/motion';
+import { AnimatedCollapsibleContent, Collapsible, CollapsibleTrigger } from '../../ui/shadcn/collapsible';
 import { Field, FieldLabel } from '../../ui/shadcn/field';
 import { Input } from '../../ui/shadcn/input';
 import { Select, SelectContent, SelectItem, SelectTrigger } from '../../ui/shadcn/select';
@@ -14,7 +14,7 @@ interface ModelAdvancedFieldsProps {
   contextWindowText: string;
   maxOutputTokensText: string;
   defaultLimits: { contextWindow: number; maxOutputTokens: number };
-  onToggle(): void;
+  onOpenChange(open: boolean): void;
   onChangeApiFormat(format: ApiFormatId): void;
   onChangeContextWindow(value: string): void;
   onChangeMaxOutputTokens(value: string): void;
@@ -27,7 +27,7 @@ export function ModelAdvancedFields({
   contextWindowText,
   maxOutputTokensText,
   defaultLimits,
-  onToggle,
+  onOpenChange,
   onChangeApiFormat,
   onChangeContextWindow,
   onChangeMaxOutputTokens,
@@ -36,21 +36,16 @@ export function ModelAdvancedFields({
   const formatLabelId = useId();
 
   return (
-    <>
-      <button
-        type="button"
-        className="advanced-toggle"
-        aria-expanded={open}
-        onClick={onToggle}
-      >
+    <Collapsible open={open} onOpenChange={onOpenChange} className="model-advanced">
+      <CollapsibleTrigger className="advanced-toggle">
         <RotatingChevron open={open} />
         <span>{t.modelForm.advancedToggle}</span>
         <span className="muted small mono truncate">
           {t.apiFormats[effectiveFormat].short}
         </span>
-      </button>
+      </CollapsibleTrigger>
 
-      <Collapse open={open}>
+      <AnimatedCollapsibleContent>
         <div className="advanced-fields">
           <Field>
             <span id={formatLabelId}>{t.modelForm.apiFormatLabel}</span>
@@ -97,7 +92,7 @@ export function ModelAdvancedFields({
             </FieldLabel>
           </div>
         </div>
-      </Collapse>
-    </>
+      </AnimatedCollapsibleContent>
+    </Collapsible>
   );
 }

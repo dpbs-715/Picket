@@ -472,19 +472,13 @@ button:disabled {
 
 .run-logs-empty {
   flex: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
   justify-content: center;
   gap: 8px;
   padding: 24px;
-  text-align: center;
   color: var(--logs-muted);
 }
 
 .run-logs-empty-icon {
-  display: grid;
-  place-items: center;
   width: 38px;
   height: 38px;
   border: 1px solid var(--logs-border);
@@ -497,14 +491,14 @@ button:disabled {
   height: 19px;
 }
 
-.run-logs-empty h2 {
+.run-logs-empty [data-slot='empty-title'] {
   margin: 2px 0 0;
   font-size: 14px;
   font-weight: 600;
   color: var(--logs-text-strong);
 }
 
-.run-logs-empty p {
+.run-logs-empty [data-slot='empty-description'] {
   margin: 0;
   max-width: 380px;
   font-size: 12px;

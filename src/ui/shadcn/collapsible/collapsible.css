@@ -1,0 +1,10 @@
+[data-slot='collapsible-content'][data-motion-mode='animated'] {
+  height: var(--collapsible-panel-height);
+  overflow: clip;
+  transition: height var(--motion-base) var(--ease-out), opacity var(--motion-fast) var(--ease-out);
+}
+
+[data-slot='collapsible-content'][data-motion-mode='animated']:is([data-starting-style], [data-ending-style]) {
+  height: 0;
+  opacity: 0;
+}

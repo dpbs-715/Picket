@@ -2,6 +2,8 @@ import { useEffect } from 'react';
 import { requestTrayRefresh } from '../../../desktop/tray';
 import { useI18n } from '../../../i18n';
 import { Icon } from '../../../ui/controls';
+import { Button } from '../../../ui/shadcn/button';
+import { EmptyDescription } from '../../../ui/shadcn/empty';
 import type { Repository, WorkbenchState } from '../state/workbench';
 
 export function RepositoryMenuList({ state, onSwitch }: {
@@ -19,7 +21,7 @@ export function RepositoryMenuList({ state, onSwitch }: {
       {state.repositories.map((repository) => (
         <RepositoryMenuItem key={repository.id} state={state} repository={repository} onSwitch={onSwitch} />
       ))}
-      {!hasRepositories && <p className="muted menu-note">{t.header.noRepositoriesOpened}</p>}
+      {!hasRepositories && <EmptyDescription className="muted menu-note">{t.header.noRepositoriesOpened}</EmptyDescription>}
     </div>
   );
 }
@@ -40,8 +42,7 @@ function RepositoryMenuItem({ state, repository, onSwitch }: {
   );
 
   return (
-    <button
-      type="button"
+    <Button
       className="repository-menu-item"
       aria-pressed={isCurrent}
       onClick={() => { if (target) onSwitch(target.worktreeId); }}
@@ -56,6 +57,6 @@ function RepositoryMenuItem({ state, repository, onSwitch }: {
         )}
         {isCurrent && <Icon name="check" className="repository-menu-current" />}
       </span>
-    </button>
+    </Button>
   );
 }

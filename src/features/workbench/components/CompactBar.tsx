@@ -10,6 +10,10 @@ import {
 import { WINDOW_DIMENSIONS } from '../../../../shared/workbench-persistence-protocol';
 import { useI18n } from '../../../i18n';
 import { Icon, IconButton, RotatingChevron, handleDragRegionDoubleClick } from '../../../ui/controls';
+import { Badge } from '../../../ui/shadcn/badge';
+import { Button } from '../../../ui/shadcn/button';
+import { Spinner } from '../../../ui/shadcn/spinner';
+import { ButtonGroup } from '../../../ui/shadcn/button-group';
 import { Checkbox } from '../../../ui/shadcn/checkbox';
 import { RunCommandIcon } from '../../runner/RunCommandIcon';
 import { resolveRunCommandIcon } from '../../runner/runIcon';
@@ -38,6 +42,7 @@ import {
   type CompactDrawer,
 } from './CompactDrawers';
 import { CompactNoticeDetails, CompactNoticeStatus } from './CompactOperationNotice';
+import { WindowPinButton } from './WindowPinButton';
 
 interface Props {
   state: WorkbenchState;
@@ -229,7 +234,7 @@ export function CompactBar(props: Props) {
   }, [measureAndReportHeight, onDesiredHeightChange]);
 
   const statusIndicator = status.tone === 'running'
-    ? <Icon name="loader" className="compact-status-spinner spinning" />
+    ? <Spinner className="compact-status-spinner" />
     : <span className="status-dot" />;
 
   return (
@@ -249,8 +254,7 @@ export function CompactBar(props: Props) {
         })}
       >
         <div className="compact-context" data-tauri-drag-region>
-          <button
-            type="button"
+          <Button
             className="compact-repo-button"
             disabled={props.opening}
             aria-expanded={effectiveDrawer === 'projects'}
@@ -261,12 +265,11 @@ export function CompactBar(props: Props) {
           >
             <span className="compact-repo mono truncate">{repoLabel}</span>
             <RotatingChevron open={effectiveDrawer === 'projects'} direction="down-up" className="compact-chevron" />
-          </button>
+          </Button>
           {worktree && (
             <>
               <span className="compact-sep muted" data-tauri-drag-region aria-hidden="true">/</span>
-              <button
-                type="button"
+              <Button
                 className="compact-branch-button"
                 aria-expanded={effectiveDrawer === 'branches'}
                 aria-label={t.header.branchesTitle}
@@ -276,15 +279,14 @@ export function CompactBar(props: Props) {
               >
                 <span className="compact-branch mono truncate">{branchLabel}</span>
                 <RotatingChevron open={effectiveDrawer === 'branches'} direction="down-up" className="compact-chevron" />
-              </button>
+              </Button>
             </>
           )}
           <div className="compact-drag-spacer" data-tauri-drag-region />
         </div>
         <div className="row compact-tools">
           {remoteStatus && (
-            <button
-              type="button"
+            <Button
               className={`compact-remote-button mono ${trackedRemote?.behind ? 'warning' : trackedRemote ? '' : 'muted'}`}
               aria-label={t.header.remoteDetails}
               aria-expanded={effectiveDrawer === 'remote'}
@@ -300,7 +302,7 @@ export function CompactBar(props: Props) {
               ) : (
                 <span className="truncate">{remoteStatus.shortLabel}</span>
               )}
-            </button>
+            </Button>
           )}
           <IconButton
             icon="expand"
@@ -309,15 +311,7 @@ export function CompactBar(props: Props) {
             onMouseDown={(event) => event.preventDefault()}
             onClick={props.onExpand}
           />
-          <IconButton
-            icon="pin"
-            className="pin-button"
-            label={props.pinned ? t.header.unpinWindow : t.header.pinWindow}
-            aria-pressed={props.pinned}
-            disabled={props.pinBusy}
-            onMouseDown={(event) => event.preventDefault()}
-            onClick={props.onPin}
-          />
+          <WindowPinButton pinned={props.pinned} disabled={props.pinBusy} onPin={props.onPin} />
           <IconButton
             icon="settings"
             label={t.header.settings}
@@ -431,8 +425,7 @@ export function CompactBar(props: Props) {
             onOpenModelSettings={() => props.onOpenModelSettings(transientExpanded)}
           />
         ) : !worktree ? (
-          <button
-            type="button"
+          <Button
             className="compact-status compact-status-muted"
             data-expand-target="repo"
             disabled={props.opening}
@@ -446,7 +439,7 @@ export function CompactBar(props: Props) {
           >
             <Icon name="folder" className="compact-folder-icon" />
             <span className="compact-status-text truncate">{t.changes.openLocalRepository}</span>
-          </button>
+          </Button>
         ) : canShowSelectionTrigger ? (
           <div className="compact-selection-group min-width-zero">
             {worktree.files.length > 0 && (
@@ -463,8 +456,7 @@ export function CompactBar(props: Props) {
                 onCheckedChange={props.onSelectAll}
               />
             )}
-            <button
-              type="button"
+            <Button
               className={`compact-files-trigger ${selectedList.length === 0 ? 'is-muted' : props.hasModel ? 'is-ready' : 'is-warning'}`}
               aria-expanded={effectiveDrawer === 'files'}
               onClick={() => setDrawer(effectiveDrawer === 'files' ? 'none' : 'files')}
@@ -476,11 +468,10 @@ export function CompactBar(props: Props) {
                 <span className="warning small compact-inline-note">· {t.compact.noModelBadge}</span>
               )}
               <RotatingChevron open={effectiveDrawer === 'files'} direction="down-up" className="compact-chevron" />
-            </button>
+            </Button>
           </div>
         ) : status.expandTarget ? (
-          <button
-            type="button"
+          <Button
             className={`compact-status compact-status-${status.tone}`}
             data-expand-target={status.expandTarget}
             onClick={() => props.onExpandTarget(status.expandTarget!)}
@@ -488,7 +479,7 @@ export function CompactBar(props: Props) {
           >
             {statusIndicator}
             <span className="compact-status-text truncate">{status.label}</span>
-          </button>
+          </Button>
         ) : (
           <div
             className={`compact-status compact-status-static compact-status-${status.tone}`}
@@ -521,11 +512,10 @@ export function CompactBar(props: Props) {
 
             if (!quickCmd) {
               return (
-                <button
-                  type="button"
+                <Button
                   className="compact-idea-picker is-empty"
                   aria-label={t.run.buttonLabel}
-                  title={t.run.buttonLabel}
+                  tooltip={t.run.buttonLabel}
                   aria-expanded={effectiveDrawer === 'run'}
                   data-compact-run-trigger
                   onMouseDown={(event) => event.preventDefault()}
@@ -533,15 +523,14 @@ export function CompactBar(props: Props) {
                 >
                   <Icon name="play" className="run-start-icon" />
                   <RotatingChevron open={effectiveDrawer === 'run'} direction="down-up" className="compact-chevron" />
-                </button>
+                </Button>
               );
             }
 
             const iconId = resolveRunCommandIcon(quickCmd.icon, quickCmd.command, quickCmd.label);
             return (
               <div className="compact-idea-run">
-                <button
-                  type="button"
+                <Button
                   className={`compact-idea-picker ${activeCount > 0 ? 'has-running' : ''}`}
                   aria-label={activeCount > 0 ? t.run.runningBadgeTitle(activeCount) : `${quickCmd.label} · ${t.run.buttonLabel}`}
                   title={quickCmd.label}
@@ -552,41 +541,34 @@ export function CompactBar(props: Props) {
                 >
                   <RunCommandIcon icon={iconId} size="sm" running={quickRunning} />
                   {activeCount > 1 && (
-                    <span className="compact-run-multi" aria-hidden="true">{activeCount}</span>
+                    <Badge className="compact-run-multi" aria-hidden="true">{activeCount}</Badge>
                   )}
                   <RotatingChevron open={effectiveDrawer === 'run'} direction="down-up" className="compact-chevron" />
-                </button>
+                </Button>
                 {quickRunning && quickPid ? (
-                  <button
-                    type="button"
-                    className="icon-button compact-idea-act run-stop-icon"
-                    aria-label={`${t.run.stopAction} ${quickCmd.label}`}
-                    title={`${t.run.stopAction} ${quickCmd.label}`}
+                  <IconButton
+                    icon="square"
+                    className="compact-idea-act run-stop-icon"
+                    label={`${t.run.stopAction} ${quickCmd.label}`}
                     disabled={quickStopping}
                     onMouseDown={(event) => event.preventDefault()}
                     onClick={() => props.onStopRunCommand?.(quickPid, quickCmd.label)}
-                  >
-                    <Icon name="square" />
-                  </button>
+                  />
                 ) : (
-                  <button
-                    type="button"
-                    className="icon-button compact-idea-act run-start-icon"
-                    aria-label={`${t.run.startAction} ${quickCmd.label}`}
-                    title={`${t.run.startAction} ${quickCmd.label}`}
+                  <IconButton
+                    icon="play"
+                    className="compact-idea-act run-start-icon"
+                    label={`${t.run.startAction} ${quickCmd.label}`}
                     disabled={quickStartBusy}
                     onMouseDown={(event) => event.preventDefault()}
                     onClick={() => props.onStartRunCommand?.(quickCmd)}
-                  >
-                    <Icon name="play" />
-                  </button>
+                  />
                 )}
               </div>
             );
           })()}
-          <div className={`primary-button-group compact-primary-group ${showSplitToggle ? 'is-split' : ''} ${action.resume ? `resume-button-group resume-${worktree?.sessionStatus ?? 'running'}` : ''}`}>
-            <button
-              type="button"
+          <ButtonGroup className={`primary-button-group compact-primary-group ${action.resume ? `resume-button-group resume-${worktree?.sessionStatus ?? 'running'}` : ''}`}>
+            <Button
               className="primary action-split-main"
               disabled={primaryDisabled}
               title={action.label}
@@ -600,10 +582,9 @@ export function CompactBar(props: Props) {
             >
               <Icon name={primaryIcon} />
               <span className="truncate">{action.label}</span>
-            </button>
+            </Button>
             {showSplitToggle && (
-              <button
-                type="button"
+              <Button
                 className="primary action-split-toggle"
                 aria-label={t.footer.switchActionAriaLabel}
                 aria-expanded={effectiveDrawer === 'actions'}
@@ -611,9 +592,9 @@ export function CompactBar(props: Props) {
                 onClick={() => setDrawer(effectiveDrawer === 'actions' ? 'none' : 'actions')}
               >
                 <RotatingChevron open={effectiveDrawer === 'actions'} direction="down-up" />
-              </button>
+              </Button>
             )}
-          </div>
+          </ButtonGroup>
         </div>
       </footer>
       {effectiveDrawer === 'notice' && notice && (

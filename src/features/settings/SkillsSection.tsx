@@ -2,7 +2,12 @@ import { useState } from 'react';
 import type { SkillsStateSnapshot } from '../../../shared/skills-protocol';
 import { useI18n } from '../../i18n';
 import { Icon } from '../../ui/controls';
+import { Alert } from '../../ui/shadcn/alert';
+import { Badge } from '../../ui/shadcn/badge';
+import { Button } from '../../ui/shadcn/button';
+import { Spinner } from '../../ui/shadcn/spinner';
 import { Checkbox } from '../../ui/shadcn/checkbox';
+import { FieldLabel } from '../../ui/shadcn/field';
 import { Input } from '../../ui/shadcn/input';
 
 function formatSyncedTimestamp(iso: string): string {
@@ -52,21 +57,20 @@ export function SkillsSection({
       <div className="section-heading">
         <div className="row">
           <h2>{t.settings.skills.heading}</h2>
-          <span className={`skills-mode-badge ${skills.mode === 'synced' ? 'is-synced' : ''}`}>
+          <Badge className={`skills-mode-badge ${skills.mode === 'synced' ? 'is-synced' : ''}`}>
             {skills.mode === 'synced' ? t.settings.skills.modeSynced : t.settings.skills.modeBundled}
-          </span>
+          </Badge>
         </div>
         {onSyncSkills && (
-          <button
-            type="button"
+          <Button
             className="secondary compact"
             data-skills-sync
             disabled={isSkillsBusy}
             onClick={() => void triggerSyncSkills()}
           >
-            <Icon name="refresh" className={skillsBusy === 'sync' ? 'spinning' : ''} />
+            {skillsBusy === 'sync' ? <Spinner icon="refresh" /> : <Icon name="refresh" />}
             {skillsBusy === 'sync' ? t.settings.skills.syncingButton : t.settings.skills.syncButton}
-          </button>
+          </Button>
         )}
       </div>
 
@@ -74,8 +78,7 @@ export function SkillsSection({
         {!editingSkillSource ? (
           <div className="skills-source-row">
             <span className="skills-source-url mono truncate" title={skills.sourceRepo}>{skills.sourceRepo}</span>
-            <button
-              type="button"
+            <Button
               className="skills-inline-link"
               data-skills-edit-source
               disabled={isSkillsBusy}
@@ -85,7 +88,7 @@ export function SkillsSection({
               }}
             >
               {t.settings.skills.editSourceButton}
-            </button>
+            </Button>
           </div>
         ) : (
           <div className="skills-source-editor">
@@ -106,22 +109,20 @@ export function SkillsSection({
               }}
             />
             <div className="row skills-source-editor-actions">
-              <button
-                type="button"
+              <Button
                 className="skills-inline-link"
                 disabled={isSkillsBusy || skillSourceDraft.trim() === skills.defaultSourceRepo}
                 onClick={() => setSkillSourceDraft(skills.defaultSourceRepo)}
               >
                 {t.settings.skills.resetSourceDefault}
-              </button>
-              <button
-                type="button"
+              </Button>
+              <Button
                 className="skills-inline-link"
                 disabled={isSkillsBusy}
                 onClick={() => setEditingSkillSource(false)}
               >
                 {t.settings.skills.cancelEditSource}
-              </button>
+              </Button>
             </div>
           </div>
         )}
@@ -130,30 +131,29 @@ export function SkillsSection({
           <div className="skills-meta-row">
             <div className="row min-width-zero">
               {skills.sourceCommit && (
-                <span className="mono skills-commit-badge" title={skills.sourceCommit}>
+                <Badge className="mono skills-commit-badge" title={skills.sourceCommit}>
                   {skills.sourceCommit.slice(0, 7)}
-                </span>
+                </Badge>
               )}
               {skills.syncedAt && (
                 <span className="muted small truncate">{formatSyncedTimestamp(skills.syncedAt)}</span>
               )}
             </div>
             {onResetSkills && (
-              <button
-                type="button"
+              <Button
                 className="skills-inline-link skills-reset-link"
                 data-skills-reset
                 disabled={isSkillsBusy}
                 onClick={onResetSkills}
               >
                 {skillsBusy === 'reset' ? t.settings.skills.restoringButton : t.settings.skills.restoreBundledButton}
-              </button>
+              </Button>
             )}
           </div>
         )}
 
         {skillsError && (
-          <p className="help danger skills-feedback" role="alert">{skillsError}</p>
+          <Alert render={<p />} className="help danger skills-feedback">{skillsError}</Alert>
         )}
         {!skillsError && skillsNotice && (
           <p className="help success skills-feedback" role="status">{skillsNotice}</p>
@@ -169,7 +169,7 @@ export function SkillsSection({
               ? t.settings.skills.badgeCustom
               : t.settings.skills.badgeBuiltIn;
           return (
-            <label
+            <FieldLabel
               key={skill.name}
               className={`skill-catalog-row ${!skill.enabled ? 'is-disabled' : ''}`}
               data-skill-name={skill.name}
@@ -184,13 +184,13 @@ export function SkillsSection({
               <span className="skill-catalog-title-row min-width-zero">
                 <span className="mono skill-catalog-name truncate">{skill.name}</span>
                 {skill.referenceCount > 0 && (
-                  <span className="muted mono skill-refs-badge">
+                  <Badge className="muted mono skill-refs-badge">
                     {t.settings.skills.refsCount(skill.referenceCount)}
-                  </span>
+                  </Badge>
                 )}
-                <span className={`skill-origin-badge ${isSyncedOverride ? 'is-synced' : ''}`}>{badgeLabel}</span>
+                <Badge className={`skill-origin-badge ${isSyncedOverride ? 'is-synced' : ''}`}>{badgeLabel}</Badge>
               </span>
-            </label>
+            </FieldLabel>
           );
         })}
       </div>

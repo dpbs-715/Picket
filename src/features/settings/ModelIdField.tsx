@@ -2,6 +2,9 @@ import { useEffect, useId, useMemo, useState } from 'react';
 import type { RemoteModelOption } from '../../../shared/model-protocol';
 import { useI18n } from '../../i18n';
 import { Icon } from '../../ui/controls';
+import { Alert } from '../../ui/shadcn/alert';
+import { Button } from '../../ui/shadcn/button';
+import { Spinner } from '../../ui/shadcn/spinner';
 import { Combobox, ComboboxContent, ComboboxEmpty, ComboboxInput, ComboboxItem, ComboboxList } from '../../ui/shadcn/combobox';
 import { Field, FieldLabel } from '../../ui/shadcn/field';
 import { formatTokenCount, resolveModelPresetTokenLimits } from './modelProviders';
@@ -62,14 +65,13 @@ export function ModelIdField({
       <div className="label-row model-id-label-row">
         <FieldLabel htmlFor={inputId}>{t.modelForm.modelIdLabel}</FieldLabel>
         {canFetch && (
-          <button
-            type="button"
+          <Button
             className="secondary compact model-fetch-button"
             data-action="fetch-models"
             disabled={disabled || fetching}
             onClick={onFetchModels}
           >
-            <Icon name="refresh" className={fetching ? 'spinning' : undefined} />
+            {fetching ? <Spinner icon="refresh" /> : <Icon name="refresh" />}
             <span>
               {fetching
                 ? t.modelForm.fetchingModels
@@ -77,7 +79,7 @@ export function ModelIdField({
                   ? t.modelForm.refreshModels
                   : t.modelForm.fetchModels}
             </span>
-          </button>
+          </Button>
         )}
       </div>
       <Combobox
@@ -146,7 +148,7 @@ export function ModelIdField({
           </ComboboxList>
         </ComboboxContent>
       </Combobox>
-      {fetchError && <p className="danger small model-fetch-note" role="alert">{fetchError}</p>}
+      {fetchError && <Alert render={<p />} className="danger small model-fetch-note">{fetchError}</Alert>}
       {!fetchError && fetchStatus && <p className="muted small model-fetch-note">{fetchStatus}</p>}
     </Field>
   );

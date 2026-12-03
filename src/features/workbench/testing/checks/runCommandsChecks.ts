@@ -8,10 +8,10 @@ import { TrayPopover } from '../../../tray/TrayPopover';
 import trayStylesRaw from '../../../tray/tray.css?raw';
 import { disconnectedBackend, type WorkbenchBackend } from '../../commands';
 import { fixture } from '../fixtures';
-import { assert, button, clickElement, createControlledWindow, pressKey, text, tick, type, type BrowserCheckHarness } from './harness';
+import { assert, button, clickElement, createControlledWindow, isPointerTarget, pressKey, text, tick, type, type BrowserCheckHarness } from './harness';
 
 export async function runRunCommandsChecks(harness: BrowserCheckHarness) {
-  const { root, checks, mount } = harness;
+  const { root, checks, mount, waitUntil } = harness;
 
   let liveProcesses: RunProcessSnapshot[] = [];
   let notifyRunState: ((next: RunProcessSnapshot[]) => void) | undefined;
@@ -139,6 +139,7 @@ export async function runRunCommandsChecks(harness: BrowserCheckHarness) {
   assert(
     startedCommands.includes('pnpm desktop dev --no-watch')
       && runTab.classList.contains('has-running')
+      && runTab.querySelector('.main-view-run-pill[data-slot="badge"]')?.textContent?.trim() === '1'
       && text().includes(':1420')
       && text().includes('ready in 140ms'),
     'Starting a service must update Run tab running indicator, show clickable port chip, and render live last-line output preview',
@@ -183,6 +184,16 @@ export async function runRunCommandsChecks(harness: BrowserCheckHarness) {
   // Edit command modal supports picking a custom built-in language icon (e.g. Java / JVM) and saves it onto the card:
   await clickElement(document.querySelector<HTMLButtonElement>('[aria-label="Edit"]')!);
   await tick();
+  const autoIcon = button('Auto');
+  const firstManualIcon = document.querySelector<HTMLButtonElement>('.run-icon-picker-cell')!;
+  await clickElement(autoIcon);
+  await act(async () => { autoIcon.focus(); });
+  await pressKey(autoIcon, 'ArrowRight');
+  assert(
+    document.activeElement === firstManualIcon && firstManualIcon.getAttribute('aria-checked') === 'true'
+      && autoIcon.getAttribute('aria-checked') === 'false',
+    'The automatic and manual Run icon choices must share a keyboard-selectable radio group',
+  );
   await clickElement(button('Java / JVM'));
   await clickElement(button('Save Command'));
   await tick();
@@ -407,7 +418,8 @@ export async function runRunCommandsChecks(harness: BrowserCheckHarness) {
     multiSharedEnvSeen?.some((e) => e.key === 'SPRING_PROFILES_ACTIVE' && e.value === 'dev')
       && !!document.querySelector('[data-run-running-section]')
       && !!document.querySelector('[data-run-running-section] .run-service-card.is-running')
-      && text().includes('1 running'),
+      && !!document.querySelector('[data-run-running-section] .run-group-inline-pill[data-slot="badge"]')
+      && document.querySelector('.run-group-running-pill[data-slot="badge"]')?.textContent === '1 running',
     'Starting a service in a multi-module repo must forward sharedEnv, pin active card into Running Now, and show group running badge',
   );
 
@@ -670,16 +682,20 @@ export async function runRunCommandsChecks(harness: BrowserCheckHarness) {
     await tick();
     await act(async () => { a4Notify?.([a4RunningSnap]); });
     await tick();
-    await clickElement(button('Delete'));
+    const deleteTrigger = button('Delete');
+    await clickElement(deleteTrigger);
     await tick();
     const cancelDelete = document.querySelector<HTMLButtonElement>('[data-run-delete-cancel]');
     assert(cancelDelete?.closest('[role="alertdialog"][data-run-delete-confirm]'),
       'Deleting a running Run command must show an inline alert dialog');
+    await waitUntil(() => document.activeElement === cancelDelete && isPointerTarget(cancelDelete), 'Run delete Cancel is focused and above the backdrop');
     await pressKey(cancelDelete!, 'Escape');
+    await waitUntil(() => document.activeElement === deleteTrigger, 'Run delete Escape restores focus');
     assert(!document.querySelector('[data-run-delete-confirm]') && !!document.querySelector('.overlay') && a4StoppedIds.length === 0,
       'Escape must dismiss the confirmation only and leave the running service unchanged');
     await clickElement(button('Delete'));
     const confirmDelete = document.querySelector<HTMLButtonElement>('[data-run-delete-confirm-btn]')!;
+    await waitUntil(() => isPointerTarget(confirmDelete), 'Run Stop and Delete can be reached by the pointer');
     await act(async () => { confirmDelete.click(); confirmDelete.click(); });
     await tick();
     assert(
@@ -760,6 +776,15 @@ export async function runRunCommandsChecks(harness: BrowserCheckHarness) {
     const activeId = startedIds[startedIds.length - 1];
     const finishActive = pendingResolvers.get(activeId);
     assert(!!finishActive, 'Active StrictMode discovery request must be pending');
+    const scanning = document.querySelector('.run-discover-scanning');
+    const progress = scanning?.querySelector('[data-slot="progress"][data-indeterminate][aria-hidden="true"]');
+    const indicator = progress?.querySelector('[data-slot="progress-indicator"]');
+    const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    assert(
+      indicator && getComputedStyle(indicator).animationName === (reduceMotion ? 'none' : 'run-scan-beam')
+        && scanning?.querySelectorAll('[data-slot="skeleton"].run-scan-skeleton-card').length === 3,
+      'An active discovery must show the indeterminate progress animation and three skeleton cards',
+    );
     await act(async () => {
       finishActive({
         protocolVersion: 1,

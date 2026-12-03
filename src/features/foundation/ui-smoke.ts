@@ -490,6 +490,17 @@ async function checkModelAndPreviewPlanOperations() {
     () => (document.querySelector('.provider-card .model-key-hint')?.textContent ?? '') === expectedHint,
     'm3-settings-key-hint',
   );
+  const deleteProvider = findButton('Delete connection Smoke Gateway')!;
+  deleteProvider.click();
+  await waitForUi(() => {
+    const confirm = document.querySelector('.provider-delete-confirm[role="alertdialog"] .danger-action');
+    const rect = confirm?.getBoundingClientRect();
+    return !!rect && rect.width > 0 && rect.height > 0
+      && confirm!.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2));
+  }, 'm3-provider-delete-confirm-not-occluded');
+  document.querySelector<HTMLButtonElement>('.provider-delete-actions button:first-child')!.click();
+  await waitForUi(() => !document.querySelector('.provider-delete-confirm')
+    && document.activeElement === deleteProvider && !!document.querySelector('.provider-card'), 'm3-provider-delete-cancel');
   findButton('Edit connection Smoke Gateway')!.click();
   await waitForUi(() => !!findButton('Reveal saved API key'), 'm3-edit-reveal-button');
   await invoke('set_smoke_local_auth', { outcome: 'cancelled' });

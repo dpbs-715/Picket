@@ -100,10 +100,12 @@ export async function verifyRunLogTabs({ send, evaluate, navigate, capture }) {
     };
     inspect();
   })`);
+  const emptyPanel = '.run-logs-empty[data-slot="empty"]';
+  const emptyHeading = `${emptyPanel} > h2[data-slot="empty-title"]`;
   const expectLayout = (count, command) => waitFor(`
     document.querySelectorAll('[role="tab"]').length === ${count}
     && (document.querySelector('.run-logs-command')?.textContent.trim() ?? null) === ${JSON.stringify(command)}
-    && !!document.querySelector('.run-logs-empty h2') === ${count === 0}
+    && !!document.querySelector('${emptyHeading}') === ${count === 0}
   `, `Expected ${count} Run Logs tabs with ${command ?? 'no selection'}`);
   const closeTab = (index) => evaluate(`document.querySelectorAll('.run-logs-tab-close')[${index}].click()`);
   const pressKey = async (key, keyCode, code = key) => {
@@ -194,7 +196,11 @@ export async function verifyRunLogTabs({ send, evaluate, navigate, capture }) {
   await expectLayout(1, '$ pnpm dev');
   await closeTab(0);
   await expectLayout(0, null);
-  assert.equal(await evaluate(`document.querySelector('.run-logs-empty h2').textContent`), 'No log tabs open');
+  assert.equal(await evaluate(`document.querySelector('${emptyHeading}').textContent`), 'No log tabs open');
+  assert.equal(
+    await evaluate(`document.querySelector('${emptyPanel} > [data-slot="empty-description"]').textContent`),
+    'Open Logs for a command in Picket’s Run view.',
+  );
   if (capture) {
     await setSize(760, 500);
     await capture('run-logs-empty.png');
@@ -256,4 +262,11 @@ export async function verifyRunLogTabs({ send, evaluate, navigate, capture }) {
     window.runLogsFixture.appendOutput('dev', ['Output after Clear was clicked']); window.runLogsFixture.completeClear(true)`);
   await waitFor(`document.querySelector('.run-logs-footer').textContent.includes('1 line shown')
     && document.querySelector('[role="log"]').textContent === 'Output after Clear was clicked'`, 'Clear should keep live lines that arrived after the click');
+  await evaluate(`document.querySelector('.run-logs-btn').click()`);
+  await waitFor(`document.querySelector('.run-logs-btn[aria-busy="true"]') !== null`, 'Wait for the next Clear');
+  await evaluate(`window.runLogsFixture.completeClear(true)`);
+  await waitFor(
+    `document.querySelector('[role="log"] > [data-slot="empty-description"]')?.textContent === 'No output to show'`,
+    'Clearing the last output line should show the shared inline empty description',
+  );
 }

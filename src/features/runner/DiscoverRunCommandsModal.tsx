@@ -10,8 +10,16 @@ import {
 } from '../../../shared/run-protocol';
 import { useI18n } from '../../i18n';
 import { Icon, IconButton, Overlay, RotatingChevron } from '../../ui/controls';
+import { Badge } from '../../ui/shadcn/badge';
+import { Alert } from '../../ui/shadcn/alert';
+import { Button } from '../../ui/shadcn/button';
 import { Checkbox } from '../../ui/shadcn/checkbox';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../../ui/shadcn/collapsible';
+import { Empty } from '../../ui/shadcn/empty';
+import { FieldLabel } from '../../ui/shadcn/field';
 import { Input } from '../../ui/shadcn/input';
+import { Progress } from '../../ui/shadcn/progress';
+import { Skeleton } from '../../ui/shadcn/skeleton';
 import { RunCommandIcon } from './RunCommandIcon';
 import { resolveRunCommandIcon } from './runIcon';
 
@@ -331,13 +339,9 @@ export function DiscoverRunCommandsModal(props: Props) {
                 maxLength={RUN_COMMAND_LIMITS.maxLabelChars}
                 onChange={(e) => updateRowField(row.key, 'label', e.target.value)}
               />
-              <button
-                type="button"
-                className="secondary compact"
-                onClick={() => setEditingKey(null)}
-              >
+              <Button className="secondary compact" onClick={() => setEditingKey(null)}>
                 {t.run.discoverEditDone}
-              </button>
+              </Button>
             </div>
             <Input
               type="text"
@@ -368,8 +372,7 @@ export function DiscoverRunCommandsModal(props: Props) {
           onCheckedChange={() => toggleRow(row.key)}
         />
         <RunCommandIcon icon={iconId} size="sm" />
-        <button
-          type="button"
+        <Button
           className="run-discover-row-copy min-width-zero"
           disabled={row.alreadyAdded}
           title={tooltip}
@@ -377,13 +380,13 @@ export function DiscoverRunCommandsModal(props: Props) {
         >
           <span className="run-discover-row-top">
             <span className="run-discover-row-title truncate">{row.label}</span>
-            {row.cwd && <span className="run-cwd-badge mono">{row.cwd}</span>}
+            {row.cwd && <Badge className="run-cwd-badge mono">{row.cwd}</Badge>}
             {row.alreadyAdded && (
-              <span className="run-added-badge">{t.run.discoverAlreadyAdded}</span>
+              <Badge className="run-added-badge">{t.run.discoverAlreadyAdded}</Badge>
             )}
           </span>
           <span className="run-discover-row-cmd mono">{row.command}</span>
-        </button>
+        </Button>
         {!row.alreadyAdded && (
           <IconButton
             icon="pencil"
@@ -412,32 +415,28 @@ export function DiscoverRunCommandsModal(props: Props) {
             <span className="mono truncate">{props.repositoryName}</span>
           </div>
           {!scanning && props.hasModel && props.canDiscover && (
-            <button
-              type="button"
-              className="secondary compact"
-              onClick={() => void startScan()}
-            >
+            <Button className="secondary compact" onClick={() => void startScan()}>
               <Icon name="refresh" />
               <span>{t.run.discoverRescan}</span>
-            </button>
+            </Button>
           )}
         </div>
 
         <div className="custom-action-shell-body scroll-area">
           {!props.hasModel ? (
-            <div className="run-discover-empty">
+            <Empty className="run-discover-empty">
               <p className="muted small">{t.run.discoverNoModelNote}</p>
               <div className="row">
-                <button type="button" className="primary" onClick={props.onConfigureModel}>
+                <Button className="primary" onClick={props.onConfigureModel}>
                   <Icon name="settings" />
                   <span>{t.run.discoverConfigureModel}</span>
-                </button>
-                <button type="button" className="secondary" onClick={props.onAddManual}>
+                </Button>
+                <Button className="secondary" onClick={props.onAddManual}>
                   <Icon name="plus" />
                   <span>{t.run.addManualButton}</span>
-                </button>
+                </Button>
               </div>
-            </div>
+            </Empty>
           ) : scanning ? (
             <div className="run-discover-scanning" role="status" aria-live="polite">
               <div className="run-scan-status-card">
@@ -452,9 +451,7 @@ export function DiscoverRunCommandsModal(props: Props) {
                     </span>
                   </div>
                 </div>
-                <div className="run-scan-progress-track" aria-hidden="true">
-                  <div className="run-scan-progress-beam" />
-                </div>
+                <Progress className="run-scan-progress" value={null} aria-hidden="true" />
                 {scanSteps.length > 0 && (
                   <ul className="run-scan-trail">
                     {scanSteps.map((step, idx) => {
@@ -476,30 +473,30 @@ export function DiscoverRunCommandsModal(props: Props) {
 
               <div className="run-scan-skeletons" aria-hidden="true">
                 {[0, 1, 2].map((idx) => (
-                  <div key={idx} className="run-scan-skeleton-card" style={{ animationDelay: `${idx * 120}ms` }}>
-                    <span className="run-skel-box" />
+                  <Skeleton key={idx} className="run-scan-skeleton-card" style={{ animationDelay: `${idx * 120}ms` }}>
+                    <Skeleton className="run-skel-box" />
                     <div className="run-skel-lines">
-                      <span className="run-skel-line run-skel-title" />
-                      <span className="run-skel-line run-skel-cmd" />
+                      <Skeleton className="run-skel-line run-skel-title" />
+                      <Skeleton className="run-skel-line run-skel-cmd" />
                     </div>
-                  </div>
+                  </Skeleton>
                 ))}
               </div>
             </div>
           ) : (
             <>
-              {error && <p className="error-text small">{error}</p>}
+              {error && <Alert render={<p />} className="error-text small">{error}</Alert>}
               {summary && !error && (
                 <p className="run-discover-summary">{summary}</p>
               )}
               {hasScanned && rows.length === 0 && !error && (
-                <div className="run-discover-empty">
+                <Empty className="run-discover-empty">
                   <p className="muted small">{t.run.discoverEmptyResult}</p>
-                  <button type="button" className="secondary" onClick={props.onAddManual}>
+                  <Button className="secondary" onClick={props.onAddManual}>
                     <Icon name="plus" />
                     <span>{t.run.addManualButton}</span>
-                  </button>
-                </div>
+                  </Button>
+                </Empty>
               )}
               {rows.length > 0 && (
                 <div className="run-discover-list">
@@ -517,21 +514,14 @@ export function DiscoverRunCommandsModal(props: Props) {
                         spellCheck={false}
                       />
                       {filterQuery && (
-                        <button
-                          type="button"
-                          className="icon-button run-filter-clear"
-                          aria-label={t.run.filterClearAction}
-                          onClick={() => setFilterQuery('')}
-                        >
-                          <Icon name="close" />
-                        </button>
+                        <IconButton icon="close" label={t.run.filterClearAction} className="run-filter-clear" onClick={() => setFilterQuery('')} />
                       )}
                     </div>
                   )}
 
                   {selectableRows.length > 1 && (
                     <div className="run-discover-toolbar-row">
-                      <label className="run-discover-select-all">
+                      <FieldLabel className="run-discover-select-all">
                         <GroupCheckbox
                           checked={allSelected}
                           indeterminate={selectAllIndeterminate}
@@ -540,7 +530,7 @@ export function DiscoverRunCommandsModal(props: Props) {
                           onChange={toggleAll}
                         />
                         <span>{t.run.discoverSelectAll}</span>
-                      </label>
+                      </FieldLabel>
                       <span className="run-discover-group-count mono">
                         {selectedRows.length}/{rows.length}
                       </span>
@@ -548,9 +538,9 @@ export function DiscoverRunCommandsModal(props: Props) {
                   )}
 
                   {visibleRows.length === 0 ? (
-                    <div className="run-discover-empty">
+                    <Empty className="run-discover-empty">
                       <p className="muted small">{t.run.filterEmptyResult(filterQuery.trim())}</p>
-                    </div>
+                    </Empty>
                   ) : hasGroups ? (
                     groupedVisible.map((bucket) => {
                       const allGroupRows = rows.filter(
@@ -565,7 +555,8 @@ export function DiscoverRunCommandsModal(props: Props) {
                       const collapsed = Boolean(collapsedGroups[bucket.key]) && !normalizedQuery;
 
                       return (
-                        <div key={bucket.key} className="run-discover-group" data-discover-group={bucket.key}>
+                        <Collapsible key={bucket.key} className="run-discover-group" data-discover-group={bucket.key}
+                          open={!collapsed} onOpenChange={() => toggleGroupCollapse(bucket.key)}>
                           <div className="run-discover-group-head">
                             <GroupCheckbox
                               checked={groupAllChecked}
@@ -574,26 +565,18 @@ export function DiscoverRunCommandsModal(props: Props) {
                               label={bucket.title}
                               onChange={() => toggleGroupSelection(bucket.key)}
                             />
-                            <button
-                              type="button"
-                              className="run-discover-group-toggle"
-                              data-discover-group-toggle={bucket.key}
-                              aria-expanded={!collapsed}
-                              onClick={() => toggleGroupCollapse(bucket.key)}
-                            >
+                            <CollapsibleTrigger className="run-discover-group-toggle" data-discover-group-toggle={bucket.key}>
                               <RotatingChevron open={!collapsed} direction="right-down" />
                               <span className="run-discover-group-name truncate">{bucket.title}</span>
                               <span className="run-discover-group-count mono">
                                 {groupSelectedCount}/{allGroupRows.length}
                               </span>
-                            </button>
+                            </CollapsibleTrigger>
                           </div>
-                          {!collapsed && (
-                            <div className="run-discover-group-list">
-                              {bucket.rows.map(renderCandidateRow)}
-                            </div>
-                          )}
-                        </div>
+                          <CollapsibleContent className="run-discover-group-list">
+                            {bucket.rows.map(renderCandidateRow)}
+                          </CollapsibleContent>
+                        </Collapsible>
                       );
                     })
                   ) : (
@@ -609,8 +592,7 @@ export function DiscoverRunCommandsModal(props: Props) {
 
         <div className="overlay-footer">
           <div className="form-actions">
-            <button
-              type="button"
+            <Button
               className="secondary"
               onClick={() => {
                 cancelActive();
@@ -618,15 +600,14 @@ export function DiscoverRunCommandsModal(props: Props) {
               }}
             >
               {scanning ? t.run.discoverCancel : t.common.cancel}
-            </button>
-            <button
-              type="button"
+            </Button>
+            <Button
               className="primary"
               disabled={scanning || selectedRows.length === 0}
               onClick={handleConfirm}
             >
               {t.run.discoverAddSelected(selectedRows.length)}
-            </button>
+            </Button>
           </div>
         </div>
       </div>

@@ -10,6 +10,7 @@ import {
 } from '../../../shared/run-protocol';
 import { useI18n } from '../../i18n';
 import { Icon, Overlay } from '../../ui/controls';
+import { Alert } from '../../ui/shadcn/alert';
 import { Button } from '../../ui/shadcn/button';
 import {
   Combobox,
@@ -21,7 +22,9 @@ import {
 } from '../../ui/shadcn/combobox';
 import { Field, FieldLabel } from '../../ui/shadcn/field';
 import { Input } from '../../ui/shadcn/input';
+import { RadioGroup, RadioGroupItem } from '../../ui/shadcn/radio-group';
 import { Textarea } from '../../ui/shadcn/textarea';
+import { ButtonTooltip } from '../../ui/shadcn/tooltip';
 import { RunCommandIcon } from './RunCommandIcon';
 import { RunDeleteConfirmation } from './RunDeleteConfirmation';
 import { formatRunEnvEntries, parseRunEnvText } from './runEnv';
@@ -56,6 +59,8 @@ export function RunCommandModal(props: Props) {
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const deleteInFlight = useRef(false);
+  const deleteTrigger = useRef<HTMLButtonElement>(null);
+  const showDeleteConfirmation = confirmDeleteOpen && (runningCount > 0 || deleting);
 
   const existingGroups = useMemo(() => {
     const seen = new Set<string>();
@@ -76,6 +81,7 @@ export function RunCommandModal(props: Props) {
 
   function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
+    if (showDeleteConfirmation || deleteInFlight.current) return;
     const cleanLabel = label.trim();
     const cleanCommand = command.replace(/\r\n/g, '\n').trim();
     if (!cleanLabel) {
@@ -151,6 +157,7 @@ export function RunCommandModal(props: Props) {
     <Overlay
       title={isEditing ? t.run.modalEditTitle : t.run.modalNewTitle}
       covered={props.covered}
+      closeDisabled={deleting}
       onClose={props.onClose}
     >
       <div className="custom-action-modal">
@@ -163,7 +170,7 @@ export function RunCommandModal(props: Props) {
 
         <form className="custom-action-form" onSubmit={handleSubmit}>
           <div className="custom-action-shell-body scroll-area">
-            <label className="form-field">
+            <FieldLabel className="form-field">
               <span>{t.run.labelField}</span>
               <Input
                 data-autofocus
@@ -172,7 +179,7 @@ export function RunCommandModal(props: Props) {
                 onChange={(e) => setLabel(e.target.value)}
                 placeholder={t.run.labelPlaceholder}
               />
-            </label>
+            </FieldLabel>
 
             <Field>
               <FieldLabel htmlFor={groupInputId}>{t.run.groupField}</FieldLabel>
@@ -205,7 +212,7 @@ export function RunCommandModal(props: Props) {
               </Combobox>
             </Field>
 
-            <label className="form-field">
+            <FieldLabel className="form-field">
               <span>{t.run.commandField}</span>
               <Textarea
                 className="mono"
@@ -216,41 +223,32 @@ export function RunCommandModal(props: Props) {
                 placeholder={t.run.commandPlaceholder}
                 spellCheck={false}
               />
-            </label>
+            </FieldLabel>
 
-            <div className="form-field">
+            <RadioGroup className="form-field" aria-label={t.run.iconField}
+              value={selectedIcon} onValueChange={setSelectedIcon}>
               <div className="run-icon-field-head">
                 <span>{t.run.iconField}</span>
-                <Button
-                  className={`run-icon-auto-btn ${selectedIcon === 'auto' ? 'is-selected' : ''}`}
-                  aria-pressed={selectedIcon === 'auto'}
-                  onClick={() => setSelectedIcon('auto')}
-                >
+                <RadioGroupItem className="run-icon-auto-btn" value="auto">
                   <RunCommandIcon icon={inferredIcon} size="sm" />
                   <span>{t.run.iconAutoOption}</span>
-                </Button>
+                </RadioGroupItem>
               </div>
-              <div className="run-icon-picker-grid" role="group" aria-label={t.run.iconField}>
+              <div className="run-icon-picker-grid">
                 {RUN_ICON_IDS.map((iconId) => {
                   const title = t.run.iconLabels[iconId] ?? iconId;
-                  const active = selectedIcon === iconId;
                   return (
-                    <Button
-                      key={iconId}
-                      className={`run-icon-picker-cell ${active ? 'is-selected' : ''}`}
-                      aria-label={title}
-                      aria-pressed={active}
-                      title={title}
-                      onClick={() => setSelectedIcon(iconId)}
-                    >
-                      <RunCommandIcon icon={iconId} size="md" />
-                    </Button>
+                    <ButtonTooltip key={iconId} text={title}>
+                      <RadioGroupItem value={iconId} className="run-icon-picker-cell" aria-label={title}>
+                        <RunCommandIcon icon={iconId} size="md" />
+                      </RadioGroupItem>
+                    </ButtonTooltip>
                   );
                 })}
               </div>
-            </div>
+            </RadioGroup>
 
-            <label className="form-field">
+            <FieldLabel className="form-field">
               <span>{t.run.cwdField}</span>
               <Input
                 className="mono"
@@ -260,9 +258,9 @@ export function RunCommandModal(props: Props) {
                 placeholder={t.run.cwdPlaceholder}
                 spellCheck={false}
               />
-            </label>
+            </FieldLabel>
 
-            <label className="form-field">
+            <FieldLabel className="form-field">
               <span>{t.run.envField}</span>
               <Textarea
                 className="mono"
@@ -272,11 +270,11 @@ export function RunCommandModal(props: Props) {
                 placeholder={t.run.envPlaceholder}
                 spellCheck={false}
               />
-            </label>
+            </FieldLabel>
 
-            {error && <p className="error-text small">{error}</p>}
-            {confirmDeleteOpen && runningCount > 0 && (
-              <RunDeleteConfirmation runningCount={runningCount} deleting={deleting}
+            {error && <Alert render={<p />} className="error-text small">{error}</Alert>}
+            {showDeleteConfirmation && (
+              <RunDeleteConfirmation runningCount={runningCount} deleting={deleting} returnFocus={deleteTrigger}
                 onCancel={() => setConfirmDeleteOpen(false)} onConfirm={() => void performDelete()} />
             )}
           </div>
@@ -285,7 +283,9 @@ export function RunCommandModal(props: Props) {
             <div className="form-actions">
               {isEditing && props.onDelete && props.initialCommand ? (
                 <Button
+                  ref={deleteTrigger}
                   className="secondary danger-text"
+                  aria-haspopup={runningCount > 0 ? 'dialog' : undefined}
                   disabled={deleting}
                   onClick={() => {
                     if (runningCount > 0) {

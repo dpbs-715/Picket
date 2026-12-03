@@ -3,6 +3,7 @@ import type { CustomActionConfig } from '../../../../shared/custom-action-protoc
 import { useI18n } from '../../../i18n';
 import { Icon, RotatingChevron } from '../../../ui/controls';
 import { Button } from '../../../ui/shadcn/button';
+import { ButtonGroup } from '../../../ui/shadcn/button-group';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '../../../ui/shadcn/dropdown-menu';
 import { Popover } from '../../../ui/shadcn/popover';
 import { formatModelDisplayLabel } from '../../settings/modelProviders';
@@ -19,6 +20,7 @@ interface Props {
   activeAction?: CustomActionConfig;
   busy: boolean;
   promptOpen: boolean;
+  promptPanelId: string;
   hasPromptText: boolean;
   hasPromptAbove?: boolean;
   onTogglePrompt(): void;
@@ -74,8 +76,7 @@ export function ActionFooter(props: Props) {
               const displayName = formatModelDisplayLabel(item, props.connections, props.models);
               const subSource = conn?.name ?? t.providers[item.provider];
               return (
-                <button
-                  type="button"
+                <Button
                   key={item.id}
                   aria-pressed={item.id === props.activeModelId}
                   onClick={() => {
@@ -90,19 +91,18 @@ export function ActionFooter(props: Props) {
                     </span>
                   </span>
                   {item.id === props.activeModelId && <Icon name="check" className="success" />}
-                </button>
+                </Button>
               );
             })}
             <div className="menu-divider">
-              <button
-                type="button"
+              <Button
                 onClick={() => {
                   setMenuOpen(false);
                   props.onManageModels();
                 }}
               >
                 <Icon name="settings" />{t.footer.manageModelsMenuItem}
-              </button>
+              </Button>
             </div>
           </Popover>
         )}
@@ -111,8 +111,9 @@ export function ActionFooter(props: Props) {
         <Button
           className={`prompt-footer-toggle ${props.promptOpen ? 'is-open' : ''} ${props.hasPromptText ? 'has-text' : ''}`}
           aria-expanded={props.promptOpen}
+          aria-controls={props.promptOpen ? props.promptPanelId : undefined}
           aria-label={props.hasPromptText ? t.commit.promptActiveToggle : t.commit.promptToggle}
-          title={props.hasPromptText ? t.commit.promptActiveTooltip : t.commit.promptTooltip}
+          tooltip={props.hasPromptText ? t.commit.promptActiveTooltip : t.commit.promptTooltip}
           onClick={props.onTogglePrompt}
         >
           <Icon name="promptNote" />
@@ -120,7 +121,7 @@ export function ActionFooter(props: Props) {
         </Button>
         <div className="menu-anchor action-anchor">
           <DropdownMenu modal={false} open={actionMenuOpen && showSplitToggle} onOpenChange={setActionMenuOpen}>
-            <div className={`primary-button-group ${useCPushLayout ? 'is-cpush' : ''} ${showSplitToggle ? 'is-split' : ''} ${action.resume ? `resume-button-group resume-${worktree?.sessionStatus ?? 'running'}` : ''}`}>
+            <ButtonGroup className={`primary-button-group ${useCPushLayout ? 'is-cpush' : ''} ${action.resume ? `resume-button-group resume-${worktree?.sessionStatus ?? 'running'}` : ''}`}>
               <Button
                 className="primary action-split-main"
                 disabled={action.disabled || (props.busy && !action.resume && !action.configureModel)}
@@ -140,7 +141,7 @@ export function ActionFooter(props: Props) {
                   <RotatingChevron open={actionMenuOpen} direction="down-up" />
                 </DropdownMenuTrigger>
               )}
-            </div>
+            </ButtonGroup>
               <DropdownMenuContent className="popover action-switcher-menu" aria-label={t.footer.switchActionTitle}>
                 <DropdownMenuItem aria-current={!props.activeAction || undefined} onClick={() => props.onSelectAction(null)}>
                   <span className="model-menu-label">

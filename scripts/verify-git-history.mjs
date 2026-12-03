@@ -152,6 +152,15 @@ export async function verifyGitHistory({ send, evaluate, navigate, capture }) {
   assert(threeColumns, 'Git Log must fit three separate columns at the existing window size');
   assert(await evaluate(`!document.querySelector('.git-history-branches').textContent.includes('All branches')`),
     'Git Log should not offer a combined branch scope in the sidebar');
+  assert.deepEqual(await evaluate(`[
+    document.querySelector('.git-history-branches .git-history-head-marker[data-slot="badge"]')?.textContent,
+    document.querySelector('[data-oid="${firstOid}"] .git-history-head-marker[data-slot="badge"]')?.textContent,
+    document.querySelector('[data-oid="${firstOid}"] .git-history-ref-label[data-slot="badge"]')?.title,
+  ]`), ['HEAD', 'HEAD', 'main'], 'Git Log must keep HEAD markers and the full branch name on the ref badge');
+  assert(await evaluate(`(() => {
+    const style = getComputedStyle(document.querySelector('.git-history-ref-label'));
+    return style.display === 'block' && style.textOverflow === 'ellipsis';
+  })()`), 'Long Git Log ref badges must support text truncation');
   assert.equal(await evaluate(`document.querySelector('[data-oid="${firstOid}"] .git-history-graph').querySelectorAll('path').length`), 2);
   await click('.git-history-more');
   await waitFor(`document.querySelectorAll('.git-history-commit').length === 4`, 'Older commits must append without replacing the selected row');
@@ -187,12 +196,18 @@ export async function verifyGitHistory({ send, evaluate, navigate, capture }) {
   assert.deepEqual(lastListRequest.scope, { kind: 'branch', name: 'refs/heads/retry' });
   assert.deepEqual(lastListRequest.target, fixture.page.target);
 
-  const search = 'bound payment';
-  await evaluate(`(() => {
+  const searchHistory = (query) => evaluate(`(() => {
     const input = document.querySelector('.git-history-search input');
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, '${search}');
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, ${JSON.stringify(query)});
     input.dispatchEvent(new Event('input', { bubbles: true }));
   })()`);
+  await searchHistory('missing fixture commit');
+  await waitFor(
+    `document.querySelector('.git-history-commits [data-slot="empty"]')?.textContent === 'No matching commits'`,
+    'An unmatched Git Log search must render the shared empty state',
+  );
+  const search = 'bound payment';
+  await searchHistory(search);
   await waitFor(`document.querySelectorAll('.git-history-commit').length === 1 && !document.querySelector('.git-history-graph')`, 'Filtered search results should not draw false ancestry');
   await click('[role="tab"][aria-label^="Orders API"]');
   await waitFor(`document.querySelector('[role="log"]')?.textContent === 'Orders API ready'`, 'The service tab should still load its logs');

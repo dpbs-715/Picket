@@ -7,6 +7,11 @@ import {
 } from '../../../shared/run-protocol';
 import { useI18n } from '../../i18n';
 import { Icon, IconButton, RotatingChevron } from '../../ui/controls';
+import { Badge } from '../../ui/shadcn/badge';
+import { Button } from '../../ui/shadcn/button';
+import { Empty, EmptyMedia, EmptyTitle } from '../../ui/shadcn/empty';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../../ui/shadcn/collapsible';
+import { Input } from '../../ui/shadcn/input';
 import { RunCommandIcon } from './RunCommandIcon';
 import { formatElapsedDuration, formatLocalPortChip, resolveRunCommandIcon } from './runIcon';
 
@@ -197,14 +202,14 @@ export function RunServicesPanel(props: Props) {
                 {cmd.label}
               </span>
               {active && cmd.group && (
-                <span className="run-group-inline-pill truncate" title={cmd.group}>
+                <Badge className="run-group-inline-pill truncate" title={cmd.group}>
                   {cmd.group}
-                </span>
+                </Badge>
               )}
               {cmd.cwd && (
-                <span className="run-cwd-badge mono" title={cmd.cwd}>
+                <Badge className="run-cwd-badge mono" title={cmd.cwd}>
                   {cmd.cwd}
-                </span>
+                </Badge>
               )}
               {active && proc?.startedAtMs ? (
                 <span className="run-elapsed mono">
@@ -257,10 +262,9 @@ export function RunServicesPanel(props: Props) {
 
         {showTelemetry && (
           <div className={`run-telemetry-strip ${isFailed ? 'is-error' : ''}`}>
-            <button
-              type="button"
+            <Button
               className="run-telemetry-output mono truncate"
-              title={t.run.openLogsHint}
+              tooltip={t.run.openLogsHint}
               onClick={() => props.onOpenLogs(processId)}
             >
               {isStarting && (
@@ -286,30 +290,28 @@ export function RunServicesPanel(props: Props) {
               <span className="truncate">
                 {proc?.lastLogLine || proc?.errorMessage || (active ? t.run.logsNoOutputYet : t.run.logsViewPreviousHint)}
               </span>
-            </button>
+            </Button>
             <div className="run-telemetry-actions">
               {urls.map((url) => (
-                <button
+                <Button
                   key={url}
-                  type="button"
                   className="run-port-chip mono"
-                  title={t.run.logsOpenUrlTitle(url)}
+                  tooltip={t.run.logsOpenUrlTitle(url)}
                   onClick={() => props.onOpenUrl(url)}
                 >
                   <span>{formatLocalPortChip(url)}</span>
                   <Icon name="external" />
-                </button>
+                </Button>
               ))}
-              <button
-                type="button"
+              <Button
                 className="run-log-pill"
                 aria-label={t.run.logsAction}
-                title={t.run.openLogsHint}
+                tooltip={t.run.openLogsHint}
                 onClick={() => props.onOpenLogs(processId)}
               >
                 <Icon name="terminal" />
                 <span>{t.run.logsAction}</span>
-              </button>
+              </Button>
             </div>
           </div>
         )}
@@ -337,9 +339,9 @@ export function RunServicesPanel(props: Props) {
                 {proc.label}
               </span>
               {proc.cwd !== '.' && (
-                <span className="run-cwd-badge mono" title={proc.cwd}>
+                <Badge className="run-cwd-badge mono" title={proc.cwd}>
                   {proc.cwd}
-                </span>
+                </Badge>
               )}
               {proc.startedAtMs ? (
                 <span className="run-elapsed mono">
@@ -362,39 +364,36 @@ export function RunServicesPanel(props: Props) {
           </div>
         </div>
         <div className="run-telemetry-strip">
-          <button
-            type="button"
+          <Button
             className="run-telemetry-output mono truncate"
-            title={t.run.openLogsHint}
+            tooltip={t.run.openLogsHint}
             onClick={() => props.onOpenLogs(proc.processId)}
           >
             {isStarting && <span className="run-inline-status">{t.run.statusStarting}</span>}
             {isStopping && <span className="run-inline-status">{t.run.statusStopping}</span>}
             <span className="truncate">{proc.lastLogLine || t.run.logsNoOutputYet}</span>
-          </button>
+          </Button>
           <div className="run-telemetry-actions">
             {urls.map((url) => (
-              <button
+              <Button
                 key={url}
-                type="button"
                 className="run-port-chip mono"
-                title={t.run.logsOpenUrlTitle(url)}
+                tooltip={t.run.logsOpenUrlTitle(url)}
                 onClick={() => props.onOpenUrl(url)}
               >
                 <span>{formatLocalPortChip(url)}</span>
                 <Icon name="external" />
-              </button>
+              </Button>
             ))}
-            <button
-              type="button"
+            <Button
               className="run-log-pill"
               aria-label={t.run.logsAction}
-              title={t.run.openLogsHint}
+              tooltip={t.run.openLogsHint}
               onClick={() => props.onOpenLogs(proc.processId)}
             >
               <Icon name="terminal" />
               <span>{t.run.logsAction}</span>
-            </button>
+            </Button>
           </div>
         </div>
       </div>
@@ -426,37 +425,34 @@ export function RunServicesPanel(props: Props) {
         </span>
         <div className="row run-panel-actions">
           {activeCount >= 2 && (
-            <button
-              type="button"
+            <Button
               className="secondary compact run-toolbar-stop-all"
               disabled={stopAllBusy}
               onClick={props.onStopAll}
             >
               <Icon name="square" />
               <span>{t.run.stopAllAction}</span>
-            </button>
+            </Button>
           )}
-          <button
-            type="button"
+          <Button
             className="secondary compact run-toolbar-btn"
             onClick={props.onDiscoverWithAi}
           >
             <Icon name="sparkles" />
             <span>{t.run.aiRediscoverButton}</span>
-          </button>
-          <button
-            type="button"
+          </Button>
+          <Button
             className={`icon-button run-toolbar-env-btn ${props.sharedEnvCount > 0 ? 'has-env' : ''}`}
             data-run-shared-env-btn
             aria-label={sharedEnvLabel}
-            title={sharedEnvLabel}
+            tooltip={sharedEnvLabel}
             onClick={props.onOpenSharedEnv}
           >
             <Icon name="sliders" />
             {props.sharedEnvCount > 0 && (
               <span className="run-toolbar-env-count">{props.sharedEnvCount}</span>
             )}
-          </button>
+          </Button>
           <IconButton
             icon="plus"
             label={t.run.addManualButton}
@@ -466,7 +462,7 @@ export function RunServicesPanel(props: Props) {
             icon="refresh"
             label={t.run.refreshEnvButton}
             disabled={envBusy}
-            className={envBusy ? 'spinning' : ''}
+            busy={envBusy}
             onClick={props.onRefreshEnv}
           />
         </div>
@@ -475,7 +471,7 @@ export function RunServicesPanel(props: Props) {
       {isLargeList && (
         <div className="run-filter-bar">
           <Icon name="search" className="run-filter-icon" />
-          <input
+          <Input
             type="search"
             className="run-filter-input"
             data-run-filter-input
@@ -486,55 +482,41 @@ export function RunServicesPanel(props: Props) {
             spellCheck={false}
           />
           {filterQuery && (
-            <button
-              type="button"
-              className="icon-button run-filter-clear"
-              aria-label={t.run.filterClearAction}
-              title={t.run.filterClearAction}
-              onClick={() => setFilterQuery('')}
-            >
-              <Icon name="close" />
-            </button>
+            <IconButton icon="close" label={t.run.filterClearAction} className="run-filter-clear" onClick={() => setFilterQuery('')} />
           )}
         </div>
       )}
 
       {props.commands.length === 0 && orphanedActiveProcesses.length === 0 ? (
-        <div className="run-panel-empty">
-          <div className="run-panel-empty-icon" aria-hidden="true">
+        <Empty className="run-panel-empty">
+          <EmptyMedia className="run-panel-empty-icon">
             <Icon name="terminal" />
-          </div>
-          <p className="run-empty-title">{t.run.emptyTitle}</p>
+          </EmptyMedia>
+          <EmptyTitle className="run-empty-title">{t.run.emptyTitle}</EmptyTitle>
           <div className="run-panel-empty-actions">
-            <button
-              type="button"
+            <Button
               className="primary"
               onClick={props.onDiscoverWithAi}
             >
               <Icon name="sparkles" />
               <span>{t.run.aiDiscoverButton}</span>
-            </button>
-            <button
-              type="button"
+            </Button>
+            <Button
               className="secondary"
               onClick={props.onAddManual}
             >
               <Icon name="plus" />
               <span>{t.run.addManualButton}</span>
-            </button>
+            </Button>
           </div>
-        </div>
+        </Empty>
       ) : filteredCommands.length === 0 && orphanedActiveProcesses.length === 0 ? (
-        <div className="run-panel-empty run-panel-filter-empty">
+        <Empty className="run-panel-empty run-panel-filter-empty">
           <p className="muted small">{t.run.filterEmptyResult(filterQuery.trim())}</p>
-          <button
-            type="button"
-            className="secondary compact"
-            onClick={() => setFilterQuery('')}
-          >
+          <Button className="secondary compact" onClick={() => setFilterQuery('')}>
             {t.run.filterClearAction}
-          </button>
-        </div>
+          </Button>
+        </Empty>
       ) : !useStructuredLayout ? (
         <div className="run-services-list scroll-area">
           {orphanedActiveProcesses.map((proc) => renderOrphanedProcessCard(proc))}
@@ -560,29 +542,22 @@ export function RunServicesPanel(props: Props) {
             groupedBuckets.map((bucket) => {
               const collapsed = Boolean(collapsedGroups[bucket.key]) && !normalizedQuery;
               return (
-                <div key={bucket.key} className="run-group-section" data-run-group={bucket.key}>
-                  <button
-                    type="button"
-                    className="run-group-header"
-                    data-run-group-toggle={bucket.key}
-                    aria-expanded={!collapsed}
-                    onClick={() => toggleGroup(bucket.key)}
-                  >
+                <Collapsible key={bucket.key} className="run-group-section" data-run-group={bucket.key}
+                  open={!collapsed} onOpenChange={() => toggleGroup(bucket.key)}>
+                  <CollapsibleTrigger className="run-group-header" data-run-group-toggle={bucket.key}>
                     <RotatingChevron open={!collapsed} direction="right-down" />
                     <span className="run-group-title truncate">{bucket.title}</span>
                     <span className="run-section-count">{bucket.totalCount}</span>
                     {bucket.runningCount > 0 && (
-                      <span className="run-group-running-pill">
+                      <Badge className="run-group-running-pill">
                         {t.run.groupRunningBadge(bucket.runningCount)}
-                      </span>
+                      </Badge>
                     )}
-                  </button>
-                  {!collapsed && (
-                    <div className={`run-group-body ${isLargeList ? 'is-compact-list' : ''}`}>
-                      {bucket.idleCommands.map((cmd) => renderServiceCard(cmd, isLargeList))}
-                    </div>
-                  )}
-                </div>
+                  </CollapsibleTrigger>
+                  <CollapsibleContent className={`run-group-body ${isLargeList ? 'is-compact-list' : ''}`}>
+                    {bucket.idleCommands.map((cmd) => renderServiceCard(cmd, isLargeList))}
+                  </CollapsibleContent>
+                </Collapsible>
               );
             })
           ) : (

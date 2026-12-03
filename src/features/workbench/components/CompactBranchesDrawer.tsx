@@ -2,6 +2,7 @@ import type { GitBranchAction } from '../../../../shared/git-branch-protocol';
 import { useI18n } from '../../../i18n';
 import { Icon, RotatingChevron } from '../../../ui/controls';
 import { MOTION_DURATION, MOTION_EASE, m, useInstantMotion } from '../../../ui/motion';
+import { Button } from '../../../ui/shadcn/button';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../../../ui/shadcn/collapsible';
 import { isProtected, type Repository, type WorkbenchState, type Worktree } from '../state/workbench';
 import { BranchMenuItem } from './BranchMenuItem';
@@ -110,8 +111,7 @@ export function CompactBranchesDrawer({
           </CollapsibleTrigger>
           <CollapsibleContent className="branch-group-list" data-branch-group="worktree">
               {repoWorktrees.map((tree) => (
-                <button
-                  type="button"
+                <Button
                   className="branch-item"
                   key={tree.worktreeId}
                   aria-pressed={tree.worktreeId === worktree.worktreeId}
@@ -128,7 +128,7 @@ export function CompactBranchesDrawer({
                   <span className="branch-item-meta">
                     {tree.readError ? t.header.worktreeUnavailable : tree.files.length ? t.header.worktreeChangesCount(tree.files.length) : t.header.worktreeClean}
                   </span>
-                </button>
+                </Button>
               ))}
           </CollapsibleContent>
         </Collapsible>

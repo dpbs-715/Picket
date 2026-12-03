@@ -172,7 +172,7 @@ export function WorkbenchOverlays({
             onSelectModel={(id) => void onSelectModel(id)}
             onAddProvider={() => setModelOverlay({ kind: 'createProvider', keepActiveModel: state.models.length > 0 })}
             onEditProvider={(connection) => setModelOverlay({ kind: 'editProvider', connection })}
-            onDeleteProvider={(connectionId) => void onDeleteProviderConnection(connectionId)}
+            onDeleteProvider={onDeleteProviderConnection}
             onAddModel={(connection) => setModelOverlay({ kind: 'addModel', connection })}
             onEditModel={(connection, target) => setModelOverlay({ kind: 'editModel', connection, model: target })}
             onDeleteModel={(id) => void onDeleteModel(id)}

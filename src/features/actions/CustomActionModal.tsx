@@ -10,6 +10,7 @@ import {
 import type { MessageUserResponse } from '../../../shared/message-user-protocol';
 import { useI18n } from '../../i18n';
 import { Icon, Overlay } from '../../ui/controls';
+import { Alert } from '../../ui/shadcn/alert';
 import { Button } from '../../ui/shadcn/button';
 import { Checkbox } from '../../ui/shadcn/checkbox';
 import { FieldLabel } from '../../ui/shadcn/field';
@@ -223,14 +224,14 @@ export function CustomActionModal(props: Props) {
                 </FieldLabel>
 
                 {!isEditing && (
-                  <label className="dont-ask-toggle">
+                  <FieldLabel className="dont-ask-toggle">
                     <Checkbox
                       checked={selectAfterSave}
                       aria-label={t.actions.selectAfterSaveLabel}
                       onCheckedChange={setSelectAfterSave}
                     />
                     <span>{t.actions.selectAfterSaveLabel}</span>
-                  </label>
+                  </FieldLabel>
                 )}
 
                 <ActionSyncRepoPicker
@@ -243,7 +244,7 @@ export function CustomActionModal(props: Props) {
               </div>
 
               <div className="overlay-footer">
-                {error && <div className="form-result danger" role="alert">{error}</div>}
+                {error && <Alert className="form-result danger">{error}</Alert>}
                 <div className="form-actions">
                   <div>
                     {isEditing && props.onDelete && props.initialAction && (

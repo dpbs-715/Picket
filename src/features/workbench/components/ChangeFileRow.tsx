@@ -1,6 +1,7 @@
 import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from 'react';
 import { useI18n } from '../../../i18n';
 import { Icon } from '../../../ui/controls';
+import { Badge } from '../../../ui/shadcn/badge';
 import { Button } from '../../../ui/shadcn/button';
 import { Checkbox } from '../../../ui/shadcn/checkbox';
 import { splitPath, type Change, type Worktree } from '../state/workbench';
@@ -117,10 +118,10 @@ export function ChangeFileRow({
         <span className="file-label">
           <span className="file-primary-line">
             <FileName name={name} />
-            {file.submodule && <span className="file-badge muted">{t.changes.submoduleBadge}</span>}
+            {file.submodule && <Badge className="file-badge muted">{t.changes.submoduleBadge}</Badge>}
             {file.status === 'U'
-              ? <span className="file-badge danger">{t.changes.conflictBadge}</span>
-              : file.range.kind === 'partial' && <span className="file-badge warning">{t.changes.partialStagedBadge}</span>}
+              ? <Badge className="file-badge danger">{t.changes.conflictBadge}</Badge>
+              : file.range.kind === 'partial' && <Badge className="file-badge warning">{t.changes.partialStagedBadge}</Badge>}
           </span>
           {!grouped && <span className="mono file-directory truncate">{directory || t.changes.rootDirectory}</span>}
         </span>
@@ -133,7 +134,7 @@ export function ChangeFileRow({
       {!file.submodule && <Button
         className="file-hover file-diff-link"
         aria-label={`${editorShort} ${action}: ${file.path}`}
-        title={`${editorShort} ${action}`}
+        tooltip={`${editorShort} ${action}`}
         onClick={(event) => {
           event.stopPropagation();
           if (consumeSuppressedClick(event)) return;

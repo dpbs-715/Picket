@@ -31,6 +31,13 @@ export async function clickElement(target: HTMLElement) {
   await act(async () => { target.click(); });
 }
 
+export function isPointerTarget(element: HTMLElement | null | undefined): boolean {
+  if (!element?.isConnected) return false;
+  const rect = element.getBoundingClientRect();
+  return rect.width > 0 && rect.height > 0
+    && element.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2));
+}
+
 export const checkboxState = (element: Element | null | undefined) => element?.getAttribute('aria-checked');
 
 export async function pressKey(target: HTMLElement, key: string, modifiers: KeyboardEventInit = {}) {

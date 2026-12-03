@@ -5,6 +5,9 @@ import type {
 } from '../../../shared/custom-action-protocol';
 import { useI18n } from '../../i18n';
 import { Icon, IconButton, Overlay } from '../../ui/controls';
+import { Badge } from '../../ui/shadcn/badge';
+import { Button } from '../../ui/shadcn/button';
+import { Empty, EmptyMedia } from '../../ui/shadcn/empty';
 
 interface Props {
   repositoryName: string;
@@ -41,14 +44,14 @@ export function CustomActionsManagerModal(props: Props) {
             <Icon name="folder" />
             <span className="mono truncate">{props.repositoryName}</span>
             <div className="row" style={{ marginLeft: 'auto' }}>
-              <button type="button" className="secondary compact" onClick={() => props.onNewAction('manual')}>
+              <Button className="secondary compact" onClick={() => props.onNewAction('manual')}>
                 <Icon name="plus" />
                 {t.actions.modeManual}
-              </button>
-              <button type="button" className="primary compact" onClick={() => props.onNewAction('create')}>
+              </Button>
+              <Button className="primary compact" onClick={() => props.onNewAction('create')}>
                 <Icon name="sparkles" />
                 {t.actions.createShortButton}
-              </button>
+              </Button>
             </div>
           </div>
 
@@ -63,8 +66,7 @@ export function CustomActionsManagerModal(props: Props) {
                 )}
               </span>
               {syncNotice.result.skipped > 0 && (
-                <button
-                  type="button"
+                <Button
                   className="secondary compact"
                   onClick={() => {
                     const next = props.onSyncToAllRepos(syncNotice.action, true);
@@ -72,7 +74,7 @@ export function CustomActionsManagerModal(props: Props) {
                   }}
                 >
                   {t.actions.syncOverwriteSkippedButton(syncNotice.result.skipped)}
-                </button>
+                </Button>
               )}
             </div>
           )}
@@ -80,28 +82,27 @@ export function CustomActionsManagerModal(props: Props) {
 
         <div className="custom-action-shell-body scroll-area">
           {props.actions.length === 0 ? (
-            <div className="model-empty">
-              <span className="empty-badge" aria-hidden="true"><Icon name="sparkles" /></span>
+            <Empty className="model-empty">
+              <EmptyMedia className="empty-badge"><Icon name="sparkles" /></EmptyMedia>
               <p className="muted">{t.actions.emptyManagerHint}</p>
               <div className="row">
-                <button type="button" className="secondary compact" onClick={() => props.onNewAction('manual')}>
+                <Button className="secondary compact" onClick={() => props.onNewAction('manual')}>
                   <Icon name="plus" />
                   {t.actions.modeManual}
-                </button>
-                <button type="button" className="primary compact" onClick={() => props.onNewAction('create')}>
+                </Button>
+                <Button className="primary compact" onClick={() => props.onNewAction('create')}>
                   <Icon name="sparkles" />
                   {t.actions.modeCreateWithPi}
-                </button>
+                </Button>
               </div>
-            </div>
+            </Empty>
           ) : (
             <div className="custom-action-list">
               {props.actions.map((item) => {
                 const isActive = props.activeActionId === item.id;
                 return (
                   <div className={`custom-action-item ${isActive ? 'is-active' : ''}`} key={item.id}>
-                    <button
-                      type="button"
+                    <Button
                       className="custom-action-item-select"
                       aria-pressed={isActive}
                       onClick={() => {
@@ -114,11 +115,11 @@ export function CustomActionsManagerModal(props: Props) {
                       </div>
                       {isActive && (
                         <div className="custom-action-item-badges">
-                          <span className="model-active-badge">{t.actions.activeBadge}</span>
+                          <Badge className="model-active-badge">{t.actions.activeBadge}</Badge>
                         </div>
                       )}
                       <p className="mono muted small custom-action-item-prompt">{item.prompt}</p>
-                    </button>
+                    </Button>
                     <div className="model-actions">
                       {props.otherRepoCount > 0 && (
                         <IconButton
