@@ -13,14 +13,13 @@ use super::{
     session_helpers::{
         enter_conflict_state, enter_push_failed_state, scope_badge, summarize_commits,
     },
-    tools_cli, tools_command, tools_commit, tools_finalize_submit, tools_submit, tools_sync,
-    tools_workspace,
+    submit_recovery, tools_cli, tools_command, tools_commit, tools_finalize_submit, tools_submit,
+    tools_sync, tools_workspace,
 };
 use crate::{
     actions::{
-        cli_env::detect_repo_remotes,
+        cli_env::{detect_repo_remotes, redact_sensitive_cli_output},
         profile::{ActionProfileKind, BUILTIN_CPUSH_ACTION_ID, RecoveryHandoffPolicy},
-        session_store,
         types::*,
     },
     error::{AppError, AppErrorCode},
@@ -33,11 +32,12 @@ use crate::{
     repository::{self, RepositoryStore, ai_context::FrozenCPushFile, types::Remote},
     skills::RuntimeSkillSnapshot,
 };
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::{
     collections::{HashMap, HashSet},
     path::Path,
     sync::{Arc, Mutex},
+    time::Instant,
 };
 
 fn format_upstream_summary(remote: &Remote) -> Option<String> {
@@ -80,7 +80,15 @@ async fn dispatch_action_tool(
     }
 
     let is_cpush = ctx.profile.kind == ActionProfileKind::Cpush;
-    let status_label = format_tool_status_label(ctx.locale, &tool_name, &args);
+    let status_label =
+        redact_sensitive_cli_output(&format_tool_status_label(ctx.locale, &tool_name, &args));
+    let started = Instant::now();
+    let started_at = crate::time::now_utc_iso();
+    let replaces_submit_worktree = tool_name == "manage_submit_worktree"
+        && matches!(
+            args.get("op").and_then(Value::as_str),
+            Some("create" | "remove")
+        );
     let track_timeline = !is_cpush
         && tool_name != "read_skill_override_doc"
         && tool_name != "message_user"
@@ -121,7 +129,7 @@ async fn dispatch_action_tool(
         );
     }
 
-    let result = match tool_name.as_str() {
+    let mut result = match tool_name.as_str() {
         "read_skill_override_doc" => tools_cli::handle_read_skill_override_doc(&ctx, &args),
         "read_scope_diff" => tools_cli::handle_read_scope_diff(&ctx, &args, status_label).await,
         "read_repo_file" | "search_repo" => {
@@ -167,16 +175,64 @@ async fn dispatch_action_tool(
         )),
     };
 
-    if track_timeline
-        && let Ok(mut st) = ctx.run_state.lock()
-        && let Some(last) = st.timeline.last_mut()
-        && last.state == "active"
-    {
-        last.state = if result.ok && !result.is_error {
-            "done".into()
-        } else {
-            "failed".into()
-        };
+    if track_timeline && let Ok(mut st) = ctx.run_state.lock() {
+        if result.is_error || !result.ok {
+            let code = result
+                .details
+                .as_ref()
+                .and_then(|details| details.get("policyCode"))
+                .and_then(Value::as_str);
+            let reason = code.map_or_else(
+                || i18n::actions::action_tool_failed(ctx.locale),
+                |code| i18n::actions::action_tool_rejection_reason(ctx.locale, code),
+            );
+            let path = result
+                .details
+                .as_ref()
+                .and_then(|details| details.get("policyPath"))
+                .and_then(Value::as_str)
+                .map(|path| {
+                    let compact: String = path
+                        .chars()
+                        .filter(|ch| !ch.is_control())
+                        .take(160)
+                        .collect();
+                    redact_sensitive_cli_output(&compact)
+                });
+            if let Some(last) = st.timeline.last_mut().filter(|step| step.state != "done") {
+                last.state = "failed".into();
+                if !last.label.contains(" ms") {
+                    last.label
+                        .push_str(&format!(" · {} ms", started.elapsed().as_millis()));
+                }
+                last.label.push_str(&format!(" · {started_at}\n{reason}"));
+                if let Some(code) = code {
+                    last.label.push_str(&format!(" ({code})"));
+                }
+                if let Some(path) = &path {
+                    last.label.push_str(&format!(" · {path}"));
+                }
+            }
+            if let Some(code) = code
+                && (!st.tool_policy_rejections.insert(code.to_owned())
+                    || (st.tool_policy_rejections.contains("submit_group_scope")
+                        && matches!(code, "use_commit_exact_scope" | "destructive_restore")))
+            {
+                let mut summary = format!(
+                    "{}. {reason}",
+                    i18n::actions::action_repeated_rejection(ctx.locale)
+                );
+                if let Some(path) = path {
+                    summary.push_str(&format!(" · {path}"));
+                }
+                result.details = Some(json!({"stopOnPolicyRejection": summary}));
+            }
+        } else if let Some(last) = st.timeline.last_mut().filter(|step| step.state == "active") {
+            last.state = "done".into();
+        }
+        if result.ok && replaces_submit_worktree {
+            st.tool_policy_rejections.remove("submit_group_scope");
+        }
     }
 
     result
@@ -405,75 +461,27 @@ impl CustomActionCoordinator {
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .map(str::to_owned);
-        let has_follow_up = follow_up_prompt.is_some();
 
-        let (previous_checkpoint, initial_ledger, initial_edited_hashes) = if is_cpush {
-            (None, Default::default(), HashMap::new())
+        let super::checkpoint::ActionCheckpoint {
+            summary: previous_checkpoint,
+            ledger: initial_ledger,
+            edited_hashes: initial_edited_hashes,
+        } = if is_cpush {
+            Default::default()
         } else {
-            let prior_session =
-                request
-                    .resume_from_run_id
-                    .as_deref()
-                    .map(str::trim)
-                    .filter(|s| !s.is_empty())
-                    .and_then(|rid| {
-                        session_store::find_session_by_run_id(
-                            storage_dir,
-                            &request.target.repository_id,
-                            &request.target.worktree_id,
-                            rid,
-                        )
-                    })
-                    .or_else(|| {
-                        session_store::find_latest_resumable_session(
-                            storage_dir,
-                            &request.target.repository_id,
-                            &request.target.worktree_id,
-                            Some(&action_id),
-                        )
-                        .or_else(|| {
-                            session_store::find_latest_resumable_session(
-                                storage_dir,
-                                &request.target.repository_id,
-                                &request.target.worktree_id,
-                                None,
-                            )
-                        })
-                        .filter(|prior| {
-                            has_follow_up
-                                || matches!(
-                                    prior.status,
-                                    ActionSessionStatus::Interrupted
-                                        | ActionSessionStatus::Failed
-                                        | ActionSessionStatus::Cancelled
-                                )
-                                || (prior.status == ActionSessionStatus::Done
-                                    && (live_changes.is_empty()
-                                        || !prior.edited_file_hashes.is_empty()
-                                        || prior.submit_ledger.groups.iter().any(|g| {
-                                            g.worktree_path.is_some() && !g.worktree_removed
-                                        })))
-                        })
-                    });
-            let checkpoint = prior_session
-                .as_ref()
-                .map(session_store::format_resume_checkpoint_for_prompt);
-            let ledger = prior_session
-                .as_ref()
-                .map(|s| s.submit_ledger.clone())
-                .unwrap_or_default();
-            let edited = prior_session
-                .as_ref()
-                .filter(|s| !s.edited_file_hashes.is_empty())
-                .map(|s| {
-                    tools_workspace::hydrate_verified_edited_hashes(
-                        &worktree_root,
-                        &s.edited_file_hashes,
-                        &local_keep_paths_set,
-                    )
-                })
-                .unwrap_or_default();
-            (checkpoint, ledger, edited)
+            super::checkpoint::load(
+                storage_dir,
+                request,
+                &expected_hash,
+                super::checkpoint::CheckoutScope {
+                    branch: &branch,
+                    head: initial_head.as_deref(),
+                    files: &frozen_files,
+                    clean: live_changes.is_empty(),
+                },
+                &worktree_root,
+                &local_keep_paths_set,
+            )
         };
 
         let push_authorized = request.push.unwrap_or(profile.commit_auto_push_default);
@@ -557,6 +565,7 @@ impl CustomActionCoordinator {
             wrote_repo: false,
             submit_ledger: initial_ledger,
             submit_cleanup_started: false,
+            tool_policy_rejections: HashSet::new(),
             prompt_counts: (!is_cpush).then_some(PromptCounts {
                 approval_mode: request.approval_mode,
                 ..Default::default()
@@ -1112,6 +1121,44 @@ impl CustomActionCoordinator {
                 Err(AppError::model(AppErrorCode::PiRuntimeError, msg))
             }
             Err(err) => {
+                if (err.is_model_wait_timeout() || err.code == AppErrorCode::ActionPolicyDenied)
+                    && let Some(mut stored) = build_stored()
+                {
+                    if !submit_recovery::offer_submit_cleanup(&mut stored, &err.message) {
+                        stored.status = ActionSessionStatus::Failed;
+                        stored.pending_call_id = None;
+                        stored.summary = err.message.clone();
+                        stored.message = Some(WorkflowUiMessage {
+                            id: format!("error-{}", stored.run_id),
+                            kind: "error".into(),
+                            title: stored.action_label.clone(),
+                            description: err.message,
+                            links: (!stored.links.is_empty()).then(|| stored.links.clone()),
+                            scope: None,
+                            files: None,
+                            commits: None,
+                            options: None,
+                            card: None,
+                            questionnaire: None,
+                            progress: None,
+                        });
+                    }
+                    self.persist_session(storage_dir, &stored)
+                        .await
+                        .map_err(AppError::storage)?;
+                    self.save_session_in_memory(&stored).map_err(map_action)?;
+                    let reply = ActionCommandReply {
+                        protocol_version: ACTION_PROTOCOL_VERSION,
+                        kind: "action",
+                        request_id: request.request_id.clone(),
+                        session: stored.to_public(),
+                        trusted_action_update: None,
+                        repository_snapshot: refreshed_snapshot,
+                    };
+                    self.record_processed_request(&request.request_id, &reply)
+                        .map_err(map_action)?;
+                    return Ok(reply);
+                }
                 self.mark_action_failed(
                     storage_dir,
                     &request.target.worktree_id,

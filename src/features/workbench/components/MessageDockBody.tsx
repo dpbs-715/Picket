@@ -50,7 +50,7 @@ function TraceDetails({
           {timeline.map((step, index) => (
             <div className={`timeline-step timeline-${step.state}`} key={`${index}:${step.label}`}>
               <span className="status-dot" />
-              <span className="truncate">{step.label}</span>
+              <span className={step.state === 'failed' ? 'timeline-failure-detail' : 'truncate'}>{step.label}</span>
             </div>
           ))}
         </div>

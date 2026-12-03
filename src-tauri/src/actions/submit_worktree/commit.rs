@@ -17,25 +17,44 @@ pub struct IsolatedCommitResult {
     pub push_error: Option<String>,
 }
 
+#[derive(Debug, thiserror::Error)]
+pub enum IsolatedCommitError {
+    #[error("Isolated worktree contains unexpected path `{0}` outside group scope")]
+    OutsideScope(String),
+    #[error("{0}")]
+    Git(String),
+}
+
+impl From<String> for IsolatedCommitError {
+    fn from(message: String) -> Self {
+        Self::Git(message)
+    }
+}
+
 pub async fn commit_in_isolated_worktree(
     worktree_path: &Path,
     allowed_paths: &[String],
     message: &str,
     push: bool,
     remote: Option<&str>,
-) -> Result<IsolatedCommitResult, String> {
+) -> Result<IsolatedCommitResult, IsolatedCommitError> {
     if !worktree_path.exists() {
         return Err(format!(
             "Isolated submit worktree does not exist: {}",
             worktree_path.display()
-        ));
+        )
+        .into());
     }
     let clean_msg = message.trim();
     if clean_msg.is_empty() {
-        return Err("Commit message cannot be empty.".into());
+        return Err(IsolatedCommitError::Git(
+            "Commit message cannot be empty.".into(),
+        ));
     }
     if allowed_paths.is_empty() {
-        return Err("No transferred paths recorded for this isolated submit worktree.".into());
+        return Err(IsolatedCommitError::Git(
+            "No transferred paths recorded for this isolated submit worktree.".into(),
+        ));
     }
     let allowed_set: HashSet<&str> = allowed_paths.iter().map(String::as_str).collect();
     for p in allowed_paths {
@@ -51,9 +70,7 @@ pub async fn commit_in_isolated_worktree(
     )
     .await?;
     if !ok_st {
-        return Err(format!(
-            "Failed to inspect isolated worktree status: {st_err}"
-        ));
+        return Err(format!("Failed to inspect isolated worktree status: {st_err}").into());
     }
     let mut dirty_paths = Vec::new();
     let mut iter = st_out.split(|b| *b == 0).filter(|r| !r.is_empty());
@@ -63,7 +80,7 @@ pub async fn commit_in_isolated_worktree(
         }
         let xy = std::str::from_utf8(&rec[..2]).unwrap_or("");
         let path = std::str::from_utf8(&rec[3..])
-            .map_err(|_| "Non-UTF-8 path in isolated worktree status")?;
+            .map_err(|_| "Non-UTF-8 path in isolated worktree status".to_owned())?;
         dirty_paths.push(path.to_owned());
         if (xy.starts_with('R') || xy.starts_with('C'))
             && let Some(prev) = iter.next()
@@ -73,13 +90,13 @@ pub async fn commit_in_isolated_worktree(
         }
     }
     if dirty_paths.is_empty() {
-        return Err("Isolated submit worktree has no changes to commit.".into());
+        return Err(IsolatedCommitError::Git(
+            "Isolated submit worktree has no changes to commit.".into(),
+        ));
     }
     for dirty in &dirty_paths {
         if !allowed_set.contains(dirty.as_str()) {
-            return Err(format!(
-                "Isolated worktree contains unexpected path `{dirty}` outside group scope; refusing commit."
-            ));
+            return Err(IsolatedCommitError::OutsideScope(dirty.clone()));
         }
     }
 
@@ -90,9 +107,7 @@ pub async fn commit_in_isolated_worktree(
     }
     let (ok_add, _, err_add) = run_git_bytes(worktree_path, &add_args, false, true).await?;
     if !ok_add {
-        return Err(format!(
-            "Failed to stage exact paths in isolated worktree: {err_add}"
-        ));
+        return Err(format!("Failed to stage exact paths in isolated worktree: {err_add}").into());
     }
 
     // Commit via temp message file with REAL Git hooks enabled (never `--no-verify`!).
@@ -116,7 +131,8 @@ pub async fn commit_in_isolated_worktree(
     if !ok_commit {
         return Err(format!(
             "Isolated worktree commit failed (or rejected by Git hook): {err_commit}"
-        ));
+        )
+        .into());
     }
 
     let (_, oid_out, _) = run_git_bytes(worktree_path, &["rev-parse", "HEAD"], false, true).await?;

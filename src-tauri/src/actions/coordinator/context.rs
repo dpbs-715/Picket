@@ -96,6 +96,7 @@ pub(super) struct ActionRunState {
     pub(super) wrote_repo: bool,
     pub(super) submit_ledger: SubmitSessionLedger,
     pub(super) submit_cleanup_started: bool,
+    pub(super) tool_policy_rejections: HashSet<String>,
     pub(super) prompt_counts: Option<PromptCounts>,
     pub(super) branch: String,
     pub(super) initial_head: Option<String>,

@@ -303,6 +303,12 @@ pub fn read_persisted_theme(storage_dir: &Path) -> ThemeKind {
         .unwrap_or_default()
 }
 
+pub(crate) fn read_persisted_action_approval_mode(
+    storage_dir: &Path,
+) -> Option<ActionApprovalMode> {
+    read_existing_valid(&storage_dir.join(STORAGE_FILE)).map(|stored| stored.action_approval_mode)
+}
+
 fn sanitize_repository_settings(
     entries: Vec<PersistedRepositorySettings>,
 ) -> Vec<PersistedRepositorySettings> {

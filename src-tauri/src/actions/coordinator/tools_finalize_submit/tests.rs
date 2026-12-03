@@ -10,6 +10,8 @@ use crate::{
         submit_worktree::sha256_hex,
     },
     i18n::LanguageKind,
+    models::store::ModelStore,
+    pi_runtime::{PiPaths, PiSupervisor},
     repository::{RepositoryStore, types::ReadTarget},
     skills::RuntimeSkillSnapshot,
 };
@@ -297,6 +299,114 @@ async fn cleanup_follows_approval_mode_and_protects_local_drafts_and_advancing_b
                 &root.join("remote.git"),
                 &["update-ref", "refs/heads/topic", &sha],
             );
+        } else {
+            // The model stopped after the merge and remote deletion, before removing the worktree.
+            // A restored action uses native recovery, even with no usable model or sidecar.
+            let mut interrupted = run_state
+                .lock()
+                .unwrap()
+                .to_stored_session(&ctx.persist_meta());
+            interrupted.status = ActionSessionStatus::Failed;
+            interrupted.summary = "Task model wait limit reached".into();
+            ctx.coordinator
+                .persist_session(&ctx.storage_dir, &interrupted)
+                .await
+                .unwrap();
+            let restored = CustomActionCoordinator::default();
+            let (sessions, _) = restored
+                .restore_all_sessions_async(
+                    &ctx.storage_dir,
+                    std::slice::from_ref(&snapshot),
+                    LanguageKind::En,
+                )
+                .await
+                .unwrap();
+            let pending = sessions
+                .iter()
+                .find(|session| session.run_id == interrupted.run_id)
+                .unwrap();
+            assert_eq!(pending.status, ActionSessionStatus::NeedsDecision);
+            assert!(
+                pending
+                    .message
+                    .as_ref()
+                    .unwrap()
+                    .title
+                    .contains("Cleanup pending")
+            );
+            let paths = PiPaths {
+                node: root.join("unused-node"),
+                script: root.join("unused-sidecar"),
+            };
+            let supervisor = PiSupervisor::default();
+            let models = ModelStore::default();
+            let request = SessionRecoveryRequest {
+                request_id: "resume-promoted-cleanup".into(),
+                target: interrupted.read_target(),
+                run_id: Some(pending.run_id.clone()),
+                message_id: pending.message.as_ref().map(|message| message.id.clone()),
+                action: SessionRecoveryAction::ContinueSubmitCleanup,
+                model_id: None,
+                locale: None,
+            };
+            let mut stale = request.clone();
+            stale.request_id = "stale-promoted-cleanup".into();
+            stale.target.scope_version = "old-scope".into();
+            assert_eq!(
+                restored
+                    .run_session_recovery(
+                        &ctx.storage_dir,
+                        &paths,
+                        &supervisor,
+                        &models,
+                        &store,
+                        &stale,
+                        |_| Ok(())
+                    )
+                    .await
+                    .unwrap_err()
+                    .code,
+                crate::error::AppErrorCode::ActionInvalidInput
+            );
+            assert!(worktree.exists());
+            let done = restored
+                .run_session_recovery(
+                    &ctx.storage_dir,
+                    &paths,
+                    &supervisor,
+                    &models,
+                    &store,
+                    &request,
+                    |_| Ok(()),
+                )
+                .await
+                .unwrap();
+            assert_eq!(
+                done.session.status,
+                ActionSessionStatus::Done,
+                "{}",
+                done.session.summary
+            );
+            assert!(!worktree.exists());
+            assert!(git(root, &["ls-remote", "origin", "refs/heads/topic"]).is_empty());
+            assert_eq!(git(root, &["rev-parse", "HEAD"]), original_head);
+            assert_eq!(
+                std::fs::read_to_string(root.join("draft.txt")).unwrap(),
+                "Keep this edit."
+            );
+            let replay = restored
+                .run_session_recovery(
+                    &ctx.storage_dir,
+                    &paths,
+                    &supervisor,
+                    &models,
+                    &store,
+                    &request,
+                    |_| Ok(()),
+                )
+                .await
+                .unwrap();
+            assert_eq!(replay.session.status, ActionSessionStatus::Done);
         }
     }
 }

@@ -12,6 +12,7 @@ import { runRunCommandGroupChecks } from './checks/runCommandGroupChecks';
 import { runGitHistoryEntryChecks } from './checks/gitHistoryEntryChecks';
 import { runSettingsUpdaterMotionChecks } from './checks/settingsUpdaterMotionChecks';
 import { runSkillsAndSyncChecks } from './checks/skillsAndSyncChecks';
+import { runSubmitCleanupChecks } from './checks/submitCleanupChecks';
 import { runTrayThemeTransitionsChecks } from './checks/trayThemeTransitionsChecks';
 
 export async function verifyWorkbench(root: Root) {
@@ -19,6 +20,7 @@ export async function verifyWorkbench(root: Root) {
   harness.setInstantMotion(true);
   try {
     await runActionLinkChecks(harness);
+    await runSubmitCleanupChecks(harness);
     await runMessageDockTransitionChecks(harness);
     await runCoreWorkbenchChecks(harness);
     await runRepositoryAndWorkflowChecks(harness);

@@ -642,9 +642,10 @@ pub(super) async fn handle_run_git(
     let decision = classify_git_command(&raw_args);
     let is_read_only = match decision {
         CommandDecision::DenyRedline { code, reason } => {
-            return PiToolExecutionResult::error(format!(
-                "Blocked by Picket hard redline ({code}): {reason}"
-            ));
+            return PiToolExecutionResult::policy_rejection(
+                code,
+                format!("Blocked by Picket hard redline ({code}): {reason}"),
+            );
         }
         CommandDecision::AllowTier0 => true,
         CommandDecision::AllowTier1 => {
@@ -774,9 +775,10 @@ pub(super) async fn handle_run_platform_cli(
         prepare_platform_cli_command(cli, raw_args, &ctx.remotes, ctx.approval_mode, body_text);
     match decision {
         CommandDecision::DenyRedline { code, reason } => {
-            return PiToolExecutionResult::error(format!(
-                "Blocked by Picket hard redline ({code}): {reason}"
-            ));
+            return PiToolExecutionResult::policy_rejection(
+                code,
+                format!("Blocked by Picket hard redline ({code}): {reason}"),
+            );
         }
         CommandDecision::AllowTier0 => {}
         CommandDecision::AllowTier1 => {

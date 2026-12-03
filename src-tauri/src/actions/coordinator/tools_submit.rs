@@ -8,8 +8,8 @@ use crate::{
         },
         submit_cleanup::cleanup_verified_submit_duplicates,
         submit_worktree::{
-            commit_in_isolated_worktree, create_isolated_submit_worktree, parse_worktree_list,
-            remove_verified_submit_worktree,
+            IsolatedCommitError, commit_in_isolated_worktree, create_isolated_submit_worktree,
+            parse_worktree_list, remove_verified_submit_worktree,
         },
         types::{ActionApprovalMode, CPushLandedCommit, CustomActionLink},
     },
@@ -131,9 +131,12 @@ async fn handle_worktree_create(
     let mut matched_changes = Vec::with_capacity(requested_ids.len());
     for fid in &requested_ids {
         if !ctx.frozen_selections.iter().any(|s| s.file_id == *fid) {
-            return PiToolExecutionResult::error(format!(
-                "File `{fid}` is outside the user's selected scope (or is in Local Keep). Never transfer unselected files."
-            ));
+            return PiToolExecutionResult::policy_rejection(
+                "submit_group_scope",
+                format!(
+                    "File `{fid}` is outside the user's selected scope (or is in Local Keep). Never transfer unselected files."
+                ),
+            );
         }
         let Some(change) = ctx.live_changes.iter().find(|c| c.id == *fid) else {
             return PiToolExecutionResult::error(format!(
@@ -295,7 +298,11 @@ async fn handle_worktree_commit(ctx: &ActionToolContext, args: &Value) -> PiTool
             let body = serde_json::to_string_pretty(&res).unwrap_or_else(|_| "{}".into());
             PiToolExecutionResult::success(body)
         }
-        Err(err) => PiToolExecutionResult::error(err),
+        Err(IsolatedCommitError::OutsideScope(path)) => PiToolExecutionResult {
+            details: Some(json!({ "policyCode": "submit_group_scope", "policyPath": path })),
+            ..PiToolExecutionResult::error(IsolatedCommitError::OutsideScope(path).to_string())
+        },
+        Err(err) => PiToolExecutionResult::error(err.to_string()),
     }
 }
 

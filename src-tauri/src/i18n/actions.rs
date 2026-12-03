@@ -280,6 +280,110 @@ pub(crate) fn submit_cleanup_copy(locale: LanguageKind) -> SubmitCleanupCopy {
     }
 }
 
+pub(crate) fn submit_cleanup_pending(locale: LanguageKind, target: &str) -> String {
+    match locale {
+        LanguageKind::En => format!("Merge into {target} recorded. Cleanup pending."),
+        LanguageKind::Zh => format!("已记录合入 {target}，待清理"),
+    }
+}
+
+pub(crate) fn submit_cleanup_continue(locale: LanguageKind) -> &'static str {
+    tr(locale, "Continue Cleanup", "继续清理")
+}
+
+pub(crate) fn submit_cleanup_skip(locale: LanguageKind) -> &'static str {
+    tr(locale, "Keep Files and Branches", "保留文件和分支")
+}
+
+pub(crate) fn submit_cleanup_running(locale: LanguageKind) -> &'static str {
+    tr(
+        locale,
+        "Verifying the merge and checking cleanup",
+        "正在核对合并结果和清理范围",
+    )
+}
+
+pub(crate) fn submit_cleanup_finished(locale: LanguageKind) -> &'static str {
+    tr(locale, "Submission cleanup finished", "提交收尾已完成")
+}
+
+pub(crate) fn submit_cleanup_keeping_work(locale: LanguageKind) -> &'static str {
+    tr(
+        locale,
+        "Kept the remaining files and branches",
+        "已保留剩余文件和分支",
+    )
+}
+
+pub(crate) fn submit_cleanup_cancelled(locale: LanguageKind) -> &'static str {
+    tr(locale, "Cleanup was paused", "已暂停清理")
+}
+
+pub(crate) fn submit_cleanup_unavailable(locale: LanguageKind) -> &'static str {
+    tr(
+        locale,
+        "Could not verify cleanup for the recorded submission",
+        "无法核实这次提交的清理条件",
+    )
+}
+
+pub(crate) fn submit_cleanup_local_keep(locale: LanguageKind) -> &'static str {
+    tr(
+        locale,
+        "A path in this cleanup is now in Local Keep",
+        "本次清理涉及后来移入本地保留的文件",
+    )
+}
+
+pub(crate) fn submit_cleanup_backup(locale: LanguageKind, count: usize, path: &str) -> String {
+    match locale {
+        LanguageKind::En => format!("Backed up {count} duplicate paths to {path}"),
+        LanguageKind::Zh => format!("已将 {count} 个重复路径备份到 {path}"),
+    }
+}
+
+pub(crate) fn action_tool_rejection_reason(locale: LanguageKind, code: &str) -> &'static str {
+    match code {
+        "cross_repo_mismatch" => tr(
+            locale,
+            "The requested project does not match a configured remote",
+            "请求的项目与仓库远端地址不匹配",
+        ),
+        "submit_group_scope" => tr(
+            locale,
+            "The isolated worktree contains files outside the selected group",
+            "隔离工作树中有超出该组授权范围的文件",
+        ),
+        "use_commit_exact_scope" => tr(
+            locale,
+            "This Git operation must use Picket's scoped commit tools",
+            "此 Git 操作需要使用 Picket 的范围提交工具",
+        ),
+        "destructive_restore" => tr(
+            locale,
+            "Git restore is blocked to protect working tree and index edits",
+            "为保护工作区和暂存区，已拦截 Git restore",
+        ),
+        _ => tr(
+            locale,
+            "Picket blocked the operation by policy",
+            "Picket 按操作规则拦截了此步骤",
+        ),
+    }
+}
+
+pub(crate) fn action_repeated_rejection(locale: LanguageKind) -> &'static str {
+    tr(
+        locale,
+        "Action paused after the same policy rejection recurred",
+        "同一操作限制再次触发，动作已暂停",
+    )
+}
+
+pub(crate) fn action_tool_failed(locale: LanguageKind) -> &'static str {
+    tr(locale, "Tool failed", "工具执行失败")
+}
+
 pub fn action_tool_status_label(locale: LanguageKind, tool_name: &str, detail: &str) -> String {
     match (locale, tool_name) {
         (LanguageKind::En, "check_cli_env") => "Checking local Git / gh / glab environment".into(),

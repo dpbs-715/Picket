@@ -925,6 +925,7 @@ label:is(.d2-opt-btn, .option-card) { cursor: pointer; }
 .d2-scroll > .session-timeline:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
 .timeline-step { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .timeline-step .status-dot { width: 5px; height: 5px; }
+.timeline-step .timeline-failure-detail { min-width: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
 .timeline-done { color: var(--text-muted); }
 .timeline-done .status-dot { color: var(--green); }
 .timeline-active { color: var(--text); }

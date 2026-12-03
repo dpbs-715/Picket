@@ -4,12 +4,12 @@ use super::{context::ActionToolContext, tools_cli::execute_action_git, tools_sub
 use crate::{
     actions::{
         executor::exec_controlled_git,
-        policy::{CommandDecision, classify_git_command},
+        policy::{CommandDecision, classify_git_command, is_40_hex_sha},
         session_store::SubmitSessionLedger,
         submit_worktree::parse_worktree_list,
         types::*,
     },
-    i18n::actions::{action_tool_status_label, submit_cleanup_copy},
+    i18n::actions::{action_tool_status_label, submit_cleanup_copy, submit_cleanup_local_keep},
     pi_runtime::PiToolExecutionResult,
 };
 use serde_json::{Value, json};
@@ -25,7 +25,74 @@ mod tests;
 struct BranchDeletion {
     remote: String,
     branch: String,
+    source_sha: String,
     args: Vec<String>,
+}
+
+async fn verify_live_target(
+    ctx: &ActionToolContext,
+    remote: &str,
+    target: &str,
+    source_sha: &str,
+) -> Result<(), String> {
+    let target_ref = format!("refs/heads/{target}");
+    let lookup = [
+        "ls-remote".into(),
+        "--heads".into(),
+        remote.to_owned(),
+        target_ref.clone(),
+    ];
+    let output = exec_controlled_git(&ctx.root, &lookup, true, true).await?;
+    let target_sha = output
+        .success
+        .then(|| {
+            output
+                .stdout
+                .lines()
+                .filter_map(|line| line.split_once('\t'))
+                .find_map(|(sha, name)| (name == target_ref && is_40_hex_sha(sha)).then_some(sha))
+        })
+        .flatten()
+        .ok_or_else(|| format!("Could not verify the live target `{remote}/{target}`."))?;
+    let present = [
+        "cat-file".into(),
+        "-e".into(),
+        format!("{target_sha}^{{commit}}"),
+    ];
+    if !exec_controlled_git(&ctx.root, &present, false, true)
+        .await?
+        .success
+    {
+        let fetch = [
+            "fetch".into(),
+            "--no-tags".into(),
+            remote.to_owned(),
+            target_ref,
+        ];
+        if !exec_controlled_git(&ctx.root, &fetch, true, true)
+            .await?
+            .success
+        {
+            return Err(format!(
+                "Could not read the current Git history of `{remote}/{target}`."
+            ));
+        }
+    }
+    let proof = [
+        "merge-base".into(),
+        "--is-ancestor".into(),
+        source_sha.into(),
+        target_sha.into(),
+    ];
+    if !exec_controlled_git(&ctx.root, &proof, false, true)
+        .await?
+        .success
+    {
+        return Err(format!(
+            "The recorded commit is not verified in `{remote}/{target}`."
+        ));
+    }
+    Ok(())
 }
 
 async fn verify_promoted_branches(
@@ -35,8 +102,12 @@ async fn verify_promoted_branches(
     target: &str,
 ) -> Result<Vec<BranchDeletion>, String> {
     let worktrees = parse_worktree_list(&ctx.root, &ledger.groups).await?;
+    let remotes = exec_controlled_git(&ctx.root, &["remote".into()], false, true).await?;
+    if !remotes.success {
+        return Err("Could not read the registered Git remotes.".into());
+    }
     let mut deletions = Vec::new();
-    for group in &ledger.groups {
+    for group in ledger.groups.iter().filter(|group| !group.worktree_removed) {
         let (Some(remote), Some(branch), Some(sha)) =
             (&group.remote, &group.branch, &group.verified_head_sha)
         else {
@@ -53,7 +124,7 @@ async fn verify_promoted_branches(
             || branch == first
             || branch == target
             || ledger.original_branch.as_ref() == Some(branch)
-            || !ctx.remotes.iter().any(|entry| &entry.remote == remote)
+            || !remotes.stdout.lines().any(|name| name == remote)
             || remote.starts_with('-')
         {
             return Err("A development branch is not eligible for combined cleanup.".into());
@@ -71,27 +142,38 @@ async fn verify_promoted_branches(
         ) {
             return Err("The recorded development branch or commit is invalid.".into());
         }
-        let proof = [
-            "merge-base".into(),
-            "--is-ancestor".into(),
-            sha.clone(),
-            format!("refs/remotes/{remote}/{target}"),
-        ];
-        if !exec_controlled_git(&ctx.root, &proof, false, true)
-            .await
-            .is_ok_and(|out| out.success)
-        {
-            return Err(format!(
-                "The recorded commit is not verified in `{remote}/{target}`."
-            ));
-        }
+        verify_live_target(ctx, remote, target, sha).await?;
         deletions.push(BranchDeletion {
             remote: remote.clone(),
             branch: branch.clone(),
+            source_sha: sha.clone(),
             args,
         });
     }
     Ok(deletions)
+}
+
+async fn remote_branch_absent(
+    ctx: &ActionToolContext,
+    deletion: &BranchDeletion,
+    push_url: &str,
+) -> bool {
+    let fetch_url = ["remote".into(), "get-url".into(), deletion.remote.clone()];
+    if !exec_controlled_git(&ctx.root, &fetch_url, false, true)
+        .await
+        .is_ok_and(|out| out.success && out.stdout.trim() == push_url)
+    {
+        return false;
+    }
+    let args = [
+        "ls-remote".into(),
+        "--heads".into(),
+        deletion.remote.clone(),
+        format!("refs/heads/{}", deletion.branch),
+    ];
+    exec_controlled_git(&ctx.root, &args, true, true)
+        .await
+        .is_ok_and(|out| out.success && out.stdout.trim().is_empty())
 }
 
 async fn push_destination(ctx: &ActionToolContext, remote: &str) -> Option<String> {
@@ -266,7 +348,39 @@ pub(super) async fn finalize_submit_cleanup(
         )
     };
 
+    if require_approval && (clean_local || delete_remote) {
+        for deletion in &deletions {
+            if let Err(reason) = verify_live_target(
+                ctx,
+                &deletion.remote,
+                &promotion.target_branch,
+                &deletion.source_sha,
+            )
+            .await
+            {
+                return unavailable(reason);
+            }
+        }
+    }
     let local: Value = if clean_local {
+        if ledger
+            .groups
+            .iter()
+            .flat_map(|group| &group.preflight_snapshots)
+            .any(|file| {
+                ctx.local_keep_paths.contains(&file.path)
+                    || file
+                        .previous_path
+                        .as_ref()
+                        .is_some_and(|path| ctx.local_keep_paths.contains(path))
+            })
+        {
+            return PiToolExecutionResult::success(
+                json!({"available": true,
+                "localError": submit_cleanup_local_keep(ctx.locale), "remote": "kept"})
+                .to_string(),
+            );
+        }
         let label = action_tool_status_label(ctx.locale, "cleanup_submit_duplicates", "");
         let result = tools_submit::handle_cleanup_submit_duplicates(
             ctx,
@@ -305,6 +419,12 @@ pub(super) async fn finalize_submit_cleanup(
             }
         }
         for deletion in deletions {
+            if remote_branch_absent(ctx, &deletion, &destinations[&deletion.remote]).await {
+                remote_results.push(
+                    json!({"remote": deletion.remote, "branch": deletion.branch, "deleted": true}),
+                );
+                continue;
+            }
             let label = action_tool_status_label(
                 ctx.locale,
                 "run_git",

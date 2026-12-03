@@ -106,9 +106,10 @@ pub(super) async fn handle_run_repo_command(
     let decision = classify_repo_command(command, &raw_args);
     match decision {
         CommandDecision::DenyRedline { code, reason } => {
-            return PiToolExecutionResult::error(format!(
-                "Blocked by Picket hard redline ({code}): {reason}"
-            ));
+            return PiToolExecutionResult::policy_rejection(
+                code,
+                format!("Blocked by Picket hard redline ({code}): {reason}"),
+            );
         }
         CommandDecision::AllowTier0 | CommandDecision::AllowTier1 => {}
         CommandDecision::RequireConfirmTier2 { preview, .. } => {

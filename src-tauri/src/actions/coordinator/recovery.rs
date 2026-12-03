@@ -43,7 +43,11 @@ impl CustomActionCoordinator {
             .map_err(|msg| AppError::action(AppErrorCode::ActionInvalidInput, msg))?;
         let _repo_lease = self.inner.write_coordinator.try_acquire(
             &request.target.repository_id,
-            crate::repo_lock::RepoWriteKind::CPush,
+            if matches!(request.action, SessionRecoveryAction::ContinueSubmitCleanup) {
+                crate::repo_lock::RepoWriteKind::CustomAction
+            } else {
+                crate::repo_lock::RepoWriteKind::CPush
+            },
             req_locale,
         )?;
         let wt_gate = self
@@ -116,6 +120,25 @@ impl CustomActionCoordinator {
         }
 
         let reply = match &request.action {
+            SessionRecoveryAction::ContinueSubmitCleanup => {
+                if session.session_id != request.target.session_id
+                    || session.frozen_scope_version != request.target.scope_version
+                    || !super::submit_recovery::is_submit_cleanup_message(&session)
+                {
+                    return Err(AppError::action(
+                        AppErrorCode::ActionInvalidInput,
+                        i18n::cpush::cpush_unsupported_reply_state_error(locale),
+                    ));
+                }
+                self.execute_submit_cleanup(
+                    storage_dir,
+                    repo_store,
+                    &request.request_id,
+                    &session,
+                    &mut on_progress,
+                )
+                .await?
+            }
             SessionRecoveryAction::DismissSession => self
                 .recover_dismiss_session(
                     storage_dir,
@@ -435,7 +458,14 @@ impl CustomActionCoordinator {
         on_progress: &mut (impl FnMut(ActionProgressEvent) -> Result<(), String> + Send),
     ) -> Result<ActionCommandReply, String> {
         let locale = session.locale;
-        if session.commits.is_empty() {
+        if super::submit_recovery::is_submit_cleanup_message(session) {
+            super::submit_recovery::finish_submit_cleanup(
+                session,
+                i18n::actions::submit_cleanup_keeping_work(locale).into(),
+            );
+            self.save_session_in_memory(session)?;
+            self.persist_session(storage_dir, session).await?;
+        } else if session.commits.is_empty() {
             session.status = ActionSessionStatus::Idle;
             session.can_retry_remaining = false;
             session.message = None;

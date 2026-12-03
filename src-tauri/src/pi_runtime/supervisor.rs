@@ -415,7 +415,7 @@ impl PiSupervisor {
                         Err(_) => {
                             explicit_error = true;
                             return Err(AppError::model(
-                                AppErrorCode::ModelTimeout,
+                                AppErrorCode::PiRuntimeError,
                                 i18n::pi::pi_handshake_timeout(locale),
                             ));
                         }
@@ -462,16 +462,17 @@ impl PiSupervisor {
                 if remaining_budget.is_zero() {
                     explicit_error = true;
                     return Err(AppError::model(
-                        AppErrorCode::ModelTimeout,
-                        i18n::pi::pi_request_timed_out(locale),
+                        AppErrorCode::ModelTimeBudgetExceeded,
+                        i18n::pi::pi_model_time_budget_exceeded(locale, total_ceiling.as_secs_f64()),
                     ));
                 }
-                let step_timeout = if cancel_sent {
+                let idle_limit = if cancel_sent {
                     CANCEL_SETTLE_TIMEOUT.min(idle_timeout)
                 } else {
                     idle_timeout
-                }
-                .min(remaining_budget);
+                };
+                let budget_limited = remaining_budget <= idle_limit;
+                let step_timeout = idle_limit.min(remaining_budget);
                 let step_started = Instant::now();
                 let event = tokio::select! {
                     biased;
@@ -494,12 +495,16 @@ impl PiSupervisor {
                             Ok(result) => {
                                 result.map_err(|msg| AppError::model(AppErrorCode::PiRuntimeError, msg))?
                             }
+                            Err(_) if cancel_sent => return Ok(PiTaskOutcome::Cancelled),
                             Err(_) => {
                                 explicit_error = true;
-                                return Err(AppError::model(
-                                    AppErrorCode::ModelTimeout,
-                                    i18n::pi::pi_request_timed_out(locale),
-                                ));
+                                return if budget_limited {
+                                    Err(AppError::model(AppErrorCode::ModelTimeBudgetExceeded,
+                                        i18n::pi::pi_model_time_budget_exceeded(locale, total_ceiling.as_secs_f64())))
+                                } else {
+                                    Err(AppError::model(AppErrorCode::ModelIdleTimeout,
+                                        i18n::pi::pi_model_idle_timeout(locale, idle_limit.as_secs_f64())))
+                                };
                             }
                         }
                     }
@@ -568,6 +573,14 @@ impl PiSupervisor {
                             }
                             result = &mut tool_future => result,
                         };
+                        if outcome.is_error
+                            && let Some(message) = outcome.details.as_ref()
+                                .and_then(|details| details.get("stopOnPolicyRejection"))
+                                .and_then(Value::as_str)
+                        {
+                            explicit_error = true;
+                            return Err(AppError::action(AppErrorCode::ActionPolicyDenied, message));
+                        }
                         write_command(
                             &mut proc.stdin,
                             &PiCommand::ToolResult {

@@ -319,6 +319,7 @@ pub enum SessionRecoveryAction {
         set_upstream_remote: Option<String>,
     },
     RetryRemainingCommits,
+    ContinueSubmitCleanup,
     PullRebase,
     AbortRebase,
     ManualMerge,

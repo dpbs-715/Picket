@@ -234,7 +234,8 @@ async fn activity_heartbeats_extend_idle_timeout_while_silent_hang_times_out() {
               if (cmd.type === 'shutdown') { process.exit(0); return; }
               const env = { requestId: cmd.requestId, context: cmd.context };
               emit({ ...env, type: 'started' });
-              for (let i = 0; i < 4; i++) {
+              const beats = cmd.requestId === 'req-budget' ? 50 : 4;
+              for (let i = 0; i < beats; i++) {
                 await new Promise((r) => setTimeout(r, 80));
                 emit({ ...env, type: 'activity' });
               }
@@ -278,6 +279,29 @@ async fn activity_heartbeats_extend_idle_timeout_while_silent_hang_times_out() {
         other => panic!("expected Completed, got {other:?}"),
     }
 
+    let budget_cmd = PiCommand::TestConnection {
+        request_id: "req-budget".into(),
+        context: context.clone(),
+        model: sample_model(),
+        locale: LanguageKind::En,
+    };
+    let err = supervisor
+        .run_task(
+            &active_paths,
+            "req-budget".into(),
+            context.clone(),
+            &budget_cmd,
+            Duration::from_millis(180),
+            None,
+            |_| Ok(()),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(
+        err.code,
+        crate::error::AppErrorCode::ModelTimeBudgetExceeded
+    );
+
     let silent_script = directory.path().join("silent-hang.mjs");
     std::fs::write(
         &silent_script,
@@ -317,13 +341,10 @@ async fn activity_heartbeats_extend_idle_timeout_while_silent_hang_times_out() {
         )
         .await
         .unwrap_err();
-    assert_eq!(err.code, crate::error::AppErrorCode::ModelTimeout);
+    assert_eq!(err.code, crate::error::AppErrorCode::ModelIdleTimeout);
     assert_eq!(err.category, crate::error::ErrorCategory::Model);
     assert_eq!(err.retryable, Some(true));
-    assert_eq!(
-        err.message,
-        "Model request timed out; current draft and selection were preserved"
-    );
+    assert_eq!(err.message, "No model activity for 0.18 seconds");
 }
 
 #[tokio::test]
@@ -553,7 +574,7 @@ async fn tool_human_wait_pauses_total_timeout_large_frames_pass_and_explicit_err
         .run_task(
             &paths,
             "req-fail-exit".into(),
-            context,
+            context.clone(),
             &fail_cmd,
             Duration::from_secs(5),
             None,
@@ -566,6 +587,34 @@ async fn tool_human_wait_pauses_total_timeout_large_frames_pass_and_explicit_err
         err.message.contains("Quota exceeded (429)"),
         "expected business error to be preserved over exit code, got: {err}"
     );
+
+    let blocked_cmd = PiCommand::TestConnection {
+        request_id: "req-policy-stop".into(),
+        context: context.clone(),
+        model: sample_model(),
+        locale: LanguageKind::En,
+    };
+    let expected = "Action paused after the same policy rejection recurred";
+    let blocked = supervisor
+        .run_task_with_tools(
+            &paths,
+            "req-policy-stop".into(),
+            context,
+            &blocked_cmd,
+            Duration::from_secs(5),
+            None,
+            |_| Ok(()),
+            |_, _, _| async {
+                PiToolExecutionResult {
+                    details: Some(serde_json::json!({"stopOnPolicyRejection": expected})),
+                    ..PiToolExecutionResult::error(expected)
+                }
+            },
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(blocked.code, crate::error::AppErrorCode::ActionPolicyDenied);
+    assert_eq!(blocked.message, expected);
 }
 
 #[tokio::test]

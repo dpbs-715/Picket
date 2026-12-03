@@ -36,6 +36,8 @@ pub enum AppErrorCode {
     ModelServiceError,
     ModelConnectionFailed,
     ModelTimeout,
+    ModelIdleTimeout,
+    ModelTimeBudgetExceeded,
     ModelToolsUnsupported,
     ModelInvalidConfig,
     ModelMissingCredential,
@@ -124,6 +126,8 @@ impl AppError {
                 | AppErrorCode::ModelServiceError
                 | AppErrorCode::ModelConnectionFailed
                 | AppErrorCode::ModelTimeout
+                | AppErrorCode::ModelIdleTimeout
+                | AppErrorCode::ModelTimeBudgetExceeded
         );
         let mut err = Self::new(code, ErrorCategory::Model, message);
         if retryable {
@@ -178,6 +182,15 @@ impl AppError {
             AppErrorCode::CommitSubmoduleUnsupported
                 | AppErrorCode::CommitSparseOrHiddenFlag
                 | AppErrorCode::CommitExternalFilterBlocked
+        )
+    }
+
+    pub const fn is_model_wait_timeout(&self) -> bool {
+        matches!(
+            self.code,
+            AppErrorCode::ModelTimeout
+                | AppErrorCode::ModelIdleTimeout
+                | AppErrorCode::ModelTimeBudgetExceeded
         )
     }
 

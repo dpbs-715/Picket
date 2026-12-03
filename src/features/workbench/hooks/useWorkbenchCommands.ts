@@ -181,6 +181,9 @@ function resolveSessionRecoveryAction(
   if (optionId === 'retry-remaining') {
     return { kind: 'retryRemainingCommits' };
   }
+  if (optionId === 'continue-submit-cleanup') {
+    return { kind: 'continueSubmitCleanup' };
+  }
   if (optionId === 'abort-rebase') {
     return { kind: 'abortRebase' };
   }

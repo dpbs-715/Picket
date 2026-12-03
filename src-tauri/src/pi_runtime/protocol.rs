@@ -196,6 +196,13 @@ impl PiToolExecutionResult {
             is_error: true,
         }
     }
+
+    pub fn policy_rejection(code: &str, content: impl Into<String>) -> Self {
+        Self {
+            details: Some(serde_json::json!({ "policyCode": code })),
+            ..Self::error(content)
+        }
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]

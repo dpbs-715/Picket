@@ -6,7 +6,10 @@ use super::{
 };
 use crate::{
     actions::{
-        coordinator::session_helpers::{enter_conflict_state, summarize_commits},
+        coordinator::{
+            session_helpers::{enter_conflict_state, summarize_commits},
+            submit_recovery::offer_submit_cleanup,
+        },
         profile::ActionProfileKind,
         types::*,
     },
@@ -47,6 +50,16 @@ pub(crate) fn reconcile_all_sessions_on_startup(
     let result = storage::with_file_lock(&path, || {
         let (mut sessions, warning, mut dirty) = load_store_unlocked(storage_dir, locale);
         let mut reconciled_stored: Vec<StoredActionSession> = Vec::with_capacity(sessions.len());
+        let mut newest = HashMap::<(String, String), (u64, String)>::new();
+        for session in &sessions {
+            let key = (session.repository_id.clone(), session.worktree_id.clone());
+            if newest
+                .get(&key)
+                .is_none_or(|(updated, _)| *updated < session.updated_at_ms)
+            {
+                newest.insert(key, (session.updated_at_ms, session.run_id.clone()));
+            }
+        }
 
         for mut session in sessions.drain(..) {
             session.auto_collapse = false;
@@ -55,6 +68,20 @@ pub(crate) fn reconcile_all_sessions_on_startup(
             if session.profile == ActionProfileKind::CustomAction {
                 if reconcile_custom_action_session(&mut session, &live_trees, locale) {
                     dirty = true;
+                }
+                let key = (session.repository_id.clone(), session.worktree_id.clone());
+                if newest
+                    .get(&key)
+                    .is_some_and(|(_, run_id)| run_id == &session.run_id)
+                    && matches!(
+                        session.status,
+                        ActionSessionStatus::Interrupted | ActionSessionStatus::Failed
+                    )
+                    && !session.notice_dismissed
+                    && live_trees.contains_key(session.worktree_id.as_str())
+                {
+                    let reason = session.summary.clone();
+                    dirty |= offer_submit_cleanup(&mut session, &reason);
                 }
                 reconciled_stored.push(session);
                 continue;

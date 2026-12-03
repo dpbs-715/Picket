@@ -82,8 +82,9 @@ export function MessageDock(props: Props) {
   const questionnaire = primary?.questionnaire;
   const questions = questionnaire?.questions ?? [];
   const isQuestionnaire = questions.length > 0;
+  const isSubmitCleanup = primary?.options?.some((option) => option.id === 'continue-submit-cleanup');
   const canReply = primary
-    ? !isQuestionnaire && (primary.kind === 'question' || primary.kind === 'conflict')
+    ? !isQuestionnaire && !isSubmitCleanup && (primary.kind === 'question' || primary.kind === 'conflict')
     : false;
   const activeRun = props.worktree.activeRun;
   const canFollowUpAction = primary
@@ -192,6 +193,7 @@ export function MessageDock(props: Props) {
     && activeRun
     && props.onCancelCustomAction
     && !primary.id.startsWith('progress-push-')
+    && !primary.id.startsWith('progress-submit-cleanup-')
     && !primary.id.includes('-step-'),
   );
 

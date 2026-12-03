@@ -93,12 +93,18 @@ pub const fn pi_cancel_channel_closed(locale: LanguageKind) -> &'static str {
     tr(locale, "Cancellation channel closed", "取消通道已关闭")
 }
 
-pub const fn pi_request_timed_out(locale: LanguageKind) -> &'static str {
-    tr(
-        locale,
-        "Model request timed out; current draft and selection were preserved",
-        "模型请求超时，当前草稿与选择已保留",
-    )
+pub fn pi_model_idle_timeout(locale: LanguageKind, seconds: f64) -> String {
+    match locale {
+        LanguageKind::En => format!("No model activity for {seconds} seconds"),
+        LanguageKind::Zh => format!("已连续 {seconds} 秒未收到模型活动"),
+    }
+}
+
+pub fn pi_model_time_budget_exceeded(locale: LanguageKind, seconds: f64) -> String {
+    match locale {
+        LanguageKind::En => format!("This task reached its {seconds}-second model wait limit"),
+        LanguageKind::Zh => format!("本次任务累计等待模型已达 {seconds} 秒上限"),
+    }
 }
 
 pub fn pi_protocol_rejected(locale: LanguageKind, message: &str) -> String {

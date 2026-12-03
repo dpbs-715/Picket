@@ -4,6 +4,7 @@
 //! `agentFirst` verified `handoff_to_recovery`, zero-token Host Recovery, Pull & Rebase, and
 //! tool-driven conflict resolution on a single `StoredActionSession` state machine.
 
+mod checkpoint;
 mod conflict_flow;
 mod context;
 mod generator;
@@ -14,6 +15,7 @@ mod recovery;
 mod runner;
 pub(super) mod session_helpers;
 mod sessions;
+pub(super) mod submit_recovery;
 mod tools_cli;
 mod tools_command;
 mod tools_commit;

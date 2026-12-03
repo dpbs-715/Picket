@@ -15,7 +15,7 @@ mod create;
 mod inspect;
 mod remove;
 
-pub use commit::commit_in_isolated_worktree;
+pub use commit::{IsolatedCommitError, commit_in_isolated_worktree};
 pub use create::create_isolated_submit_worktree;
 pub(crate) use inspect::{
     inspect_index_stage_entry, inspect_worktree_entry, run_git_bytes, sha256_hex,
