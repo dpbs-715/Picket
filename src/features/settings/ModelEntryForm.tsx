@@ -7,11 +7,14 @@ import type {
   TestConnectionInput,
 } from '../../../shared/model-protocol';
 import { useI18n } from '../../i18n';
-import { Icon, Overlay, RotatingChevron, type OverlayVariant } from '../../ui/controls';
-import { Collapse, MOTION_DURATION, MOTION_EASE, m, useInstantMotion } from '../../ui/motion';
+import { Icon, Overlay, type OverlayVariant } from '../../ui/controls';
+import { MOTION_DURATION, MOTION_EASE, m, useInstantMotion } from '../../ui/motion';
+import { Button } from '../../ui/shadcn/button';
+import { FieldLabel } from '../../ui/shadcn/field';
+import { Input } from '../../ui/shadcn/input';
+import { ModelAdvancedFields } from './ModelAdvancedFields';
 import { ModelIdField } from './ModelIdField';
 import {
-  apiFormats,
   editModelEntryInput,
   newModelEntryInput,
   normalizeModelEntry,
@@ -327,82 +330,35 @@ export function ModelEntryForm({
             onSelectModel={selectFetchedModel}
             onFetchModels={() => void handleFetchModels()}
           />
-          <label>
+          <FieldLabel>
             {t.modelForm.displayNameLabel}
-            <input
+            <Input
               data-field="model-name"
               disabled={operation === 'saving'}
               value={input.name}
               onChange={(event) => setInput({ ...input, name: event.target.value })}
               placeholder={t.modelForm.displayNamePlaceholder}
             />
-          </label>
+          </FieldLabel>
 
-          <button
-            type="button"
-            className="advanced-toggle"
-            aria-expanded={advancedOpen}
-            onClick={() => setAdvancedOpen((open) => !open)}
-          >
-            <RotatingChevron open={advancedOpen} />
-            <span>{t.modelForm.advancedToggle}</span>
-            <span className="muted small mono truncate">
-              {t.apiFormats[effectiveFormat].short}
-            </span>
-          </button>
-
-          <Collapse open={advancedOpen}>
-            <div className="advanced-fields">
-              <label>
-                {t.modelForm.apiFormatLabel}
-                <div className="select-field">
-                  <select
-                    aria-label={t.modelForm.apiFormatLabel}
-                    disabled={operation === 'saving'}
-                    value={effectiveFormat}
-                    onChange={(event) => changeApiFormat(event.target.value as ApiFormatId)}
-                  >
-                    {apiFormats.map((format) => (
-                      <option key={format.id} value={format.id}>{t.apiFormats[format.id].label}</option>
-                    ))}
-                  </select>
-                  <Icon name="down" />
-                </div>
-              </label>
-              <div className="model-token-grid">
-                <label>
-                  <span>{t.modelForm.contextWindowLabel}</span>
-                  <input
-                    className="mono"
-                    aria-label={t.modelForm.contextWindowLabel}
-                    inputMode="numeric"
-                    disabled={operation === 'saving'}
-                    value={contextWindowText}
-                    onChange={(event) => {
-                      resetAsyncState();
-                      setContextWindowText(event.target.value);
-                    }}
-                    placeholder={t.modelForm.defaultPlaceholder(defaultLimits.contextWindow)}
-                  />
-                </label>
-                <label>
-                  <span>{t.modelForm.maxOutputTokensLabel}</span>
-                  <input
-                    className="mono"
-                    aria-label={t.modelForm.maxOutputTokensLabel}
-                    inputMode="numeric"
-                    disabled={operation === 'saving'}
-                    value={maxOutputTokensText}
-                    onChange={(event) => {
-                      resetAsyncState();
-                      setMaxOutputTokensText(event.target.value);
-                    }}
-                    placeholder={t.modelForm.defaultPlaceholder(defaultLimits.maxOutputTokens)}
-                  />
-                </label>
-              </div>
-            </div>
-          </Collapse>
+          <ModelAdvancedFields
+            open={advancedOpen}
+            disabled={operation === 'saving'}
+            effectiveFormat={effectiveFormat}
+            contextWindowText={contextWindowText}
+            maxOutputTokensText={maxOutputTokensText}
+            defaultLimits={defaultLimits}
+            onToggle={() => setAdvancedOpen((open) => !open)}
+            onChangeApiFormat={changeApiFormat}
+            onChangeContextWindow={(value) => {
+              resetAsyncState();
+              setContextWindowText(value);
+            }}
+            onChangeMaxOutputTokens={(value) => {
+              resetAsyncState();
+              setMaxOutputTokensText(value);
+            }}
+          />
         </div>
 
         <div className="overlay-footer">
@@ -419,18 +375,17 @@ export function ModelEntryForm({
             </m.p>
           )}
           <div className="form-actions">
-            <button
-              type="button"
+            <Button
               className="secondary"
               disabled={operation !== 'idle'}
               onClick={() => void submit('testing')}
             >
               {operation === 'testing' && <Icon name="refresh" className="spinning" />}
               {operation === 'testing' ? t.modelForm.testing : t.modelForm.testConnection}
-            </button>
+            </Button>
             <div className="row">
-              <button type="button" onClick={onBack ?? onClose}>{t.common.cancel}</button>
-              <button type="submit" className="primary" disabled={operation !== 'idle'}>{submitLabel}</button>
+              <Button onClick={onBack ?? onClose}>{t.common.cancel}</Button>
+              <Button type="submit" className="primary" disabled={operation !== 'idle'}>{submitLabel}</Button>
             </div>
           </div>
         </div>

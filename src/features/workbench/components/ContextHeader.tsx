@@ -1,8 +1,11 @@
 import { useState } from 'react';
 import type { GitBranchAction } from '../../../../shared/git-branch-protocol';
 import { useI18n } from '../../../i18n';
-import { Icon, IconButton, Popover, RotatingChevron, handleDragRegionDoubleClick } from '../../../ui/controls';
-import { Collapse, MotionPresence } from '../../../ui/motion';
+import { Icon, IconButton, RotatingChevron, handleDragRegionDoubleClick } from '../../../ui/controls';
+import { Collapse } from '../../../ui/motion';
+import { Button } from '../../../ui/shadcn/button';
+import { Popover } from '../../../ui/shadcn/popover';
+import { ToggleGroup, ToggleGroupItem } from '../../../ui/shadcn/toggle-group';
 import { describeRemoteStatus } from '../state/remoteStatus';
 import { isActiveSession, isProtected, orderedMessages } from '../state/workbench';
 import type { Repository, WorkbenchState, Worktree } from '../state/workbench';
@@ -61,7 +64,9 @@ export function ContextHeader(props: Props) {
     if (accepted) setMenu(null);
     return accepted;
   }
-  function toggle(next: Menu) { setMenu(menu === next ? null : next); }
+  function changeMenu(name: NonNullable<Menu>, open: boolean) {
+    setMenu((current) => open ? name : current === name ? null : current);
+  }
   function toggleSection(section: BranchSection) {
     setExpandedSections((previous) => ({ ...previous, [section]: !previous[section] }));
   }
@@ -79,20 +84,21 @@ export function ContextHeader(props: Props) {
       })}
     >
       <div className="menu-anchor repository-anchor" data-tauri-drag-region>
-        <button type="button" className="context-button repository-button" disabled={props.opening} data-popover-trigger aria-expanded={menu === 'repository'} onClick={() => toggle('repository')}>
-          <span className="mono truncate">{repository?.name ?? (props.opening ? t.header.opening : t.header.openRepository)}</span><RotatingChevron open={menu === 'repository'} direction="down-up" />
-        </button>
-        <MotionPresence>
-          {menu === 'repository' && <Popover key="repo-popover" title={t.header.repositoriesTitle} onClose={close} className="repository-menu">
-            <RepositoryMenuList state={state} onSwitch={switchTree} />
-            <div className="menu-divider"><button type="button" disabled={props.opening} onClick={() => { close(); props.onOpenRepository(); }}><Icon name="plus" />{t.header.openLocalRepository}</button></div>
-          </Popover>}
-        </MotionPresence>
+        <Popover open={menu === 'repository'} onOpenChange={(open) => changeMenu('repository', open)}
+          title={t.header.repositoriesTitle} className="repository-menu" disabled={props.opening}
+          trigger={<Button className="context-button repository-button">
+            <span className="mono truncate">{repository?.name ?? (props.opening ? t.header.opening : t.header.openRepository)}</span>
+            <RotatingChevron open={menu === 'repository'} direction="down-up" />
+          </Button>}>
+          <RepositoryMenuList state={state} onSwitch={switchTree} />
+          <div className="menu-divider"><Button disabled={props.opening} onClick={() => { close(); props.onOpenRepository(); }}><Icon name="plus" />{t.header.openLocalRepository}</Button></div>
+        </Popover>
       </div>
       <div className="row header-tools">
-        <div className="menu-anchor"><IconButton icon="history" label={t.header.sessionHistory} data-popover-trigger aria-expanded={menu === 'history'} onClick={() => toggle('history')} className={pending ? 'has-pending' : ''} />
-          <MotionPresence>
-            {menu === 'history' && <Popover key="history-popover" title={t.header.sessionHistory} onClose={close} className="history-menu">
+        <div className="menu-anchor">
+          <Popover open={menu === 'history'} onOpenChange={(open) => changeMenu('history', open)}
+            title={t.header.sessionHistory} className="history-menu" align="end"
+            trigger={<IconButton icon="history" label={t.header.sessionHistory} className={pending ? 'has-pending' : ''} />}>
               <div className="menu-title">{t.header.sessionHistory} <span className="muted small">{t.header.byWorktree}</span></div>
               {!state.worktrees.length && <p className="muted menu-note">{t.header.noSessionHistory}</p>}
               {state.worktrees.map((tree) => {
@@ -102,8 +108,7 @@ export function ContextHeader(props: Props) {
                   <span className="muted small truncate">{message?.title ?? t.header.noActiveSession}</span>
                 </button>;
               })}
-            </Popover>}
-          </MotionPresence>
+          </Popover>
         </div>
         <IconButton
           icon="collapse"
@@ -119,14 +124,15 @@ export function ContextHeader(props: Props) {
     <div className="context-row context-bottom">
       <div className="row context-path">
         <div className="menu-anchor branch-anchor">
-          <button type="button" className="context-button" disabled={!worktree} data-popover-trigger aria-expanded={menu === 'branch'} onClick={() => toggle('branch')}>
-            {worktree && <span className={`status-dot status-${worktree.sessionStatus}`} />}
-            <Icon name="branch" />
-            <span className="mono truncate">{worktree?.detached ? t.common.detachedHead : worktree?.branch ?? t.header.noBranchSelected}</span>
-            {worktree && <RotatingChevron open={menu === 'branch'} direction="down-up" />}
-          </button>
-          <MotionPresence>
-            {menu === 'branch' && worktree && <Popover key="branch-popover" title={t.header.branchesTitle} onClose={close} className="branch-menu">
+          <Popover open={menu === 'branch' && !!worktree} onOpenChange={(open) => changeMenu('branch', open)}
+            title={t.header.branchesTitle} className="branch-menu" disabled={!worktree}
+            trigger={<Button className="context-button">
+              {worktree && <span className={`status-dot status-${worktree.sessionStatus}`} />}
+              <Icon name="branch" />
+              <span className="mono truncate">{worktree?.detached ? t.common.detachedHead : worktree?.branch ?? t.header.noBranchSelected}</span>
+              {worktree && <RotatingChevron open={menu === 'branch'} direction="down-up" />}
+            </Button>}>
+            {worktree && <>
               <div className="branch-group-section">
                 <button type="button" className="branch-group-toggle" aria-expanded={expandedSections.local} onClick={() => toggleSection('local')}>
                   <span className="row"><RotatingChevron open={expandedSections.local} /><span>{t.header.localBranches}</span></span>
@@ -185,49 +191,42 @@ export function ContextHeader(props: Props) {
                   </div>
                 </Collapse>
               </div>}
-            </Popover>}
-          </MotionPresence>
+            </>}
+          </Popover>
         </div>
         <div className="menu-anchor remote-anchor">
-          <button
-            type="button"
-            className={`context-button remote-button mono ${trackedRemote?.behind ? 'warning' : ''}`}
-            disabled={!remoteStatus}
-            data-popover-trigger
-            aria-expanded={menu === 'remote'}
-            onClick={() => toggle('remote')}
-            aria-label={t.header.remoteDetails}
-            title={remoteStatus?.summary}
-          >
-            {trackedRemote ? <><span>↑ {trackedRemote.ahead}</span><span>↓ {trackedRemote.behind}</span></> : remoteStatus?.shortLabel ?? '—'}
-          </button>
-          <MotionPresence>
-            {menu === 'remote' && remoteStatus && <Popover key="remote-popover" title={t.header.remoteDetails} onClose={close} className="remote-menu remote-menu-inline">
+          <Popover open={menu === 'remote' && !!remoteStatus} onOpenChange={(open) => changeMenu('remote', open)}
+            title={t.header.remoteDetails} className="remote-menu" disabled={!remoteStatus}
+            trigger={<Button
+              className={`context-button remote-button mono ${trackedRemote?.behind ? 'warning' : ''}`}
+              aria-label={t.header.remoteDetails}
+              title={remoteStatus?.summary}
+            >
+              {trackedRemote ? <><span>↑ {trackedRemote.ahead}</span><span>↓ {trackedRemote.behind}</span></> : remoteStatus?.shortLabel ?? '—'}
+            </Button>}>
+            {remoteStatus && <>
               <RemoteStatusDetails status={remoteStatus} />
-              <div className="menu-divider"><button type="button" className="secondary" disabled={props.pullBusy || repoWorktrees.some(isActiveSession)} onClick={() => { close(); props.onPull(); }}>{props.pullBusy ? t.header.syncing : t.header.pullAndRebase}</button></div>
-            </Popover>}
-          </MotionPresence>
+              <div className="menu-divider"><Button className="secondary" disabled={props.pullBusy || repoWorktrees.some(isActiveSession)} onClick={() => { close(); props.onPull(); }}>{props.pullBusy ? t.header.syncing : t.header.pullAndRebase}</Button></div>
+            </>}
+          </Popover>
         </div>
       </div>
       {worktree && (
-        <div className="main-view-switch" role="group" aria-label={t.run.viewSwitchLabel}>
-          <button
-            type="button"
+        <ToggleGroup className="main-view-switch" aria-label={t.run.viewSwitchLabel} value={activeView}
+          onValueChange={(view) => { close(); props.onSelectMainView?.(view); }}>
+          <ToggleGroupItem
+            value="git"
             className={`main-view-tab ${activeView === 'git' ? 'is-active' : ''}`}
-            aria-pressed={activeView === 'git'}
             data-main-view="git"
-            onClick={() => { close(); props.onSelectMainView?.('git'); }}
           >
             {t.run.gitTabLabel}
-          </button>
-          <button
-            type="button"
+          </ToggleGroupItem>
+          <ToggleGroupItem
+            value="run"
             className={`main-view-tab ${activeView === 'run' ? 'is-active' : ''} ${activeRunCount > 0 ? 'has-running' : ''}`}
-            aria-pressed={activeView === 'run'}
             data-main-view="run"
             data-run-trigger
             title={activeRunCount > 0 ? t.run.runningBadgeTitle(activeRunCount) : t.run.runTabLabel}
-            onClick={() => { close(); props.onSelectMainView?.('run'); }}
           >
             <span>{t.run.runTabLabel}</span>
             {activeRunCount > 0 && (
@@ -236,8 +235,8 @@ export function ContextHeader(props: Props) {
                 <span>{activeRunCount}</span>
               </span>
             )}
-          </button>
-        </div>
+          </ToggleGroupItem>
+        </ToggleGroup>
       )}
     </div>
   </header>;

@@ -2,6 +2,8 @@ import { useState } from 'react';
 import type { SkillsStateSnapshot } from '../../../shared/skills-protocol';
 import { useI18n } from '../../i18n';
 import { Icon } from '../../ui/controls';
+import { Checkbox } from '../../ui/shadcn/checkbox';
+import { Input } from '../../ui/shadcn/input';
 
 function formatSyncedTimestamp(iso: string): string {
   const date = new Date(iso);
@@ -87,7 +89,7 @@ export function SkillsSection({
           </div>
         ) : (
           <div className="skills-source-editor">
-            <input
+            <Input
               type="url"
               className="mono skills-source-input"
               data-skills-source-input
@@ -173,12 +175,11 @@ export function SkillsSection({
               data-skill-name={skill.name}
               title={skill.description || skill.name}
             >
-              <input
-                type="checkbox"
+              <Checkbox
                 checked={skill.enabled}
                 disabled={skills.mode !== 'synced' || isSkillsBusy || !onToggleSkill}
                 aria-label={skill.name}
-                onChange={(event) => onToggleSkill?.(skill.name, event.target.checked)}
+                onCheckedChange={(checked) => onToggleSkill?.(skill.name, checked)}
               />
               <span className="skill-catalog-title-row min-width-zero">
                 <span className="mono skill-catalog-name truncate">{skill.name}</span>

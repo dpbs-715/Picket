@@ -25,6 +25,7 @@
     "check": "pnpm protocol:check && pnpm typecheck && pnpm test && pnpm desktop check"
   },
   "dependencies": {
+    "@base-ui/react": "1.9.0",
     "@earendil-works/pi-agent-core": "1.6.0",
     "@earendil-works/pi-ai": "1.6.0",
     "@tauri-apps/api": "2.12.5",

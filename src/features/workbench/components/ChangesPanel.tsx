@@ -159,9 +159,7 @@ export function ChangesPanel(props: Props) {
     panelRef,
     listRef,
     localKeepRef,
-    menuRef,
     contextMenu,
-    menuPosition,
     dragState,
     activeSelectedRowSet,
     dismissContextMenu,
@@ -544,8 +542,7 @@ export function ChangesPanel(props: Props) {
       )}
       <ChangesPanelOverlays
         contextMenu={contextMenu}
-        menuPosition={menuPosition}
-        menuRef={menuRef}
+        onDismissContextMenu={dismissContextMenu}
         dragState={dragState}
         onToggleLocalKeep={handleContextMenuToggleLocalKeep}
       />

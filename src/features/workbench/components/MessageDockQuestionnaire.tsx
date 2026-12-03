@@ -6,6 +6,10 @@ import type {
   MessageUserResponse,
 } from '../../../../shared/message-user-protocol';
 import { useI18n } from '../../../i18n';
+import { Button } from '../../../ui/shadcn/button';
+import { Checkbox } from '../../../ui/shadcn/checkbox';
+import { Input } from '../../../ui/shadcn/input';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../../ui/shadcn/tabs';
 import { Icon } from '../../../ui/controls';
 
 type PendingAction =
@@ -163,179 +167,178 @@ export function MessageDockQuestionnaire({
   const isCustomLoading = pendingAction?.kind === 'custom';
 
   return (
-    <>
+    <Tabs className="questionnaire-content" value={activeQuestionIdx} onValueChange={(index) => {
+      if (!locked && typeof index === 'number') setActiveQuestionIdx(index);
+    }}>
       {questions.length > 1 && (
-        <div className="questionnaire-tabs" role="tablist">
+        <TabsList className="questionnaire-tabs">
           {questions.map((item, idx) => {
             const answered = (selectedByQuestion[idx]?.length ?? 0) > 0
               || Boolean((customByQuestion[idx] ?? '').trim());
             return (
-              <button
-                type="button"
-                role="tab"
+              <TabsTrigger
                 key={item.id}
-                aria-selected={idx === activeQuestionIdx}
+                value={idx}
                 className={`questionnaire-tab ${idx === activeQuestionIdx ? 'is-active' : ''} ${answered ? 'is-answered' : ''}`}
                 disabled={locked}
-                onClick={() => setActiveQuestionIdx(idx)}
               >
                 <span className="questionnaire-tab-dot" aria-hidden="true" />
                 <span className="truncate">{item.header}</span>
-              </button>
+              </TabsTrigger>
+            );
+          })}
+        </TabsList>
+      )}
+
+      <TabsContent className="questionnaire-content" value={activeQuestionIdx} tabIndex={-1}
+        role={questions.length > 1 ? 'tabpanel' : undefined}>
+        <div className="d2-question-head">
+          <div className="d2-question-prompt">{currentQuestion.question}</div>
+          {currentQuestion.multiSelect && (
+            <span className="muted small">{t.dock.multiSelectHint}</span>
+          )}
+        </div>
+
+        <div className="d2-option-list">
+          {currentQuestion.options.map((option) => {
+            const isSelected = currentSelectedIds.includes(option.id);
+            const isPrimaryStyle = Boolean(option.recommended && isSingleQuickSelect);
+            const isOptionLoading = pendingAction?.kind === 'option' && pendingAction.optionId === option.id;
+            const previewKey = `${currentQuestion.id}:${option.id}`;
+            const previewOpen = expandedPreviewKey === previewKey;
+            return (
+              <div
+                key={option.id}
+                className={`d2-opt-shell ${isPrimaryStyle ? 'is-primary' : ''} ${isSelected ? 'is-selected' : ''} ${locked ? 'is-disabled' : ''} ${isOptionLoading ? 'is-loading' : ''}`}
+              >
+                <div className="d2-opt-row">
+                  <Button
+                    data-option-id={option.id}
+                    aria-pressed={!isSingleQuickSelect ? isSelected : undefined}
+                    aria-busy={isOptionLoading || undefined}
+                    className={`d2-opt-btn ${option.recommended ? 'is-recommended' : ''} ${isSelected ? 'is-selected' : ''}`}
+                    disabled={locked}
+                    onClick={() => toggleOption(
+                      activeQuestionIdx,
+                      option.id,
+                      Boolean(currentQuestion.multiSelect),
+                    )}
+                  >
+                    {!isSingleQuickSelect && (
+                      <span
+                        className={`option-indicator ${currentQuestion.multiSelect ? 'is-checkbox' : 'is-radio'} ${isSelected ? 'is-checked' : ''}`}
+                        aria-hidden="true"
+                      >
+                        {isSelected && <Icon name="check" />}
+                      </span>
+                    )}
+                    <span className="d2-opt-copy">
+                      <span className="d2-opt-label-row">
+                        <span className="d2-opt-label">{option.label}</span>
+                        {option.recommended && (
+                          <span className="option-recommended-badge">{t.dock.recommendedBadge}</span>
+                        )}
+                      </span>
+                      {option.description && <span className="d2-opt-desc">{option.description}</span>}
+                    </span>
+                    {isOptionLoading && (
+                      <span className="d2-opt-spinner" aria-hidden="true">
+                        <Icon name="loader" className="spinning" />
+                      </span>
+                    )}
+                  </Button>
+                  {option.preview && (
+                    <button
+                      type="button"
+                      className="d2-preview-btn"
+                      aria-expanded={previewOpen}
+                      onClick={() => setExpandedPreviewKey(previewOpen ? null : previewKey)}
+                    >
+                      {previewOpen ? t.dock.hidePreview : t.dock.showPreview}
+                    </button>
+                  )}
+                </div>
+                {option.preview && previewOpen && (
+                  <pre className="d2-pre d2-preview-pre mono scroll-area">{option.preview}</pre>
+                )}
+              </div>
             );
           })}
         </div>
-      )}
 
-      <div className="d2-question-head">
-        <div className="d2-question-prompt">{currentQuestion.question}</div>
-        {currentQuestion.multiSelect && (
-          <span className="muted small">{t.dock.multiSelectHint}</span>
+        {questionnaire.context?.allowDontAskAgain && (
+          <label className="dont-ask-toggle">
+            <Checkbox
+              checked={dontAskAgain}
+              disabled={locked}
+              aria-label={questionnaire.context.dontAskAgainLabel ?? t.dock.dontAskAgainDefault}
+              onCheckedChange={setDontAskAgain}
+            />
+            <span>{questionnaire.context.dontAskAgainLabel ?? t.dock.dontAskAgainDefault}</span>
+          </label>
         )}
-      </div>
 
-      <div className="d2-option-list">
-        {currentQuestion.options.map((option) => {
-          const isSelected = currentSelectedIds.includes(option.id);
-          const isPrimaryStyle = Boolean(option.recommended && isSingleQuickSelect);
-          const isOptionLoading = pendingAction?.kind === 'option' && pendingAction.optionId === option.id;
-          const previewKey = `${currentQuestion.id}:${option.id}`;
-          const previewOpen = expandedPreviewKey === previewKey;
-          return (
-            <div
-              key={option.id}
-              className={`d2-opt-shell ${isPrimaryStyle ? 'is-primary' : ''} ${isSelected ? 'is-selected' : ''} ${locked ? 'is-disabled' : ''} ${isOptionLoading ? 'is-loading' : ''}`}
-            >
-              <div className="d2-opt-row">
-                <button
-                  type="button"
-                  data-option-id={option.id}
-                  aria-pressed={!isSingleQuickSelect ? isSelected : undefined}
-                  aria-busy={isOptionLoading || undefined}
-                  className={`d2-opt-btn ${option.recommended ? 'is-recommended' : ''} ${isSelected ? 'is-selected' : ''}`}
-                  disabled={locked}
-                  onClick={() => toggleOption(
-                    activeQuestionIdx,
-                    option.id,
-                    Boolean(currentQuestion.multiSelect),
-                  )}
-                >
-                  {!isSingleQuickSelect && (
-                    <span
-                      className={`option-indicator ${currentQuestion.multiSelect ? 'is-checkbox' : 'is-radio'} ${isSelected ? 'is-checked' : ''}`}
-                      aria-hidden="true"
-                    >
-                      {isSelected && <Icon name="check" />}
-                    </span>
-                  )}
-                  <span className="d2-opt-copy">
-                    <span className="d2-opt-label-row">
-                      <span className="d2-opt-label">{option.label}</span>
-                      {option.recommended && (
-                        <span className="option-recommended-badge">{t.dock.recommendedBadge}</span>
-                      )}
-                    </span>
-                    {option.description && <span className="d2-opt-desc">{option.description}</span>}
-                  </span>
-                  {isOptionLoading && (
-                    <span className="d2-opt-spinner" aria-hidden="true">
-                      <Icon name="loader" className="spinning" />
-                    </span>
-                  )}
-                </button>
-                {option.preview && (
-                  <button
-                    type="button"
-                    className="d2-preview-btn"
-                    aria-expanded={previewOpen}
-                    onClick={() => setExpandedPreviewKey(previewOpen ? null : previewKey)}
-                  >
-                    {previewOpen ? t.dock.hidePreview : t.dock.showPreview}
-                  </button>
-                )}
-              </div>
-              {option.preview && previewOpen && (
-                <pre className="d2-pre d2-preview-pre mono scroll-area">{option.preview}</pre>
-              )}
-            </div>
-          );
-        })}
-      </div>
-
-      {questionnaire.context?.allowDontAskAgain && (
-        <label className="dont-ask-toggle">
-          <input
-            type="checkbox"
-            checked={dontAskAgain}
-            disabled={locked}
-            onChange={(event) => setDontAskAgain(event.target.checked)}
-          />
-          <span>{questionnaire.context.dontAskAgainLabel ?? t.dock.dontAskAgainDefault}</span>
-        </label>
-      )}
-
-      <form
-        className="d2-composer"
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (locked) return;
-          if (isSingleQuickSelect) {
-            if (currentCustomText.trim()) {
-              submit({ kind: 'custom' }, {}, { [activeQuestionIdx]: currentCustomText.trim() });
+        <form
+          className="d2-composer"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (locked) return;
+            if (isSingleQuickSelect) {
+              if (currentCustomText.trim()) {
+                submit({ kind: 'custom' }, {}, { [activeQuestionIdx]: currentCustomText.trim() });
+              }
+            } else if (hasAnyQuestionnaireInput) {
+              submit({ kind: 'submit' });
             }
-          } else if (hasAnyQuestionnaireInput) {
-            submit({ kind: 'submit' });
-          }
-        }}
-      >
-        <input
-          aria-label={t.dock.replyLabel}
-          value={currentCustomText}
-          disabled={locked}
-          onChange={(event) => setCustomByQuestion((previous) => ({
-            ...previous,
-            [activeQuestionIdx]: event.target.value,
-          }))}
-          placeholder={t.dock.customOptionPlaceholder}
-        />
-        {isSingleQuickSelect && (
-          <button
-            type="submit"
-            className="d2-send-btn"
-            aria-label={t.dock.sendReply}
-            aria-busy={isCustomLoading || undefined}
-            title={t.dock.sendReply}
-            disabled={!currentCustomText.trim() || locked}
-          >
-            <Icon name={isCustomLoading ? 'loader' : 'sendUp'} className={isCustomLoading ? 'spinning' : ''} />
-          </button>
-        )}
-      </form>
-
-      <div className="questionnaire-footer">
-        <button
-          type="button"
-          className={`secondary compact ${isCancelLoading ? 'd2-btn-loading' : ''}`}
-          aria-busy={isCancelLoading || undefined}
-          disabled={locked}
-          onClick={cancel}
+          }}
         >
-          {isCancelLoading && <Icon name="loader" className="spinning d2-btn-spinner" />}
-          <span>{t.dock.cancelQuestion}</span>
-        </button>
-        {!isSingleQuickSelect && (
-          <button
-            type="button"
-            className={`primary compact ${isSubmitLoading ? 'd2-btn-loading' : ''}`}
-            aria-busy={isSubmitLoading || undefined}
-            disabled={!hasAnyQuestionnaireInput || locked}
-            onClick={() => submit({ kind: 'submit' })}
+          <Input
+            aria-label={t.dock.replyLabel}
+            value={currentCustomText}
+            disabled={locked}
+            onChange={(event) => setCustomByQuestion((previous) => ({
+              ...previous,
+              [activeQuestionIdx]: event.target.value,
+            }))}
+            placeholder={t.dock.customOptionPlaceholder}
+          />
+          {isSingleQuickSelect && (
+            <button
+              type="submit"
+              className="d2-send-btn"
+              aria-label={t.dock.sendReply}
+              aria-busy={isCustomLoading || undefined}
+              title={t.dock.sendReply}
+              disabled={!currentCustomText.trim() || locked}
+            >
+              <Icon name={isCustomLoading ? 'loader' : 'sendUp'} className={isCustomLoading ? 'spinning' : ''} />
+            </button>
+          )}
+        </form>
+
+        <div className="questionnaire-footer">
+          <Button
+            className={`secondary compact ${isCancelLoading ? 'd2-btn-loading' : ''}`}
+            aria-busy={isCancelLoading || undefined}
+            disabled={locked}
+            onClick={cancel}
           >
-            {isSubmitLoading && <Icon name="loader" className="spinning d2-btn-spinner" />}
-            <span>{t.dock.submitAnswers}</span>
-          </button>
-        )}
-      </div>
-    </>
+            {isCancelLoading && <Icon name="loader" className="spinning d2-btn-spinner" />}
+            <span>{t.dock.cancelQuestion}</span>
+          </Button>
+          {!isSingleQuickSelect && (
+            <Button
+              className={`primary compact ${isSubmitLoading ? 'd2-btn-loading' : ''}`}
+              aria-busy={isSubmitLoading || undefined}
+              disabled={!hasAnyQuestionnaireInput || locked}
+              onClick={() => submit({ kind: 'submit' })}
+            >
+              {isSubmitLoading && <Icon name="loader" className="spinning d2-btn-spinner" />}
+              <span>{t.dock.submitAnswers}</span>
+            </Button>
+          )}
+        </div>
+      </TabsContent>
+    </Tabs>
   );
 }

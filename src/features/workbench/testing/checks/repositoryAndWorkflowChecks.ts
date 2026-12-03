@@ -9,7 +9,7 @@ import { targetOf } from '../../state/workbench';
 import type { WorkbenchEvent } from '../../state/workbench';
 import { fixture, releaseQuestion } from '../fixtures';
 import { repositoryReply, repositorySnapshot } from '../repository-fixture';
-import { assert, button, click, clickElement, openSettingsTab, text, tick, type, type BrowserCheckHarness } from './harness';
+import { assert, button, checkboxState, click, clickElement, openSettingsTab, text, tick, type, type BrowserCheckHarness } from './harness';
 
 export async function runRepositoryAndWorkflowChecks(harness: BrowserCheckHarness) {
   const { root, checks, zhLanguageLabel, nextKey, nextReadSequence, mount } = harness;
@@ -47,34 +47,34 @@ export async function runRepositoryAndWorkflowChecks(harness: BrowserCheckHarnes
   promptArea = document.querySelector<HTMLTextAreaElement>('.prompt-textarea')!;
   assert(text().includes('real-contract-fixture') && promptArea.value === 'Instruction written prior to opening repo', 'Opening repository did not display snapshot or lost pre-open prompt');
   assert(
-    document.querySelector<HTMLInputElement>('[aria-label="Select pnpm-lock.yaml"]')!.checked
+    checkboxState(document.querySelector('[aria-label="Select pnpm-lock.yaml"]')) === 'true'
       && text().includes('6/8 selected'),
     'All normal changes including lockfiles must start selected by default on real snapshot',
   );
   await act(async () => { document.querySelector<HTMLElement>('.submodule-changes summary')!.click(); });
   const submodules = document.querySelector('.submodule-changes')!;
-  assert(submodules.textContent?.includes('vendor/unstaged') && !submodules.querySelector('input'), 'Unstaged submodule change became selectable');
-  const metadata = document.querySelector<HTMLInputElement>('[aria-label="Select .gitmodules"]')!;
-  const impeccable = document.querySelector<HTMLInputElement>('[aria-label="Select vendor/impeccable"]')!;
-  const otherSubmodule = document.querySelector<HTMLInputElement>('[aria-label="Select vendor/other"]')!;
-  assert(metadata.checked && !impeccable.checked && !otherSubmodule.checked, 'Staged pointers should begin unchecked');
+  assert(submodules.textContent?.includes('vendor/unstaged') && !submodules.querySelector('[role="checkbox"]'), 'Unstaged submodule change became selectable');
+  const metadata = document.querySelector<HTMLElement>('[aria-label="Select .gitmodules"]')!;
+  const impeccable = document.querySelector<HTMLElement>('[aria-label="Select vendor/impeccable"]')!;
+  const otherSubmodule = document.querySelector<HTMLElement>('[aria-label="Select vendor/other"]')!;
+  assert(checkboxState(metadata) === 'true' && checkboxState(impeccable) === 'false' && checkboxState(otherSubmodule) === 'false', 'Staged pointers should begin unchecked');
   await act(async () => { metadata.click(); impeccable.click(); });
-  assert(impeccable.checked && !otherSubmodule.checked && !metadata.checked && !button('C-Push').disabled, 'Selecting one submodule affected another change');
+  assert(checkboxState(impeccable) === 'true' && checkboxState(otherSubmodule) === 'false' && checkboxState(metadata) === 'false' && !button('C-Push').disabled, 'Selecting one submodule affected another change');
   pointerVersion = 'updated-staged-test';
   await click('Refresh Changes');
-  assert(!impeccable.checked, 'Refreshing a different staged pointer must clear its previous selection');
+  assert(checkboxState(impeccable) === 'false', 'Refreshing a different staged pointer must clear its previous selection');
   await act(async () => { document.querySelector<HTMLInputElement>('[aria-label="Select src/api/pay.ts"]')!.click(); });
   promptArea.focus(); promptArea.setSelectionRange(1, 5);
   hasSubmoduleChanges = false;
   await act(async () => { window.dispatchEvent(new Event('focus')); });
   assert(refreshCount === 2 && document.activeElement === promptArea && promptArea.selectionStart === 1 && promptArea.selectionEnd === 5, 'Window focus refresh did not run or stole focus/selection');
-  assert(promptArea.value === 'Instruction written prior to opening repo' && !document.querySelector<HTMLInputElement>('[aria-label="Select src/api/pay.ts"]')!.checked, 'Refresh overwrote prompt or manually unchecked selection');
+  assert(promptArea.value === 'Instruction written prior to opening repo' && checkboxState(document.querySelector('[aria-label="Select src/api/pay.ts"]')) === 'false', 'Refresh overwrote prompt or manually unchecked selection');
   assert(!document.querySelector('.submodule-changes'), 'Refresh kept resolved submodule changes visible');
   checks.push('Staged submodule pointers have independent checkboxes; unstaged changes are read-only');
   checks.push('Open repository receipt, initial prompt migration, default normal-file auto-selection, and window focus refresh');
 
   failRefresh = true; await click('Refresh Changes');
-  assert(text().includes('Worktree Status Unavailable') && !document.querySelector('.changes-heading input[type="checkbox"]') && button('C-Push').disabled && promptArea.value === 'Instruction written prior to opening repo', 'Read failure did not hide select-all, preserve prompt, or disable C-Push');
+  assert(text().includes('Worktree Status Unavailable') && !document.querySelector('.changes-heading [role="checkbox"]') && button('C-Push').disabled && promptArea.value === 'Instruction written prior to opening repo', 'Read failure did not hide select-all, preserve prompt, or disable C-Push');
   failRefresh = false; await click('Retry Read');
   assert(!text().includes('Worktree Status Unavailable') && document.querySelector<HTMLInputElement>('[aria-label="Select src/service/Order.ts"]'), 'Retry Read did not restore file list');
   checks.push('Read error honesty, prompt preservation, and Retry Read recovery');
@@ -151,8 +151,8 @@ export async function runRepositoryAndWorkflowChecks(harness: BrowserCheckHarnes
   const branchSnapshot = repositoryReply(branchResponse.command!.requestId, nextReadSequence()).snapshot!;
   branchSnapshot.worktrees[0].branch = 'feat/invoice'; branchSnapshot.worktrees[0].branchToken = 'updated-branch-token';
   await act(async () => { branchResponse.finish!({ protocolVersion: 1, kind: 'branch', requestId: branchResponse.command!.requestId, target: branchResponse.command!.target, action: 'switchBranch', outcome: 'completed', snapshot: branchSnapshot }); });
-  assert(!document.querySelector('.branch-menu') && document.querySelector('.branch-anchor > button')?.textContent?.includes('feat/invoice'), 'Branch switch did not adopt Git snapshot or close menu');
-  assert(promptArea.value === 'Newer instruction typed while waiting for Git' && !document.querySelector<HTMLInputElement>('[aria-label="Select src/api/pay.ts"]')!.checked, 'Branch switch reply overwrote newer prompt or selection');
+  await harness.waitUntil(() => !document.querySelector('.branch-menu') && !!document.querySelector('.branch-anchor > button')?.textContent?.includes('feat/invoice'), 'Branch switch should apply the Git snapshot and close the menu');
+  assert(promptArea.value === 'Newer instruction typed while waiting for Git' && checkboxState(document.querySelector('[aria-label="Select src/api/pay.ts"]')) === 'false', 'Branch switch reply overwrote newer prompt or selection');
   await act(async () => { document.querySelector<HTMLButtonElement>('.branch-anchor > button')!.click(); });
   await act(async () => {
     [...document.querySelectorAll<HTMLButtonElement>('.branch-menu .branch-group-toggle')].find((btn) => btn.textContent?.includes('Remote Branches'))!.click();
@@ -167,7 +167,7 @@ export async function runRepositoryAndWorkflowChecks(harness: BrowserCheckHarnes
   remoteCheckoutSnapshot.worktrees[0].branchToken = 'remote-checkout-token';
   remoteCheckoutSnapshot.repository.branches.push({ name: 'feat/reconcile', worktreeId: 'pay-tree' });
   await act(async () => { branchResponse.finish!({ protocolVersion: 1, kind: 'branch', requestId: remoteCmd.requestId, target: remoteCmd.target, action: 'checkoutRemoteBranch', outcome: 'completed', snapshot: remoteCheckoutSnapshot }); });
-  assert(!document.querySelector('.branch-menu') && document.querySelector('.branch-anchor > button')?.textContent?.includes('feat/reconcile'), 'Remote branch checkout did not update local tracking branch');
+  await harness.waitUntil(() => !document.querySelector('.branch-menu') && !!document.querySelector('.branch-anchor > button')?.textContent?.includes('feat/reconcile'), 'Remote branch checkout should update the branch and close the menu');
   await act(async () => { document.querySelector<HTMLButtonElement>('.branch-anchor > button')!.click(); });
   await act(async () => {
     [...document.querySelectorAll<HTMLButtonElement>('[data-branch-group="local"] button')].find((btn) => btn.textContent?.includes('fix/npe'))!.click();
@@ -229,7 +229,7 @@ export async function runRepositoryAndWorkflowChecks(harness: BrowserCheckHarnes
       return disconnectedBackend.execute(command);
     },
   });
-  const orderRow = () => document.querySelector('input[aria-label="Select src/service/Order.ts"]')!.closest<HTMLElement>('.file-row')!;
+  const orderRow = () => document.querySelector('[role="checkbox"][aria-label="Select src/service/Order.ts"]')!.closest<HTMLElement>('.file-row')!;
   await act(async () => {
     orderRow().querySelector<HTMLButtonElement>('.file-open')!.click();
   });
@@ -268,7 +268,7 @@ export async function runRepositoryAndWorkflowChecks(harness: BrowserCheckHarnes
   assert((document.querySelector('.file-hover')?.textContent ?? '').includes('Cursor Staged Diff'), 'cli hover label should switch to Cursor');
   failOpen = true;
   await act(async () => {
-    document.querySelector('input[aria-label="Select src/service/Order.ts"]')!.closest('.file-row')!.querySelector<HTMLButtonElement>('.file-diff-link')!.click();
+    document.querySelector('[role="checkbox"][aria-label="Select src/service/Order.ts"]')!.closest('.file-row')!.querySelector<HTMLButtonElement>('.file-diff-link')!.click();
   });
   assert(isolatedOpenCalls.at(-1)?.editor === 'cursor' && text().includes('Executable not found for cursor'), 'cli file open should launch cursor and surface missing CLI error');
   failOpen = false;
@@ -336,7 +336,7 @@ export async function runRepositoryAndWorkflowChecks(harness: BrowserCheckHarnes
   await tick();
   promptArea = document.querySelector<HTMLTextAreaElement>('.prompt-textarea')!;
   assert(promptArea.value === 'Restored extra instruction after restart', 'Cold restart did not restore v2 promptText');
-  assert(document.querySelector<HTMLInputElement>('[aria-label="Select src/service/Order.ts"]')!.checked && !document.querySelector<HTMLInputElement>('[aria-label="Select src/api/pay.ts"]')!.checked, 'Cold restart did not restore saved file selection');
+  assert(checkboxState(document.querySelector('[aria-label="Select src/service/Order.ts"]')) === 'true' && checkboxState(document.querySelector('[aria-label="Select src/api/pay.ts"]')) === 'false', 'Cold restart did not restore saved file selection');
   assert(savedRequests.length === 0, 'Unmodified cold hydration must not immediately rewrite disk');
   await click('Settings');
   assert(

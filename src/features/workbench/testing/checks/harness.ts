@@ -31,6 +31,14 @@ export async function clickElement(target: HTMLElement) {
   await act(async () => { target.click(); });
 }
 
+export const checkboxState = (element: Element | null | undefined) => element?.getAttribute('aria-checked');
+
+export async function pressKey(target: HTMLElement, key: string, modifiers: KeyboardEventInit = {}) {
+  const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...modifiers });
+  await act(async () => { target.dispatchEvent(event); });
+  return event.defaultPrevented;
+}
+
 export async function click(label: string) {
   const target = button(label);
   await act(async () => { target.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); });

@@ -81,7 +81,7 @@ Use **Custom Actions** for recurring Git tasks, or switch to **Run** to manage l
 ### 3. Local Run Services & Independent Run Logs
 
 - **Git and Run views.** Start and stop development servers, APIs, and scripts without a model. The Run view shows the latest log line and clickable local ports.
-- **AI Project Scan.** Discover commands in single- and multi-module projects such as npm/pnpm workspaces, Maven, Gradle, Cargo, and Go. Use collapsible groups and filters to find commands, or add them manually.
+- **AI Project Scan.** Discover commands in single- and multi-module projects such as npm/pnpm workspaces, Maven, Gradle, Cargo, and Go. Use collapsible groups and filters to find commands, or add them manually. When adding or editing a command, choose an existing group or type a new name. You can also leave the group blank.
 - **Shell environment and cleanup.** Services inherit your login shell environment and support shared variables and per-command overrides. Stopping a service or quitting Picket cleans up its child processes.
 - **Run Logs window.** The separate window also hosts Git Log tabs. Service tabs put names first, with command details, local URLs, and Clear and Stop controls in the selected tab. At the minimum window size, the toolbar uses less space and long URLs scroll horizontally, leaving room for output. Scroll up to read earlier output without following new lines, then use **Jump to latest** in the footer to resume. Closing a log tab keeps the service running.
 
@@ -189,9 +189,10 @@ Run `pnpm desktop build` to create `src-tauri/target/release/bundle/macos/Picket
 
 ## Architecture & Development
 
-Built with **Tauri 2 (Rust)**, **React 19 + TypeScript**, and an isolated **Pi Core** sidecar process:
+Built with **Tauri 2 (Rust)**, **React 19 + TypeScript**, and an isolated **Pi Core** sidecar process. Shared React controls use [shadcn/ui](https://ui.shadcn.com/) with Picket's desktop theme:
 
 - `src/` — React workbench UI, Compact Mode, menu bar Tray Popover, independent Run Logs window, and `src/desktop/` typed IPC layer.
+- `src/ui/shadcn/` — Shared controls adapted from shadcn/ui's Base UI components, including form pickers, tabs, menus, and dialogs.
 - `shared/` — Shared IPC protocols and Rust-generated TypeScript contracts (`shared/generated/`, synced via `pnpm protocol:sync`).
 - `agent/` — Bundled Pi Core sidecar runtime, execution profiles, tool loop guards, and built-in Git skills.
 - `src-tauri/` — Native Rust desktop coordinator for Git reads/writes, unified Action sessions, local Run process groups, window motion, menu bar tray, isolated credentials, and signed in-app updates.

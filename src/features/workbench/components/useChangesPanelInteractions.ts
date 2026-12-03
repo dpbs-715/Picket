@@ -1,5 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from 'react';
 import type { Change, Worktree } from '../state/workbench';
 import {
   DRAG_AUTOSCROLL_EDGE_PX,
@@ -33,14 +33,13 @@ export function useChangesPanelInteractions({
 }: UseChangesPanelInteractionsParams) {
   const [selectedRowPaths, setSelectedRowPaths] = useState<string[]>([]);
   const [selectionAnchorPath, setSelectionAnchorPath] = useState<string | null>(null);
-  const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
-  const [menuPosition, setMenuPosition] = useState<{ left: number; top: number } | null>(null);
+  const [openedContext, setContextMenu] = useState<ContextMenuState | null>(null);
+  const contextMenu = openedContext?.worktreeId === worktree?.worktreeId ? openedContext : null;
   const [dragState, setDragState] = useState<DragState | null>(null);
 
   const panelRef = useRef<HTMLElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const localKeepRef = useRef<HTMLDivElement>(null);
-  const menuRef = useRef<HTMLDivElement>(null);
   const pointerCandidateRef = useRef<PointerCandidate | null>(null);
   const dragPointRef = useRef<{ x: number; y: number } | null>(null);
   const dragScrollOriginRef = useRef<DragAutoScrollOrigin | null>(null);
@@ -89,43 +88,11 @@ export function useChangesPanelInteractions({
     pointerCandidateRef.current = null;
   }, [worktree?.worktreeId]);
 
-  useLayoutEffect(() => {
-    if (!contextMenu) {
-      setMenuPosition(null);
-      return;
-    }
-    const width = menuRef.current?.offsetWidth ?? 210;
-    const height = menuRef.current?.offsetHeight ?? 38;
-    const maxLeft = Math.max(8, window.innerWidth - width - 8);
-    const maxTop = Math.max(8, window.innerHeight - height - 8);
-    setMenuPosition({
-      left: Math.min(Math.max(8, contextMenu.x), maxLeft),
-      top: Math.min(Math.max(8, contextMenu.y), maxTop),
-    });
-  }, [contextMenu]);
-
   useEffect(() => {
     if (!contextMenu) return;
-    const handlePointerDown = (event: PointerEvent) => {
-      if (event.target instanceof Node && !menuRef.current?.contains(event.target)) {
-        setContextMenu(null);
-      }
-    };
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.stopPropagation();
-        setContextMenu(null);
-      }
-    };
-    const handleDismiss = () => setContextMenu(null);
-    document.addEventListener('pointerdown', handlePointerDown);
-    document.addEventListener('keydown', handleKeyDown, true);
-    window.addEventListener('blur', handleDismiss);
-    return () => {
-      document.removeEventListener('pointerdown', handlePointerDown);
-      document.removeEventListener('keydown', handleKeyDown, true);
-      window.removeEventListener('blur', handleDismiss);
-    };
+    const dismissOnBlur = () => setContextMenu(null);
+    window.addEventListener('blur', dismissOnBlur);
+    return () => window.removeEventListener('blur', dismissOnBlur);
   }, [contextMenu]);
 
   useEffect(() => {
@@ -336,9 +303,14 @@ export function useChangesPanelInteractions({
     return matching.length > 0 ? matching : [file.path];
   }
 
-  function handleFileContextMenu(event: ReactMouseEvent<HTMLDivElement>, file: Change) {
+  function handleFileContextMenu(event: ReactMouseEvent<HTMLDivElement> | ReactKeyboardEvent<HTMLDivElement>, file: Change) {
     event.preventDefault();
     event.stopPropagation();
+    if (!worktree) return;
+    const row = event.currentTarget.getBoundingClientRect();
+    const point = 'clientX' in event && (event.clientX || event.clientY)
+      ? { x: event.clientX, y: event.clientY }
+      : { x: row.left + 8, y: row.bottom };
     pointerCandidateRef.current = null;
     const resolved = resolveContextMenuSelection({
       currentSelected: activeSelectedRowPaths,
@@ -349,8 +321,8 @@ export function useChangesPanelInteractions({
     setSelectedRowPaths(resolved.selectedPaths);
     setSelectionAnchorPath(resolved.anchorPath);
     setContextMenu({
-      x: event.clientX,
-      y: event.clientY,
+      ...point,
+      worktreeId: worktree.worktreeId,
       paths: resolved.targetPaths,
       primaryPath: file.path,
       isLocalKeep: !!file.localKeep,
@@ -415,9 +387,7 @@ export function useChangesPanelInteractions({
     panelRef,
     listRef,
     localKeepRef,
-    menuRef,
     contextMenu,
-    menuPosition,
     dragState,
     activeSelectedRowSet,
     dismissContextMenu: () => setContextMenu(null),

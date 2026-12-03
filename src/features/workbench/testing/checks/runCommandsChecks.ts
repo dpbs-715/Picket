@@ -8,7 +8,7 @@ import { TrayPopover } from '../../../tray/TrayPopover';
 import trayStylesRaw from '../../../tray/tray.css?raw';
 import { disconnectedBackend, type WorkbenchBackend } from '../../commands';
 import { fixture } from '../fixtures';
-import { assert, button, clickElement, createControlledWindow, text, tick, type, type BrowserCheckHarness } from './harness';
+import { assert, button, clickElement, createControlledWindow, pressKey, text, tick, type, type BrowserCheckHarness } from './harness';
 
 export async function runRunCommandsChecks(harness: BrowserCheckHarness) {
   const { root, checks, mount } = harness;
@@ -436,6 +436,7 @@ export async function runRunCommandsChecks(harness: BrowserCheckHarness) {
 
   // 3. Menu Bar Tray Popover: Running Services section with direct Stop & Open Logs actions:
   const trayEvents: string[] = [];
+  let finishTrayStop: (() => void) | undefined;
   const traySnap: TrayStateSnapshot = {
     protocolVersion: 1,
     locale: 'zh',
@@ -498,7 +499,10 @@ export async function runRunCommandsChecks(harness: BrowserCheckHarness) {
           onRefresh: () => {},
           onOpenSettings: () => {},
           onOpenMainWindow: () => {},
-          onStopRunService: (pid) => { trayEvents.push(`stop:${pid}`); },
+          onStopRunService: (pid) => {
+            trayEvents.push(`stop:${pid}`);
+            return new Promise<void>((resolve) => { finishTrayStop = resolve; });
+          },
           onOpenRunLogs: (pid) => { trayEvents.push(`logs:${pid}`); },
           onQuit: () => {},
           onDismiss: () => {},
@@ -527,7 +531,11 @@ export async function runRunCommandsChecks(harness: BrowserCheckHarness) {
         && stopBtns.every((btn) => btn.getBoundingClientRect().right <= trayCardRect.right + 1),
       `Tray popover alignment/overflow failed (dotDelta=${repoDot ? Math.round(runningDots[0].getBoundingClientRect().left - repoDot.getBoundingClientRect().left) : 'n/a'}, infoOverflow=${runningInfoOverflow}, currentBg=${currentCardBg}, rightInset=${Math.round(trayCardRect.right - repoMeta.getBoundingClientRect().right)}, maxStopRight=${Math.round(Math.max(...stopBtns.map((b) => b.getBoundingClientRect().right)))}, cardRight=${Math.round(trayCardRect.right)})`,
     );
-    await clickElement(stopBtns[0]!);
+    await act(async () => { stopBtns[0].click(); stopBtns[0].click(); });
+    assert(stopBtns[0].disabled && stopBtns[0].getAttribute('aria-busy') === 'true'
+      && trayEvents.filter((event) => event === 'stop:wt-1::run-1').length === 1,
+    'Tray Stop must report a pending request and ignore duplicate presses');
+    await act(async () => { finishTrayStop?.(); });
     await clickElement(document.querySelector<HTMLButtonElement>('.tray-running-info')!);
     assert(
       trayEvents.includes('stop:wt-1::run-1') && trayEvents.includes('logs:wt-1::run-1'),
@@ -664,14 +672,18 @@ export async function runRunCommandsChecks(harness: BrowserCheckHarness) {
     await tick();
     await clickElement(button('Delete'));
     await tick();
-    assert(
-      !!document.querySelector('[data-run-delete-confirm]'),
-      'Deleting a running Run command must show inline confirmation prompt',
-    );
-    await clickElement(document.querySelector<HTMLButtonElement>('[data-run-delete-confirm-btn]')!);
+    const cancelDelete = document.querySelector<HTMLButtonElement>('[data-run-delete-cancel]');
+    assert(cancelDelete?.closest('[role="alertdialog"][data-run-delete-confirm]'),
+      'Deleting a running Run command must show an inline alert dialog');
+    await pressKey(cancelDelete!, 'Escape');
+    assert(!document.querySelector('[data-run-delete-confirm]') && !!document.querySelector('.overlay') && a4StoppedIds.length === 0,
+      'Escape must dismiss the confirmation only and leave the running service unchanged');
+    await clickElement(button('Delete'));
+    const confirmDelete = document.querySelector<HTMLButtonElement>('[data-run-delete-confirm-btn]')!;
+    await act(async () => { confirmDelete.click(); confirmDelete.click(); });
     await tick();
     assert(
-      a4StoppedIds.includes(a4RunningSnap.processId) && !document.querySelector('[data-run-card="run-a4"]'),
+      Number(a4StoppedIds.length) === 1 && a4StoppedIds[0] === a4RunningSnap.processId && !document.querySelector('[data-run-card="run-a4"]'),
       'Confirming Stop & Delete must stop the running process and remove the command config',
     );
   }

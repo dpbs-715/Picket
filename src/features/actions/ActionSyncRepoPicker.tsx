@@ -1,6 +1,6 @@
-import { useLayoutEffect, useRef } from 'react';
 import { useI18n } from '../../i18n';
 import { Icon } from '../../ui/controls';
+import { Checkbox } from '../../ui/shadcn/checkbox';
 import type {
   classifyCustomActionSyncTarget,
   CustomActionSyncRepoTarget,
@@ -26,17 +26,9 @@ export function ActionSyncRepoPicker({
   onToggleRepo,
 }: ActionSyncRepoPickerProps) {
   const { t } = useI18n();
-  const selectAllSyncRef = useRef<HTMLInputElement>(null);
-
   const allSyncSelected = selectableSyncIds.length > 0
     && effectiveSelectedSyncIds.length === selectableSyncIds.length;
   const someSyncSelected = effectiveSelectedSyncIds.length > 0 && !allSyncSelected;
-
-  useLayoutEffect(() => {
-    if (selectAllSyncRef.current) {
-      selectAllSyncRef.current.indeterminate = someSyncSelected;
-    }
-  }, [someSyncSelected, allSyncSelected]);
 
   if (syncTargets.length === 0) return null;
 
@@ -50,14 +42,13 @@ export function ActionSyncRepoPicker({
       </div>
       <div className="action-sync-card is-picker">
         <label className={`action-sync-select-all ${selectableSyncIds.length === 0 ? 'is-disabled' : ''}`}>
-          <input
-            ref={selectAllSyncRef}
-            type="checkbox"
+          <Checkbox
             data-sync-select-all
             checked={allSyncSelected}
+            indeterminate={someSyncSelected}
             disabled={selectableSyncIds.length === 0}
-            aria-checked={someSyncSelected ? 'mixed' : allSyncSelected}
-            onChange={onToggleSelectAll}
+            aria-label={t.actions.syncSelectAllLabel}
+            onCheckedChange={onToggleSelectAll}
           />
           <span className="action-sync-select-all-label">{t.actions.syncSelectAllLabel}</span>
           <span className="action-sync-on-save-hint">{t.actions.syncOnSaveHint}</span>
@@ -83,11 +74,11 @@ export function ActionSyncRepoPicker({
                 data-sync-repo-id={repo.id}
                 className={`action-sync-repo-row ${checked ? 'is-checked' : ''} ${disabled ? 'is-disabled' : ''}`}
               >
-                <input
-                  type="checkbox"
+                <Checkbox
                   checked={checked}
                   disabled={disabled}
-                  onChange={() => onToggleRepo(repo.id)}
+                  aria-label={repo.name}
+                  onCheckedChange={() => onToggleRepo(repo.id)}
                 />
                 <Icon name="folder" />
                 <span className="mono truncate action-sync-repo-name" title={repo.name}>{repo.name}</span>

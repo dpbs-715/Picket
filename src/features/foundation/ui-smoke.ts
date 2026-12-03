@@ -7,14 +7,23 @@ import { desktopWindowController, setWindowPinned } from '../../desktop/window';
 function waitForUi(check: () => boolean, label = 'state', timeoutMs = 8000): Promise<void> {
   return new Promise((resolve, reject) => {
     if (check()) { resolve(); return; }
+    const checkUi = () => {
+      if (!check()) return;
+      cleanup();
+      resolve();
+    };
     const timeout = setTimeout(() => {
-      observer.disconnect();
+      cleanup();
       reject(new Error(`Workbench UI did not reach the expected state (${label}): ${document.querySelector('.operation-notice')?.textContent ?? ''}`));
     }, timeoutMs);
-    const observer = new MutationObserver(() => {
-      if (check()) { clearTimeout(timeout); observer.disconnect(); resolve(); }
-    });
+    const observer = new MutationObserver(checkUi);
+    const cleanup = () => {
+      clearTimeout(timeout);
+      observer.disconnect();
+      document.removeEventListener('focusin', checkUi);
+    };
     observer.observe(document.body, { childList: true, subtree: true, attributes: true });
+    document.addEventListener('focusin', checkUi);
   });
 }
 
@@ -23,9 +32,15 @@ function setTextarea(el: HTMLTextAreaElement, value: string) {
   el.dispatchEvent(new Event('input', { bubbles: true }));
 }
 
-function findExtraUntrackedCheckbox(): HTMLInputElement | undefined {
-  return document.querySelector<HTMLInputElement>('input[aria-label="Select \u65b0 \u6587\u4ef6.ts"]')
-    ?? [...document.querySelectorAll<HTMLInputElement>('.file-row .file-checkbox')].find((el) => {
+function fileCheckbox(path: string): HTMLElement | null {
+  return document.querySelector(`[role="checkbox"][aria-label="Select ${CSS.escape(path)}"]`);
+}
+
+const checkboxState = (element: Element | null | undefined) => element?.getAttribute('aria-checked');
+
+function findExtraUntrackedCheckbox(): HTMLElement | undefined {
+  return fileCheckbox('\u65b0 \u6587\u4ef6.ts')
+    ?? [...document.querySelectorAll<HTMLElement>('.file-row .file-checkbox')].find((el) => {
       const label = el.getAttribute('aria-label') ?? '';
       return !label.includes('part.txt') && !label.includes('pnpm-lock.yaml') && !label.includes('RELEASE_NOTES.md');
     });
@@ -229,24 +244,24 @@ async function checkReadOnlyRepository() {
   // The native --foundation-ui-smoke mode selects a real disposable repository;
   // ordinary launches always use the actual macOS directory picker.
   [...document.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent === 'Open Local Repository…')!.click();
-  await waitForUi(() => !!document.querySelector('input[aria-label="Select part.txt"]'));
-  const partial = document.querySelector('input[aria-label="Select part.txt"]')!.closest('.file-row')!;
+  await waitForUi(() => !!fileCheckbox('part.txt'));
+  const partial = fileCheckbox('part.txt')!.closest('.file-row')!;
   if (!partial.textContent?.includes('Partial staged') || !partial.textContent.includes('+1') || !partial.textContent.includes('-1')) {
     throw new Error('Real Git partial stats did not reach the workbench');
   }
   const extra = findExtraUntrackedCheckbox()!;
   if (!extra) throw new Error('Missing untracked .ts file checkbox in smoke repository');
-  if (!document.querySelector<HTMLInputElement>('input[aria-label="Select pnpm-lock.yaml"]')!.checked || !extra.checked) {
+  if (checkboxState(fileCheckbox('pnpm-lock.yaml')) !== 'true' || checkboxState(extra) !== 'true') {
     throw new Error('All normal changes including lockfiles and untracked files must start selected by default');
   }
-  const selectAllBox = document.querySelector<HTMLInputElement>('.changes-heading input[type="checkbox"]');
-  if (!selectAllBox || selectAllBox.getAttribute('aria-label') !== 'Deselect all changes' || !selectAllBox.checked || selectAllBox.indeterminate) {
+  const selectAllBox = document.querySelector<HTMLElement>('.changes-heading [role="checkbox"]');
+  if (!selectAllBox || selectAllBox.getAttribute('aria-label') !== 'Deselect all changes' || checkboxState(selectAllBox) !== 'true') {
     throw new Error('Expected checked tri-state select-all checkbox in ChangesPanel when all normal changes start selected');
   }
   selectAllBox.click();
-  await waitForUi(() => !selectAllBox.checked && !selectAllBox.indeterminate && !extra.checked && selectAllBox.getAttribute('aria-label') === 'Select all changes', 'select-all-cleared');
-  document.querySelector<HTMLInputElement>('input[aria-label="Select part.txt"]')!.click();
-  await waitForUi(() => document.querySelector<HTMLInputElement>('input[aria-label="Select part.txt"]')!.checked && selectAllBox.indeterminate, 'reselect-part-txt');
+  await waitForUi(() => checkboxState(selectAllBox) === 'false' && checkboxState(extra) === 'false' && selectAllBox.getAttribute('aria-label') === 'Select all changes', 'select-all-cleared');
+  fileCheckbox('part.txt')!.click();
+  await waitForUi(() => checkboxState(fileCheckbox('part.txt')) === 'true' && checkboxState(selectAllBox) === 'mixed', 'reselect-part-txt');
   const promptToggle = document.querySelector<HTMLButtonElement>('.action-footer .prompt-footer-toggle[aria-label="+ Prompt"]');
   if (!promptToggle) throw new Error('Missing + Prompt toggle button');
   promptToggle.click();
@@ -257,7 +272,7 @@ async function checkReadOnlyRepository() {
   document.querySelector<HTMLButtonElement>('button[aria-label="Refresh Changes"]')!.click();
   await waitForUi(() => document.querySelector<HTMLButtonElement>('button[aria-label="Refresh Changes"]')!.disabled);
   await waitForUi(() => !document.querySelector<HTMLButtonElement>('button[aria-label="Refresh Changes"]')!.disabled);
-  if (document.querySelector<HTMLTextAreaElement>('.prompt-textarea')?.value !== 'read-proof: keep extra instruction' || extra.checked) {
+  if (document.querySelector<HTMLTextAreaElement>('.prompt-textarea')?.value !== 'read-proof: keep extra instruction' || checkboxState(extra) !== 'false') {
     throw new Error('Refresh replaced prompt or selection');
   }
   document.querySelector<HTMLButtonElement>('.branch-anchor > button')!.click();
@@ -272,7 +287,7 @@ async function checkReadOnlyRepository() {
   [...document.querySelectorAll<HTMLButtonElement>('[data-branch-group="local"] button')].find((button) => button.textContent?.includes('feat/read-proof'))!.click();
   await waitForUi(() => document.querySelector<HTMLTextAreaElement>('.prompt-textarea')?.value === 'read-proof: keep extra instruction');
   await waitForUi(() => !document.querySelector<HTMLButtonElement>('button[aria-label="Refresh Changes"]')!.disabled, 'read-switch-refresh-settled');
-  const partRow = document.querySelector('input[aria-label="Select part.txt"]')!.closest<HTMLElement>('.file-row')!;
+  const partRow = fileCheckbox('part.txt')!.closest<HTMLElement>('.file-row')!;
   partRow.querySelector<HTMLButtonElement>('.file-open')!.click();
   await waitForUi(() => partRow.classList.contains('is-selected'), 'part-row-selected-on-single-click');
   if ((document.querySelector('.operation-notice')?.textContent ?? '').includes('Opened staged diff in IDEA: part.txt')) {
@@ -321,10 +336,10 @@ async function checkReadOnlyRepository() {
   await new Promise((resolve) => setTimeout(resolve, 60));
   keepHeader.click();
   await waitForUi(() => keepHeader.getAttribute('aria-expanded') === 'false', 'wkwebview-local-keep-collapsed');
-  const restoredLockCheckbox = document.querySelector<HTMLInputElement>('input[aria-label="Select pnpm-lock.yaml"]')!;
-  if (restoredLockCheckbox.checked) {
+  const restoredLockCheckbox = fileCheckbox('pnpm-lock.yaml')!;
+  if (checkboxState(restoredLockCheckbox) === 'true') {
     restoredLockCheckbox.click();
-    await waitForUi(() => !restoredLockCheckbox.checked, 'wkwebview-restore-lock-unchecked');
+    await waitForUi(() => checkboxState(restoredLockCheckbox) === 'false', 'wkwebview-restore-lock-unchecked');
   }
 
   await invoke('verify_repository_read_smoke');
@@ -359,7 +374,7 @@ async function checkBranchOperations() {
   remoteCheckoutBtn.click();
   await waitForUi(() => document.querySelector('.branch-anchor > button')?.textContent?.includes('feat/remote-checkout') === true, 'remote-branch-checked-out');
   if (document.querySelector<HTMLTextAreaElement>('.prompt-textarea')?.value !== 'read-proof: keep extra instruction'
-    || findExtraUntrackedCheckbox()?.checked) {
+    || checkboxState(findExtraUntrackedCheckbox()) === 'true') {
     throw new Error('Checking out remote branch lost prompt or selection');
   }
 
@@ -371,7 +386,7 @@ async function checkBranchOperations() {
   targetBranchBtn.click();
   await waitForUi(() => document.querySelector('.branch-anchor > button')?.textContent?.includes('feat/branch-proof') === true, 'branch-switched');
   if (document.querySelector<HTMLTextAreaElement>('.prompt-textarea')?.value !== 'read-proof: keep extra instruction'
-    || findExtraUntrackedCheckbox()?.checked) {
+    || checkboxState(findExtraUntrackedCheckbox()) === 'true') {
     throw new Error('Switching branch lost prompt or selection');
   }
 
@@ -382,7 +397,7 @@ async function checkBranchOperations() {
     .find((button) => button.textContent?.includes('feat/linked'))!.click();
   await waitForUi(() => document.querySelector('.branch-anchor > button')?.textContent?.includes('feat/linked') === true, 'occupied-worktree-jumped');
   if (document.querySelector<HTMLTextAreaElement>('.prompt-textarea')?.value === 'read-proof: keep extra instruction'
-    || document.querySelector('input[aria-label="Select part.txt"]')) {
+    || fileCheckbox('part.txt')) {
     throw new Error('Jumping to linked worktree leaked source changes or prompt');
   }
   document.querySelector<HTMLButtonElement>('.branch-anchor > button')!.click();
@@ -403,13 +418,13 @@ async function checkPersistenceOperations() {
   await waitForUi(() => !document.querySelector('.overlay'), 'persistence-settings-closed');
   const promptInput = document.querySelector<HTMLTextAreaElement>('.prompt-textarea')!;
   setTextarea(promptInput, 'persisted-across-restart: extra instruction');
-  const partCheckbox = document.querySelector<HTMLInputElement>('input[aria-label="Select part.txt"]')!;
-  const lockCheckbox = document.querySelector<HTMLInputElement>('input[aria-label="Select pnpm-lock.yaml"]')!;
+  const partCheckbox = fileCheckbox('part.txt')!;
+  const lockCheckbox = fileCheckbox('pnpm-lock.yaml')!;
   const extraCheckbox = findExtraUntrackedCheckbox()!;
-  if (!partCheckbox.checked) partCheckbox.click();
-  if (lockCheckbox.checked) lockCheckbox.click();
-  if (extraCheckbox.checked) extraCheckbox.click();
-  await waitForUi(() => partCheckbox.checked && !lockCheckbox.checked && !extraCheckbox.checked, 'persistence-single-selected');
+  if (checkboxState(partCheckbox) === 'false') partCheckbox.click();
+  if (checkboxState(lockCheckbox) === 'true') lockCheckbox.click();
+  if (checkboxState(extraCheckbox) === 'true') extraCheckbox.click();
+  await waitForUi(() => checkboxState(partCheckbox) === 'true' && checkboxState(lockCheckbox) === 'false' && checkboxState(extraCheckbox) === 'false', 'persistence-single-selected');
   await new Promise((resolve) => setTimeout(resolve, 150));
   await invoke('verify_repository_persistence_smoke');
 }
@@ -438,6 +453,21 @@ async function checkModelAndPreviewPlanOperations() {
   setInput(document.querySelector<HTMLInputElement>('.model-form [data-field="model-id"]')!, 'smoke-coder-v1');
   setInput(document.querySelector<HTMLInputElement>('.model-form [data-field="model-name"]')!, 'Smoke Coder');
   await new Promise((resolve) => setTimeout(resolve, 0));
+
+  const advancedToggle = document.querySelector<HTMLButtonElement>('.model-form .advanced-toggle')!;
+  advancedToggle.click();
+  await waitForUi(() => !!document.querySelector('[data-field="api-format"]'), 'm3-advanced-open');
+  const formatTrigger = document.querySelector<HTMLButtonElement>('[data-field="api-format"]')!;
+  formatTrigger.focus();
+  formatTrigger.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
+  await waitForUi(() => {
+    const option = document.querySelector('.overlay [role="option"][data-format="openai-completions"]');
+    const rect = option?.getBoundingClientRect();
+    return !!rect && rect.width > 0 && rect.height > 0 && rect.top >= 0 && rect.bottom <= innerHeight;
+  }, 'm3-api-format-popup-in-webview');
+  (document.activeElement ?? formatTrigger).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+  await waitForUi(() => formatTrigger.getAttribute('aria-expanded') === 'false' && formatTrigger.isConnected, 'm3-api-format-escape');
+  advancedToggle.click();
 
   findButton('Test Connection')!.click();
   await waitForUi(
@@ -485,9 +515,7 @@ async function checkModelAndPreviewPlanOperations() {
   await waitForUi(() => !!document.querySelector('.model-form[data-form-mode="add-model"]'), 'm3-add-child-model-open');
   const childModelIdInput = document.querySelector<HTMLInputElement>('.model-form [data-field="model-id"]')!;
   const childModelNameInput = document.querySelector<HTMLInputElement>('.model-form [data-field="model-name"]')!;
-  if (document.activeElement !== childModelIdInput) {
-    throw new Error('Add child model form did not focus Model ID in WKWebView');
-  }
+  await waitForUi(() => document.activeElement === childModelIdInput, 'm3-add-model-autofocus');
   setInput(childModelIdInput, 'smoke-coder-v2');
   setInput(childModelNameInput, 'Smoke Reviewer');
   await new Promise((resolve) => setTimeout(resolve, 0));
@@ -505,11 +533,11 @@ async function checkModelAndPreviewPlanOperations() {
   await waitForUi(() => !document.querySelector('.overlay'), 'm3-settings-closed');
 
   // One-click C-Push on `part.txt` with extra instructions attached (verifies partial-scope staging and prompt clearing):
-  const partCheckbox = document.querySelector<HTMLInputElement>('input[aria-label="Select part.txt"]')!;
-  const lockCheckbox = document.querySelector<HTMLInputElement>('input[aria-label="Select pnpm-lock.yaml"]')!;
-  if (!partCheckbox.checked) partCheckbox.click();
-  if (lockCheckbox.checked) lockCheckbox.click();
-  await waitForUi(() => !lockCheckbox.checked && partCheckbox.checked, 'm3-cpush-only-part');
+  const partCheckbox = fileCheckbox('part.txt')!;
+  const lockCheckbox = fileCheckbox('pnpm-lock.yaml')!;
+  if (checkboxState(partCheckbox) === 'false') partCheckbox.click();
+  if (checkboxState(lockCheckbox) === 'true') lockCheckbox.click();
+  await waitForUi(() => checkboxState(lockCheckbox) === 'false' && checkboxState(partCheckbox) === 'true', 'm3-cpush-only-part');
   if (document.querySelector<HTMLTextAreaElement>('.prompt-textarea')?.value !== 'persisted-across-restart: extra instruction') {
     throw new Error('Extra instruction prompt did not stay intact before one-click C-Push');
   }
@@ -527,11 +555,11 @@ async function checkModelAndPreviewPlanOperations() {
     15_000,
   );
 
-  const remainingPart = document.querySelector<HTMLInputElement>('input[aria-label="Select part.txt"]');
+  const remainingPart = fileCheckbox('part.txt');
   const remainingExtra = findExtraUntrackedCheckbox();
-  const remainingLock = document.querySelector<HTMLInputElement>('input[aria-label="Select pnpm-lock.yaml"]');
-  if (!remainingPart || remainingPart.checked || remainingPart.closest('.file-row')?.textContent?.includes('Partial staged')
-    || !remainingExtra || remainingExtra.checked || !remainingLock || remainingLock.checked) {
+  const remainingLock = fileCheckbox('pnpm-lock.yaml');
+  if (checkboxState(remainingPart) !== 'false' || remainingPart?.closest('.file-row')?.textContent?.includes('Partial staged')
+    || checkboxState(remainingExtra) !== 'false' || checkboxState(remainingLock) !== 'false') {
     throw new Error('Remaining unstaged draft or unselected files did not match post-C-Push expectations');
   }
 
@@ -544,15 +572,15 @@ async function checkCPushM4Operations(secret: string) {
   const findButton = (label: string) => [...document.querySelectorAll<HTMLButtonElement>('button')].find((item) => item.textContent?.trim() === label || item.getAttribute('aria-label') === label);
   await invoke('prepare_cpush_m4_smoke');
   document.querySelector<HTMLButtonElement>('button[aria-label="Refresh Changes"]')!.click();
-  await waitForUi(() => !!document.querySelector('input[aria-label="Select RELEASE_NOTES.md"]') && !document.querySelector<HTMLButtonElement>('button[aria-label="Refresh Changes"]')!.disabled, 'm4-release-notes-loaded');
+  await waitForUi(() => !!fileCheckbox('RELEASE_NOTES.md') && !document.querySelector<HTMLButtonElement>('button[aria-label="Refresh Changes"]')!.disabled, 'm4-release-notes-loaded');
 
-  const partBox = document.querySelector<HTMLInputElement>('input[aria-label="Select part.txt"]')!;
-  const docBox = document.querySelector<HTMLInputElement>('input[aria-label="Select RELEASE_NOTES.md"]')!;
-  const lockBox = document.querySelector<HTMLInputElement>('input[aria-label="Select pnpm-lock.yaml"]')!;
-  if (!partBox.checked) partBox.click();
-  if (!docBox.checked) docBox.click();
-  if (lockBox.checked) lockBox.click();
-  await waitForUi(() => partBox.checked && docBox.checked && !lockBox.checked, 'm4-selection-ready');
+  const partBox = fileCheckbox('part.txt')!;
+  const docBox = fileCheckbox('RELEASE_NOTES.md')!;
+  const lockBox = fileCheckbox('pnpm-lock.yaml')!;
+  if (checkboxState(partBox) === 'false') partBox.click();
+  if (checkboxState(docBox) === 'false') docBox.click();
+  if (checkboxState(lockBox) === 'true') lockBox.click();
+  await waitForUi(() => checkboxState(partBox) === 'true' && checkboxState(docBox) === 'true' && checkboxState(lockBox) === 'false', 'm4-selection-ready');
 
   findButton('C-Push')!.click();
   await waitForUi(() => !!document.querySelector('.message-question [data-option-id="split"]:not(:disabled)'), 'm4-question-arrived', 15_000);
@@ -569,14 +597,14 @@ async function checkCPushM4Operations(secret: string) {
   // M5 conflict + Agent merge + dirty-worktree preservation (`R03`, `R06`):
   await invoke('prepare_m5_conflict_smoke');
   document.querySelector<HTMLButtonElement>('button[aria-label="Refresh Changes"]')!.click();
-  await waitForUi(() => !!document.querySelector('input[aria-label="Select RELEASE_NOTES.md"]') && !document.querySelector<HTMLButtonElement>('button[aria-label="Refresh Changes"]')!.disabled, 'm5-conflict-doc-loaded');
-  const m5DocBox = document.querySelector<HTMLInputElement>('input[aria-label="Select RELEASE_NOTES.md"]')!;
-  const m5LockBox = document.querySelector<HTMLInputElement>('input[aria-label="Select pnpm-lock.yaml"]')!;
+  await waitForUi(() => !!fileCheckbox('RELEASE_NOTES.md') && !document.querySelector<HTMLButtonElement>('button[aria-label="Refresh Changes"]')!.disabled, 'm5-conflict-doc-loaded');
+  const m5DocBox = fileCheckbox('RELEASE_NOTES.md')!;
+  const m5LockBox = fileCheckbox('pnpm-lock.yaml')!;
   const m5ExtraBox = findExtraUntrackedCheckbox()!;
-  if (!m5DocBox.checked) m5DocBox.click();
-  if (m5LockBox.checked) m5LockBox.click();
-  if (m5ExtraBox.checked) m5ExtraBox.click();
-  await waitForUi(() => m5DocBox.checked && !m5LockBox.checked && !m5ExtraBox.checked, 'm5-conflict-selection-ready');
+  if (checkboxState(m5DocBox) === 'false') m5DocBox.click();
+  if (checkboxState(m5LockBox) === 'true') m5LockBox.click();
+  if (checkboxState(m5ExtraBox) === 'true') m5ExtraBox.click();
+  await waitForUi(() => checkboxState(m5DocBox) === 'true' && checkboxState(m5LockBox) === 'false' && checkboxState(m5ExtraBox) === 'false', 'm5-conflict-selection-ready');
 
   findButton('C-Push')!.click();
   await waitForUi(() => !!document.querySelector('.message-conflict [data-option-id="agent-merge"]:not(:disabled)'), 'm5-conflict-detected', 15_000);
@@ -724,7 +752,7 @@ export function registerUiSmoke() {
         throw new Error(`Expanding after cold restart did not restore full window height (got ${expandedSize.height / coldScale})`);
       }
       await waitForUi(() => (document.querySelector('.model-button')?.textContent ?? '').includes('Smoke Coder'), 'restart-model-hydrated');
-      await waitForUi(() => !!document.querySelector('input[aria-label="Select pnpm-lock.yaml"]'), 'restart-files-hydrated');
+      await waitForUi(() => !!fileCheckbox('pnpm-lock.yaml'), 'restart-files-hydrated');
 
       findButton('Settings')!.click();
       await waitForUi(() => !!document.querySelector('[data-setting-group="editor"]'), 'restart-settings-open');

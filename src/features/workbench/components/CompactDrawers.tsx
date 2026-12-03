@@ -6,6 +6,7 @@ import {
   type RunProcessSnapshot,
 } from '../../../../shared/run-protocol';
 import { useI18n } from '../../../i18n';
+import { Checkbox } from '../../../ui/shadcn/checkbox';
 import { Icon, IconButton, RotatingChevron } from '../../../ui/controls';
 import { MOTION_DURATION, MOTION_EASE, m, useInstantMotion } from '../../../ui/motion';
 import { RunCommandIcon } from '../../runner/RunCommandIcon';
@@ -166,12 +167,11 @@ export function CompactFilesDrawer({
         const checked = worktree.selectedIds.includes(file.id);
         return (
           <label className="compact-file-row" key={file.id} data-file-path={file.path} title={file.path}>
-            <input
-              type="checkbox"
+            <Checkbox
               className="file-checkbox"
               checked={checked}
               aria-label={t.changes.selectFile(file.path)}
-              onChange={() => onSelect(file.id)}
+              onCheckedChange={() => onSelect(file.id)}
             />
             <span className={`git-status git-${file.status}`} aria-hidden="true">{file.status}</span>
             <FileName name={name} />
@@ -202,12 +202,11 @@ export function CompactFilesDrawer({
             const checked = worktree.selectedIds.includes(file.id);
             return (
               <label className="compact-file-row compact-keep-row" key={file.id} data-file-path={file.path} title={file.path}>
-                <input
-                  type="checkbox"
+                <Checkbox
                   className="file-checkbox"
                   checked={checked}
                   aria-label={t.changes.selectFile(file.path)}
-                  onChange={() => onSelect(file.id)}
+                  onCheckedChange={() => onSelect(file.id)}
                 />
                 <span className={`git-status git-${file.status}`} aria-hidden="true">{file.status}</span>
                 <FileName name={name} />

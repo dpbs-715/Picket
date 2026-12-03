@@ -2,6 +2,7 @@ import type { GitBranchAction } from '../../../../shared/git-branch-protocol';
 import { useI18n } from '../../../i18n';
 import { Icon, RotatingChevron } from '../../../ui/controls';
 import { MOTION_DURATION, MOTION_EASE, m, useInstantMotion } from '../../../ui/motion';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../../../ui/shadcn/collapsible';
 import { isProtected, type Repository, type WorkbenchState, type Worktree } from '../state/workbench';
 import { BranchMenuItem } from './BranchMenuItem';
 import { RemoteBranchTree } from './RemoteBranchTree';
@@ -47,18 +48,12 @@ export function CompactBranchesDrawer({
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: MOTION_DURATION.fast, ease: MOTION_EASE }}
     >
-      <div className="branch-group-section">
-        <button
-          type="button"
-          className="branch-group-toggle"
-          aria-expanded={expandedSections.local}
-          onClick={() => onToggleSection('local')}
-        >
+      <Collapsible className="branch-group-section" open={expandedSections.local} onOpenChange={() => onToggleSection('local')}>
+        <CollapsibleTrigger className="branch-group-toggle">
           <span className="row"><RotatingChevron open={expandedSections.local} /><span>{t.header.localBranches}</span></span>
           <span className="branch-group-count muted small">{repository?.branches.length ?? 0}</span>
-        </button>
-        {expandedSections.local && (
-          <div className="branch-group-list" data-branch-group="local">
+        </CollapsibleTrigger>
+        <CollapsibleContent className="branch-group-list" data-branch-group="local">
             {repository?.branches.length ? repository.branches.map((branch) => (
               <BranchMenuItem
                 key={branch.name}
@@ -86,20 +81,14 @@ export function CompactBranchesDrawer({
             )) : (
               <p className="muted menu-note">{t.header.noLocalBranches}</p>
             )}
-          </div>
-        )}
-      </div>
-      <div className="branch-group-section">
-        <button
-          type="button"
-          className="branch-group-toggle"
-          aria-expanded={expandedSections.remote}
-          onClick={() => onToggleSection('remote')}
-        >
+        </CollapsibleContent>
+      </Collapsible>
+      <Collapsible className="branch-group-section" open={expandedSections.remote} onOpenChange={() => onToggleSection('remote')}>
+        <CollapsibleTrigger className="branch-group-toggle">
           <span className="row"><RotatingChevron open={expandedSections.remote} /><span>{t.header.remoteBranches}</span></span>
           <span className="branch-group-count muted small">{remoteBranches.length}</span>
-        </button>
-        {expandedSections.remote && (
+        </CollapsibleTrigger>
+        <CollapsibleContent>
           <RemoteBranchTree
             repository={repository}
             worktree={worktree}
@@ -111,21 +100,15 @@ export function CompactBranchesDrawer({
             }}
             onSubmitBranch={onSubmitBranch}
           />
-        )}
-      </div>
+        </CollapsibleContent>
+      </Collapsible>
       {repoWorktrees.length > 1 && (
-        <div className="branch-group-section">
-          <button
-            type="button"
-            className="branch-group-toggle"
-            aria-expanded={expandedSections.worktree}
-            onClick={() => onToggleSection('worktree')}
-          >
+        <Collapsible className="branch-group-section" open={expandedSections.worktree} onOpenChange={() => onToggleSection('worktree')}>
+          <CollapsibleTrigger className="branch-group-toggle">
             <span className="row"><RotatingChevron open={expandedSections.worktree} /><span>{t.header.worktrees}</span></span>
             <span className="branch-group-count muted small">{repoWorktrees.length}</span>
-          </button>
-          {expandedSections.worktree && (
-            <div className="branch-group-list" data-branch-group="worktree">
+          </CollapsibleTrigger>
+          <CollapsibleContent className="branch-group-list" data-branch-group="worktree">
               {repoWorktrees.map((tree) => (
                 <button
                   type="button"
@@ -147,9 +130,8 @@ export function CompactBranchesDrawer({
                   </span>
                 </button>
               ))}
-            </div>
-          )}
-        </div>
+          </CollapsibleContent>
+        </Collapsible>
       )}
     </m.div>
   );

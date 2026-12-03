@@ -1,0 +1,19 @@
+[data-slot='tooltip-positioner'] {
+  z-index: 60;
+  pointer-events: none;
+}
+
+[data-slot='tooltip-positioner'][data-anchor-hidden] { visibility: hidden; }
+
+[data-slot='tooltip-content'] {
+  max-width: min(224px, var(--available-width));
+  padding: 6px 9px;
+  border: 1px solid var(--line-focus);
+  border-radius: 6px;
+  background: var(--surface-float);
+  box-shadow: var(--shadow-tooltip);
+  color: var(--text-secondary);
+  font-size: 10.5px;
+  font-weight: 400;
+  line-height: 1.5;
+}

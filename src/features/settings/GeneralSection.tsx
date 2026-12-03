@@ -6,6 +6,7 @@ import type { AppLocale, CommitLanguage } from '../../../shared/language-protoco
 import { APP_THEMES, type AppTheme } from '../../../shared/theme-protocol';
 import type { UpdateStateSnapshot } from '../../../shared/update-protocol';
 import { LANGUAGE_OPTIONS, useI18n } from '../../i18n';
+import { ToggleGroup, ToggleGroupItem } from '../../ui/shadcn/toggle-group';
 import { HelpTip, Icon } from '../../ui/controls';
 import { editors, type EditorId } from '../workbench/state/workbench';
 import { UpdatesSection } from './UpdatesSection';
@@ -60,25 +61,22 @@ export function GeneralSection(props: GeneralSectionProps) {
               <p className="muted help">{t.settings.noEditorsDetected}</p>
             </div>
           ) : (
-            <div className="editor-grid" data-setting-group="editor" role="group" aria-label={t.settings.preferredEditor}>
+            <ToggleGroup className="editor-grid" data-setting-group="editor" aria-label={t.settings.preferredEditor} value={editor.id} onValueChange={props.onEditor}>
               {visibleEditors.map((item) => (
-                <button type="button" key={item.id} aria-pressed={item.id === editor.id} onClick={() => props.onEditor(item.id)}>
+                <ToggleGroupItem key={item.id} value={item.id}>
                   {item.name}{item.id === editor.id && <Icon name="check" />}
-                </button>
+                </ToggleGroupItem>
               ))}
-            </div>
+            </ToggleGroup>
           )}
         </div>
 
         <div className="settings-row-item">
           <span className="settings-row-label">{t.settings.commitLanguage}</span>
-          <div className="segmented-control" data-setting-group="commit-language" role="group" aria-label={t.settings.commitLanguage}>
-            {LANGUAGE_OPTIONS.map((option) => (
-              <button type="button" key={option.id} aria-pressed={option.id === props.commitLanguage} onClick={() => props.onCommitLanguage(option.id)}>
-                {option.label}
-              </button>
-            ))}
-          </div>
+          <ToggleGroup className="segmented-control" data-setting-group="commit-language" aria-label={t.settings.commitLanguage}
+            value={props.commitLanguage} onValueChange={props.onCommitLanguage}>
+            {LANGUAGE_OPTIONS.map((option) => <ToggleGroupItem key={option.id} value={option.id}>{option.label}</ToggleGroupItem>)}
+          </ToggleGroup>
         </div>
       </section>
 
@@ -89,30 +87,22 @@ export function GeneralSection(props: GeneralSectionProps) {
 
         <div className="settings-row-item">
           <span className="settings-row-label">{t.settings.appLanguage}</span>
-          <div className="segmented-control" data-setting-group="app-language" role="group" aria-label={t.settings.appLanguage}>
-            {LANGUAGE_OPTIONS.map((option) => (
-              <button type="button" key={option.id} aria-pressed={option.id === props.locale} onClick={() => props.onLocale(option.id)}>
-                {option.label}
-              </button>
-            ))}
-          </div>
+          <ToggleGroup className="segmented-control" data-setting-group="app-language" aria-label={t.settings.appLanguage}
+            value={props.locale} onValueChange={props.onLocale}>
+            {LANGUAGE_OPTIONS.map((option) => <ToggleGroupItem key={option.id} value={option.id}>{option.label}</ToggleGroupItem>)}
+          </ToggleGroup>
         </div>
 
         <div className="settings-row-item">
           <span className="settings-row-label">{t.settings.appTheme}</span>
-          <div className="segmented-control" data-setting-group="app-theme" role="group" aria-label={t.settings.appTheme}>
+          <ToggleGroup className="segmented-control" data-setting-group="app-theme" aria-label={t.settings.appTheme}
+            value={props.theme} onValueChange={props.onTheme}>
             {APP_THEMES.map((option) => (
-              <button
-                type="button"
-                key={option}
-                data-theme-option={option}
-                aria-pressed={option === props.theme}
-                onClick={() => props.onTheme(option)}
-              >
+              <ToggleGroupItem key={option} value={option} data-theme-option={option}>
                 {t.settings.themeOptions[option]}
-              </button>
+              </ToggleGroupItem>
             ))}
-          </div>
+          </ToggleGroup>
         </div>
 
         <div className="settings-row-item">
@@ -124,24 +114,14 @@ export function GeneralSection(props: GeneralSectionProps) {
               text={t.settings.actionApprovalHelp}
             />
           </span>
-          <div
-            className="segmented-control"
-            data-setting-group="action-approval"
-            role="group"
-            aria-label={t.settings.actionApproval}
-          >
+          <ToggleGroup className="segmented-control" data-setting-group="action-approval" aria-label={t.settings.actionApproval}
+            value={props.actionApprovalMode} onValueChange={props.onActionApprovalMode}>
             {ACTION_APPROVAL_MODES.map((option) => (
-              <button
-                type="button"
-                key={option}
-                data-approval-option={option}
-                aria-pressed={option === props.actionApprovalMode}
-                onClick={() => props.onActionApprovalMode(option)}
-              >
+              <ToggleGroupItem key={option} value={option} data-approval-option={option}>
                 {t.settings.actionApprovalOptions[option]}
-              </button>
+              </ToggleGroupItem>
             ))}
-          </div>
+          </ToggleGroup>
         </div>
 
         {props.updateState && (

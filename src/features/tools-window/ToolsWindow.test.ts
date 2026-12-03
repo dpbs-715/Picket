@@ -23,7 +23,7 @@ it('keeps the original native drag regions when Git Log and run tabs share the w
     }),
   );
   expect(html).toMatch(/class="run-logs-titlebar" data-tauri-drag-region="true"/);
-  expect(html).toMatch(/class="run-logs-tabs"[^>]*data-tauri-drag-region="true"/);
+  expect(html).toMatch(/<div(?=[^>]*class="run-logs-tabs")(?=[^>]*data-tauri-drag-region="true")[^>]*>/);
   expect(html).toMatch(/class="run-logs-drag-spacer" data-tauri-drag-region="true"/);
   expect(html).toMatch(/<button[^>]*aria-label="Close log tab for Desktop Dev in Picket"/);
   expect(html).toMatch(/<button[^>]*aria-label="Close Git Log for Picket"/);

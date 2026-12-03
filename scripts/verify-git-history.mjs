@@ -202,9 +202,26 @@ export async function verifyGitHistory({ send, evaluate, navigate, capture }) {
 
   await size(480, 320);
   await waitFor(`document.querySelector('.git-history-branch-select').getClientRects().length > 0 && document.querySelector('.git-history-branches').getClientRects().length === 0`, 'Narrow Git Log must collapse the branch sidebar');
-  assert.deepEqual(await evaluate(`Array.from(document.querySelector('.git-history-branch-select').options, option => option.value)`),
+  await evaluate(`(() => {
+    const trigger = document.querySelector('.git-history-branch-select');
+    trigger.focus();
+    trigger.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
+  })()`);
+  await waitFor(`document.querySelectorAll('[data-history-ref]').length === 4`, 'The narrow branch menu should open with the keyboard');
+  assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('[data-history-ref]'), option => option.dataset.historyRef)`),
     ['@head', 'refs/heads/main', 'refs/heads/retry', 'refs/remotes/origin/main']);
-  await click('.git-history-commit');
+  await evaluate(`(() => {
+    const option = document.querySelector('[data-history-ref="refs/remotes/origin/main"]');
+    option.dispatchEvent(new PointerEvent('pointerdown', { pointerType: 'mouse', bubbles: true }));
+    option.click();
+  })()`);
+  await waitFor(`document.querySelector('.git-history-branch-select').textContent === 'origin/main'
+    && window.historyFixture.requests.filter(({ command }) => command === 'list_git_history').at(-1).request.scope.name === 'refs/remotes/origin/main'`,
+    'Selecting a remote branch must only change the history query scope');
+  assert.deepEqual(await evaluate(`window.historyFixture.requests.filter(({ command }) => command === 'list_git_history').at(-1).request.target`), fixture.page.target);
+  const narrowCommit = '.git-history-commit-list:not([inert]) .git-history-commit';
+  await waitFor(`document.querySelector(${JSON.stringify(narrowCommit)}) !== null`, 'Wait for the new branch list to finish transitioning');
+  await click(narrowCommit);
   await waitFor(`document.querySelector('.git-history-details').getClientRects().length > 0 && document.querySelector('.git-history-commits').getClientRects().length === 0`, 'Narrow commit selection should open the detail view');
   assert(await evaluate(`document.activeElement?.matches('.git-history-back')`));
   await evaluate(`window.historyFixture.setAppearance('zh', 'light')`);

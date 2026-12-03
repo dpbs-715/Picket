@@ -9,7 +9,7 @@ import type { ModelConfiguration, ProviderConnection } from '../../../settings/m
 import { disconnectedBackend } from '../../commands';
 import type { WorkbenchBackend } from '../../commands';
 import { fixture } from '../fixtures';
-import { assert, button, click, clickElement, createControlledWindow, openSettingsTab, text, tick, type, type BrowserCheckHarness } from './harness';
+import { assert, button, click, clickElement, createControlledWindow, openSettingsTab, pressKey, text, tick, type, type BrowserCheckHarness } from './harness';
 
 export async function runSettingsUpdaterMotionChecks(harness: BrowserCheckHarness) {
   const { checks, setInstantMotion, waitUntil, mount } = harness;
@@ -159,7 +159,7 @@ export async function runSettingsUpdaterMotionChecks(harness: BrowserCheckHarnes
       && approvalAllowAllBtn.textContent?.trim() === 'Always Allow'
       && !document.querySelector('.settings-row-help')
       && !!approvalHelpTip
-      && getComputedStyle(approvalHelpTip.querySelector('.help-tip-bubble')!).visibility === 'hidden',
+      && !document.querySelector('[data-slot="tooltip-content"][data-open]'),
     'Settings -> General -> App must render 3-mode Action Approval control (Ask | Auto | Always Allow) with a hover HelpTip and no inline helper paragraph',
   );
   await clickElement(approvalAskBtn!);
@@ -277,6 +277,7 @@ export async function runSettingsUpdaterMotionChecks(harness: BrowserCheckHarnes
   await tick();
   const childModelIdInput = document.querySelector<HTMLInputElement>('.model-form[data-form-mode="add-model"] [data-field="model-id"]')!;
   const childModelNameInput = document.querySelector<HTMLInputElement>('.model-form[data-form-mode="add-model"] [data-field="model-name"]')!;
+  await waitUntil(() => document.activeElement === childModelIdInput, () => `Add Model autofocus (active=${document.activeElement?.tagName}:${document.activeElement?.getAttribute('aria-label')})`);
   assert(
     !!childModelIdInput
       && document.activeElement === childModelIdInput
@@ -484,12 +485,14 @@ export async function runSettingsUpdaterMotionChecks(harness: BrowserCheckHarnes
   const generalTab = document.querySelector<HTMLButtonElement>('[data-settings-tab="general"]')!;
   const modelsTab = document.querySelector<HTMLButtonElement>('[data-settings-tab="models"]')!;
   const indicator = document.querySelector<HTMLElement>('.tab-active-indicator')!;
-  assert(
-    !!indicator
+  await waitUntil(
+    () => !!indicator && !indicator.hidden
       && Math.abs(indicator.getBoundingClientRect().width - generalTab.getBoundingClientRect().width) <= 2,
-    'Settings segmented tab list should render sliding active indicator aligned with General tab',
+    'Settings tab indicator aligned with General',
   );
-  await clickElement(modelsTab);
+  await act(async () => { generalTab.focus(); });
+  await pressKey(generalTab, 'ArrowRight');
+  assert(modelsTab.getAttribute('aria-selected') === 'true', 'Arrow keys must activate the next Settings tab');
   await waitUntil(
     () => Math.abs(indicator.getBoundingClientRect().left - modelsTab.getBoundingClientRect().left) <= 2,
     'tab-indicator-slide-to-models',
@@ -746,7 +749,7 @@ export async function runSettingsUpdaterMotionChecks(harness: BrowserCheckHarnes
   await click('Preview');
   assert(document.querySelector('.d2-preview-pre')?.textContent?.includes('git tag -a v0.2.0'), 'Clicking Preview must reveal inline preview snippet');
   await clickElement(document.querySelector<HTMLButtonElement>('.d2-opt-btn[data-option-id="annotated"]')!);
-  const dontAskCheckbox = document.querySelector<HTMLInputElement>('.dont-ask-toggle input[type="checkbox"]')!;
+  const dontAskCheckbox = document.querySelector<HTMLElement>('.dont-ask-toggle [role="checkbox"]')!;
   await act(async () => { dontAskCheckbox.click(); });
   await clickElement(document.querySelectorAll<HTMLButtonElement>('.questionnaire-tab')[1]);
   await clickElement(document.querySelector<HTMLButtonElement>('.d2-opt-btn[data-option-id="release"]')!);
@@ -822,11 +825,12 @@ export async function runSettingsUpdaterMotionChecks(harness: BrowserCheckHarnes
     const pickerEl = document.querySelector<HTMLElement>('.remote-model-picker')!;
     const nameFieldBeforeClose = document.querySelector<HTMLElement>('[data-field="model-name"]')!.getBoundingClientRect();
     assert(listRequests.length === 1 && listRequests[0].kind === 'newConnection', 'Fetch Models in Add Provider must dispatch newConnection list request');
-    assert(document.querySelectorAll('.remote-model-option').length === 3 && getComputedStyle(pickerEl).position === 'absolute', 'Fetched model picker must float as an absolute dropdown with all 3 remote models');
+    const positioner = pickerEl.closest('[data-slot="combobox-positioner"]')!;
+    assert(pickerEl.querySelectorAll('[role="option"]').length === 3 && getComputedStyle(positioner).position === 'absolute', 'Fetched model picker must float as an absolute dropdown with all 3 remote models');
     const modelInput = document.querySelector<HTMLInputElement>('[data-field="model-id"]')!;
     type(modelInput, 'gateway'); await tick();
-    assert(document.querySelectorAll('.remote-model-option').length === 1, 'Typing in Model ID must live-filter the fetched model list');
-    await clickElement(document.querySelector<HTMLButtonElement>('[data-remote-model="custom-gateway-512k"]')!);
+    assert(pickerEl.querySelectorAll('[role="option"]').length === 1, 'Typing in Model ID must live-filter the fetched model list');
+    await clickElement(document.querySelector<HTMLElement>('[data-remote-model="custom-gateway-512k"]')!);
     const nameFieldAfterClose = document.querySelector<HTMLElement>('[data-field="model-name"]')!.getBoundingClientRect();
     assert(Math.abs(nameFieldBeforeClose.top - nameFieldAfterClose.top) <= 0.5, 'Opening/closing floating model dropdown must not shift fields below');
     await clickElement(document.querySelector<HTMLButtonElement>('.advanced-toggle')!);
@@ -836,14 +840,19 @@ export async function runSettingsUpdaterMotionChecks(harness: BrowserCheckHarnes
         && document.querySelector<HTMLInputElement>('input[aria-label="Max Output Tokens"]')!.value === '65536',
       'Selecting a fetched model with API token metadata must populate Model ID and token limits',
     );
-    await clickElement(document.querySelector<HTMLButtonElement>('.model-picker-toggle')!);
-    await clickElement(document.querySelector<HTMLButtonElement>('[data-remote-model="kimi-k3.1-pro"]')!);
+    await pressKey(modelInput, 'ArrowDown');
+    await clickElement(document.querySelector<HTMLElement>('[data-remote-model="kimi-k3.1-pro"]')!);
     assert(
       document.querySelector<HTMLInputElement>('[data-field="model-id"]')!.value === 'kimi-k3.1-pro'
         && document.querySelector<HTMLInputElement>('input[aria-label="Context Window"]')!.value === '1048576'
         && document.querySelector<HTMLInputElement>('input[aria-label="Max Output Tokens"]')!.value === '131072',
       'Switching to a fetched Kimi model must apply Kimi preset limits cleanly',
     );
+    await act(async () => { modelInput.focus(); });
+    type(modelInput, 'typed-after-fetch'); await tick();
+    await pressKey(modelInput, 'Escape');
+    assert(modelInput.getAttribute('aria-expanded') === 'false' && modelInput.value === 'typed-after-fetch',
+      'Dismissing the model list must preserve an unmatched ID and keep the provider form open');
     await click('Cancel');
 
     // Add Model under existing connection must pass ONLY connectionId (zero API keys) and keep manual entry working on error:

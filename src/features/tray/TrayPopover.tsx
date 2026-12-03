@@ -7,6 +7,8 @@ import type {
 } from '../../../shared/tray-protocol';
 import { getMessages, I18nProvider } from '../../i18n';
 import { Icon, IconButton, RotatingChevron } from '../../ui/controls';
+import { Button } from '../../ui/shadcn/button';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../../ui/shadcn/collapsible';
 import { useResolvedTheme } from '../../ui/theme';
 import {
   isTrayRepoCleanIdle,
@@ -19,7 +21,7 @@ export interface TrayPopoverProps {
   onRefresh: () => void;
   onOpenSettings: () => void;
   onOpenMainWindow: (action?: TrayMainWindowAction) => void;
-  onStopRunService?: (processId: string) => void;
+  onStopRunService?: (processId: string) => void | Promise<unknown>;
   onOpenRunLogs?: (processId: string) => void;
   onQuit: () => void;
   onDismiss: () => void;
@@ -86,8 +88,7 @@ function TrayRepoRow({
   const cleanIdle = isTrayRepoCleanIdle(repo);
 
   return (
-    <button
-      type="button"
+    <Button
       className={`tray-repo-card ${repo.active ? 'is-current' : ''} ${cleanIdle ? 'is-clean-idle' : ''}`}
       onClick={() => onSelect(repo)}
       aria-label={t.openRepositoryHint(repo.name)}
@@ -109,7 +110,7 @@ function TrayRepoRow({
         </span>
       </span>
       <Icon name="right" className="tray-repo-chevron" />
-    </button>
+    </Button>
   );
 }
 
@@ -131,6 +132,8 @@ export function TrayPopover({
   const runningServices = snapshot.runningServices ?? [];
   useResolvedTheme(snapshot.theme ?? DEFAULT_APP_THEME);
   const [cleanExpanded, setCleanExpanded] = useState(false);
+  const pendingStops = useRef(new Set<string>());
+  const [stoppingIds, setStoppingIds] = useState<ReadonlySet<string>>(new Set());
   const cardRef = useRef<HTMLDivElement>(null);
   const lastReportedHeightRef = useRef(0);
   const latestHeightChangeRef = useRef(onHeightChange);
@@ -181,6 +184,20 @@ export function TrayPopover({
     observer.observe(card);
     return () => observer.disconnect();
   }, [primary.length, foldedClean.length, cleanExpanded, snapshot.repositories.length, runningServices.length]);
+
+  async function stopService(processId: string) {
+    if (!onStopRunService || pendingStops.current.has(processId)) return;
+    pendingStops.current.add(processId);
+    setStoppingIds(new Set(pendingStops.current));
+    try {
+      await onStopRunService(processId);
+    } catch {
+      // Rust remains the source of the running state. A failed stop can be retried.
+    } finally {
+      pendingStops.current.delete(processId);
+      setStoppingIds(new Set(pendingStops.current));
+    }
+  }
 
   const handleSelectRepo = (repo: TrayRepositorySummary) => {
     onOpenMainWindow({
@@ -236,8 +253,7 @@ export function TrayPopover({
                 <div className="tray-running-list">
                   {runningServices.map((svc) => (
                     <div key={svc.processId} className="tray-running-row">
-                      <button
-                        type="button"
+                      <Button
                         className="tray-running-info"
                         title={`${svc.label} · ${svc.repositoryName} — ${runText.trayOpenLogsTitle}`}
                         onClick={() => onOpenRunLogs?.(svc.processId)}
@@ -250,7 +266,7 @@ export function TrayPopover({
                           <span className="tray-running-label truncate">{svc.label}</span>
                           <span className="tray-running-repo mono truncate">{svc.repositoryName}</span>
                         </span>
-                      </button>
+                      </Button>
                       <div className="tray-running-actions">
                         <IconButton
                           icon="terminal"
@@ -258,15 +274,15 @@ export function TrayPopover({
                           label={runText.trayOpenLogsTitle}
                           onClick={() => onOpenRunLogs?.(svc.processId)}
                         />
-                        <button
-                          type="button"
+                        <Button
                           className="tray-stop-btn"
-                          disabled={svc.status === 'stopping'}
-                          onClick={() => onStopRunService?.(svc.processId)}
+                          disabled={!onStopRunService || svc.status === 'stopping' || stoppingIds.has(svc.processId)}
+                          aria-busy={stoppingIds.has(svc.processId) || undefined}
+                          onClick={() => void stopService(svc.processId)}
                         >
-                          <Icon name="square" />
+                          <Icon name={stoppingIds.has(svc.processId) ? 'loader' : 'square'} />
                           <span>{runText.trayStopButton}</span>
-                        </button>
+                        </Button>
                       </div>
                     </div>
                   ))}
@@ -289,54 +305,44 @@ export function TrayPopover({
                   />
                 ))}
                 {foldedClean.length > 0 && (
-                  <div className="tray-clean-group" data-tray-clean-group>
-                    <button
-                      type="button"
-                      className="tray-clean-toggle"
-                      aria-expanded={cleanExpanded}
-                      onClick={() => setCleanExpanded((prev) => !prev)}
-                      data-tray-clean-toggle
-                    >
+                  <Collapsible open={cleanExpanded} onOpenChange={setCleanExpanded} className="tray-clean-group" data-tray-clean-group>
+                    <CollapsibleTrigger className="tray-clean-toggle" data-tray-clean-toggle>
                       <RotatingChevron open={cleanExpanded} direction="right-down" />
                       <span className="truncate">{trayText.foldedCleanRow(foldedClean.length)}</span>
-                    </button>
-                    {cleanExpanded && (
-                      <div className="tray-clean-list">
-                        {foldedClean.map((repo) => (
-                          <TrayRepoRow
-                            key={repo.repositoryId}
-                            repo={repo}
-                            t={trayText}
-                            onSelect={handleSelectRepo}
-                          />
-                        ))}
-                      </div>
-                    )}
-                  </div>
+                    </CollapsibleTrigger>
+                    <CollapsibleContent className="tray-clean-list">
+                      {foldedClean.map((repo) => (
+                        <TrayRepoRow
+                          key={repo.repositoryId}
+                          repo={repo}
+                          t={trayText}
+                          onSelect={handleSelectRepo}
+                        />
+                      ))}
+                    </CollapsibleContent>
+                  </Collapsible>
                 )}
               </div>
             )}
           </div>
 
           <footer className="tray-footer">
-            <button
-              type="button"
+            <Button
               className="tray-footer-btn"
               onClick={() => onOpenMainWindow({ kind: 'show' })}
               data-tray-open-main
             >
               <Icon name="external" />
               <span>{trayText.openMainWindow}</span>
-            </button>
-            <button
-              type="button"
+            </Button>
+            <Button
               className="tray-footer-btn tray-footer-quit"
               onClick={onQuit}
               data-tray-quit
             >
               <Icon name="power" />
               <span>{trayText.quit}</span>
-            </button>
+            </Button>
           </footer>
         </section>
       </div>

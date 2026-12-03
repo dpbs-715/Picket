@@ -54,6 +54,8 @@ export interface RunnerMessages {
     labelPlaceholder: string;
     groupField: string;
     groupPlaceholder: string;
+    groupSuggestions: string;
+    groupNoMatches: string;
     commandField: string;
     commandPlaceholder: string;
     cwdField: string;
@@ -180,6 +182,8 @@ export const runnerEn: RunnerMessages = {
     labelPlaceholder: 'e.g. Dev Server, Backend API, Desktop Dev',
     groupField: 'Group (optional)',
     groupPlaceholder: 'e.g. Maven, Spring Boot, Frontend',
+    groupSuggestions: 'Show existing groups',
+    groupNoMatches: 'No matching groups. You can use this name.',
     commandField: 'Shell Command',
     commandPlaceholder: 'e.g. pnpm desktop dev --no-watch',
     cwdField: 'Working Directory (optional)',
@@ -310,6 +314,8 @@ export const runnerZh: RunnerMessages = {
     labelPlaceholder: '例如：前端开发、后端服务、桌面端开发',
     groupField: '分组（可选）',
     groupPlaceholder: '例如：Maven、Spring Boot、前端',
+    groupSuggestions: '显示已有分组',
+    groupNoMatches: '没有匹配的分组，可以直接使用这个名称。',
     commandField: '启动命令',
     commandPlaceholder: '例如：pnpm desktop dev --no-watch',
     cwdField: '工作目录（可选）',

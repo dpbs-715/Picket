@@ -3,7 +3,7 @@ import { DEFAULT_SKILLS_SOURCE_REPO, SKILLS_PROTOCOL_VERSION, type SkillsStateSn
 import { disconnectedBackend } from '../../commands';
 import type { WorkbenchState } from '../../state/workbench';
 import { fixture } from '../fixtures';
-import { assert, click, clickElement, openSettingsTab, tick, type, type BrowserCheckHarness } from './harness';
+import { assert, checkboxState, click, clickElement, openSettingsTab, tick, type, type BrowserCheckHarness } from './harness';
 
 export async function runSkillsAndSyncChecks(harness: BrowserCheckHarness) {
   const { checks, mount } = harness;
@@ -79,8 +79,8 @@ export async function runSkillsAndSyncChecks(harness: BrowserCheckHarness) {
         && !document.querySelector('[data-skills-reset]'),
       'Settings -> Skills did not render initial bundled state cleanly',
     );
-    const bundledCommitCheck = document.querySelector<HTMLInputElement>('[data-skill-name="commit"] input[type="checkbox"]');
-    assert(Boolean(bundledCommitCheck?.disabled), 'Bundled skill checkbox should be read-only before syncing');
+    const bundledCommitCheck = document.querySelector('[data-skill-name="commit"] [role="checkbox"]');
+    assert(bundledCommitCheck?.getAttribute('aria-disabled') === 'true', 'Bundled skill checkbox should be read-only before syncing');
 
     await clickElement(document.querySelector<HTMLButtonElement>('[data-skills-edit-source]')!);
     const sourceInput = document.querySelector<HTMLInputElement>('[data-skills-source-input]')!;
@@ -106,14 +106,14 @@ export async function runSkillsAndSyncChecks(harness: BrowserCheckHarness) {
       'Successful skill sync did not update mode, commit metadata, or reveal Restore Built-in',
     );
 
-    const customSkillCheck = document.querySelector<HTMLInputElement>('[data-skill-name="release-tag"] input[type="checkbox"]')!;
-    assert(!customSkillCheck.disabled && !customSkillCheck.checked, 'Synced custom skill should start unchecked and interactive');
+    const customSkillCheck = document.querySelector<HTMLElement>('[data-skill-name="release-tag"] [role="checkbox"]')!;
+    assert(customSkillCheck.getAttribute('aria-disabled') !== 'true' && checkboxState(customSkillCheck) === 'false', 'Synced custom skill should start unchecked and interactive');
     await act(async () => { customSkillCheck.click(); });
     await tick();
     assert(
       toggledSets.length === 1
         && toggledSets[0].includes('release-tag')
-        && document.querySelector<HTMLInputElement>('[data-skill-name="release-tag"] input[type="checkbox"]')?.checked === true
+        && checkboxState(document.querySelector('[data-skill-name="release-tag"] [role="checkbox"]')) === 'true'
         && (document.querySelector('[data-settings-tab="skills"]')?.textContent ?? '').includes('3/3'),
       `Toggling custom skill did not invoke setEnabledSkills or update enabled count (${JSON.stringify(toggledSets)})`,
     );
@@ -227,16 +227,16 @@ export async function runSkillsAndSyncChecks(harness: BrowserCheckHarness) {
     await click('New Action…');
     assert(Boolean(document.querySelector('[data-sync-picker]')), 'New Custom Action modal must render selective sync picker when other repos exist');
 
-    const selectAllInput = () => document.querySelector<HTMLInputElement>('[data-sync-select-all]')!;
+    const selectAllInput = () => document.querySelector<HTMLElement>('[data-sync-select-all]')!;
     const cliRow = () => document.querySelector<HTMLElement>('[data-sync-repo-id="cli"]')!;
     const webRow = () => document.querySelector<HTMLElement>('[data-sync-repo-id="web"]')!;
-    const cliCheckbox = () => cliRow().querySelector<HTMLInputElement>('input[type="checkbox"]')!;
-    const webCheckbox = () => webRow().querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+    const cliCheckbox = () => cliRow().querySelector<HTMLElement>('[role="checkbox"]')!;
+    const webCheckbox = () => webRow().querySelector<HTMLElement>('[role="checkbox"]')!;
     const saveSubmitButton = () => document.querySelector<HTMLButtonElement>('.custom-action-form button[type="submit"]')!;
 
     assert(
-      !selectAllInput().checked && !selectAllInput().indeterminate
-        && !cliCheckbox().checked && !webCheckbox().checked
+      checkboxState(selectAllInput()) === 'false'
+        && checkboxState(cliCheckbox()) === 'false' && checkboxState(webCheckbox()) === 'false'
         && saveSubmitButton().textContent?.trim() === 'Save Action',
       'Sync picker must start unchecked with default Save Action label',
     );
@@ -253,8 +253,8 @@ export async function runSkillsAndSyncChecks(harness: BrowserCheckHarness) {
     // Check only `cli` -> Select All becomes indeterminate, button becomes Save & Sync (1):
     await clickElement(cliCheckbox());
     assert(
-      !selectAllInput().checked && selectAllInput().indeterminate
-        && cliCheckbox().checked && !webCheckbox().checked
+      checkboxState(selectAllInput()) === 'mixed'
+        && checkboxState(cliCheckbox()) === 'true' && checkboxState(webCheckbox()) === 'false'
         && saveSubmitButton().textContent?.trim() === 'Save & Sync (1)',
       `Checking 1 of 2 repos must set Select All indeterminate and update submit button (text=${saveSubmitButton().textContent})`,
     );
@@ -262,8 +262,8 @@ export async function runSkillsAndSyncChecks(harness: BrowserCheckHarness) {
     // Clicking Select All selects both and marks picket-web as Will overwrite:
     await clickElement(selectAllInput());
     assert(
-      selectAllInput().checked && !selectAllInput().indeterminate
-        && cliCheckbox().checked && webCheckbox().checked
+      checkboxState(selectAllInput()) === 'true'
+        && checkboxState(cliCheckbox()) === 'true' && checkboxState(webCheckbox()) === 'true'
         && (webRow().textContent ?? '').includes('Will overwrite')
         && saveSubmitButton().textContent?.trim() === 'Save & Sync (2)',
       'Clicking Select All must check all repos and show Will overwrite for same-name target',
@@ -322,7 +322,7 @@ export async function runSkillsAndSyncChecks(harness: BrowserCheckHarness) {
     await click('Manage Actions…');
     await click('Edit action Release Tag');
     assert(
-      (cliRow().textContent ?? '').includes('Synced') && !cliCheckbox().checked,
+      (cliRow().textContent ?? '').includes('Synced') && checkboxState(cliCheckbox()) === 'false',
       `Previously synced repo must show Synced badge and stay unchecked by default on Edit (got: ${cliRow().textContent})`,
     );
     await clickElement(cliCheckbox());

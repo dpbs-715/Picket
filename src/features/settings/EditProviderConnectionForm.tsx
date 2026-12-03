@@ -1,6 +1,9 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { UpdateProviderConnectionInput } from '../../../shared/model-protocol';
 import { useI18n } from '../../i18n';
+import { Button } from '../../ui/shadcn/button';
+import { Field, FieldLabel } from '../../ui/shadcn/field';
+import { Input } from '../../ui/shadcn/input';
 import { HelpTip, Icon, IconButton, Overlay } from '../../ui/controls';
 import { MOTION_DURATION, MOTION_EASE, m, useInstantMotion } from '../../ui/motion';
 import { editProviderConnectionInput, providerFor } from './modelProviders';
@@ -205,9 +208,9 @@ export function EditProviderConnectionForm({
             </div>
           </div>
 
-          <label>
+          <FieldLabel>
             {t.modelForm.connectionNameLabel}
-            <input
+            <Input
               data-field="connection-name"
               disabled={operation === 'saving'}
               value={input.name}
@@ -217,19 +220,19 @@ export function EditProviderConnectionForm({
               }}
               placeholder={t.modelForm.connectionNamePlaceholder}
             />
-          </label>
+          </FieldLabel>
 
           {provider.needsKey && (
-            <div className="form-field">
+            <Field>
               <div className="label-row api-key-label-row">
-                <label htmlFor={apiKeyInputId} className="label-row">
+                <FieldLabel htmlFor={apiKeyInputId} className="label-row">
                   <span>API Key</span>
                   <HelpTip align="start" label={t.modelForm.apiKeyTipLabel} text={t.modelForm.apiKeyTipText} />
-                </label>
+                </FieldLabel>
                 {effectiveKeyHint && <span className="mono model-key-hint">{effectiveKeyHint}</span>}
               </div>
               <div className="api-key-input-row">
-                <input
+                <Input
                   id={apiKeyInputId}
                   className="mono"
                   data-field="api-key"
@@ -279,7 +282,7 @@ export function EditProviderConnectionForm({
               {input.apiKey.trim().length > 0 && childModels.length > 0 && (
                 <p className="field-inline-note">{t.modelForm.rotateKeyImpactNote(childModels.length)}</p>
               )}
-            </div>
+            </Field>
           )}
 
           {!canTestConnection && <p className="muted help">{t.modelForm.testNeedsModelHint}</p>}
@@ -299,20 +302,19 @@ export function EditProviderConnectionForm({
             </m.p>
           )}
           <div className="form-actions">
-            <button
-              type="button"
+            <Button
               className="secondary"
               disabled={operation !== 'idle' || !canTestConnection}
               onClick={() => void submit('testing')}
             >
               {operation === 'testing' && <Icon name="refresh" className="spinning" />}
               {operation === 'testing' ? t.modelForm.testing : t.modelForm.testConnection}
-            </button>
+            </Button>
             <div className="row">
-              <button type="button" onClick={handleBackOrClose}>{t.common.cancel}</button>
-              <button type="submit" className="primary" disabled={operation !== 'idle'}>
+              <Button onClick={handleBackOrClose}>{t.common.cancel}</Button>
+              <Button type="submit" className="primary" disabled={operation !== 'idle'}>
                 {operation === 'saving' ? t.modelForm.saving : t.modelForm.saveChanges}
-              </button>
+              </Button>
             </div>
           </div>
         </div>

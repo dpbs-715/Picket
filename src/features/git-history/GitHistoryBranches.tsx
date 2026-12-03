@@ -1,6 +1,8 @@
 import type { GitHistoryRef, GitHistoryScope } from '../../../shared/git-history-protocol';
 import { useI18n } from '../../i18n';
 import { Icon } from '../../ui/controls';
+import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger } from '../../ui/shadcn/select';
+import type { RefObject } from 'react';
 
 export interface GitHistoryBranchesProps {
   refs: GitHistoryRef[];
@@ -49,23 +51,47 @@ export function GitHistoryBranches({ refs, headRef, scope, onSelect }: GitHistor
   );
 }
 
-export function GitHistoryBranchSelect({ refs, headRef, scope, onSelect }: GitHistoryBranchesProps) {
+export function GitHistoryBranchSelect({ refs, headRef, scope, onSelect, container }: GitHistoryBranchesProps & {
+  container: RefObject<HTMLDivElement | null>;
+}) {
   const { t: { gitHistory: t } } = useI18n();
   const current = headRef?.replace(/^refs\/heads\//, '');
-  const options = (kind: GitHistoryRef['kind']) => refs.filter((ref) => ref.kind === kind).map((ref) => <option key={ref.fullName} value={ref.fullName}>{ref.name}</option>);
-  const selected = scope.kind === 'head' ? HEAD : scope.name;
+  const headLabel = current ? `${current} · HEAD` : t.currentBranch;
+  const selectedRef = scope.kind === 'branch' ? refs.find((ref) => ref.fullName === scope.name) : undefined;
+  const missingBranch = scope.kind === 'branch' && !selectedRef ? scope.name.replace(/^refs\/(?:heads|remotes)\//, '') : null;
+  const selectedLabel = selectedRef?.name ?? missingBranch ?? headLabel;
+
+  function branchGroup(kind: GitHistoryRef['kind'], label: string) {
+    const branches = refs.filter((ref) => ref.kind === kind);
+    if (!branches.length) return null;
+    return (
+      <SelectGroup>
+        <SelectLabel>{label}</SelectLabel>
+        {branches.map((ref) => (
+          <SelectItem key={ref.fullName} value={ref.fullName} data-history-ref={ref.fullName} title={ref.name}>
+            {ref.name}
+          </SelectItem>
+        ))}
+      </SelectGroup>
+    );
+  }
+
   return (
-    <select className="git-history-branch-select" aria-label={t.branches} value={selected}
-      onChange={(event) => {
-        const value = event.currentTarget.value;
-        onSelect(value === HEAD ? { kind: 'head' } : { kind: 'branch', name: value });
+    <Select<string> modal={false} value={scope.kind === 'head' ? HEAD : scope.name}
+      onValueChange={(ref) => {
+        if (ref !== null) onSelect(ref === HEAD ? { kind: 'head' } : { kind: 'branch', name: ref });
       }}>
-      <option value={HEAD}>{current ? `${current} · HEAD` : t.currentBranch}</option>
-      <optgroup label={t.localBranches}>{options('local')}</optgroup>
-      <optgroup label={t.remoteBranches}>{options('remote')}</optgroup>
-      {scope.kind === 'branch' && !refs.some((ref) => ref.fullName === selected) && (
-        <option value={selected} disabled>{selected.replace(/^refs\/(?:heads|remotes)\//, '')}</option>
-      )}
-    </select>
+      <SelectTrigger className="git-history-branch-select" aria-label={t.branches} title={selectedLabel}>
+        {selectedLabel}
+      </SelectTrigger>
+      <SelectContent container={container} aria-label={t.branches}>
+        <SelectItem value={HEAD} data-history-ref={HEAD}>{headLabel}</SelectItem>
+        {branchGroup('local', t.localBranches)}
+        {branchGroup('remote', t.remoteBranches)}
+        {scope.kind === 'branch' && missingBranch && (
+          <SelectItem value={scope.name} disabled>{missingBranch}</SelectItem>
+        )}
+      </SelectContent>
+    </Select>
   );
 }

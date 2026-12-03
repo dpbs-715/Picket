@@ -1,9 +1,10 @@
-import { useId, useLayoutEffect, type ReactNode } from 'react';
+import { useLayoutEffect, type ReactNode } from 'react';
 import type { AppLocale } from '../../../shared/language-protocol';
 import type { AppTheme } from '../../../shared/theme-protocol';
 import { I18nProvider } from '../../i18n';
 import { MotionRoot } from '../../ui/motion';
 import { useResolvedTheme } from '../../ui/theme';
+import { Tabs, TabsContent } from '../../ui/shadcn/tabs';
 import { ToolsWindowTabs, type ToolsWindowTab } from './ToolsWindowTabs';
 
 interface ToolsWindowProps {
@@ -18,18 +19,20 @@ interface ToolsWindowProps {
 
 export function ToolsWindow({ locale, theme, tabs, activeId, onSelect, onClose, children }: ToolsWindowProps) {
   useResolvedTheme(theme);
-  const panelId = useId();
-  const activeTabId = useId();
   useLayoutEffect(() => { document.documentElement.lang = locale === 'zh' ? 'zh-CN' : 'en'; }, [locale]);
   return (
     <I18nProvider locale={locale}>
-      <div className="run-logs-shell">
-        <ToolsWindowTabs tabs={tabs} activeId={activeId} activeTabId={activeTabId} panelId={panelId} onSelect={onSelect} onClose={onClose} />
-        <div className="tools-window-contents" id={activeId ? panelId : undefined} role={activeId ? 'tabpanel' : undefined}
-          aria-labelledby={activeId ? activeTabId : undefined}>
+      <Tabs className="run-logs-shell" value={activeId} onValueChange={(id) => { if (typeof id === 'string') onSelect(id); }}>
+        <ToolsWindowTabs tabs={tabs} activeId={activeId} onClose={onClose} />
+        <TabsContent
+          className="tools-window-contents"
+          value={activeId}
+          role={activeId ? 'tabpanel' : undefined}
+          tabIndex={-1}
+        >
           <MotionRoot>{children}</MotionRoot>
-        </div>
-      </div>
+        </TabsContent>
+      </Tabs>
     </I18nProvider>
   );
 }

@@ -66,7 +66,7 @@ function TrayApp() {
       onRefresh={() => void requestTrayRefresh().catch(() => {})}
       onOpenSettings={() => void openMainWindowFromTray({ kind: 'openSettings' }).catch(() => {})}
       onOpenMainWindow={(action?: TrayMainWindowAction) => void openMainWindowFromTray(action).catch(() => {})}
-      onStopRunService={(processId) => void stopDesktopRunCommand({ processId, locale: snapshot.locale }).catch(() => {})}
+      onStopRunService={(processId) => stopDesktopRunCommand({ processId, locale: snapshot.locale })}
       onOpenRunLogs={(processId) => void openDesktopRunLogsWindow({ processId }).catch(() => {})}
       onQuit={() => void quitAppFromTray().catch(() => {})}
       onDismiss={() => void hideTrayPopover().catch(() => {})}

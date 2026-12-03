@@ -1,9 +1,13 @@
 import { useI18n } from '../../i18n';
-import { Icon, RotatingChevron } from '../../ui/controls';
+import { useId } from 'react';
+import { RotatingChevron } from '../../ui/controls';
 import { Collapse } from '../../ui/motion';
+import { Field, FieldLabel } from '../../ui/shadcn/field';
+import { Input } from '../../ui/shadcn/input';
+import { Select, SelectContent, SelectItem, SelectTrigger } from '../../ui/shadcn/select';
 import { apiFormats, type ApiFormatId } from './modelProviders';
 
-interface CreateProviderAdvancedFieldsProps {
+interface ModelAdvancedFieldsProps {
   open: boolean;
   disabled: boolean;
   effectiveFormat: ApiFormatId;
@@ -16,7 +20,7 @@ interface CreateProviderAdvancedFieldsProps {
   onChangeMaxOutputTokens(value: string): void;
 }
 
-export function CreateProviderAdvancedFields({
+export function ModelAdvancedFields({
   open,
   disabled,
   effectiveFormat,
@@ -27,8 +31,9 @@ export function CreateProviderAdvancedFields({
   onChangeApiFormat,
   onChangeContextWindow,
   onChangeMaxOutputTokens,
-}: CreateProviderAdvancedFieldsProps) {
+}: ModelAdvancedFieldsProps) {
   const { t } = useI18n();
+  const formatLabelId = useId();
 
   return (
     <>
@@ -47,26 +52,28 @@ export function CreateProviderAdvancedFields({
 
       <Collapse open={open}>
         <div className="advanced-fields">
-          <label>
-            {t.modelForm.apiFormatLabel}
-            <div className="select-field">
-              <select
-                aria-label={t.modelForm.apiFormatLabel}
-                disabled={disabled}
-                value={effectiveFormat}
-                onChange={(event) => onChangeApiFormat(event.target.value as ApiFormatId)}
-              >
-                {apiFormats.map((format) => (
-                  <option key={format.id} value={format.id}>{t.apiFormats[format.id].label}</option>
+          <Field>
+            <span id={formatLabelId}>{t.modelForm.apiFormatLabel}</span>
+            <Select<ApiFormatId>
+              disabled={disabled}
+              modal={false}
+              value={effectiveFormat}
+              onValueChange={(format) => { if (format !== null) onChangeApiFormat(format); }}
+            >
+              <SelectTrigger aria-labelledby={formatLabelId} data-field="api-format">
+                {t.apiFormats[effectiveFormat].label}
+              </SelectTrigger>
+              <SelectContent aria-labelledby={formatLabelId}>
+                {apiFormats.map(({ id }) => (
+                  <SelectItem key={id} value={id} data-format={id}>{t.apiFormats[id].label}</SelectItem>
                 ))}
-              </select>
-              <Icon name="down" />
-            </div>
-          </label>
+              </SelectContent>
+            </Select>
+          </Field>
           <div className="model-token-grid">
-            <label>
+            <FieldLabel>
               <span>{t.modelForm.contextWindowLabel}</span>
-              <input
+              <Input
                 className="mono"
                 aria-label={t.modelForm.contextWindowLabel}
                 inputMode="numeric"
@@ -75,10 +82,10 @@ export function CreateProviderAdvancedFields({
                 onChange={(event) => onChangeContextWindow(event.target.value)}
                 placeholder={t.modelForm.defaultPlaceholder(defaultLimits.contextWindow)}
               />
-            </label>
-            <label>
+            </FieldLabel>
+            <FieldLabel>
               <span>{t.modelForm.maxOutputTokensLabel}</span>
-              <input
+              <Input
                 className="mono"
                 aria-label={t.modelForm.maxOutputTokensLabel}
                 inputMode="numeric"
@@ -87,7 +94,7 @@ export function CreateProviderAdvancedFields({
                 onChange={(event) => onChangeMaxOutputTokens(event.target.value)}
                 placeholder={t.modelForm.defaultPlaceholder(defaultLimits.maxOutputTokens)}
               />
-            </label>
+            </FieldLabel>
           </div>
         </div>
       </Collapse>

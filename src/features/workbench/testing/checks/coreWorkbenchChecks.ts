@@ -7,7 +7,7 @@ import type { WorkbenchCommand } from '../../commands';
 import { targetOf } from '../../state/workbench';
 import type { WorkbenchEvent } from '../../state/workbench';
 import { fixture, releaseQuestion } from '../fixtures';
-import { assert, button, click, clickElement, openSettingsTab, text, tick, type, type BrowserCheckHarness } from './harness';
+import { assert, button, checkboxState, click, clickElement, openSettingsTab, pressKey, text, tick, type, type BrowserCheckHarness } from './harness';
 
 export async function runCoreWorkbenchChecks(harness: BrowserCheckHarness) {
   const { checks, zh, zhLanguageLabel, mount } = harness;
@@ -70,7 +70,7 @@ export async function runCoreWorkbenchChecks(harness: BrowserCheckHarness) {
   const cleanWithLocalCommits = fixture('clean');
   cleanWithLocalCommits.worktrees[0].remote = { kind: 'tracked', branch: 'upstream/feat/pay', ahead: 2, behind: 0, localOnly: true };
   await mount(cleanWithLocalCommits);
-  assert(text().includes('No uncommitted changes') && !!document.querySelector('[aria-label="Refresh Changes"]') && !document.querySelector('[aria-label="Switch to directory tree view"]') && !document.querySelector('.changes-heading input[type="checkbox"]'), 'Clean worktree should keep Refresh while hiding select-all and tree toggle');
+  assert(text().includes('No uncommitted changes') && !!document.querySelector('[aria-label="Refresh Changes"]') && !document.querySelector('[aria-label="Switch to directory tree view"]') && !document.querySelector('.changes-heading [role="checkbox"]'), 'Clean worktree should keep Refresh while hiding select-all and tree toggle');
   assert(document.querySelector('.changes-panel .empty-state')?.textContent?.includes('2 commits to push · Based on local records') && button('C-Push').disabled, 'The empty changes panel should distinguish local commits waiting to push from uncommitted changes without offering a new push action');
   checks.push('Default English zero-model empty state, extra instructions box, Configure Model guidance, and cancel return');
 
@@ -190,61 +190,61 @@ export async function runCoreWorkbenchChecks(harness: BrowserCheckHarness) {
   // 4. Tri-state checkboxes, partial staged stats, directory tree grouping, and worktree isolation:
   await mount(fixture('typing'));
   assert(!document.querySelector('.changes-heading h2') && !document.querySelector('.changes-select-all'), 'Changes header must not render redundant heading or text select-all button');
-  const checkbox = document.querySelector<HTMLInputElement>('[aria-label="Select src/service/Order.ts"]')!;
-  const topCheckbox = document.querySelector<HTMLInputElement>('.changes-heading input[type="checkbox"]')!;
-  assert(checkbox.checked, 'Fixture initial selection mismatch');
+  const checkbox = document.querySelector<HTMLElement>('[role="checkbox"][aria-label="Select src/service/Order.ts"]')!;
+  const topCheckbox = document.querySelector<HTMLElement>('.changes-heading [role="checkbox"]')!;
+  assert(checkboxState(checkbox) === 'true', 'Fixture initial selection mismatch');
   assert(
-    topCheckbox && topCheckbox.getAttribute('aria-label') === 'Select all changes' && !topCheckbox.checked && topCheckbox.indeterminate
+    topCheckbox && topCheckbox.getAttribute('aria-label') === 'Select all changes' && checkboxState(topCheckbox) === 'mixed'
       && Math.abs(topCheckbox.getBoundingClientRect().left - checkbox.getBoundingClientRect().left) < 0.5,
     'Header tri-state select-all checkbox must align with file checkboxes and start indeterminate',
   );
   await act(async () => { topCheckbox.click(); });
   assert(
-    topCheckbox.checked && !topCheckbox.indeterminate && topCheckbox.getAttribute('aria-label') === 'Deselect all changes'
-      && document.querySelector<HTMLInputElement>('[aria-label="Select pnpm-lock.yaml"]')!.checked,
+    checkboxState(topCheckbox) === 'true' && topCheckbox.getAttribute('aria-label') === 'Deselect all changes'
+      && checkboxState(document.querySelector('[aria-label="Select pnpm-lock.yaml"]')) === 'true',
     'Clicking indeterminate select-all must select all files including lockfile',
   );
   await act(async () => { topCheckbox.click(); });
-  assert(!topCheckbox.checked && !topCheckbox.indeterminate && topCheckbox.getAttribute('aria-label') === 'Select all changes' && !checkbox.checked && text().includes('No changes selected'), 'Clicking checked select-all must clear all selections');
+  assert(checkboxState(topCheckbox) === 'false' && topCheckbox.getAttribute('aria-label') === 'Select all changes' && checkboxState(checkbox) === 'false' && text().includes('No changes selected'), 'Clicking checked select-all must clear all selections');
   await click('Switch to directory tree view');
   assert(text().includes('(root)'), 'Directory tree view missing (root) group');
   await act(async () => {
     document.querySelector<HTMLInputElement>('[aria-label="Select src/api/pay.ts"]')!.click();
     document.querySelector<HTMLInputElement>('[aria-label="Select RELEASE_NOTES.md"]')!.click();
   });
-  const rootDirCheckbox = document.querySelector<HTMLInputElement>('[aria-label="Select directory (root)"]')!;
-  const groupedCheckbox = document.querySelector<HTMLInputElement>('.file-row.grouped .file-checkbox')!;
+  const rootDirCheckbox = document.querySelector<HTMLElement>('[aria-label="Select directory (root)"]')!;
+  const groupedCheckbox = document.querySelector<HTMLElement>('.file-row.grouped .file-checkbox')!;
   assert(
-    rootDirCheckbox && !rootDirCheckbox.checked && rootDirCheckbox.indeterminate
+    rootDirCheckbox && checkboxState(rootDirCheckbox) === 'mixed'
       && Math.abs(rootDirCheckbox.getBoundingClientRect().left - topCheckbox.getBoundingClientRect().left) < 0.5
       && groupedCheckbox.getBoundingClientRect().left > rootDirCheckbox.getBoundingClientRect().right,
     'Directory checkbox must align with header select-all, show indeterminate state, and indent child files',
   );
   await act(async () => { rootDirCheckbox.click(); });
   assert(
-    rootDirCheckbox.checked && !rootDirCheckbox.indeterminate && rootDirCheckbox.getAttribute('aria-label') === 'Deselect directory (root)'
-      && document.querySelector<HTMLInputElement>('[aria-label="Select pnpm-lock.yaml"]')!.checked
-      && document.querySelector<HTMLInputElement>('[aria-label="Select src/api/pay.ts"]')!.checked
+    checkboxState(rootDirCheckbox) === 'true' && rootDirCheckbox.getAttribute('aria-label') === 'Deselect directory (root)'
+      && checkboxState(document.querySelector('[aria-label="Select pnpm-lock.yaml"]')) === 'true'
+      && checkboxState(document.querySelector('[aria-label="Select src/api/pay.ts"]')) === 'true'
       && !document.querySelector('[role="alert"]'),
     'Clicking indeterminate directory checkbox must select all files in that directory without triggering IDE launch',
   );
   await act(async () => { rootDirCheckbox.click(); });
   assert(
-    !rootDirCheckbox.checked && !rootDirCheckbox.indeterminate
-      && !document.querySelector<HTMLInputElement>('[aria-label="Select RELEASE_NOTES.md"]')!.checked
-      && !document.querySelector<HTMLInputElement>('[aria-label="Select pnpm-lock.yaml"]')!.checked
-      && document.querySelector<HTMLInputElement>('[aria-label="Select src/api/pay.ts"]')!.checked,
+    checkboxState(rootDirCheckbox) === 'false'
+      && checkboxState(document.querySelector('[aria-label="Select RELEASE_NOTES.md"]')) === 'false'
+      && checkboxState(document.querySelector('[aria-label="Select pnpm-lock.yaml"]')) === 'false'
+      && checkboxState(document.querySelector('[aria-label="Select src/api/pay.ts"]')) === 'true',
     'Deselecting a directory must not clear selected files in other directories',
   );
   await click('Switch to list view');
-  assert(!document.querySelector<HTMLInputElement>('[aria-label="Select src/service/Order.ts"]')!.checked && document.querySelector('.file-stats')?.textContent?.includes('+28'), 'Partial staged stats mismatch');
+  assert(checkboxState(document.querySelector('[aria-label="Select src/service/Order.ts"]')) === 'false' && document.querySelector('.file-stats')?.textContent?.includes('+28'), 'Partial staged stats mismatch');
   await click('C-Push Session History');
   const historyEntry = [...document.querySelectorAll<HTMLButtonElement>('.history-entry')].find((entry) => entry.textContent?.includes('fix/npe'))!;
   await act(async () => { historyEntry.click(); });
   assert(document.querySelector<HTMLTextAreaElement>('.prompt-textarea')?.value === 'write concise bullets', 'Switching worktrees leaked prompt');
   await click('C-Push Session History');
   await act(async () => { document.querySelectorAll<HTMLButtonElement>('.history-entry')[0].click(); });
-  assert(!document.querySelector<HTMLInputElement>('[aria-label="Select src/service/Order.ts"]')!.checked, 'Worktree selection did not persist across switch');
+  assert(checkboxState(document.querySelector('[aria-label="Select src/service/Order.ts"]')) === 'false', 'Worktree selection did not persist across switch');
   checks.push('Selection decoupled from file open, partial staged stats, directory grouping, and worktree isolation');
 
   // 5. One-click C-Push direct dispatch, deduplication, extra prompt forwarding, and scope isolation:
@@ -375,25 +375,40 @@ export async function runCoreWorkbenchChecks(harness: BrowserCheckHarness) {
   await click('Settings'); await openSettingsTab('models'); await click('Add First Provider');
   const keyHelpTip = document.querySelector<HTMLElement>('[aria-label="API Key storage info"]')!;
   assert(
-    !!keyHelpTip && getComputedStyle(keyHelpTip.querySelector('.help-tip-bubble')!).visibility === 'hidden'
+    !!keyHelpTip && !document.querySelector('[data-slot="tooltip-content"][data-open]'),
+    'An unfocused API Key HelpTip must not cover the form',
+  );
+  await act(async () => {
+    document.querySelector<HTMLInputElement>('[data-field="connection-name"]')!.focus();
+    keyHelpTip.focus();
+  });
+  await harness.waitUntil(() => !!document.querySelector('.overlay [data-slot="tooltip-content"][data-open]'), 'focused API Key HelpTip');
+  await pressKey(keyHelpTip, 'Escape');
+  assert(
+    !document.querySelector('[data-slot="tooltip-content"][data-open]')
       && !document.querySelector('.model-form > p.help')
-      && !document.querySelector('select[aria-label="API Format"]'),
+      && !document.querySelector('[data-field="api-format"]'),
     'Add Provider form should collapse Advanced fields by default, hide tooltip bubbles until hover/focus, and omit redundant footer paragraphs',
   );
   await clickElement(document.querySelector<HTMLButtonElement>('.advanced-toggle')!);
-  const formatSelect = document.querySelector<HTMLSelectElement>('select[aria-label="API Format"]')!;
+  const formatSelect = document.querySelector<HTMLButtonElement>('[data-field="api-format"]')!;
   const ctxInput = document.querySelector<HTMLInputElement>('input[aria-label="Context Window"]')!;
   const maxOutInput = document.querySelector<HTMLInputElement>('input[aria-label="Max Output Tokens"]')!;
-  assert(formatSelect && formatSelect.value === 'anthropic-messages', 'Anthropic default API format should be anthropic-messages');
+  assert(formatSelect?.textContent === 'Anthropic Messages (/v1/messages)', 'Anthropic default API format should be Anthropic Messages');
   assert(ctxInput.value === '200000' && maxOutInput.value === '16384', 'Anthropic default token limits should load from shared defaults');
   await click('Custom Compatible');
-  assert((formatSelect.value as string) === 'openai-completions', 'Custom Compatible default API format should be openai-completions');
+  assert(String(formatSelect.textContent) === 'OpenAI Chat Completions (/chat/completions)', 'Custom Compatible should default to Chat Completions');
   assert((ctxInput.value as string) === '128000' && (maxOutInput.value as string) === '16384', 'Custom Compatible should load its default token limits');
-  await act(async () => {
-    formatSelect.value = 'openai-responses';
-    formatSelect.dispatchEvent(new Event('change', { bubbles: true }));
-  });
-  assert((formatSelect.value as string) === 'openai-responses', 'API Format select should switch protocol');
+  await act(async () => { formatSelect.focus(); });
+  await pressKey(formatSelect, 'ArrowDown');
+  await harness.waitUntil(() => !!document.activeElement?.closest('[data-slot="select-content"]'), 'API format choices focused');
+  const openFormat = document.activeElement;
+  assert(openFormat instanceof HTMLElement && openFormat.closest('[data-slot="select-content"]'), 'Keyboard should focus an option');
+  await pressKey(openFormat, 'Escape');
+  assert(formatSelect.getAttribute('aria-expanded') === 'false', 'Escape should close the selector, not the form');
+  await pressKey(formatSelect, 'ArrowDown');
+  await clickElement(document.querySelector<HTMLElement>('[role="option"][data-format="openai-responses"]')!);
+  assert(String(formatSelect.textContent) === 'OpenAI Responses (/responses)', 'API Format select should switch protocol');
   assert((ctxInput.value as string) === '200000' && (maxOutInput.value as string) === '32768', 'Switching API format before manual edits should update default token limits');
   await click('Ollama (Local)');
   assert(!document.querySelector('input[type="password"]'), 'Ollama must not ask for an API key');
@@ -485,11 +500,9 @@ export async function runCoreWorkbenchChecks(harness: BrowserCheckHarness) {
   const editMaxOutInput = document.querySelector<HTMLInputElement>('input[aria-label="Max Output Tokens"]')!;
   type(editCtxInput, '256000');
   type(editMaxOutInput, '24576'); await tick();
-  const editFormatSelect = document.querySelector<HTMLSelectElement>('select[aria-label="API Format"]')!;
-  await act(async () => {
-    editFormatSelect.value = 'openai-completions';
-    editFormatSelect.dispatchEvent(new Event('change', { bubbles: true }));
-  });
+  const editFormatSelect = document.querySelector<HTMLButtonElement>('[data-field="api-format"]')!;
+  await pressKey(editFormatSelect, 'ArrowDown');
+  await clickElement(document.querySelector<HTMLElement>('[role="option"][data-format="openai-completions"]')!);
   await click('Save Changes');
   assert(
     !!editedPayload && (editedPayload as { id?: string; connectionId?: string; apiFormat?: string }).id === 'test-gpt'

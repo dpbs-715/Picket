@@ -1,8 +1,10 @@
 import { useState } from 'react';
 import type { CustomActionConfig } from '../../../../shared/custom-action-protocol';
 import { useI18n } from '../../../i18n';
-import { Icon, Popover, RotatingChevron } from '../../../ui/controls';
-import { MotionPresence } from '../../../ui/motion';
+import { Icon, RotatingChevron } from '../../../ui/controls';
+import { Button } from '../../../ui/shadcn/button';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '../../../ui/shadcn/dropdown-menu';
+import { Popover } from '../../../ui/shadcn/popover';
 import { formatModelDisplayLabel } from '../../settings/modelProviders';
 import type { ModelConfiguration, ProviderConnection } from '../../settings/modelProviders';
 import { primaryAction } from '../state/workbench';
@@ -57,76 +59,56 @@ export function ActionFooter(props: Props) {
     <footer className={`action-footer ${props.hasPromptAbove ? 'has-prompt-above' : ''}`}>
       <div className="menu-anchor model-anchor">
         {!model ? (
-          <button type="button" className="add-model-button" onClick={props.onConfigureModel}>
+          <Button className="add-model-button" onClick={props.onConfigureModel}>
             <Icon name="plus" />{t.footer.addModel}
-          </button>
+          </Button>
         ) : (
-          <>
-            <button
-              type="button"
-              className="context-button model-button"
-              data-popover-trigger
-              aria-expanded={menuOpen}
-              title={activeDisplayLabel}
-              onClick={() => setMenuOpen(!menuOpen)}
-            >
+          <Popover open={menuOpen} onOpenChange={setMenuOpen} side="top" title={t.footer.selectModelTitle} className="model-menu"
+            trigger={<Button className="context-button model-button" title={activeDisplayLabel}>
               <Icon name="cpu" />
               <span className="mono truncate">{activeDisplayLabel}</span>
               <RotatingChevron open={menuOpen} direction="down-up" />
-            </button>
-            <MotionPresence>
-              {menuOpen && (
-                <Popover
-                  key="model-popover"
-                  origin="bottom"
-                  title={t.footer.selectModelTitle}
-                  onClose={() => setMenuOpen(false)}
-                  className="model-menu"
+            </Button>}>
+            {props.models.map((item) => {
+              const conn = props.connections.find((entry) => entry.id === item.connectionId);
+              const displayName = formatModelDisplayLabel(item, props.connections, props.models);
+              const subSource = conn?.name ?? t.providers[item.provider];
+              return (
+                <button
+                  type="button"
+                  key={item.id}
+                  aria-pressed={item.id === props.activeModelId}
+                  onClick={() => {
+                    props.onSelectModel(item.id);
+                    setMenuOpen(false);
+                  }}
                 >
-                  {props.models.map((item) => {
-                    const conn = props.connections.find((entry) => entry.id === item.connectionId);
-                    const displayName = formatModelDisplayLabel(item, props.connections, props.models);
-                    const subSource = conn?.name ?? t.providers[item.provider];
-                    return (
-                      <button
-                        type="button"
-                        key={item.id}
-                        aria-pressed={item.id === props.activeModelId}
-                        onClick={() => {
-                          props.onSelectModel(item.id);
-                          setMenuOpen(false);
-                        }}
-                      >
-                        <span className="model-menu-label">
-                          <span className="model-menu-name truncate">{displayName}</span>
-                          <span className="muted small truncate">
-                            {subSource} · <span className="mono">{item.modelId}</span>
-                          </span>
-                        </span>
-                        {item.id === props.activeModelId && <Icon name="check" className="success" />}
-                      </button>
-                    );
-                  })}
-                  <div className="menu-divider">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setMenuOpen(false);
-                        props.onManageModels();
-                      }}
-                    >
-                      <Icon name="settings" />{t.footer.manageModelsMenuItem}
-                    </button>
-                  </div>
-                </Popover>
-              )}
-            </MotionPresence>
-          </>
+                  <span className="model-menu-label">
+                    <span className="model-menu-name truncate">{displayName}</span>
+                    <span className="muted small truncate">
+                      {subSource} · <span className="mono">{item.modelId}</span>
+                    </span>
+                  </span>
+                  {item.id === props.activeModelId && <Icon name="check" className="success" />}
+                </button>
+              );
+            })}
+            <div className="menu-divider">
+              <button
+                type="button"
+                onClick={() => {
+                  setMenuOpen(false);
+                  props.onManageModels();
+                }}
+              >
+                <Icon name="settings" />{t.footer.manageModelsMenuItem}
+              </button>
+            </div>
+          </Popover>
         )}
       </div>
       <div className="footer-right">
-        <button
-          type="button"
+        <Button
           className={`prompt-footer-toggle ${props.promptOpen ? 'is-open' : ''} ${props.hasPromptText ? 'has-text' : ''}`}
           aria-expanded={props.promptOpen}
           aria-label={props.hasPromptText ? t.commit.promptActiveToggle : t.commit.promptToggle}
@@ -135,108 +117,60 @@ export function ActionFooter(props: Props) {
         >
           <Icon name="promptNote" />
           {props.hasPromptText && <span className="prompt-dot prompt-footer-dot" aria-hidden="true" />}
-        </button>
+        </Button>
         <div className="menu-anchor action-anchor">
-          <div className={`primary-button-group ${useCPushLayout ? 'is-cpush' : ''} ${showSplitToggle ? 'is-split' : ''} ${action.resume ? `resume-button-group resume-${worktree?.sessionStatus ?? 'running'}` : ''}`}>
-            <button
-              type="button"
-              className="primary action-split-main"
-              disabled={action.disabled || (props.busy && !action.resume && !action.configureModel)}
-              title={action.label}
-              onClick={action.configureModel ? props.onConfigureModel : props.onPrimary}
-            >
-              <Icon name={primaryIcon} />
-              <span className="truncate">{action.label}</span>
-            </button>
-            {showSplitToggle && (
-              <button
-                type="button"
-                className="primary action-split-toggle"
-                data-popover-trigger
-                aria-label={t.footer.switchActionAriaLabel}
-                aria-expanded={actionMenuOpen}
-                disabled={props.busy}
-                onClick={() => setActionMenuOpen((prev) => !prev)}
+          <DropdownMenu modal={false} open={actionMenuOpen && showSplitToggle} onOpenChange={setActionMenuOpen}>
+            <div className={`primary-button-group ${useCPushLayout ? 'is-cpush' : ''} ${showSplitToggle ? 'is-split' : ''} ${action.resume ? `resume-button-group resume-${worktree?.sessionStatus ?? 'running'}` : ''}`}>
+              <Button
+                className="primary action-split-main"
+                disabled={action.disabled || (props.busy && !action.resume && !action.configureModel)}
+                title={action.label}
+                onClick={action.configureModel ? props.onConfigureModel : props.onPrimary}
               >
-                <RotatingChevron open={actionMenuOpen} direction="down-up" />
-              </button>
-            )}
-          </div>
-          <MotionPresence>
-            {actionMenuOpen && showSplitToggle && (
-              <Popover
-                key="action-switcher-popover"
-                origin="bottom"
-                title={t.footer.switchActionTitle}
-                onClose={() => setActionMenuOpen(false)}
-                className="action-switcher-menu"
-              >
-                <button
-                  type="button"
-                  aria-pressed={!props.activeAction}
-                  onClick={() => {
-                    props.onSelectAction(null);
-                    setActionMenuOpen(false);
-                  }}
+                <Icon name={primaryIcon} />
+                <span className="truncate">{action.label}</span>
+              </Button>
+              {showSplitToggle && (
+                <DropdownMenuTrigger
+                  render={<Button className="primary action-split-toggle" />}
+                  data-popover-trigger
+                  aria-label={t.footer.switchActionAriaLabel}
+                  disabled={props.busy}
                 >
+                  <RotatingChevron open={actionMenuOpen} direction="down-up" />
+                </DropdownMenuTrigger>
+              )}
+            </div>
+              <DropdownMenuContent className="popover action-switcher-menu" aria-label={t.footer.switchActionTitle}>
+                <DropdownMenuItem aria-current={!props.activeAction || undefined} onClick={() => props.onSelectAction(null)}>
                   <span className="model-menu-label">
                     <span className="model-menu-name truncate">{t.primaryActions.cPush}</span>
                     <span className="muted small truncate">{t.footer.defaultCPushSubtitle}</span>
                   </span>
                   {!props.activeAction && <Icon name="check" className="success" />}
-                </button>
+                </DropdownMenuItem>
                 {props.customActions.map((item) => (
-                  <button
-                    type="button"
-                    key={item.id}
-                    aria-pressed={props.activeAction?.id === item.id}
-                    onClick={() => {
-                      props.onSelectAction(item.id);
-                      setActionMenuOpen(false);
-                    }}
-                  >
+                  <DropdownMenuItem key={item.id} aria-current={props.activeAction?.id === item.id || undefined} onClick={() => props.onSelectAction(item.id)}>
                     <span className="model-menu-label">
                       <span className="model-menu-name truncate">{item.label}</span>
                       <span className="muted small mono truncate">{item.prompt}</span>
                     </span>
                     {props.activeAction?.id === item.id && <Icon name="check" className="success" />}
-                  </button>
+                  </DropdownMenuItem>
                 ))}
                 <div className="menu-divider">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setActionMenuOpen(false);
-                      props.onNewAction('create');
-                    }}
-                  >
-                    <Icon name="sparkles" />
-                    {t.footer.createWithPiMenuItem}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setActionMenuOpen(false);
-                      props.onNewAction('manual');
-                    }}
-                  >
-                    <Icon name="plus" />
-                    {t.footer.newActionMenuItem}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setActionMenuOpen(false);
-                      props.onManageActions();
-                    }}
-                  >
-                    <Icon name="settings" />
-                    {t.footer.manageActionsMenuItem}
-                  </button>
+                  <DropdownMenuItem onClick={() => props.onNewAction('create')}>
+                    <Icon name="sparkles" />{t.footer.createWithPiMenuItem}
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => props.onNewAction('manual')}>
+                    <Icon name="plus" />{t.footer.newActionMenuItem}
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onClick={props.onManageActions}>
+                    <Icon name="settings" />{t.footer.manageActionsMenuItem}
+                  </DropdownMenuItem>
                 </div>
-              </Popover>
-            )}
-          </MotionPresence>
+              </DropdownMenuContent>
+          </DropdownMenu>
         </div>
       </div>
     </footer>

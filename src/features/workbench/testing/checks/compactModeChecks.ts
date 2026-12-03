@@ -4,7 +4,7 @@ import type { WorkbenchCommand } from '../../commands';
 import { targetOf } from '../../state/workbench';
 import type { WorkbenchEvent } from '../../state/workbench';
 import { fixture, releaseQuestion } from '../fixtures';
-import { assert, button, click, clickElement, createControlledWindow, text, tick, type BrowserCheckHarness } from './harness';
+import { assert, button, checkboxState, click, clickElement, createControlledWindow, text, tick, type BrowserCheckHarness } from './harness';
 
 export async function runCompactModeChecks(harness: BrowserCheckHarness) {
   const { checks, setInstantMotion, mount } = harness;
@@ -327,8 +327,8 @@ export async function runCompactModeChecks(harness: BrowserCheckHarness) {
   );
 
   // 2. Tri-state Select All + Files Checklist Drawer in Row 2:
-  const compactSelectAll = () => document.querySelector<HTMLInputElement>('.compact-selection-group > .file-checkbox')!;
-  assert(compactSelectAll().indeterminate && !compactSelectAll().checked, 'Compact Row 2 Select All must reflect indeterminate 4/5 state');
+  const compactSelectAll = () => document.querySelector<HTMLElement>('.compact-selection-group > .file-checkbox')!;
+  assert(checkboxState(compactSelectAll()) === 'mixed', 'Compact Row 2 Select All must reflect indeterminate 4/5 state');
   await clickElement(document.querySelector<HTMLButtonElement>('.compact-files-trigger')!);
   await tick();
   assert(
@@ -339,26 +339,26 @@ export async function runCompactModeChecks(harness: BrowserCheckHarness) {
       && winMock2.getPos().y === 145,
     `Opening Files Drawer in Compact Mode must grow height up to ~240px while keeping top-left anchored (size=${JSON.stringify(winMock2.getSize())})`,
   );
-  const compactLockBox = document.querySelector<HTMLInputElement>('.compact-files-drawer input[aria-label="Select pnpm-lock.yaml"]')!;
-  assert(!compactLockBox.checked, 'Unchecked lockfile in fixture should appear unchecked in Compact Files Drawer');
+  const compactLockBox = document.querySelector<HTMLElement>('.compact-files-drawer [role="checkbox"][aria-label="Select pnpm-lock.yaml"]')!;
+  assert(checkboxState(compactLockBox) === 'false', 'Unchecked lockfile in fixture should appear unchecked in Compact Files Drawer');
   await act(async () => { compactLockBox.click(); });
   await tick();
   assert(
-    compactSelectAll().checked && !compactSelectAll().indeterminate && text().includes('Selected 5/5'),
+    checkboxState(compactSelectAll()) === 'true' && text().includes('Selected 5/5'),
     'Checking pnpm-lock.yaml inside Compact Files Drawer must update selection to 5/5',
   );
   // Toggle Row 2 Select All to clear -> disables C-Push, then click again to select all 5/5:
   await act(async () => { compactSelectAll().click(); });
   await tick();
   assert(
-    !compactSelectAll().checked
+    checkboxState(compactSelectAll()) === 'false'
       && text().includes('Selected 0/5')
       && document.querySelector<HTMLButtonElement>('.compact-bottom button.primary')?.disabled === true,
     'Deselecting all in Compact Mode must show Selected 0/5 and disable C-Push',
   );
   await act(async () => { compactSelectAll().click(); });
   await tick();
-  assert(compactSelectAll().checked && text().includes('Selected 5/5'), 'Re-checking Select All in Compact Mode must select all normal files');
+  assert(checkboxState(compactSelectAll()) === 'true' && text().includes('Selected 5/5'), 'Re-checking Select All in Compact Mode must select all normal files');
   // Press Escape to close Files Drawer -> shrinks back to ~86px:
   await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
   await tick();

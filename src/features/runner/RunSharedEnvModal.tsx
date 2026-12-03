@@ -2,6 +2,8 @@ import { useState } from 'react';
 import type { RunEnvEntry } from '../../../shared/run-protocol';
 import { useI18n } from '../../i18n';
 import { Icon, Overlay } from '../../ui/controls';
+import { FieldLabel } from '../../ui/shadcn/field';
+import { Textarea } from '../../ui/shadcn/textarea';
 import { appendRunEnvPreset, formatRunEnvEntries, parseRunEnvText } from './runEnv';
 
 interface Props {
@@ -70,9 +72,9 @@ export function RunSharedEnvModal(props: Props) {
               ))}
             </div>
 
-            <label className="form-field">
+            <FieldLabel className="form-field">
               <span>{t.run.sharedEnvField}</span>
-              <textarea
+              <Textarea
                 data-autofocus
                 className="mono"
                 rows={7}
@@ -81,7 +83,7 @@ export function RunSharedEnvModal(props: Props) {
                 placeholder={t.run.sharedEnvPlaceholder}
                 spellCheck={false}
               />
-            </label>
+            </FieldLabel>
 
             {error && <p className="error-text small">{error}</p>}
           </div>

@@ -53,7 +53,7 @@ export function useWindowSyncEffects({
     if (pendingFocus.kind === 'changes') {
       const panel = document.querySelector<HTMLElement>('.changes-panel');
       panel?.scrollIntoView({ block: 'nearest' });
-      (panel?.querySelector<HTMLElement>('input[type="checkbox"], button') ?? panel)?.focus();
+      (panel?.querySelector<HTMLElement>('[role="checkbox"], button') ?? panel)?.focus();
       return;
     }
     if (pendingFocus.kind === 'dock') {

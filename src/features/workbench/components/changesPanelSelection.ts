@@ -21,6 +21,7 @@ export interface PointerCandidate {
 }
 
 export interface ContextMenuState {
+  worktreeId: string;
   x: number;
   y: number;
   paths: string[];

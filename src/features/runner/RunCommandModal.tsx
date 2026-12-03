@@ -1,4 +1,4 @@
-import { useId, useMemo, useState } from 'react';
+import { useId, useMemo, useRef, useState } from 'react';
 import {
   RUN_COMMAND_LIMITS,
   normalizeRunCwd,
@@ -10,7 +10,20 @@ import {
 } from '../../../shared/run-protocol';
 import { useI18n } from '../../i18n';
 import { Icon, Overlay } from '../../ui/controls';
+import { Button } from '../../ui/shadcn/button';
+import {
+  Combobox,
+  ComboboxContent,
+  ComboboxEmpty,
+  ComboboxInput,
+  ComboboxItem,
+  ComboboxList,
+} from '../../ui/shadcn/combobox';
+import { Field, FieldLabel } from '../../ui/shadcn/field';
+import { Input } from '../../ui/shadcn/input';
+import { Textarea } from '../../ui/shadcn/textarea';
 import { RunCommandIcon } from './RunCommandIcon';
+import { RunDeleteConfirmation } from './RunDeleteConfirmation';
 import { formatRunEnvEntries, parseRunEnvText } from './runEnv';
 import { RUN_ICON_IDS, inferRunCommandIcon } from './runIcon';
 
@@ -27,11 +40,12 @@ interface Props {
 
 export function RunCommandModal(props: Props) {
   const { t } = useI18n();
-  const groupListId = useId();
+  const groupInputId = useId();
   const isEditing = Boolean(props.initialCommand);
   const runningCount = props.runningCount ?? 0;
   const [label, setLabel] = useState(props.initialCommand?.label ?? '');
   const [group, setGroup] = useState(props.initialCommand?.group ?? '');
+  const [groupSuggestionsOpen, setGroupSuggestionsOpen] = useState(false);
   const [command, setCommand] = useState(props.initialCommand?.command ?? '');
   const [cwd, setCwd] = useState(props.initialCommand?.cwd ?? '');
   const [selectedIcon, setSelectedIcon] = useState<'auto' | RunCommandIconId>(
@@ -41,6 +55,7 @@ export function RunCommandModal(props: Props) {
   const [error, setError] = useState<string | null>(null);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const deleteInFlight = useRef(false);
 
   const existingGroups = useMemo(() => {
     const seen = new Set<string>();
@@ -55,6 +70,8 @@ export function RunCommandModal(props: Props) {
     return list;
   }, [props.existingCommands]);
 
+  const hasGroupSuggestions = existingGroups.length > 0;
+  const showGroupSuggestions = groupSuggestionsOpen && hasGroupSuggestions && !props.covered;
   const inferredIcon = inferRunCommandIcon(command, label);
 
   function handleSubmit(event: React.FormEvent) {
@@ -119,11 +136,13 @@ export function RunCommandModal(props: Props) {
   }
 
   async function performDelete() {
-    if (!props.initialCommand || !props.onDelete || deleting) return;
+    if (!props.initialCommand || !props.onDelete || deleteInFlight.current) return;
+    deleteInFlight.current = true;
     setDeleting(true);
     try {
       await props.onDelete(props.initialCommand.id);
     } finally {
+      deleteInFlight.current = false;
       setDeleting(false);
     }
   }
@@ -146,7 +165,7 @@ export function RunCommandModal(props: Props) {
           <div className="custom-action-shell-body scroll-area">
             <label className="form-field">
               <span>{t.run.labelField}</span>
-              <input
+              <Input
                 data-autofocus
                 maxLength={RUN_COMMAND_LIMITS.maxLabelChars}
                 value={label}
@@ -155,27 +174,40 @@ export function RunCommandModal(props: Props) {
               />
             </label>
 
-            <label className="form-field">
-              <span>{t.run.groupField}</span>
-              <input
-                list={existingGroups.length > 0 ? groupListId : undefined}
-                maxLength={RUN_COMMAND_LIMITS.maxGroupChars}
-                value={group}
-                onChange={(e) => setGroup(e.target.value)}
-                placeholder={t.run.groupPlaceholder}
-              />
-              {existingGroups.length > 0 && (
-                <datalist id={groupListId}>
-                  {existingGroups.map((g) => (
-                    <option key={g} value={g} />
-                  ))}
-                </datalist>
-              )}
-            </label>
+            <Field>
+              <FieldLabel htmlFor={groupInputId}>{t.run.groupField}</FieldLabel>
+              <Combobox
+                items={existingGroups}
+                value={existingGroups.includes(group) ? group : null}
+                inputValue={group}
+                open={showGroupSuggestions}
+                onInputValueChange={(name, { reason }) => {
+                  // Closing the list must not reset a new, unlisted group name.
+                  if (reason === 'input-change' || reason === 'item-press') setGroup(name);
+                }}
+                onOpenChange={(open, details) => {
+                  if (open && !hasGroupSuggestions) details.cancel();
+                  else setGroupSuggestionsOpen(open);
+                }}
+              >
+                <ComboboxInput
+                  id={groupInputId}
+                  maxLength={RUN_COMMAND_LIMITS.maxGroupChars}
+                  placeholder={t.run.groupPlaceholder}
+                  triggerLabel={hasGroupSuggestions ? t.run.groupSuggestions : undefined}
+                />
+                <ComboboxContent>
+                  <ComboboxEmpty>{t.run.groupNoMatches}</ComboboxEmpty>
+                  <ComboboxList aria-label={t.run.groupField}>
+                    {(name: string) => <ComboboxItem key={name} value={name}>{name}</ComboboxItem>}
+                  </ComboboxList>
+                </ComboboxContent>
+              </Combobox>
+            </Field>
 
             <label className="form-field">
               <span>{t.run.commandField}</span>
-              <textarea
+              <Textarea
                 className="mono"
                 rows={3}
                 maxLength={RUN_COMMAND_LIMITS.maxCommandChars}
@@ -189,24 +221,22 @@ export function RunCommandModal(props: Props) {
             <div className="form-field">
               <div className="run-icon-field-head">
                 <span>{t.run.iconField}</span>
-                <button
-                  type="button"
+                <Button
                   className={`run-icon-auto-btn ${selectedIcon === 'auto' ? 'is-selected' : ''}`}
                   aria-pressed={selectedIcon === 'auto'}
                   onClick={() => setSelectedIcon('auto')}
                 >
                   <RunCommandIcon icon={inferredIcon} size="sm" />
                   <span>{t.run.iconAutoOption}</span>
-                </button>
+                </Button>
               </div>
               <div className="run-icon-picker-grid" role="group" aria-label={t.run.iconField}>
                 {RUN_ICON_IDS.map((iconId) => {
                   const title = t.run.iconLabels[iconId] ?? iconId;
                   const active = selectedIcon === iconId;
                   return (
-                    <button
+                    <Button
                       key={iconId}
-                      type="button"
                       className={`run-icon-picker-cell ${active ? 'is-selected' : ''}`}
                       aria-label={title}
                       aria-pressed={active}
@@ -214,7 +244,7 @@ export function RunCommandModal(props: Props) {
                       onClick={() => setSelectedIcon(iconId)}
                     >
                       <RunCommandIcon icon={iconId} size="md" />
-                    </button>
+                    </Button>
                   );
                 })}
               </div>
@@ -222,7 +252,7 @@ export function RunCommandModal(props: Props) {
 
             <label className="form-field">
               <span>{t.run.cwdField}</span>
-              <input
+              <Input
                 className="mono"
                 maxLength={RUN_COMMAND_LIMITS.maxCwdChars}
                 value={cwd}
@@ -234,7 +264,7 @@ export function RunCommandModal(props: Props) {
 
             <label className="form-field">
               <span>{t.run.envField}</span>
-              <textarea
+              <Textarea
                 className="mono"
                 rows={3}
                 value={envText}
@@ -246,37 +276,15 @@ export function RunCommandModal(props: Props) {
 
             {error && <p className="error-text small">{error}</p>}
             {confirmDeleteOpen && runningCount > 0 && (
-              <div className="run-delete-confirm" role="alertdialog" aria-label={t.run.deleteRunningConfirmTitle} data-run-delete-confirm>
-                <span className="run-delete-confirm-title">{t.run.deleteRunningConfirmTitle}</span>
-                <p className="run-delete-confirm-copy">{t.run.deleteRunningConfirmMessage(runningCount)}</p>
-                <div className="run-delete-confirm-actions">
-                  <button
-                    type="button"
-                    className="secondary compact"
-                    disabled={deleting}
-                    onClick={() => setConfirmDeleteOpen(false)}
-                  >
-                    {t.common.cancel}
-                  </button>
-                  <button
-                    type="button"
-                    className="secondary compact danger-text"
-                    disabled={deleting}
-                    data-run-delete-confirm-btn
-                    onClick={() => void performDelete()}
-                  >
-                    {deleting ? t.run.deleteRunningStopping : t.run.deleteRunningConfirmAction}
-                  </button>
-                </div>
-              </div>
+              <RunDeleteConfirmation runningCount={runningCount} deleting={deleting}
+                onCancel={() => setConfirmDeleteOpen(false)} onConfirm={() => void performDelete()} />
             )}
           </div>
 
           <div className="overlay-footer">
             <div className="form-actions">
               {isEditing && props.onDelete && props.initialCommand ? (
-                <button
-                  type="button"
+                <Button
                   className="secondary danger-text"
                   disabled={deleting}
                   onClick={() => {
@@ -289,15 +297,15 @@ export function RunCommandModal(props: Props) {
                 >
                   <Icon name="trash" />
                   <span>{t.run.deleteAction}</span>
-                </button>
+                </Button>
               ) : <span />}
               <div className="row">
-                <button type="button" className="secondary" disabled={deleting} onClick={props.onClose}>
+                <Button className="secondary" disabled={deleting} onClick={props.onClose}>
                   {t.common.cancel}
-                </button>
-                <button type="submit" className="primary" disabled={deleting}>
+                </Button>
+                <Button type="submit" className="primary" disabled={deleting}>
                   {t.run.saveButton}
-                </button>
+                </Button>
               </div>
             </div>
           </div>

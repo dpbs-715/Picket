@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { isRunProcessActive, type RunLogBatchEvent, type RunLogLine, type RunProcessSnapshot } from '../../../shared/run-protocol';
 import { useI18n } from '../../i18n';
 import { Icon } from '../../ui/controls';
+import { Button } from '../../ui/shadcn/button';
 import { applyClearToBucket, applyLogBatchToBucket, mergeLoadedLogBucket, type RunLogBucket } from './runLogBuffer';
 
 export interface RunLogsPanelProps {
@@ -109,8 +110,7 @@ export function RunLogsPanel({ process, loadLogs, subscribeLogs, onStop, onClear
           <code className="truncate">{process.command}</code>
         </div>
         <div className="run-logs-actions">
-          <button
-            type="button"
+          <Button
             className="run-logs-btn"
             disabled={!!pendingAction || lines.length === 0}
             aria-busy={pendingAction === 'clear' || undefined}
@@ -118,10 +118,9 @@ export function RunLogsPanel({ process, loadLogs, subscribeLogs, onStop, onClear
           >
             <Icon name={pendingAction === 'clear' ? 'loader' : 'trash'} />
             {t.logsClearButton}
-          </button>
+          </Button>
           {isActive && (
-            <button
-              type="button"
+            <Button
               className="run-logs-btn is-danger"
               disabled={!!pendingAction || process.status === 'stopping'}
               aria-busy={pendingAction === 'stop' || undefined}
@@ -129,7 +128,7 @@ export function RunLogsPanel({ process, loadLogs, subscribeLogs, onStop, onClear
             >
               <Icon name={pendingAction === 'stop' ? 'loader' : 'square'} />
               {t.stopAction}
-            </button>
+            </Button>
           )}
         </div>
         <div className="run-logs-submeta">
@@ -144,8 +143,7 @@ export function RunLogsPanel({ process, loadLogs, subscribeLogs, onStop, onClear
           {process.detectedUrls.length > 0 && (
             <div className="run-logs-urls">
               {process.detectedUrls.map((url) => (
-                <button
-                  type="button"
+                <Button
                   key={url}
                   className="run-logs-url-chip"
                   title={t.logsOpenUrlTitle(url)}
@@ -154,7 +152,7 @@ export function RunLogsPanel({ process, loadLogs, subscribeLogs, onStop, onClear
                 >
                   <span className="truncate">{url.replace(/^https?:\/\//, '')}</span>
                   <Icon name="arrowUpRight" />
-                </button>
+                </Button>
               ))}
             </div>
           )}
@@ -210,8 +208,7 @@ function RunLogsOutput({ lines }: { lines: readonly RunLogLine[] }) {
         {lines.length > 0 && (following ? (
           <span className="run-logs-follow-state"><Icon name="check" />{t.logsFollowingLatest}</span>
         ) : (
-          <button
-            type="button"
+          <Button
             className="run-logs-follow-button"
             onClick={() => {
               viewportRef.current?.focus({ preventScroll: true });
@@ -219,7 +216,7 @@ function RunLogsOutput({ lines }: { lines: readonly RunLogLine[] }) {
             }}
           >
             <Icon name="down" />{t.logsFollowBottom}
-          </button>
+          </Button>
         ))}
       </footer>
     </>

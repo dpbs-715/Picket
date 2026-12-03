@@ -1,8 +1,12 @@
 import { useIsPresent } from 'motion/react';
-import { useEffect, useId, useRef } from 'react';
+import { useId, useRef } from 'react';
 import type { ButtonHTMLAttributes, MouseEvent as ReactMouseEvent, ReactNode } from 'react';
 import { useI18n } from '../i18n';
 import { MOTION_DURATION, MOTION_EASE, m, useInstantMotion } from './motion';
+import { OverlayPortalContext } from './overlayPortal';
+import { Button } from './shadcn/button';
+import { Dialog, DialogClose, DialogContent, DialogTitle } from './shadcn/dialog';
+import { Tooltip, TooltipContent, TooltipTrigger } from './shadcn/tooltip';
 
 const iconPaths = {
   down: 'm6 9 6 6 6-6', up: 'm6 15 6-6 6 6', right: 'm9 6 6 6-6 6', left: 'm15 18-6-6 6-6',
@@ -70,7 +74,7 @@ export function RotatingChevron({
   );
 }
 export function IconButton({ icon, label, ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { icon: IconName; label: string }) {
-  return <button type="button" {...props} className={`icon-button ${props.className ?? ''}`} aria-label={label} title={label}><Icon name={icon} /></button>;
+  return <Button {...props} className={`icon-button ${props.className ?? ''}`} aria-label={label} title={label}><Icon name={icon} /></Button>;
 }
 
 export function HelpTip({
@@ -86,73 +90,23 @@ export function HelpTip({
 }) {
   const tipId = useId();
   return (
-    <span
-      className={`help-tip help-tip-${align} help-tip-${placement}`}
-      tabIndex={0}
-      data-help-tip
-      aria-label={label ?? text}
-      aria-describedby={tipId}
-      onClick={(event) => {
-        event.preventDefault();
-        event.stopPropagation();
-      }}
-    >
-      <Icon name="help" />
-      <span id={tipId} role="tooltip" className="help-tip-bubble">{text}</span>
-    </span>
-  );
-}
-
-export function useDismiss(onClose: () => void) {
-  const ref = useRef<HTMLDivElement>(null);
-  const latestClose = useRef(onClose);
-  latestClose.current = onClose;
-  useEffect(() => {
-    const outside = (event: PointerEvent) => {
-      if (event.target instanceof Node && !ref.current?.parentElement?.contains(event.target)) latestClose.current();
-    };
-    const escape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') { event.stopPropagation(); latestClose.current(); }
-    };
-    document.addEventListener('pointerdown', outside);
-    document.addEventListener('keydown', escape);
-    return () => { document.removeEventListener('pointerdown', outside); document.removeEventListener('keydown', escape); };
-  }, []);
-  return ref;
-}
-
-export function Popover({
-  title,
-  onClose,
-  children,
-  className = '',
-  origin = 'top',
-}: {
-  title: string;
-  onClose: () => void;
-  children: ReactNode;
-  className?: string;
-  origin?: 'top' | 'bottom';
-}) {
-  const ref = useDismiss(onClose);
-  const instant = useInstantMotion();
-  const isPresent = useIsPresent();
-  const offset = origin === 'bottom' ? 4 : -4;
-  return (
-    <m.div
-      ref={ref}
-      role="dialog"
-      aria-label={title}
-      data-motion-popover={origin}
-      className={`popover ${className}`}
-      inert={!isPresent}
-      initial={instant ? false : { opacity: 0, scale: 0.97, y: offset }}
-      animate={{ opacity: 1, scale: 1, y: 0 }}
-      exit={instant ? undefined : { opacity: 0, scale: 0.97, y: offset * 0.75 }}
-      transition={instant ? { duration: 0 } : { duration: MOTION_DURATION.fast, ease: MOTION_EASE }}
-    >
-      {children}
-    </m.div>
+    <Tooltip>
+      <TooltipTrigger
+        render={<span tabIndex={0} />}
+        className="help-tip"
+        delay={100}
+        data-help-tip
+        aria-label={label ?? text}
+        aria-describedby={tipId}
+        onClick={(event) => {
+          event.preventDefault();
+          event.stopPropagation();
+        }}
+      >
+        <Icon name="help" />
+      </TooltipTrigger>
+      <TooltipContent id={tipId} role="tooltip" side={placement} align={align}>{text}</TooltipContent>
+    </Tooltip>
   );
 }
 
@@ -195,54 +149,22 @@ export function Overlay({
   variant?: OverlayVariant;
 }) {
   const { t } = useI18n();
-  const id = useId();
   const ref = useRef<HTMLDivElement>(null);
   const instant = useInstantMotion();
   const isPresent = useIsPresent();
-  const latestClose = useRef(onClose);
-  latestClose.current = onClose;
-  const latestBack = useRef(onBack);
-  latestBack.current = onBack;
-  const latestCloseDisabled = useRef(closeDisabled);
-  latestCloseDisabled.current = closeDisabled;
   const inert = covered || !isPresent;
-  useEffect(() => {
-    if (inert) return;
-    const previousFocus = document.activeElement;
-    const panel = ref.current!;
-    const autofocusTarget = panel.querySelector<HTMLElement>('[data-autofocus]:not(:disabled)');
-    const initialTarget = autofocusTarget
-      ?? panel.querySelector<HTMLElement>('button:not([data-help-tip]):not([data-overlay-back]):not(:disabled), input, select, [tabindex="0"]:not([data-help-tip])')
-      ?? panel;
-    initialTarget.focus({ preventScroll: true });
-    if (autofocusTarget instanceof HTMLInputElement) {
+
+  function initialFocus() {
+    const panel = ref.current;
+    const autofocusTarget = panel?.querySelector<HTMLElement>('[data-autofocus]:not(:disabled)');
+    if (autofocusTarget instanceof HTMLInputElement && autofocusTarget.selectionStart !== null) {
       const end = autofocusTarget.value.length;
-      try { autofocusTarget.setSelectionRange(end, end); } catch { /* ignore unsupported input types */ }
+      autofocusTarget.setSelectionRange(end, end);
     }
-    const trap = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        if (latestBack.current) {
-          latestBack.current();
-          return;
-        }
-        if (!latestCloseDisabled.current) latestClose.current();
-        return;
-      }
-      if (event.key !== 'Tab') return;
-      const focusable = [...panel.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), textarea, [tabindex="0"]')].filter((element) => element.getClientRects().length);
-      const first = focusable[0], last = focusable.at(-1);
-      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
-      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
-    };
-    panel.addEventListener('keydown', trap);
-    return () => {
-      panel.removeEventListener('keydown', trap);
-      if (previousFocus instanceof HTMLElement && previousFocus.isConnected && !previousFocus.closest('[inert]')) {
-        previousFocus.focus();
-      }
-    };
-  }, [inert]);
+    return autofocusTarget
+      ?? panel?.querySelector<HTMLElement>('button:not([data-overlay-back]):not(:disabled)')
+      ?? panel;
+  }
 
   const initialProps = instant || variant === 'standalone'
     ? false
@@ -261,48 +183,65 @@ export function Overlay({
       : { opacity: 0, y: 6, transition: { duration: 0.13, ease: MOTION_EASE } };
 
   return (
-    <m.div
-      ref={ref}
-      className="overlay"
-      style={{ zIndex: 40 + depth * 10 }}
-      data-overlay-variant={variant}
-      data-overlay-depth={depth}
-      role="dialog"
-      aria-modal={!covered}
-      aria-labelledby={id}
-      tabIndex={-1}
-      inert={inert}
-      initial={initialProps}
-      animate={animateProps}
-      exit={exitProps}
-      transition={instant ? { duration: 0 } : { duration: variant === 'standalone' ? MOTION_DURATION.fast : MOTION_DURATION.overlay, ease: MOTION_EASE }}
+    <Dialog
+      open={!inert}
+      modal="trap-focus"
+      disablePointerDismissal
+      onOpenChange={(open, details) => {
+        if (open || inert) return;
+        if (details.reason === 'escape-key') {
+          // The child dropdown or tooltip gets the first Escape.
+          if (ref.current?.querySelector('[data-overlay-popup][data-open]')) {
+            details.cancel();
+            details.allowPropagation();
+          } else if (onBack) onBack();
+          else if (!closeDisabled) onClose();
+        } else if (details.reason === 'close-press' && !closeDisabled) onClose();
+      }}
     >
-      <div
-        className="overlay-heading"
-        data-tauri-drag-region
-        onMouseDown={(event) => handleDragRegionDoubleClick(event)}
+      <DialogContent
+        ref={ref}
+        className="overlay"
+        style={{ zIndex: 40 + depth * 10 }}
+        data-overlay-variant={variant}
+        data-overlay-depth={depth}
+        aria-modal={!inert}
+        inert={inert}
+        hidden={false}
+        initialFocus={initialFocus}
+        render={<m.div
+          initial={initialProps}
+          animate={animateProps}
+          exit={exitProps}
+          transition={instant ? { duration: 0 } : { duration: variant === 'standalone' ? MOTION_DURATION.fast : MOTION_DURATION.overlay, ease: MOTION_EASE }}
+        />}
       >
-        <div className="overlay-heading-leading" data-tauri-drag-region>
-          {onBack && (
-            <>
-              <button
-                type="button"
-                className="overlay-back-button"
-                data-overlay-back
-                aria-label={backLabel ? t.common.backTo(backLabel) : t.common.back}
-                onClick={onBack}
-              >
-                <Icon name="left" />
-                {backLabel && <span className="truncate">{backLabel}</span>}
-              </button>
-              <span className="overlay-heading-sep" aria-hidden="true">/</span>
-            </>
-          )}
-          <h1 id={id} className="truncate" data-tauri-drag-region>{title}</h1>
+        <div
+          className="overlay-heading"
+          data-tauri-drag-region
+          onMouseDown={(event) => handleDragRegionDoubleClick(event)}
+        >
+          <div className="overlay-heading-leading" data-tauri-drag-region>
+            {onBack && (
+              <>
+                <Button
+                  className="overlay-back-button"
+                  data-overlay-back
+                  aria-label={backLabel ? t.common.backTo(backLabel) : t.common.back}
+                  onClick={onBack}
+                >
+                  <Icon name="left" />
+                  {backLabel && <span className="truncate">{backLabel}</span>}
+                </Button>
+                <span className="overlay-heading-sep" aria-hidden="true">/</span>
+              </>
+            )}
+            <DialogTitle render={<h1 />} className="truncate" data-tauri-drag-region>{title}</DialogTitle>
+          </div>
+          <DialogClose render={<IconButton icon="close" label={t.common.closeOverlay(title)} />} disabled={closeDisabled} />
         </div>
-        <IconButton icon="close" label={t.common.closeOverlay(title)} disabled={closeDisabled} onClick={onClose} />
-      </div>
-      {children}
-    </m.div>
+        <OverlayPortalContext.Provider value={ref}>{children}</OverlayPortalContext.Provider>
+      </DialogContent>
+    </Dialog>
   );
 }

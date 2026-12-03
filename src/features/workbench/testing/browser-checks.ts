@@ -8,6 +8,7 @@ import { runLocalKeepChecks } from './checks/localKeepChecks';
 import { runMessageDockTransitionChecks } from './checks/messageDockTransitionChecks';
 import { runRepositoryAndWorkflowChecks } from './checks/repositoryAndWorkflowChecks';
 import { runRunCommandsChecks } from './checks/runCommandsChecks';
+import { runRunCommandGroupChecks } from './checks/runCommandGroupChecks';
 import { runGitHistoryEntryChecks } from './checks/gitHistoryEntryChecks';
 import { runSettingsUpdaterMotionChecks } from './checks/settingsUpdaterMotionChecks';
 import { runSkillsAndSyncChecks } from './checks/skillsAndSyncChecks';
@@ -28,6 +29,7 @@ export async function verifyWorkbench(root: Root) {
     await runSkillsAndSyncChecks(harness);
     await runTrayThemeTransitionsChecks(harness);
     await runRunCommandsChecks(harness);
+    await runRunCommandGroupChecks(harness);
     await runGitHistoryEntryChecks(harness);
 
     return {

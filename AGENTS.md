@@ -34,6 +34,7 @@ Keep changes and tests with their owning feature. Reuse existing boundaries befo
 
 ## UI and Runtime Boundaries
 
+- Use [shadcn/ui](https://ui.shadcn.com/) as Picket's React component library. Keep the relevant Base UI registry sources under `src/ui/shadcn/<component>/`, adapted to Picket's theme variables, icons, and desktop sizing. Import from the component directory, keep its styles beside its source, and put styles shared across components in `src/ui/shadcn/shared/`. Use scoped styles; do not apply a global theme or CSS reset. Reuse these components for new controls and migrate existing controls in batches, removing the old implementation once its callers have moved. Keep feature behavior, permissions, and native window chrome with their current owners.
 - Preserve focus and input when background results arrive. Do not automatically expand messages over an active editor; the expanded Message Sheet stays in the lower workspace. Use a compact `HelpTip` for necessary clarification instead of permanent explanatory text.
 - Keep shared behavior consistent in Full and Compact Mode, and preserve the top-left window anchor when resizing Compact Mode. Tray refreshes come from Rust and must not wake the hidden main WebView. Closing the main or logs window must not stop local Run services.
 - Keep the bundled Pi runtime isolated from the developer's Pi login and external host resources. Run services use the user's local shell environment, not the bundled Node, and must not receive model keys. Preserve process-group cleanup on stop, quit, and update restart.

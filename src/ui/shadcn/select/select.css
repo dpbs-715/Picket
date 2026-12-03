@@ -1,0 +1,93 @@
+[data-slot='select-trigger'] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+  height: var(--select-height, 32px);
+  padding: 0 9px;
+  border: 1px solid var(--select-border, var(--line-medium));
+  border-radius: 6px;
+  background: var(--select-input, var(--surface));
+  color: var(--select-text, var(--text-strong));
+  font-size: 12px;
+  text-align: start;
+}
+
+[data-slot='select-trigger'] .icon {
+  display: block;
+  width: 12px;
+  height: 12px;
+  color: var(--select-muted, var(--text-muted));
+  pointer-events: none;
+}
+
+[data-slot='select-value'], [data-slot='select-item-text'] {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+[data-slot='select-positioner'] {
+  z-index: 2;
+}
+
+[data-slot='select-content'] {
+  box-sizing: border-box;
+  display: flex;
+  width: max(var(--anchor-width), var(--select-min-width, 0px));
+  max-width: var(--available-width);
+  max-height: min(256px, var(--available-height));
+  overflow: hidden;
+  border: 1px solid var(--select-border, var(--line-strong));
+  border-radius: 8px;
+  background: var(--select-popover, var(--surface-popover));
+  box-shadow: var(--select-shadow, var(--shadow-notice));
+  color: var(--select-text, var(--text));
+  font-size: 12px;
+}
+
+[data-slot='select-list'] {
+  width: 100%;
+  min-height: 0;
+  padding: 4px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--select-scrollbar, var(--scrollbar)) transparent;
+}
+
+[data-slot='select-item'] {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 28px;
+  padding: 4px 8px;
+  border-radius: 5px;
+  outline: none;
+  cursor: default;
+  user-select: none;
+}
+
+[data-slot='select-item'][data-highlighted] {
+  background: var(--select-hover, var(--surface-hover-chip));
+}
+
+[data-slot='select-item'][data-disabled] {
+  opacity: .5;
+}
+
+[data-slot='select-item'] .icon {
+  display: block;
+  color: var(--select-accent, var(--indigo));
+  pointer-events: none;
+}
+
+[data-slot='select-label'] {
+  padding: 6px 8px 3px;
+  color: var(--select-muted, var(--text-muted));
+  font-size: 10.5px;
+}

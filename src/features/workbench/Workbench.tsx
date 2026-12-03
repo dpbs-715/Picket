@@ -4,6 +4,7 @@ import type { AppTheme } from '../../../shared/theme-protocol';
 import { desktopWindowController, type WindowController } from '../../desktop/window';
 import { getMessages, I18nProvider } from '../../i18n';
 import { MotionRoot } from '../../ui/motion';
+import { OverlayPortalContext } from '../../ui/overlayPortal';
 import { useResolvedTheme } from '../../ui/theme';
 import { disconnectedBackend, type WorkbenchBackend } from './commands';
 import { RunServicesPanel } from '../runner/RunServicesPanel';
@@ -63,6 +64,7 @@ export function Workbench({
   const [promptOpen, setPromptOpen] = useState(false);
   const [hydrated, setHydrated] = useState(() => !!initialState || !backend.loadWorkbenchState);
 
+  const workbenchRef = useRef<HTMLElement>(null);
   const workbenchContentRef = useRef<HTMLDivElement>(null);
   const lowerWorkspaceRef = useRef<HTMLElement>(null);
   const contextStripRef = useRef<HTMLDivElement>(null);
@@ -331,6 +333,7 @@ export function Workbench({
     <I18nProvider locale={state.locale}>
       <MotionRoot>
         <main
+          ref={workbenchRef}
           className={`workbench ${windowMode.presentation.windowSizeMode === 'compact' ? 'workbench-compact' : ''}`}
           data-surface={windowMode.presentation.surface}
           data-window-size={windowMode.presentation.windowSizeMode}
@@ -407,196 +410,200 @@ export function Workbench({
               className="workbench-content"
               inert={windowMode.settingsOpen || modelOverlayOpen || actionOverlayOpen || runOverlayOpen}
             >
-              <ContextHeader
-                key={`header:${viewKey}`}
-                state={state}
-                worktree={worktree}
-                repository={repository}
-                activeMainView={effectiveMainView}
-                activeRunCount={runner.activeCountForWorktree}
-                opening={opening}
-                branchBusy={branchBusy}
-                pullBusy={pullBusy}
-                pinned={windowMode.pinned}
-                hasUpdate={services.hasUpdate}
-                pinBusy={windowMode.pinBusy}
-                onCollapse={() => void windowMode.collapseToCompact()}
-                onPin={() => void windowMode.togglePin()}
-                onSettings={() => windowMode.openSettingsFromWorkbench(false)}
-                onOpenRepository={() => void commands.execute({ kind: 'openRepository', requestId: crypto.randomUUID(), locale: state.locale })}
-                onSwitch={(worktreeId, expand) => {
-                  commands.switchWorktree(worktreeId, expand);
-                }}
-                onBranch={async (kind, branch) => worktree ? commands.execute({ kind, branch, branchToken: worktree.branchToken ?? '', target: targetOf(worktree), requestId: crypto.randomUUID(), locale: state.locale }) : false}
-                onPull={() => { if (worktree) void commands.execute({ kind: 'runRecovery', target: targetOf(worktree), requestId: crypto.randomUUID(), action: { kind: 'pullRebase' }, locale: state.locale, ...(model ? { modelId: model.id } : {}) }); }}
-                onSelectMainView={setActiveMainView}
-              />
-              {effectiveMainView === 'run' && worktree ? (
-                <RunServicesPanel
-                  worktreeId={worktree.worktreeId}
-                  commands={activeRepoRunCommands}
-                  processes={runner.processes}
-                  busyIds={runner.busyIds}
-                  sharedEnvCount={activeRepoRunSharedEnv.length}
-                  layoutMode={changesLayoutMode}
-                  peekHeightPx={dockSplit.changesHeightPx}
-                  resizingDock={resizingDock}
-                  onStart={(cmd) => void runner.start(cmd)}
-                  onStop={(pid, label) => void runner.stop(pid, label)}
-                  onStopAll={() => void runner.stopAll()}
-                  onRestart={(cmd) => void runner.restart(cmd)}
-                  onOpenLogs={(pid) => void runner.openLogs(pid)}
-                  onOpenUrl={(url) => void runner.openUrl(url)}
-                  onEdit={(cmd) => setRunOverlay({ kind: 'edit', command: cmd })}
-                  onAddManual={() => setRunOverlay({ kind: 'create' })}
-                  onDiscoverWithAi={() => setRunOverlay({ kind: 'discover' })}
-                  onOpenSharedEnv={() => setRunOverlay({ kind: 'sharedEnv' })}
-                  onRefreshEnv={() => void runner.refreshEnv()}
-                />
-              ) : (
-                <ChangesPanel
+              <OverlayPortalContext.Provider value={workbenchContentRef}>
+                <ContextHeader
+                  key={`header:${viewKey}`}
+                  state={state}
                   worktree={worktree}
-                  editorShort={editorShort}
+                  repository={repository}
+                  activeMainView={effectiveMainView}
+                  activeRunCount={runner.activeCountForWorktree}
                   opening={opening}
-                  repositoryReadsAvailable={!!backend.repositoryReadsAvailable}
-                  layoutMode={changesLayoutMode}
-                  peekHeightPx={dockSplit.changesHeightPx}
-                  resizingDock={resizingDock}
+                  branchBusy={branchBusy}
+                  pullBusy={pullBusy}
+                  pinned={windowMode.pinned}
+                  hasUpdate={services.hasUpdate}
+                  pinBusy={windowMode.pinBusy}
+                  onCollapse={() => void windowMode.collapseToCompact()}
+                  onPin={() => void windowMode.togglePin()}
+                  onSettings={() => windowMode.openSettingsFromWorkbench(false)}
                   onOpenRepository={() => void commands.execute({ kind: 'openRepository', requestId: crypto.randomUUID(), locale: state.locale })}
-                  onSelect={(fileId) => { if (worktree) { dispatch({ type: 'select', worktreeId: worktree.worktreeId, fileId }); } }}
-                  onSelectAll={() => { if (worktree) { dispatch({ type: 'selectAll', worktreeId: worktree.worktreeId }); } }}
-                  onSelectFiles={(fileIds) => { if (worktree) { dispatch({ type: 'selectFiles', worktreeId: worktree.worktreeId, fileIds }); } }}
-                  onSetLocalKeep={commands.setLocalKeep}
-                  onOpenFile={commands.openFile}
-                  onOpenGitHistory={gitHistory.open}
-                  gitHistoryOpening={gitHistory.busy}
-                  refreshing={refreshing}
-                  onRefresh={() => { if (worktree) void commands.execute({ kind: 'refresh', target: targetOf(worktree), requestId: crypto.randomUUID(), locale: state.locale }); }}
+                  onSwitch={(worktreeId, expand) => {
+                    commands.switchWorktree(worktreeId, expand);
+                  }}
+                  onBranch={async (kind, branch) => worktree ? commands.execute({ kind, branch, branchToken: worktree.branchToken ?? '', target: targetOf(worktree), requestId: crypto.randomUUID(), locale: state.locale }) : false}
+                  onPull={() => { if (worktree) void commands.execute({ kind: 'runRecovery', target: targetOf(worktree), requestId: crypto.randomUUID(), action: { kind: 'pullRebase' }, locale: state.locale, ...(model ? { modelId: model.id } : {}) }); }}
+                  onSelectMainView={setActiveMainView}
                 />
-              )}
-              <section
-                ref={lowerWorkspaceRef}
-                className={`lower-workspace ${hasExpandedDock ? 'is-dock-expanded' : ''}`}
-                aria-label={t.workbench.lowerWorkspaceLabel}
-              >
-                {noticePlacement === 'floating' && operationNotice}
-                <ActionContextStrip
-                  worktree={worktree}
-                  viewKey={viewKey}
-                  promptText={promptText}
-                  showPromptBox={showPromptBox}
-                  activeCustomAction={activeCustomAction}
-                  inert={hasExpandedDock}
-                  stripRef={contextStripRef}
-                  textareaRef={textareaRef}
-                  onClosePrompt={() => setPromptOpen(false)}
-                  onEditAction={(action) => setActionStack([{ kind: 'edit', action }])}
-                  dispatch={dispatch}
-                />
-                {worktree && (
-                  <MessageDock
+                {effectiveMainView === 'run' && worktree ? (
+                  <RunServicesPanel
+                    worktreeId={worktree.worktreeId}
+                    commands={activeRepoRunCommands}
+                    processes={runner.processes}
+                    busyIds={runner.busyIds}
+                    sharedEnvCount={activeRepoRunSharedEnv.length}
+                    layoutMode={changesLayoutMode}
+                    peekHeightPx={dockSplit.changesHeightPx}
+                    resizingDock={resizingDock}
+                    onStart={(cmd) => void runner.start(cmd)}
+                    onStop={(pid, label) => void runner.stop(pid, label)}
+                    onStopAll={() => void runner.stopAll()}
+                    onRestart={(cmd) => void runner.restart(cmd)}
+                    onOpenLogs={(pid) => void runner.openLogs(pid)}
+                    onOpenUrl={(url) => void runner.openUrl(url)}
+                    onEdit={(cmd) => setRunOverlay({ kind: 'edit', command: cmd })}
+                    onAddManual={() => setRunOverlay({ kind: 'create' })}
+                    onDiscoverWithAi={() => setRunOverlay({ kind: 'discover' })}
+                    onOpenSharedEnv={() => setRunOverlay({ kind: 'sharedEnv' })}
+                    onRefreshEnv={() => void runner.refreshEnv()}
+                  />
+                ) : (
+                  <ChangesPanel
                     worktree={worktree}
-                    busy={dockBusy}
                     editorShort={editorShort}
-                    fullHeight={dockSplit.fullHeight}
-                    resizing={resizingDock}
-                    dockHeightPx={dockSplit.dockHeightPx}
-                    onResizeStart={handleDockResizeStart}
-                    onResizeDoubleClick={handleDockResizeDoubleClick}
-                    onResizeKeyDown={handleDockResizeKeyDown}
-                    onExpanded={(expanded) => {
-                      dispatch({ type: 'dock', worktreeId: worktree.worktreeId, expanded });
-                    }}
-                    onDismiss={(message) => {
-                      const dismissTarget = worktree.activeRun?.frozenTarget ?? targetOf(worktree);
-                      const dismissRunId = worktree.activeRun?.runId;
-                      dispatch({ type: 'dismissMessage', worktreeId: worktree.worktreeId, messageId: message.id });
-                      void backend.dismissSessionDone?.(dismissTarget, dismissRunId, message.id, state.locale).catch(() => {});
-                    }}
-                    onReply={(messageId, text) => dispatch({ type: 'reply', worktreeId: worktree.worktreeId, messageId, text })}
-                    onRespond={(message, answer) => commands.respond(message, answer)}
+                    opening={opening}
+                    repositoryReadsAvailable={!!backend.repositoryReadsAvailable}
+                    layoutMode={changesLayoutMode}
+                    peekHeightPx={dockSplit.changesHeightPx}
+                    resizingDock={resizingDock}
+                    onOpenRepository={() => void commands.execute({ kind: 'openRepository', requestId: crypto.randomUUID(), locale: state.locale })}
+                    onSelect={(fileId) => { if (worktree) { dispatch({ type: 'select', worktreeId: worktree.worktreeId, fileId }); } }}
+                    onSelectAll={() => { if (worktree) { dispatch({ type: 'selectAll', worktreeId: worktree.worktreeId }); } }}
+                    onSelectFiles={(fileIds) => { if (worktree) { dispatch({ type: 'selectFiles', worktreeId: worktree.worktreeId, fileIds }); } }}
+                    onSetLocalKeep={commands.setLocalKeep}
                     onOpenFile={commands.openFile}
-                    onOpenRepoPath={commands.openRepoPath}
-                    onOpenActionLink={actionLink.open}
-                    openingActionLinkUrl={actionLink.openingUrl}
-                    onCancelCustomAction={commands.cancelActiveCustomAction}
-                    onFollowUpCustomAction={(message, text) => commands.followUpCustomAction(message, text)}
+                    onOpenGitHistory={gitHistory.open}
+                    gitHistoryOpening={gitHistory.busy}
+                    refreshing={refreshing}
+                    onRefresh={() => { if (worktree) void commands.execute({ kind: 'refresh', target: targetOf(worktree), requestId: crypto.randomUUID(), locale: state.locale }); }}
                   />
                 )}
-              </section>
-              {noticePlacement === 'in-flow' && operationNotice}
-              <ActionFooter
-                key={`footer:${viewKey}`}
-                worktree={worktree}
-                connections={state.connections}
-                models={state.models}
-                activeModelId={state.activeModelId}
-                customActions={activeRepoCustomActions}
-                activeAction={activeCustomAction}
-                busy={busy}
-                promptOpen={showPromptBox && !hasExpandedDock}
-                hasPromptText={promptText.length > 0}
-                hasPromptAbove={showPromptBox && !hasExpandedDock && !hasCollapsedDockBar}
-                onTogglePrompt={handleTogglePrompt}
-                onConfigureModel={windowMode.openConfigureModel}
-                onManageModels={() => windowMode.openSettingsFromWorkbench(true)}
-                onSelectModel={(id) => void commands.selectModel(id)}
-                onSelectAction={(actionId) => { if (worktree) dispatch({ type: 'selectActiveAction', repositoryId: worktree.repositoryId, actionId }); }}
-                onNewAction={(mode) => setActionStack([{ kind: 'create', mode }])}
-                onManageActions={() => setActionStack([{ kind: 'manage' }])}
-                onPrimary={commands.primary}
-              />
+                <section
+                  ref={lowerWorkspaceRef}
+                  className={`lower-workspace ${hasExpandedDock ? 'is-dock-expanded' : ''}`}
+                  aria-label={t.workbench.lowerWorkspaceLabel}
+                >
+                  {noticePlacement === 'floating' && operationNotice}
+                  <ActionContextStrip
+                    worktree={worktree}
+                    viewKey={viewKey}
+                    promptText={promptText}
+                    showPromptBox={showPromptBox}
+                    activeCustomAction={activeCustomAction}
+                    inert={hasExpandedDock}
+                    stripRef={contextStripRef}
+                    textareaRef={textareaRef}
+                    onClosePrompt={() => setPromptOpen(false)}
+                    onEditAction={(action) => setActionStack([{ kind: 'edit', action }])}
+                    dispatch={dispatch}
+                  />
+                  {worktree && (
+                    <MessageDock
+                      worktree={worktree}
+                      busy={dockBusy}
+                      editorShort={editorShort}
+                      fullHeight={dockSplit.fullHeight}
+                      resizing={resizingDock}
+                      dockHeightPx={dockSplit.dockHeightPx}
+                      onResizeStart={handleDockResizeStart}
+                      onResizeDoubleClick={handleDockResizeDoubleClick}
+                      onResizeKeyDown={handleDockResizeKeyDown}
+                      onExpanded={(expanded) => {
+                        dispatch({ type: 'dock', worktreeId: worktree.worktreeId, expanded });
+                      }}
+                      onDismiss={(message) => {
+                        const dismissTarget = worktree.activeRun?.frozenTarget ?? targetOf(worktree);
+                        const dismissRunId = worktree.activeRun?.runId;
+                        dispatch({ type: 'dismissMessage', worktreeId: worktree.worktreeId, messageId: message.id });
+                        void backend.dismissSessionDone?.(dismissTarget, dismissRunId, message.id, state.locale).catch(() => {});
+                      }}
+                      onReply={(messageId, text) => dispatch({ type: 'reply', worktreeId: worktree.worktreeId, messageId, text })}
+                      onRespond={(message, answer) => commands.respond(message, answer)}
+                      onOpenFile={commands.openFile}
+                      onOpenRepoPath={commands.openRepoPath}
+                      onOpenActionLink={actionLink.open}
+                      openingActionLinkUrl={actionLink.openingUrl}
+                      onCancelCustomAction={commands.cancelActiveCustomAction}
+                      onFollowUpCustomAction={(message, text) => commands.followUpCustomAction(message, text)}
+                    />
+                  )}
+                </section>
+                {noticePlacement === 'in-flow' && operationNotice}
+                <ActionFooter
+                  key={`footer:${viewKey}`}
+                  worktree={worktree}
+                  connections={state.connections}
+                  models={state.models}
+                  activeModelId={state.activeModelId}
+                  customActions={activeRepoCustomActions}
+                  activeAction={activeCustomAction}
+                  busy={busy}
+                  promptOpen={showPromptBox && !hasExpandedDock}
+                  hasPromptText={promptText.length > 0}
+                  hasPromptAbove={showPromptBox && !hasExpandedDock && !hasCollapsedDockBar}
+                  onTogglePrompt={handleTogglePrompt}
+                  onConfigureModel={windowMode.openConfigureModel}
+                  onManageModels={() => windowMode.openSettingsFromWorkbench(true)}
+                  onSelectModel={(id) => void commands.selectModel(id)}
+                  onSelectAction={(actionId) => { if (worktree) dispatch({ type: 'selectActiveAction', repositoryId: worktree.repositoryId, actionId }); }}
+                  onNewAction={(mode) => setActionStack([{ kind: 'create', mode }])}
+                  onManageActions={() => setActionStack([{ kind: 'manage' }])}
+                  onPrimary={commands.primary}
+                />
+              </OverlayPortalContext.Provider>
             </div>
           )}
-          <WorkbenchOverlays
-            state={state}
-            backend={backend}
-            presentation={windowMode.presentation}
-            settingsSession={windowMode.settingsSession}
-            settingsOpen={windowMode.settingsOpen}
-            pinBusy={windowMode.pinBusy}
-            modelOverlay={modelOverlay}
-            setModelOverlay={setModelOverlay}
-            actionStack={actionStack}
-            setActionStack={setActionStack}
-            runOverlay={runOverlay}
-            setRunOverlay={setRunOverlay}
-            activeRepoRunCommands={activeRepoRunCommands}
-            activeRepoRunSharedEnv={activeRepoRunSharedEnv}
-            runProcesses={runner.processes}
-            onStopAllForRunCommand={runner.stopAllForCommand}
-            worktree={worktree}
-            repository={repository}
-            viewKey={viewKey}
-            model={model}
-            activeEditor={activeEditor}
-            activeCommitLanguage={activeCommitLanguage}
-            activeRepoCustomActions={activeRepoCustomActions}
-            activeCustomAction={activeCustomAction}
-            otherRepositories={otherRepositories}
-            otherRepoCount={otherRepoCount}
-            activeNotice={activeNotice}
-            skillsState={services.skillsState}
-            skillsBusy={services.skillsBusy}
-            skillsError={services.skillsError}
-            skillsNotice={services.skillsNotice}
-            onSyncSkills={services.handleSyncSkills}
-            onToggleSkill={services.handleToggleSkill}
-            onResetSkills={services.handleResetSkills}
-            updateState={services.updateState}
-            gitBusyForUpdate={gitBusyForUpdate}
-            onCheckUpdate={services.handleCheckUpdate}
-            onInstallUpdate={services.handleInstallUpdate}
-            onCancelUpdate={services.handleCancelUpdate}
-            onOpenReleasePage={services.handleOpenReleasePage}
-            onSelectModel={commands.selectModel}
-            onDeleteModel={commands.deleteModel}
-            onDeleteProviderConnection={commands.deleteProviderConnection}
-            onSyncActionToAllRepos={commands.syncActionToAllRepos}
-            onCloseSettings={windowMode.closeSettings}
-            dispatch={dispatch}
-            notify={notify}
-          />
+          <OverlayPortalContext.Provider value={workbenchRef}>
+            <WorkbenchOverlays
+              state={state}
+              backend={backend}
+              presentation={windowMode.presentation}
+              settingsSession={windowMode.settingsSession}
+              settingsOpen={windowMode.settingsOpen}
+              pinBusy={windowMode.pinBusy}
+              modelOverlay={modelOverlay}
+              setModelOverlay={setModelOverlay}
+              actionStack={actionStack}
+              setActionStack={setActionStack}
+              runOverlay={runOverlay}
+              setRunOverlay={setRunOverlay}
+              activeRepoRunCommands={activeRepoRunCommands}
+              activeRepoRunSharedEnv={activeRepoRunSharedEnv}
+              runProcesses={runner.processes}
+              onStopAllForRunCommand={runner.stopAllForCommand}
+              worktree={worktree}
+              repository={repository}
+              viewKey={viewKey}
+              model={model}
+              activeEditor={activeEditor}
+              activeCommitLanguage={activeCommitLanguage}
+              activeRepoCustomActions={activeRepoCustomActions}
+              activeCustomAction={activeCustomAction}
+              otherRepositories={otherRepositories}
+              otherRepoCount={otherRepoCount}
+              activeNotice={activeNotice}
+              skillsState={services.skillsState}
+              skillsBusy={services.skillsBusy}
+              skillsError={services.skillsError}
+              skillsNotice={services.skillsNotice}
+              onSyncSkills={services.handleSyncSkills}
+              onToggleSkill={services.handleToggleSkill}
+              onResetSkills={services.handleResetSkills}
+              updateState={services.updateState}
+              gitBusyForUpdate={gitBusyForUpdate}
+              onCheckUpdate={services.handleCheckUpdate}
+              onInstallUpdate={services.handleInstallUpdate}
+              onCancelUpdate={services.handleCancelUpdate}
+              onOpenReleasePage={services.handleOpenReleasePage}
+              onSelectModel={commands.selectModel}
+              onDeleteModel={commands.deleteModel}
+              onDeleteProviderConnection={commands.deleteProviderConnection}
+              onSyncActionToAllRepos={commands.syncActionToAllRepos}
+              onCloseSettings={windowMode.closeSettings}
+              dispatch={dispatch}
+              notify={notify}
+            />
+          </OverlayPortalContext.Provider>
         </main>
       </MotionRoot>
     </I18nProvider>

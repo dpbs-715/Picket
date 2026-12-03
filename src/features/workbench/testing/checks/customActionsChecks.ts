@@ -7,7 +7,7 @@ import type { WorkbenchEvent } from '../../state/workbench';
 import { fixture } from '../fixtures';
 import { checkCancelExecution } from './cancelExecutionCheck';
 import { repositorySnapshot } from '../repository-fixture';
-import { assert, click, clickElement, openSettingsTab, text, tick, type, type BrowserCheckHarness } from './harness';
+import { assert, checkboxState, click, clickElement, openSettingsTab, text, tick, type, type BrowserCheckHarness } from './harness';
 
 export async function runCustomActionsChecks(harness: BrowserCheckHarness) {
   const { root, checks, nextKey, createReadsBackend, setInstantMotion, waitUntil, mount } = harness;
@@ -423,14 +423,14 @@ export async function runCustomActionsChecks(harness: BrowserCheckHarness) {
         await clickElement(document.querySelector<HTMLButtonElement>('.message-expanded .d2-opt-btn[data-option-id="opt-a"]')!);
         const dockCustomInput = document.querySelector<HTMLInputElement>('.message-expanded .d2-composer input')!;
         type(dockCustomInput, 'keep this note');
-        const dockDontAsk = document.querySelector<HTMLInputElement>('.message-expanded .dont-ask-toggle input[type="checkbox"]')!;
+        const dockDontAsk = document.querySelector<HTMLElement>('.message-expanded .dont-ask-toggle [role="checkbox"]')!;
         await act(async () => { dockDontAsk.click(); });
         await simulateSpaceSwitch();
         assert(
           document.querySelector<HTMLTextAreaElement>('.prompt-textarea') === promptBefore
             && document.querySelector('.message-expanded .d2-opt-btn[data-option-id="opt-a"]')?.classList.contains('is-selected')
             && document.querySelector<HTMLInputElement>('.message-expanded .d2-composer input')?.value === 'keep this note'
-            && document.querySelector<HTMLInputElement>('.message-expanded .dont-ask-toggle input[type="checkbox"]')?.checked === true,
+            && checkboxState(document.querySelector('.message-expanded .dont-ask-toggle [role="checkbox"]')) === 'true',
           'Space switch (visibilitychange) must not unmount Collapse prompt or wipe MessageDock questionnaire state',
         );
 

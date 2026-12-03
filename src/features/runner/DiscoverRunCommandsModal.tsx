@@ -10,6 +10,8 @@ import {
 } from '../../../shared/run-protocol';
 import { useI18n } from '../../i18n';
 import { Icon, IconButton, Overlay, RotatingChevron } from '../../ui/controls';
+import { Checkbox } from '../../ui/shadcn/checkbox';
+import { Input } from '../../ui/shadcn/input';
 import { RunCommandIcon } from './RunCommandIcon';
 import { resolveRunCommandIcon } from './runIcon';
 
@@ -59,20 +61,15 @@ function GroupCheckbox({
   label: string;
   onChange(): void;
 }) {
-  const ref = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    if (ref.current) ref.current.indeterminate = indeterminate;
-  }, [indeterminate]);
   return (
-    <input
-      ref={ref}
-      type="checkbox"
+    <Checkbox
       className="file-checkbox"
       checked={checked}
+      indeterminate={indeterminate}
       disabled={disabled}
       aria-label={label}
-      onClick={(e) => e.stopPropagation()}
-      onChange={onChange}
+      onClick={(event) => event.stopPropagation()}
+      onCheckedChange={onChange}
     />
   );
 }
@@ -317,18 +314,17 @@ export function DiscoverRunCommandsModal(props: Props) {
           className="run-discover-row is-editing"
           data-discover-editing={row.key}
         >
-          <input
-            type="checkbox"
+          <Checkbox
             className="file-checkbox"
             checked={row.selected}
             disabled={row.alreadyAdded}
             aria-label={row.label}
-            onChange={() => toggleRow(row.key)}
+            onCheckedChange={() => toggleRow(row.key)}
           />
           <div className="run-discover-edit-box min-width-zero">
             <div className="run-discover-edit-head">
               <RunCommandIcon icon={iconId} size="sm" />
-              <input
+              <Input
                 type="text"
                 className="run-discover-edit-input"
                 value={row.label}
@@ -343,7 +339,7 @@ export function DiscoverRunCommandsModal(props: Props) {
                 {t.run.discoverEditDone}
               </button>
             </div>
-            <input
+            <Input
               type="text"
               className="run-discover-edit-input mono"
               value={row.command}
@@ -364,13 +360,12 @@ export function DiscoverRunCommandsModal(props: Props) {
         key={row.key}
         className={`run-discover-row ${row.alreadyAdded ? 'is-added' : row.selected ? 'is-selected' : ''}`}
       >
-        <input
-          type="checkbox"
+        <Checkbox
           className="file-checkbox"
           checked={row.selected}
           disabled={row.alreadyAdded}
           aria-label={row.label}
-          onChange={() => toggleRow(row.key)}
+          onCheckedChange={() => toggleRow(row.key)}
         />
         <RunCommandIcon icon={iconId} size="sm" />
         <button
@@ -511,7 +506,7 @@ export function DiscoverRunCommandsModal(props: Props) {
                   {rows.length >= DISCOVER_FILTER_THRESHOLD && (
                     <div className="run-filter-bar run-discover-filter-bar">
                       <Icon name="search" className="run-filter-icon" />
-                      <input
+                      <Input
                         type="search"
                         className="run-filter-input"
                         data-run-discover-filter

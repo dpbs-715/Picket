@@ -10,6 +10,7 @@ import {
 import { WINDOW_DIMENSIONS } from '../../../../shared/workbench-persistence-protocol';
 import { useI18n } from '../../../i18n';
 import { Icon, IconButton, RotatingChevron, handleDragRegionDoubleClick } from '../../../ui/controls';
+import { Checkbox } from '../../../ui/shadcn/checkbox';
 import { RunCommandIcon } from '../../runner/RunCommandIcon';
 import { resolveRunCommandIcon } from '../../runner/runIcon';
 import { describeRemoteStatus } from '../state/remoteStatus';
@@ -87,7 +88,6 @@ interface Props {
 export function CompactBar(props: Props) {
   const { locale, t } = useI18n();
   const barRef = useRef<HTMLDivElement>(null);
-  const selectAllRef = useRef<HTMLInputElement>(null);
   const lastReportedHeightRef = useRef<{ height: number; transientExpanded: boolean } | null>(null);
   const [drawer, setDrawer] = useState<CompactDrawer>('none');
   const [openedNotice, setOpenedNotice] = useState<NoticeItem | null>(null);
@@ -141,12 +141,6 @@ export function CompactBar(props: Props) {
     if (accepted) setDrawer('none');
     return accepted;
   }
-
-  useEffect(() => {
-    if (selectAllRef.current) {
-      selectAllRef.current.indeterminate = selectAllIndeterminate;
-    }
-  }, [selectAllIndeterminate, allNormalSelected, canShowSelectionTrigger, notice]);
 
   useEffect(() => {
     if (effectiveDrawer === 'none') return;
@@ -456,18 +450,17 @@ export function CompactBar(props: Props) {
         ) : canShowSelectionTrigger ? (
           <div className="compact-selection-group min-width-zero">
             {worktree.files.length > 0 && (
-              <input
-                ref={selectAllRef}
-                type="checkbox"
+              <Checkbox
                 className="file-checkbox"
                 checked={allNormalSelected}
+                indeterminate={selectAllIndeterminate}
                 disabled={normalFiles.length === 0 && selectedList.length === 0}
                 aria-label={
                   allNormalSelected || (normalFiles.length === 0 && selectedList.length > 0)
                     ? t.changes.deselectAll
                     : t.changes.selectAll
                 }
-                onChange={props.onSelectAll}
+                onCheckedChange={props.onSelectAll}
               />
             )}
             <button

@@ -1,7 +1,8 @@
-import { useLayoutEffect, useRef } from 'react';
-import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from 'react';
+import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from 'react';
 import { useI18n } from '../../../i18n';
 import { Icon } from '../../../ui/controls';
+import { Button } from '../../../ui/shadcn/button';
+import { Checkbox } from '../../../ui/shadcn/checkbox';
 import { splitPath, type Change, type Worktree } from '../state/workbench';
 import { splitFileNameExt, treeGuideOffsets, treeIndentPx } from './changesPanelTree';
 import { ROW_HEIGHT_LIST_FILE_PX } from './changesPanelVirtual';
@@ -23,22 +24,14 @@ export function TriStateCheckbox(props: {
   label: string;
   onChange(): void;
 }) {
-  const ref = useRef<HTMLInputElement>(null);
-  useLayoutEffect(() => {
-    if (ref.current) {
-      ref.current.indeterminate = props.indeterminate;
-    }
-  }, [props.indeterminate, props.checked]);
   return (
-    <input
-      ref={ref}
-      type="checkbox"
+    <Checkbox
       className="file-checkbox"
       checked={props.checked}
+      indeterminate={props.indeterminate}
       disabled={props.disabled}
-      aria-checked={props.indeterminate ? 'mixed' : props.checked}
       aria-label={props.label}
-      onChange={props.onChange}
+      onCheckedChange={props.onChange}
     />
   );
 }
@@ -54,7 +47,7 @@ interface ChangeFileRowProps {
   onSelect(fileId: string): void;
   onOpenFile(fileId: string): void;
   onPointerDown(event: ReactPointerEvent<HTMLDivElement>, file: Change, name: string): void;
-  onContextMenu(event: ReactMouseEvent<HTMLDivElement>, file: Change): void;
+  onContextMenu(event: ReactMouseEvent<HTMLDivElement> | ReactKeyboardEvent<HTMLDivElement>, file: Change): void;
   onRowClick(event: ReactMouseEvent<HTMLButtonElement>, file: Change): void;
   onRowDoubleClick(event: ReactMouseEvent<HTMLButtonElement>, file: Change): void;
   consumeSuppressedClick(event: { preventDefault(): void; stopPropagation(): void }): boolean;
@@ -96,6 +89,9 @@ export function ChangeFileRow({
       style={grouped ? { paddingLeft: `${treeIndentPx(effectiveDepth)}px` } : { height: ROW_HEIGHT_LIST_FILE_PX }}
       onPointerDown={(event) => onPointerDown(event, file, name)}
       onContextMenu={(event) => onContextMenu(event, file)}
+      onKeyDown={(event) => {
+        if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) onContextMenu(event, file);
+      }}
       onClickCapture={(event) => {
         consumeSuppressedClick(event);
       }}
@@ -103,15 +99,13 @@ export function ChangeFileRow({
       {guideOffsets.map((leftPx) => (
         <span key={leftPx} className="tree-guide" style={{ left: `${leftPx}px` }} aria-hidden="true" />
       ))}
-      <input
-        type="checkbox"
+      <Checkbox
         className="file-checkbox"
         checked={worktree.selectedIds.includes(file.id)}
         aria-label={t.changes.selectFile(file.path)}
-        onChange={() => onSelect(file.id)}
+        onCheckedChange={() => onSelect(file.id)}
       />
-      <button
-        type="button"
+      <Button
         className="file-open"
         title={`${file.previousPath ? `${file.previousPath} → ` : ''}${file.path}`}
         onClick={(event) => onRowClick(event, file)}
@@ -135,9 +129,8 @@ export function ChangeFileRow({
             ? <span className="muted">{t.common.binary}</span>
             : <><span className="success">+{file.range.added}</span> <span className="danger">-{file.range.removed}</span></>}
         </span>}
-      </button>
-      {!file.submodule && <button
-        type="button"
+      </Button>
+      {!file.submodule && <Button
         className="file-hover file-diff-link"
         aria-label={`${editorShort} ${action}: ${file.path}`}
         title={`${editorShort} ${action}`}
@@ -151,7 +144,7 @@ export function ChangeFileRow({
         }}
       >
         {editorShort} {action}<Icon name="external" />
-      </button>}
+      </Button>}
     </div>
   );
 }

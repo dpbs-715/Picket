@@ -3,6 +3,7 @@ import type { GitHistoryContext, GitHistoryScope } from '../../../shared/git-his
 import { useI18n } from '../../i18n';
 import { Icon, IconButton } from '../../ui/controls';
 import { useInstantMotion } from '../../ui/motion';
+import { Input } from '../../ui/shadcn/input';
 import { GitHistoryBranches, GitHistoryBranchSelect } from './GitHistoryBranches';
 import { GitHistoryCommitList } from './GitHistoryCommitList';
 import { GitHistoryDetails } from './GitHistoryDetails';
@@ -16,6 +17,7 @@ export function GitHistoryPanel({ context, active }: { context: GitHistoryContex
   const animated = active && !instantMotion;
   const history = useGitHistory(context.target, locale);
   const [showNarrowDetails, setShowNarrowDetails] = useState(false);
+  const panelRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const backRef = useRef<HTMLButtonElement>(null);
   const returnScroll = useRef<number | null>(null);
@@ -45,16 +47,16 @@ export function GitHistoryPanel({ context, active }: { context: GitHistoryContex
 
   const branches = { refs: history.refs, headRef: history.headRef, scope: history.scope, onSelect: chooseScope };
   return (
-    <div className="git-history-panel" data-motion-mode={animated ? 'animated' : 'instant'}>
+    <div ref={panelRef} className="git-history-panel" data-motion-mode={animated ? 'animated' : 'instant'}>
       <div className="git-history-toolbar">
         <div className="git-history-location" title={repositoryLocation}>
           <Icon name="folder" /><strong className="truncate">{context.repositoryName}</strong>
           {context.worktreeLabel !== context.repositoryName && <span className="truncate">/ {context.worktreeLabel}</span>}
         </div>
-        <GitHistoryBranchSelect {...branches} />
+        <GitHistoryBranchSelect {...branches} container={panelRef} />
         <div className="git-history-search">
           <Icon name="search" />
-          <input aria-label={t.search} type="search" placeholder={t.search} value={history.search} maxLength={160}
+          <Input aria-label={t.search} type="search" placeholder={t.search} value={history.search} maxLength={160}
             onChange={(event) => changeSearch(event.currentTarget.value)} />
           {history.search && <IconButton icon="close" label={t.clearSearch} onClick={() => changeSearch('')} />}
         </div>

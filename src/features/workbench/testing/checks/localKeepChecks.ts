@@ -6,7 +6,7 @@ import { ROW_HEIGHT_LIST_FILE_PX } from '../../components/changesPanelVirtual';
 import { disconnectedBackend } from '../../commands';
 import { fixture } from '../fixtures';
 import { repositorySnapshot } from '../repository-fixture';
-import { assert, click, clickElement, text, tick, type BrowserCheckHarness } from './harness';
+import { assert, checkboxState, click, clickElement, pressKey, text, tick, type BrowserCheckHarness } from './harness';
 
 export async function runLocalKeepChecks(harness: BrowserCheckHarness) {
   const { root, checks, nextKey, nextReadSequence, createReadsBackend, mount } = harness;
@@ -153,10 +153,20 @@ export async function runLocalKeepChecks(harness: BrowserCheckHarness) {
 
   const notesRow = () => document.querySelector<HTMLElement>('.file-row[data-file-path="RELEASE_NOTES.md"]')!;
   await act(async () => {
-    notesRow().dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 90, clientY: 160 }));
+    notesRow().dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: innerWidth - 2, clientY: innerHeight - 2 }));
   });
+  await harness.waitUntil(() => {
+    const menu = document.querySelector('.file-context-menu');
+    const rect = menu?.getBoundingClientRect();
+    return !!rect && rect.width > 0 && rect.left >= 0 && rect.right <= innerWidth && rect.top >= 0 && rect.bottom <= innerHeight;
+  }, 'file context menu avoids window edges');
+  await pressKey(document.querySelector<HTMLElement>('.file-context-menu')!, 'Escape');
+  assert(!document.querySelector('.file-context-menu') && keepCount() === '0', 'Escape must not apply Local Keep');
+  const notesButton = notesRow().querySelector<HTMLButtonElement>('.file-open')!;
+  await act(async () => { notesButton.focus(); });
+  await pressKey(notesButton, 'F10', { shiftKey: true });
   const menuItem = document.querySelector<HTMLButtonElement>('.file-context-menu [role="menuitem"]')!;
-  assert(menuItem?.textContent?.includes('Keep Locally (Do Not Commit)'), 'Right-clicking normal file did not open Keep Locally menu item');
+  assert(menuItem?.textContent?.includes('Keep Locally (Do Not Commit)'), 'Shift+F10 on a file must open its Keep Locally menu item');
   await clickElement(menuItem);
   assert(
     keepCount() === '1'
@@ -166,34 +176,34 @@ export async function runLocalKeepChecks(harness: BrowserCheckHarness) {
     'Context-menu Keep Locally must move file to collapsed Local Keep without opening IDE',
   );
 
-  const topSelectAll = () => document.querySelector<HTMLInputElement>('.changes-summary .file-checkbox')!;
-  assert(topSelectAll().indeterminate && !topSelectAll().checked, 'Top Select All should be indeterminate when lockfile in normal changes is unselected');
+  const topSelectAll = () => document.querySelector<HTMLElement>('.changes-summary .file-checkbox')!;
+  assert(checkboxState(topSelectAll()) === 'mixed', 'Top Select All should be indeterminate when lockfile in normal changes is unselected');
   await act(async () => { topSelectAll().click(); });
   assert(
-    topSelectAll().checked && !topSelectAll().indeterminate && text().includes('4/4 selected'),
+    checkboxState(topSelectAll()) === 'true' && text().includes('4/4 selected'),
     'Selecting all normal changes must mark top Select All checked even when Local Keep file is unselected',
   );
   assert(!document.querySelector('.local-keep-notice'), 'Gentle Local Keep notice must not appear when no Local Keep file is checked');
 
   await clickElement(keepHeader());
   assert(keepHeader().getAttribute('aria-expanded') === 'true' && !!document.querySelector('.local-keep-list .file-row[data-file-path="RELEASE_NOTES.md"]'), 'Expanding Local Keep did not reveal kept file row');
-  const keptCheckbox = () => document.querySelector<HTMLInputElement>('.local-keep-list input[aria-label="Select RELEASE_NOTES.md"]')!;
-  assert(!keptCheckbox().checked, 'Select All must never select Local Keep files');
+  const keptCheckbox = () => document.querySelector<HTMLElement>('.local-keep-list [role="checkbox"][aria-label="Select RELEASE_NOTES.md"]')!;
+  assert(checkboxState(keptCheckbox()) === 'false', 'Select All must never select Local Keep files');
   await act(async () => { keptCheckbox().click(); });
   assert(
-    keptCheckbox().checked
+    checkboxState(keptCheckbox()) === 'true'
       && !!document.querySelector('.local-keep-notice')
       && text().includes('1 Local Keep file is checked and will be included'),
     'Checking a Local Keep file did not display the inline gentle notice',
   );
   await clickElement(document.querySelector<HTMLButtonElement>('.local-keep-notice button')!);
-  assert(!keptCheckbox().checked && !document.querySelector('.local-keep-notice') && topSelectAll().checked, 'Uncheck button in gentle notice should uncheck only Local Keep files');
+  assert(checkboxState(keptCheckbox()) === 'false' && !document.querySelector('.local-keep-notice') && checkboxState(topSelectAll()) === 'true', 'Uncheck button in gentle notice should uncheck only Local Keep files');
 
   await act(async () => { keptCheckbox().click(); });
-  assert(keptCheckbox().checked && topSelectAll().checked, 'Top Select All should remain checked when all normal changes are selected');
+  assert(checkboxState(keptCheckbox()) === 'true' && checkboxState(topSelectAll()) === 'true', 'Top Select All should remain checked when all normal changes are selected');
   await act(async () => { topSelectAll().click(); });
   assert(
-    !topSelectAll().checked && !topSelectAll().indeterminate && !keptCheckbox().checked && text().includes('No changes selected'),
+    checkboxState(topSelectAll()) === 'false' && checkboxState(keptCheckbox()) === 'false' && text().includes('No changes selected'),
     'Deselect All must also clear manually checked Local Keep files',
   );
 
@@ -497,14 +507,14 @@ export async function runLocalKeepChecks(harness: BrowserCheckHarness) {
     const moduleCheckbox = moduleHeading.querySelector<HTMLInputElement>('.file-checkbox')!;
     await act(async () => { moduleCheckbox.click(); });
     assert(
-      !moduleCheckbox.checked
-        && !document.querySelector<HTMLInputElement>(`[aria-label="Select ${siblingVoPath}"]`)!.checked
-        && !document.querySelector<HTMLInputElement>(`[aria-label="Select ${longJavaPath}"]`)!.checked
-        && !document.querySelector<HTMLInputElement>(`[aria-label="Select ${siblingTestPath}"]`)!.checked,
+      checkboxState(moduleCheckbox) === 'false'
+        && checkboxState(document.querySelector(`[aria-label="Select ${siblingVoPath}"]`)) === 'false'
+        && checkboxState(document.querySelector(`[aria-label="Select ${longJavaPath}"]`)) === 'false'
+        && checkboxState(document.querySelector(`[aria-label="Select ${siblingTestPath}"]`)) === 'false',
       'Unchecking top-level module folder must deselect all descendant files',
     );
     await act(async () => { moduleCheckbox.click(); });
-    assert(moduleCheckbox.checked, 'Rechecking top-level module folder must select all descendant files');
+    assert(checkboxState(moduleCheckbox) === 'true', 'Rechecking top-level module folder must select all descendant files');
 
     const moduleToggle = moduleHeading.querySelector<HTMLButtonElement>('.directory-toggle')!;
     await clickElement(moduleToggle);

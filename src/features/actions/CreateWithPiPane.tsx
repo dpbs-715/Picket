@@ -12,6 +12,11 @@ import type {
 } from '../../../shared/message-user-protocol';
 import { useI18n } from '../../i18n';
 import { Icon } from '../../ui/controls';
+import { Button } from '../../ui/shadcn/button';
+import { FieldLabel } from '../../ui/shadcn/field';
+import { Input } from '../../ui/shadcn/input';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../ui/shadcn/tabs';
+import { Textarea } from '../../ui/shadcn/textarea';
 import { MessageBlocks } from '../workbench/components/MessageBlocks';
 
 interface PendingGenerateQuestion {
@@ -216,9 +221,9 @@ export function CreateWithPiPane(props: CreateWithPiPaneProps) {
       ) : (
         <>
           <div className="custom-action-shell-body scroll-area">
-            <label className="form-field">
+            <FieldLabel className="form-field">
               <span>{t.actions.createDescribeLabel}</span>
-              <textarea
+              <Textarea
                 data-autofocus
                 rows={4}
                 maxLength={CUSTOM_ACTION_LIMITS.maxGenerateRequestChars}
@@ -227,7 +232,7 @@ export function CreateWithPiPane(props: CreateWithPiPaneProps) {
                 onChange={(event) => props.onNlRequestChange(event.target.value)}
                 placeholder={t.actions.createDescribePlaceholder}
               />
-            </label>
+            </FieldLabel>
 
             {props.generating && !pendingQuestion && (
               <div className="create-pi-status" role="status" aria-live="polite">
@@ -244,85 +249,81 @@ export function CreateWithPiPane(props: CreateWithPiPaneProps) {
             )}
 
             {pendingQuestion && currentQuestion && (
-              <div className="create-pi-question">
+              <Tabs className="create-pi-question" value={activeQuestionIdx}
+                onValueChange={(index) => { if (typeof index === 'number') setActiveQuestionIdx(index); }}>
                 {pendingQuestion.card?.blocks && pendingQuestion.card.blocks.length > 0 && (
                   <MessageBlocks blocks={pendingQuestion.card.blocks} editorShort="IDE" />
                 )}
                 {pendingQuestions.length > 1 && (
-                  <div className="questionnaire-tabs" role="tablist">
+                  <TabsList className="questionnaire-tabs">
                     {pendingQuestions.map((item, idx) => (
-                      <button
-                        type="button"
-                        role="tab"
-                        key={item.id}
-                        aria-selected={idx === activeQuestionIdx}
-                        className={`questionnaire-tab ${idx === activeQuestionIdx ? 'is-active' : ''}`}
-                        onClick={() => setActiveQuestionIdx(idx)}
-                      >
+                      <TabsTrigger key={item.id} value={idx} className={`questionnaire-tab ${idx === activeQuestionIdx ? 'is-active' : ''}`}>
                         <span className="truncate">{item.header}</span>
-                      </button>
+                      </TabsTrigger>
                     ))}
-                  </div>
+                  </TabsList>
                 )}
-                <p className="create-pi-question-text">{currentQuestion.question}</p>
-                <div className="option-card-list">
-                  {currentQuestion.options.map((opt) => {
-                    const isSelected = currentSelectedIds.includes(opt.id);
-                    return (
-                      <button
-                        type="button"
-                        key={opt.id}
-                        data-option-id={opt.id}
-                        className={`option-card ${opt.recommended ? 'is-recommended' : ''} ${isSelected ? 'is-selected' : ''}`}
-                        onClick={() => {
-                          if (isSingleQuick) {
-                            void submitInlineAnswer({ [activeQuestionIdx]: [opt.id] }, customByQ, false);
-                            return;
-                          }
-                          setSelectedByQ((prev) => {
-                            const cur = prev[activeQuestionIdx] ?? [];
-                            const next = currentQuestion.multiSelect
-                              ? (cur.includes(opt.id) ? cur.filter((id) => id !== opt.id) : [...cur, opt.id])
-                              : [opt.id];
-                            return { ...prev, [activeQuestionIdx]: next };
-                          });
-                        }}
-                      >
-                        <span className="option-card-content">
-                          <span className="option-card-title-row">
-                            <span className="option-card-label">{opt.label}</span>
-                            {opt.recommended && <span className="option-recommended-badge">{t.dock.recommendedBadge}</span>}
+                <TabsContent className="questionnaire-content" value={activeQuestionIdx} tabIndex={-1}
+                  role={pendingQuestions.length > 1 ? 'tabpanel' : undefined}>
+                  <p className="create-pi-question-text">{currentQuestion.question}</p>
+                  <div className="option-card-list">
+                    {currentQuestion.options.map((opt) => {
+                      const isSelected = currentSelectedIds.includes(opt.id);
+                      return (
+                        <Button
+                          key={opt.id}
+                          data-option-id={opt.id}
+                          className={`option-card ${opt.recommended ? 'is-recommended' : ''} ${isSelected ? 'is-selected' : ''}`}
+                          onClick={() => {
+                            if (isSingleQuick) {
+                              void submitInlineAnswer({ [activeQuestionIdx]: [opt.id] }, customByQ, false);
+                              return;
+                            }
+                            setSelectedByQ((prev) => {
+                              const cur = prev[activeQuestionIdx] ?? [];
+                              const next = currentQuestion.multiSelect
+                                ? (cur.includes(opt.id) ? cur.filter((id) => id !== opt.id) : [...cur, opt.id])
+                                : [opt.id];
+                              return { ...prev, [activeQuestionIdx]: next };
+                            });
+                          }}
+                        >
+                          <span className="option-card-content">
+                            <span className="option-card-title-row">
+                              <span className="option-card-label">{opt.label}</span>
+                              {opt.recommended && <span className="option-recommended-badge">{t.dock.recommendedBadge}</span>}
+                            </span>
+                            <span className="option-card-desc muted">{opt.description}</span>
                           </span>
-                          <span className="option-card-desc muted">{opt.description}</span>
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-                <div className="message-reply">
-                  <input
-                    value={currentCustom}
-                    onChange={(event) => setCustomByQ((prev) => ({ ...prev, [activeQuestionIdx]: event.target.value }))}
-                    placeholder={t.dock.customOptionPlaceholder}
-                    onKeyDown={(event) => {
-                      if (event.key === 'Enter' && currentCustom.trim()) {
-                        event.preventDefault();
-                        void submitInlineAnswer({}, { [activeQuestionIdx]: currentCustom.trim() }, false);
-                      }
-                    }}
-                  />
-                </div>
-                <div className="questionnaire-footer">
-                  <button type="button" className="secondary compact" onClick={() => void submitInlineAnswer(undefined, undefined, true)}>
-                    {t.dock.cancelQuestion}
-                  </button>
-                  {!isSingleQuick && (
-                    <button type="button" className="primary compact" disabled={!hasAnyAnswer} onClick={() => void submitInlineAnswer()}>
-                      {t.dock.submitAnswers}
+                        </Button>
+                      );
+                    })}
+                  </div>
+                  <div className="message-reply">
+                    <Input
+                      value={currentCustom}
+                      onChange={(event) => setCustomByQ((prev) => ({ ...prev, [activeQuestionIdx]: event.target.value }))}
+                      placeholder={t.dock.customOptionPlaceholder}
+                      onKeyDown={(event) => {
+                        if (event.key === 'Enter' && currentCustom.trim()) {
+                          event.preventDefault();
+                          void submitInlineAnswer({}, { [activeQuestionIdx]: currentCustom.trim() }, false);
+                        }
+                      }}
+                    />
+                  </div>
+                  <div className="questionnaire-footer">
+                    <button type="button" className="secondary compact" onClick={() => void submitInlineAnswer(undefined, undefined, true)}>
+                      {t.dock.cancelQuestion}
                     </button>
-                  )}
-                </div>
-              </div>
+                    {!isSingleQuick && (
+                      <button type="button" className="primary compact" disabled={!hasAnyAnswer} onClick={() => void submitInlineAnswer()}>
+                        {t.dock.submitAnswers}
+                      </button>
+                    )}
+                  </div>
+                </TabsContent>
+              </Tabs>
             )}
           </div>
 

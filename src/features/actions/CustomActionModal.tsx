@@ -10,6 +10,12 @@ import {
 import type { MessageUserResponse } from '../../../shared/message-user-protocol';
 import { useI18n } from '../../i18n';
 import { Icon, Overlay } from '../../ui/controls';
+import { Button } from '../../ui/shadcn/button';
+import { Checkbox } from '../../ui/shadcn/checkbox';
+import { FieldLabel } from '../../ui/shadcn/field';
+import { Input } from '../../ui/shadcn/input';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../ui/shadcn/tabs';
+import { Textarea } from '../../ui/shadcn/textarea';
 import {
   classifyCustomActionSyncTarget,
   type CustomActionSyncRepoTarget,
@@ -135,7 +141,11 @@ export function CustomActionModal(props: Props) {
       backLabel={props.backLabel}
       onClose={() => { cancelGenerateRef.current(); props.onClose(); }}
     >
-      <div className="custom-action-modal">
+      <Tabs className="custom-action-modal" value={mode} onValueChange={(next) => {
+        if (generating || (next !== 'manual' && next !== 'create')) return;
+        setError(null);
+        setMode(next);
+      }}>
         <div className="custom-action-shell-head">
           <div className="custom-action-repo-meta">
             <Icon name="folder" />
@@ -143,140 +153,125 @@ export function CustomActionModal(props: Props) {
           </div>
 
           {!isEditing && (
-            <div className="action-mode-tabs" role="tablist" aria-label={t.actions.creationModeLabel}>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={mode === 'manual'}
-                className={mode === 'manual' ? 'is-active' : ''}
-                disabled={generating}
-                onClick={() => { setError(null); setMode('manual'); }}
-              >
-                <Icon name="pencil" />
-                {t.actions.modeManual}
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={mode === 'create'}
-                className={mode === 'create' ? 'is-active' : ''}
-                disabled={generating}
-                onClick={() => { setError(null); setMode('create'); }}
-              >
-                <Icon name="sparkles" />
-                {t.actions.modeCreateWithPi}
-              </button>
-            </div>
+            <TabsList className="action-mode-tabs" aria-label={t.actions.creationModeLabel}>
+              <TabsTrigger value="manual" className={mode === 'manual' ? 'is-active' : ''} disabled={generating}>
+                <Icon name="pencil" />{t.actions.modeManual}
+              </TabsTrigger>
+              <TabsTrigger value="create" className={mode === 'create' ? 'is-active' : ''} disabled={generating}>
+                <Icon name="sparkles" />{t.actions.modeCreateWithPi}
+              </TabsTrigger>
+            </TabsList>
           )}
         </div>
 
-        {mode === 'create' && !isEditing ? (
-          <CreateWithPiPane
-            hasModel={props.hasModel}
-            canGenerateWithPi={props.canGenerateWithPi}
-            nlRequest={nlRequest}
-            generating={generating}
-            error={error}
-            cancelRef={cancelGenerateRef}
-            onNlRequestChange={setNlRequest}
-            onGeneratingChange={setGenerating}
-            onError={setError}
-            onDraftReady={(draft) => {
-              setLabel(draft.label);
-              setPrompt(draft.prompt);
-              setDraftSummary(draft.summary);
-              setMode('manual');
-            }}
-            onConfigureModel={props.onConfigureModel}
-            onBackOrClose={handleBackOrClose}
-            onGenerateWithPi={props.onGenerateWithPi}
-            onRespondGenerateQuestion={props.onRespondGenerateQuestion}
-            onCancelGenerate={props.onCancelGenerate}
-          />
-        ) : (
-          <form className="custom-action-form" onSubmit={handleSave}>
-            <div className="custom-action-shell-body scroll-area">
-              {draftSummary && (
-                <div className="draft-summary-banner">
-                  <Icon name="sparkles" />
-                  <span>{draftSummary}</span>
-                </div>
-              )}
+        <TabsContent value={mode} className="custom-action-mode-content" role={isEditing ? undefined : 'tabpanel'} tabIndex={-1}>
+          {mode === 'create' && !isEditing ? (
+            <CreateWithPiPane
+              hasModel={props.hasModel}
+              canGenerateWithPi={props.canGenerateWithPi}
+              nlRequest={nlRequest}
+              generating={generating}
+              error={error}
+              cancelRef={cancelGenerateRef}
+              onNlRequestChange={setNlRequest}
+              onGeneratingChange={setGenerating}
+              onError={setError}
+              onDraftReady={(draft) => {
+                setLabel(draft.label);
+                setPrompt(draft.prompt);
+                setDraftSummary(draft.summary);
+                setMode('manual');
+              }}
+              onConfigureModel={props.onConfigureModel}
+              onBackOrClose={handleBackOrClose}
+              onGenerateWithPi={props.onGenerateWithPi}
+              onRespondGenerateQuestion={props.onRespondGenerateQuestion}
+              onCancelGenerate={props.onCancelGenerate}
+            />
+          ) : (
+            <form className="custom-action-form" onSubmit={handleSave}>
+              <div className="custom-action-shell-body scroll-area">
+                {draftSummary && (
+                  <div className="draft-summary-banner">
+                    <Icon name="sparkles" />
+                    <span>{draftSummary}</span>
+                  </div>
+                )}
 
-              <label className="form-field">
-                <span>{t.actions.labelField}</span>
-                <input
-                  data-autofocus
-                  maxLength={CUSTOM_ACTION_LIMITS.maxLabelChars}
-                  value={label}
-                  onChange={(event) => setLabel(event.target.value)}
-                  placeholder={t.actions.labelPlaceholder}
-                />
-              </label>
-
-              <label className="form-field">
-                <span>{t.actions.promptField}</span>
-                <textarea
-                  className="mono"
-                  rows={5}
-                  maxLength={CUSTOM_ACTION_LIMITS.maxPromptChars}
-                  value={prompt}
-                  onChange={(event) => setPrompt(event.target.value)}
-                  placeholder={t.actions.promptPlaceholder}
-                  spellCheck={false}
-                />
-              </label>
-
-              {!isEditing && (
-                <label className="dont-ask-toggle">
-                  <input
-                    type="checkbox"
-                    checked={selectAfterSave}
-                    onChange={(event) => setSelectAfterSave(event.target.checked)}
+                <FieldLabel className="form-field">
+                  <span>{t.actions.labelField}</span>
+                  <Input
+                    data-autofocus
+                    maxLength={CUSTOM_ACTION_LIMITS.maxLabelChars}
+                    value={label}
+                    onChange={(event) => setLabel(event.target.value)}
+                    placeholder={t.actions.labelPlaceholder}
                   />
-                  <span>{t.actions.selectAfterSaveLabel}</span>
-                </label>
-              )}
+                </FieldLabel>
 
-              <ActionSyncRepoPicker
-                syncTargets={syncTargets}
-                selectableSyncIds={selectableSyncIds}
-                effectiveSelectedSyncIds={effectiveSelectedSyncIds}
-                onToggleSelectAll={toggleSelectAllSyncRepos}
-                onToggleRepo={toggleSyncRepo}
-              />
-            </div>
+                <FieldLabel className="form-field">
+                  <span>{t.actions.promptField}</span>
+                  <Textarea
+                    className="mono"
+                    rows={5}
+                    maxLength={CUSTOM_ACTION_LIMITS.maxPromptChars}
+                    value={prompt}
+                    onChange={(event) => setPrompt(event.target.value)}
+                    placeholder={t.actions.promptPlaceholder}
+                    spellCheck={false}
+                  />
+                </FieldLabel>
 
-            <div className="overlay-footer">
-              {error && <div className="form-result danger" role="alert">{error}</div>}
-              <div className="form-actions">
-                <div>
-                  {isEditing && props.onDelete && props.initialAction && (
-                    <button
-                      type="button"
-                      className="secondary danger-action"
-                      onClick={() => props.onDelete!(props.initialAction!.id)}
-                    >
-                      <Icon name="trash" />
-                      {t.actions.deleteButton}
-                    </button>
-                  )}
-                </div>
-                <div className="row">
-                  <button type="button" className="secondary" onClick={handleBackOrClose}>
-                    {t.common.cancel}
-                  </button>
-                  <button type="submit" className="primary">
-                    {effectiveSelectedSyncIds.length > 0
-                      ? t.actions.saveAndSyncButton(effectiveSelectedSyncIds.length)
-                      : t.actions.saveButton}
-                  </button>
+                {!isEditing && (
+                  <label className="dont-ask-toggle">
+                    <Checkbox
+                      checked={selectAfterSave}
+                      aria-label={t.actions.selectAfterSaveLabel}
+                      onCheckedChange={setSelectAfterSave}
+                    />
+                    <span>{t.actions.selectAfterSaveLabel}</span>
+                  </label>
+                )}
+
+                <ActionSyncRepoPicker
+                  syncTargets={syncTargets}
+                  selectableSyncIds={selectableSyncIds}
+                  effectiveSelectedSyncIds={effectiveSelectedSyncIds}
+                  onToggleSelectAll={toggleSelectAllSyncRepos}
+                  onToggleRepo={toggleSyncRepo}
+                />
+              </div>
+
+              <div className="overlay-footer">
+                {error && <div className="form-result danger" role="alert">{error}</div>}
+                <div className="form-actions">
+                  <div>
+                    {isEditing && props.onDelete && props.initialAction && (
+                      <Button
+                        className="secondary danger-action"
+                        onClick={() => props.onDelete!(props.initialAction!.id)}
+                      >
+                        <Icon name="trash" />
+                        {t.actions.deleteButton}
+                      </Button>
+                    )}
+                  </div>
+                  <div className="row">
+                    <Button className="secondary" onClick={handleBackOrClose}>
+                      {t.common.cancel}
+                    </Button>
+                    <Button type="submit" className="primary">
+                      {effectiveSelectedSyncIds.length > 0
+                        ? t.actions.saveAndSyncButton(effectiveSelectedSyncIds.length)
+                        : t.actions.saveButton}
+                    </Button>
+                  </div>
                 </div>
               </div>
-            </div>
-          </form>
-        )}
-      </div>
+            </form>
+          )}
+        </TabsContent>
+      </Tabs>
     </Overlay>
   );
 }

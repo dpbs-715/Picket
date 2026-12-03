@@ -1,5 +1,16 @@
 .git-history-panel {
   --history-selected: color-mix(in srgb, var(--logs-indigo) 14%, transparent);
+  --select-height: 28px;
+  --select-min-width: 185px;
+  --select-border: var(--logs-border);
+  --select-input: var(--logs-bg);
+  --select-text: var(--logs-text);
+  --select-muted: var(--logs-muted);
+  --select-popover: var(--logs-surface);
+  --select-shadow: 0 4px 12px rgb(0 0 0 / 18%);
+  --select-hover: var(--logs-hover);
+  --select-scrollbar: var(--logs-scrollbar);
+  --select-accent: var(--logs-indigo);
   --history-graph-0: var(--logs-indigo);
   --history-graph-1: var(--logs-green);
   --history-graph-2: #ec86b9;
@@ -200,7 +211,7 @@
 }
 
 .git-history-branch-group .git-history-branch-item { padding-inline-start: 9px; }
-.git-history-branch-select, .git-history-panel .git-history-back { display: none; }
+.git-history-toolbar .git-history-branch-select, .git-history-panel .git-history-back { display: none; }
 
 .git-history-commit-list,
 .git-history-file-list { margin: 0; padding: 0; list-style: none; }
@@ -327,18 +338,11 @@
 @media (max-width: 699px) {
   .git-history-workspace { grid-template-columns: minmax(0, 1fr) minmax(190px, 36%); }
   .git-history-branches { display: none; }
-  .git-history-branch-select {
-    display: block;
+  .git-history-toolbar .git-history-branch-select {
+    display: inline-flex;
     flex: 0 1 auto;
-    min-width: 0;
+    width: auto;
     max-width: 32%;
-    min-height: 28px;
-    padding-inline-start: 5px;
-    border: 1px solid var(--logs-border);
-    border-radius: 5px;
-    background: var(--logs-bg);
-    color: var(--logs-text);
-    font: inherit;
   }
 }
 

@@ -6,7 +6,10 @@ import type {
 import { useI18n } from '../../i18n';
 import { HelpTip, Icon, Overlay } from '../../ui/controls';
 import { MOTION_DURATION, MOTION_EASE, m, useInstantMotion } from '../../ui/motion';
-import { CreateProviderAdvancedFields } from './CreateProviderAdvancedFields';
+import { Button } from '../../ui/shadcn/button';
+import { Field, FieldLabel } from '../../ui/shadcn/field';
+import { Input } from '../../ui/shadcn/input';
+import { ModelAdvancedFields } from './ModelAdvancedFields';
 import { ModelIdField } from './ModelIdField';
 import {
   newProviderConnectionInput,
@@ -306,34 +309,33 @@ export function CreateProviderConnectionForm({
             <legend>{t.modelForm.providerLegend}</legend>
             <div className="provider-grid" role="group" aria-label={t.modelForm.providerLegend}>
               {providers.map((item) => (
-                <button
+                <Button
                   key={item.id}
-                  type="button"
                   disabled={operation === 'saving'}
                   aria-pressed={input.provider === item.id}
                   onClick={() => changeProvider(item.id)}
                 >
                   {t.providers[item.id]}
-                </button>
+                </Button>
               ))}
             </div>
           </fieldset>
 
           <div className="form-section-label">{t.modelForm.connectionSectionHeading}</div>
-          <label>
+          <FieldLabel>
             {t.modelForm.connectionNameLabel}
-            <input
+            <Input
               data-field="connection-name"
               disabled={operation === 'saving'}
               value={input.connectionName}
               onChange={(event) => setInput({ ...input, connectionName: event.target.value })}
               placeholder={t.modelForm.connectionNamePlaceholder}
             />
-          </label>
+          </FieldLabel>
           {provider.needsUrl && (
-            <label>
+            <FieldLabel>
               {t.modelForm.baseUrlLabel}
-              <input
+              <Input
                 className="mono"
                 data-field="base-url"
                 disabled={operation === 'saving'}
@@ -342,17 +344,17 @@ export function CreateProviderConnectionForm({
                 placeholder={provider.url}
                 required
               />
-            </label>
+            </FieldLabel>
           )}
           {provider.needsKey && (
-            <div className="form-field">
+            <Field>
               <div className="label-row api-key-label-row">
-                <label htmlFor={apiKeyInputId} className="label-row">
+                <FieldLabel htmlFor={apiKeyInputId} className="label-row">
                   <span>API Key</span>
                   <HelpTip align="start" label={t.modelForm.apiKeyTipLabel} text={t.modelForm.apiKeyTipText} />
-                </label>
+                </FieldLabel>
               </div>
-              <input
+              <Input
                 id={apiKeyInputId}
                 className="mono"
                 data-field="api-key"
@@ -365,7 +367,7 @@ export function CreateProviderConnectionForm({
                 placeholder={t.modelForm.apiKeyEnterPlaceholder}
                 required
               />
-            </div>
+            </Field>
           )}
 
           <div className="form-section-label">{t.modelForm.firstModelSectionHeading}</div>
@@ -382,18 +384,18 @@ export function CreateProviderConnectionForm({
             onSelectModel={selectFetchedModel}
             onFetchModels={() => void handleFetchModels()}
           />
-          <label>
+          <FieldLabel>
             {t.modelForm.displayNameLabel}
-            <input
+            <Input
               data-field="model-name"
               disabled={operation === 'saving'}
               value={input.modelName}
               onChange={(event) => setInput({ ...input, modelName: event.target.value })}
               placeholder={t.modelForm.displayNamePlaceholder}
             />
-          </label>
+          </FieldLabel>
 
-          <CreateProviderAdvancedFields
+          <ModelAdvancedFields
             open={advancedOpen}
             disabled={operation === 'saving'}
             effectiveFormat={effectiveFormat}
@@ -427,18 +429,17 @@ export function CreateProviderConnectionForm({
             </m.p>
           )}
           <div className="form-actions">
-            <button
-              type="button"
+            <Button
               className="secondary"
               disabled={operation !== 'idle'}
               onClick={() => void submit('testing')}
             >
               {operation === 'testing' && <Icon name="refresh" className="spinning" />}
               {operation === 'testing' ? t.modelForm.testing : t.modelForm.testConnection}
-            </button>
+            </Button>
             <div className="row">
-              <button type="button" onClick={onBack ?? onClose}>{t.common.cancel}</button>
-              <button type="submit" className="primary" disabled={operation !== 'idle'}>{submitLabel}</button>
+              <Button onClick={onBack ?? onClose}>{t.common.cancel}</Button>
+              <Button type="submit" className="primary" disabled={operation !== 'idle'}>{submitLabel}</Button>
             </div>
           </div>
         </div>
