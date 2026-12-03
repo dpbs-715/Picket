@@ -3,11 +3,15 @@
 use super::CustomActionCoordinator;
 use crate::{
     actions::{
+        cli_env::detect_repo_remotes,
         session_store,
-        types::{ActionSessionStatus, OpenActionLinkRequest, StoredActionSession},
+        types::{
+            ActionSessionStatus, OpenActionLinkRequest, RemoteRepoIdentity, StoredActionSession,
+        },
     },
     error::{AppError, AppErrorCode},
     i18n,
+    repository::RepositoryStore,
 };
 use std::{path::PathBuf, process::Stdio};
 use tauri::Url;
@@ -15,11 +19,14 @@ use tauri::Url;
 impl CustomActionCoordinator {
     pub async fn open_action_link(
         &self,
+        store: &RepositoryStore,
         storage_dir: PathBuf,
         request: OpenActionLinkRequest,
     ) -> Result<(), AppError> {
         let locale = request.locale;
-        let url = self.resolve_action_link(storage_dir, request).await?;
+        let url = self
+            .resolve_action_link(store, storage_dir, request)
+            .await?;
         let status = tokio::process::Command::new("/usr/bin/open")
             .arg(url.as_str())
             .stdin(Stdio::null())
@@ -37,6 +44,29 @@ impl CustomActionCoordinator {
     }
 
     async fn resolve_action_link(
+        &self,
+        store: &RepositoryStore,
+        storage_dir: PathBuf,
+        request: OpenActionLinkRequest,
+    ) -> Result<Url, AppError> {
+        let target = request.target.clone();
+        let locale = request.locale;
+        let url = self
+            .resolve_recorded_action_link(storage_dir, request)
+            .await?;
+
+        // Self-managed GitLab can report an internal hostname in its project URLs.
+        if url.domain().is_some_and(|host| !host.contains('.'))
+            && let Some((project_path, _)) = url.path().split_once("/-/")
+            && let Ok(root) = store.worktree_root_for_target(&target, locale).await
+        {
+            let remotes = detect_repo_remotes(&root).await;
+            return Ok(gitlab_remote_destination(&url, project_path, &remotes).unwrap_or(url));
+        }
+        Ok(url)
+    }
+
+    async fn resolve_recorded_action_link(
         &self,
         storage_dir: PathBuf,
         request: OpenActionLinkRequest,
@@ -72,6 +102,32 @@ impl CustomActionCoordinator {
         .map_err(|_| unavailable())?
         .ok_or_else(unavailable)
     }
+}
+
+fn gitlab_remote_destination(
+    link: &Url,
+    project_path: &str,
+    remotes: &[RemoteRepoIdentity],
+) -> Option<Url> {
+    let mut origins = remotes.iter().filter_map(|remote| {
+        let url = Url::parse(&remote.url).ok()?;
+        if !matches!(url.scheme(), "http" | "https") {
+            return None;
+        }
+        let path = url.path().trim_end_matches('/');
+        let remote_project = path.strip_suffix(".git").unwrap_or(path);
+        (remote_project == project_path).then(|| url.origin())
+    });
+    let origin = origins.next()?;
+    if origins.any(|other| other != origin) {
+        return None;
+    }
+
+    let mut destination = Url::parse(&origin.ascii_serialization()).ok()?;
+    destination.set_path(link.path());
+    destination.set_query(link.query());
+    destination.set_fragment(link.fragment());
+    Some(destination)
 }
 
 fn recorded_link_url(
@@ -129,15 +185,14 @@ fn parse_web_url(raw: &str) -> Option<Url> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::i18n::LanguageKind;
+    use crate::{actions::cli_env::parse_remote_url, i18n::LanguageKind};
     use serde_json::{Value, json};
 
     const REQUEST: &str = include_str!("../../../../shared/fixtures/open-action-link.json");
 
-    fn request_and_session() -> (OpenActionLinkRequest, StoredActionSession) {
-        let request: OpenActionLinkRequest = serde_json::from_str(REQUEST).unwrap();
+    fn session_for_request(request: &OpenActionLinkRequest) -> StoredActionSession {
         let links = json!([{ "label": "MR !17", "url": request.url }]);
-        let session = serde_json::from_value(json!({
+        serde_json::from_value(json!({
             "runId": request.run_id,
             "repositoryId": request.target.repository_id,
             "worktreeId": request.target.worktree_id,
@@ -149,22 +204,53 @@ mod tests {
             "status": "done",
             "message": { "id": "done-submit", "kind": "done", "title": "Submitted", "description": "Opened MR !17", "links": links },
             "links": links
-        })).unwrap();
-        (request, session)
+        })).unwrap()
     }
 
     #[tokio::test]
     async fn resolves_gitlab_link_from_the_live_or_restored_run_only() {
         let dir = tempfile::tempdir().unwrap();
+        let checkout = dir.path().join("checkout");
+        std::fs::create_dir(&checkout).unwrap();
+        let commands: &[&[&str]] = &[
+            &["init", "-b", "main"],
+            &[
+                "remote",
+                "add",
+                "origin",
+                "http://example-user:example-password@192.0.2.24:8807/team/orders.git",
+            ],
+        ];
+        for args in commands {
+            assert!(
+                std::process::Command::new("/usr/bin/git")
+                    .current_dir(&checkout)
+                    .args(*args)
+                    .output()
+                    .unwrap()
+                    .status
+                    .success()
+            );
+        }
+        let store = RepositoryStore::default();
+        let repository = store.open(&checkout).await.unwrap();
+
+        let mut request: OpenActionLinkRequest = serde_json::from_str(REQUEST).unwrap();
+        request.target.repository_id = repository.repository.id;
+        request.target.worktree_id = repository.active_worktree_id;
+        request.url = "http://gitlab/team/orders/-/merge_requests/17?tab=changes#note_42".into();
+        let destination =
+            "http://192.0.2.24:8807/team/orders/-/merge_requests/17?tab=changes#note_42";
+        let mut session = session_for_request(&request);
         let coordinator = CustomActionCoordinator::default();
-        let (request, mut session) = request_and_session();
-        let resolve = |request| coordinator.resolve_action_link(dir.path().to_owned(), request);
+        let resolve =
+            |request| coordinator.resolve_action_link(&store, dir.path().to_owned(), request);
         assert_eq!(request.locale, LanguageKind::En);
 
         coordinator.save_session_in_memory(&session).unwrap();
         assert_eq!(
             resolve(request.clone()).await.unwrap().as_str(),
-            request.url
+            destination
         );
 
         let mut wrong_run = request.clone();
@@ -172,7 +258,7 @@ mod tests {
         let mut wrong_scope = request.clone();
         wrong_scope.target.scope_version = "different-scope".into();
         let mut unrecorded = request.clone();
-        unrecorded.url = "https://gitlab.example.test/team/orders/-/merge_requests/18".into();
+        unrecorded.url = destination.into();
         for wrong in [wrong_run, wrong_scope, unrecorded] {
             assert_eq!(
                 resolve(wrong).await.unwrap_err().code,
@@ -188,7 +274,7 @@ mod tests {
         session_store::upsert_session(dir.path(), session.clone()).unwrap();
         assert_eq!(
             resolve(request.clone()).await.unwrap().as_str(),
-            request.url
+            destination
         );
 
         session.notice_dismissed = true;
@@ -197,11 +283,33 @@ mod tests {
     }
 
     #[test]
+    fn gitlab_alias_requires_an_unambiguous_http_remote_for_the_same_project() {
+        let link = Url::parse("http://gitlab/team/orders/-/issues/21").unwrap();
+        let project_path = "/team/orders";
+        let matching =
+            parse_remote_url("origin", "https://gitlab.example.test/team/orders.git").unwrap();
+        let other_project =
+            parse_remote_url("other", "https://gitlab.example.test/another/orders.git").unwrap();
+        let other_origin =
+            parse_remote_url("mirror", "https://mirror.example.test/team/orders.git").unwrap();
+        let ssh =
+            parse_remote_url("ssh", "ssh://git@gitlab.example.test:2222/team/orders.git").unwrap();
+
+        assert!(gitlab_remote_destination(&link, project_path, &[other_project, ssh]).is_none());
+        assert!(
+            gitlab_remote_destination(&link, project_path, &[matching, other_origin]).is_none()
+        );
+    }
+
+    #[test]
     fn accepts_a_recorded_https_link_but_refuses_malformed_or_non_web_destinations() {
-        let (mut request, mut session) = request_and_session();
+        let mut request: OpenActionLinkRequest = serde_json::from_str(REQUEST).unwrap();
+        let mut session = session_for_request(&request);
         session.message = None;
+        let custom_port_url = request.url.clone();
         for (url, allowed) in [
             ("https://github.com/acme/orders/pull/17", true),
+            (custom_port_url.as_str(), true),
             ("file:///private/tmp/file", false),
             ("mailto:dev@example.test", false),
             ("https:///gitlab.example.test/path", false),

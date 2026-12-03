@@ -12,6 +12,7 @@ use std::{
     process::Stdio,
     time::Duration,
 };
+use tauri::Url;
 use tokio::{
     io::{AsyncBufReadExt, AsyncReadExt, BufReader},
     process::Command,
@@ -141,51 +142,60 @@ pub fn redact_sensitive_cli_output(raw: &str) -> String {
 
 pub fn parse_remote_url(remote: &str, url: &str) -> Option<RemoteRepoIdentity> {
     let trimmed = url.trim();
-    if trimmed.is_empty() {
+    if trimmed.is_empty() || trimmed.contains('\\') || trimmed.chars().any(char::is_control) {
         return None;
     }
-    let (host, raw_path) = if let Some(rest) = trimmed
-        .strip_prefix("https://")
-        .or_else(|| trimmed.strip_prefix("http://"))
-        .or_else(|| trimmed.strip_prefix("ssh://"))
-        .or_else(|| trimmed.strip_prefix("git://"))
-    {
-        let without_auth = rest.split_once('@').map(|(_, after)| after).unwrap_or(rest);
-        let (host_port, path) = without_auth.split_once('/')?;
-        let host = host_port.split(':').next().unwrap_or(host_port);
-        (host.to_ascii_lowercase(), path)
+    let (hostname, host, raw_path, url) = if let Some((_, rest)) = trimmed.split_once("://") {
+        if rest.split(['/', '?', '#']).next()?.is_empty() {
+            return None;
+        }
+        let mut parsed = Url::parse(trimmed).ok()?;
+        let hostname = parsed.host_str()?.to_ascii_lowercase();
+        let host = match parsed.scheme() {
+            "http" | "https" => {
+                parsed.set_password(None).ok()?;
+                parsed.set_username("").ok()?;
+                parsed.set_query(None);
+                parsed.set_fragment(None);
+                parsed
+                    .port()
+                    .map_or_else(|| hostname.clone(), |port| format!("{hostname}:{port}"))
+            }
+            "ssh" | "git" => hostname.clone(),
+            _ => return None,
+        };
+        (hostname, host, parsed.path().to_owned(), parsed.to_string())
     } else if let Some((left, path)) = trimmed.split_once(':') {
         if left.contains('/') {
             return None;
         }
-        let host = left.split_once('@').map(|(_, after)| after).unwrap_or(left);
-        (host.to_ascii_lowercase(), path)
+        let host = left
+            .rsplit_once('@')
+            .map_or(left, |(_, host)| host)
+            .to_ascii_lowercase();
+        (host.clone(), host, path.to_owned(), trimmed.to_owned())
     } else {
         return None;
     };
 
-    let clean_path = raw_path
-        .trim_start_matches('/')
-        .trim_end_matches('/')
-        .trim_end_matches(".git")
-        .to_owned();
+    let path = raw_path.trim_matches('/');
+    let clean_path = path.strip_suffix(".git").unwrap_or(path);
     if host.is_empty() || clean_path.is_empty() || !clean_path.contains('/') {
         return None;
     }
-    let platform =
-        if host == "github.com" || host.ends_with(".github.com") || host.contains("github") {
-            "github"
-        } else if host == "gitlab.com" || host.ends_with(".gitlab.com") || host.contains("gitlab") {
-            "gitlab"
-        } else {
-            "unknown"
-        };
+    let platform = if hostname.contains("github") {
+        "github"
+    } else if hostname.contains("gitlab") {
+        "gitlab"
+    } else {
+        "unknown"
+    };
     Some(RemoteRepoIdentity {
         remote: remote.to_owned(),
         platform,
         host,
-        repo_path: clean_path,
-        url: trimmed.to_owned(),
+        repo_path: clean_path.to_owned(),
+        url,
     })
 }
 
@@ -398,6 +408,7 @@ pub async fn check_cli_env_for_remotes(
     let glab_host = remotes
         .iter()
         .find(|r| r.platform == "gitlab")
+        .or_else(|| primary_remote.filter(|r| r.platform == "unknown"))
         .map(|r| r.host.as_str());
     let glab = match resolve_cli_binary("glab", override_dirs) {
         Some(path) => {
@@ -443,6 +454,14 @@ pub async fn check_cli_env_for_remotes(
         },
     };
 
+    let detected_platform = if detected_platform == "unknown"
+        && glab.authenticated == Some(true)
+        && primary_remote.is_some_and(|remote| glab_host == Some(remote.host.as_str()))
+    {
+        "gitlab"
+    } else {
+        detected_platform
+    };
     CliEnvSnapshot {
         git,
         gh,
@@ -587,6 +606,31 @@ mod tests {
         assert_eq!(gl.platform, "gitlab");
         assert_eq!(gl.host, "gitlab.example.com");
         assert_eq!(gl.repo_path, "team/sub/service");
+
+        let private = parse_remote_url(
+            "origin",
+            "http://example-user:example-password@[2001:db8::1]:8807/group/app.git",
+        )
+        .unwrap();
+        assert_eq!(private.host, "[2001:db8::1]:8807");
+        assert_eq!(private.url, "http://[2001:db8::1]:8807/group/app.git");
+    }
+
+    #[tokio::test]
+    async fn probes_private_gitlab_auth_on_the_configured_host_and_port() {
+        let temp = tempfile::tempdir().unwrap();
+        let glab = temp.path().join("glab");
+        fs::write(
+            &glab,
+            "#!/bin/sh\n[ \"$*\" = 'auth status --hostname 192.0.2.24:8807' ]\n",
+        )
+        .unwrap();
+        fs::set_permissions(&glab, fs::Permissions::from_mode(0o755)).unwrap();
+        let remote = parse_remote_url("origin", "http://192.0.2.24:8807/group/app.git").unwrap();
+        let dirs = [temp.path().to_owned()];
+        let env = check_cli_env_for_remotes(temp.path(), Some(&dirs), vec![remote]).await;
+        assert_eq!(env.glab.authenticated, Some(true));
+        assert_eq!(env.detected_platform, "gitlab");
     }
 
     #[test]

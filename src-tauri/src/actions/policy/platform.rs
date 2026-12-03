@@ -1,21 +1,40 @@
 use super::{
     CommandDecision, flag_value, format_preview, has_flag, has_short_flag_char, is_40_hex_sha,
 };
-use crate::actions::types::RemoteRepoIdentity;
+use crate::actions::{cli_env::parse_remote_url, types::RemoteRepoIdentity};
+use tauri::Url;
 
 fn normalize_repo_slug(raw: &str) -> String {
-    let trimmed = raw
-        .trim()
-        .trim_start_matches("https://")
-        .trim_start_matches("http://")
-        .trim_end_matches('/')
-        .trim_end_matches(".git");
+    let trimmed = raw.trim().trim_end_matches('/').trim_end_matches(".git");
     trimmed.to_ascii_lowercase()
 }
 
 fn repo_arg_matches_allowed(repo_arg: &str, allowed_repos: &[RemoteRepoIdentity]) -> bool {
-    if allowed_repos.is_empty() {
-        return false;
+    if repo_arg.contains("://") {
+        let Ok(url) = Url::parse(repo_arg) else {
+            return false;
+        };
+        if !matches!(url.scheme(), "http" | "https")
+            || !url.username().is_empty()
+            || url.password().is_some()
+            || url.query().is_some()
+            || url.fragment().is_some()
+        {
+            return false;
+        }
+        let Some(requested) = parse_remote_url("", repo_arg) else {
+            return false;
+        };
+        return allowed_repos.iter().any(|allowed| {
+            let web_scheme = allowed
+                .url
+                .split_once("://")
+                .map(|(scheme, _)| scheme)
+                .filter(|scheme| matches!(*scheme, "http" | "https"));
+            requested.host.eq_ignore_ascii_case(&allowed.host)
+                && requested.repo_path.eq_ignore_ascii_case(&allowed.repo_path)
+                && web_scheme.is_none_or(|scheme| scheme == url.scheme())
+        });
     }
     let normalized = normalize_repo_slug(repo_arg);
     allowed_repos.iter().any(|allowed| {

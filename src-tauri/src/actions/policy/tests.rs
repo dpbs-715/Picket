@@ -16,6 +16,46 @@ fn sample_github_remotes() -> Vec<RemoteRepoIdentity> {
 }
 
 #[test]
+fn platform_repo_selector_matches_the_configured_web_instance() {
+    let remote = crate::actions::cli_env::parse_remote_url(
+        "origin",
+        "http://192.0.2.24:8807/group/team/project.git",
+    )
+    .unwrap();
+    for selector in [
+        "http://192.0.2.24:8807/group/team/project",
+        "192.0.2.24:8807/group/team/project",
+    ] {
+        assert_eq!(
+            classify_platform_cli_command(
+                "glab",
+                &vecs(&["mr", "list", "--repo", selector]),
+                std::slice::from_ref(&remote),
+            ),
+            CommandDecision::AllowTier0
+        );
+    }
+    for selector in [
+        "http://192.0.2.24/group/team/project",
+        "http://192.0.2.24:8808/group/team/project",
+        "https://192.0.2.24:8807/group/team/project",
+        "http://192.0.2.24:8807/group/team/other",
+    ] {
+        assert!(matches!(
+            classify_platform_cli_command(
+                "glab",
+                &vecs(&["mr", "list", "--repo", selector]),
+                std::slice::from_ref(&remote),
+            ),
+            CommandDecision::DenyRedline {
+                code: "cross_repo_mismatch",
+                ..
+            }
+        ));
+    }
+}
+
+#[test]
 fn git_policy_enforces_tier0_tier1_tier2_and_hard_redlines() {
     // Tier 0 read-only:
     assert_eq!(

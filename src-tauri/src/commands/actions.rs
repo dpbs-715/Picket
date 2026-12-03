@@ -164,6 +164,7 @@ pub fn cancel_action(
 pub async fn open_action_link(
     window: tauri::WebviewWindow,
     actions: State<'_, CustomActionCoordinator>,
+    store: State<'_, RepositoryStore>,
     request: OpenActionLinkRequest,
 ) -> Result<(), AppError> {
     if window.label() != "main" {
@@ -173,7 +174,7 @@ pub async fn open_action_link(
         ));
     }
     let data_dir = picket_data_dir().map_err(AppError::storage)?;
-    actions.open_action_link(data_dir, request).await
+    actions.open_action_link(&store, data_dir, request).await
 }
 
 #[tauri::command]
