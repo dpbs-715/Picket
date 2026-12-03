@@ -22,7 +22,6 @@ export function RepositoryRowActions({ repository, worktree, actions, onClose }:
   const removal = actions.removal?.kind === 'removing' ? actions.removal : undefined;
   const removingThisRepository = removal?.repositoryId === repository.id;
   const label = copy.actions(repository.name);
-  const triggerRef = useRef<HTMLButtonElement>(null);
   const inFlight = useRef(false);
 
   async function perform(action: () => Promise<void>, failure: string, receipt?: string) {
@@ -42,14 +41,13 @@ export function RepositoryRowActions({ repository, worktree, actions, onClose }:
   return (
     <DropdownMenu modal={false}>
       <DropdownMenuTrigger render={<IconButton
-        ref={triggerRef}
         icon={removingThisRepository ? 'loader' : 'more'}
         label={label}
         title={removingThisRepository ? copy.removing : undefined}
         busy={removingThisRepository}
         className="repository-row-more"
       />} />
-      <DropdownMenuContent className="popover repository-row-actions" align="center" side="left" aria-label={label} finalFocus={triggerRef}>
+      <DropdownMenuContent className="popover repository-row-actions" align="center" side="left" aria-label={label}>
         <DropdownMenuItem disabled={removingThisRepository || !worktree || !actions.openInFinder} onClick={() => {
           if (worktree && actions.openInFinder) {
             void perform(() => actions.openInFinder!({ target: targetOf(worktree), locale }), copy.openInFinderFailed);

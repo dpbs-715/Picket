@@ -25,18 +25,32 @@ export async function runRepositoryMenuChecks({ mount, checks, waitUntil }: Brow
   const openSwitcher = async (compact = false) => {
     const trigger = document.querySelector<HTMLButtonElement>(compact ? '.compact-repo-button' : '.repository-button');
     assert(trigger, 'Missing repository switcher');
-    if (trigger.getAttribute('aria-expanded') !== 'true') await clickElement(trigger);
+    if (trigger.getAttribute('aria-expanded') === 'true') return;
+    const selector = compact ? '.compact-projects-drawer' : '.repository-menu';
+    // Popovers can still be mounted and return focus while their close transition finishes.
+    await waitUntil(() => !document.querySelector(`${selector}, .repository-row-actions`), 'previous repository menu unmounts');
+    await clickElement(trigger);
+    await waitUntil(() => {
+      const switcher = document.querySelector<HTMLElement>(compact ? selector : `${selector}[data-open]`);
+      return isPointerTarget(switcher) && (compact || Boolean(switcher?.contains(document.activeElement)));
+    }, `${compact ? 'Compact' : 'Full'} repository switcher opens and settles`);
   };
   const openActions = async (name: string) => {
-    const trigger = button(menu.actions(name));
-    await waitUntil(() => trigger.getAttribute('aria-expanded') !== 'true', `previous actions menu for ${name} is closed`);
+    const label = menu.actions(name);
+    const trigger = button(label);
+    await waitUntil(() => isPointerTarget(trigger) && !document.querySelector('.repository-row-actions'), `actions trigger ready for ${name}`);
     await act(async () => { trigger.focus(); });
+    assert(document.activeElement === trigger, `Keyboard focus must reach the actions trigger for ${name}`);
     await pressKey(trigger, 'ArrowDown');
-    await waitUntil(() => trigger.getAttribute('aria-expanded') === 'true', `open actions menu for ${name}`);
+    const findMenu = () => Array.from(document.querySelectorAll<HTMLElement>('.repository-row-actions[data-open]'))
+      .find((popup) => popup.getAttribute('aria-label') === label);
+    await waitUntil(() => trigger.getAttribute('aria-expanded') === 'true'
+      && Boolean(findMenu()?.contains(document.activeElement)), `actions menu opens with keyboard focus for ${name}`);
+    return findMenu()!;
   };
   const chooseRemoval = async (name: string, id: string) => {
-    await openActions(name);
-    const findRemove = () => Array.from(document.querySelectorAll<HTMLButtonElement>('.repository-row-actions > button'))
+    const popup = await openActions(name);
+    const findRemove = () => Array.from(popup.querySelectorAll<HTMLButtonElement>('button'))
       .find((item) => item.textContent?.trim() === menu.remove);
     await waitUntil(() => isPointerTarget(findRemove()), `visible Remove menu item for ${name}`);
     const remove = findRemove()!;
