@@ -66,6 +66,8 @@ export const desktopWorkbenchBackend: WorkbenchBackend = {
   ...disconnectedBackend,
   repositoryReadsAvailable: true,
   openGitHistoryWindow: openDesktopGitHistoryWindow,
+  openRepositoryInFinder: (request) => invokeDesktop<void>('open_repository_in_finder', { request }),
+  removeRepository: (request) => invokeDesktop<void>('remove_repository', { request }),
   testModel: testDesktopModelConnection,
   listProviderModels: listDesktopProviderModels,
   createProviderConnection: createDesktopProviderConnection,

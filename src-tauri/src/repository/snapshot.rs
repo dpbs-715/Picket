@@ -76,6 +76,10 @@ impl RepositoryStore {
         target: &ReadTarget,
         locale: LanguageKind,
     ) -> Result<RepositorySnapshot> {
+        // Resolve the registration only after acquiring the same gate used to close it.
+        let _guard = self
+            .lock_open_repository(&target.repository_id, locale)
+            .await?;
         let path = {
             let guard = self
                 .inner
@@ -111,7 +115,7 @@ impl RepositoryStore {
         if identity("repo", &common) != target.repository_id {
             return Err(i18n::repository::repo_identity_changed_error(locale).into());
         }
-        let snapshot = self.read_repository(&path, locale).await?;
+        let snapshot = self.read_repository_locked(&path, locale).await?;
         if snapshot.repository.id != target.repository_id {
             return Err(i18n::repository::repo_identity_changed_error(locale).into());
         }

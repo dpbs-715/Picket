@@ -18,8 +18,9 @@ use crate::{
         GitHistoryRef, GitHistoryRefKind,
     },
     repository::types::{
-        Branch, Change, EditorKind, Range, ReadReply, ReadTarget, Remote, RemoteBranch,
-        RepositoryInfo, RepositorySnapshot, ThemeKind, WorkbenchSaveRequest, WorktreeSnapshot,
+        Branch, Change, EditorKind, OpenRepositoryInFinderRequest, Range, ReadReply, ReadTarget,
+        Remote, RemoteBranch, RemoveRepositoryRequest, RepositoryInfo, RepositorySnapshot,
+        ThemeKind, WorkbenchSaveRequest, WorktreeSnapshot,
     },
     tools_window::ToolsWindowSelection,
     tray::{TraySessionStatus, TrayStateSnapshot},
@@ -31,6 +32,26 @@ const ACTION_SESSION_FIXTURE: &str = include_str!("../../shared/fixtures/action-
 const REPO_SNAPSHOT_FIXTURE: &str = include_str!("../../shared/fixtures/repository-snapshot.json");
 const TRAY_STATE_FIXTURE: &str = include_str!("../../shared/fixtures/tray-state.json");
 const WORKBENCH_SAVE_FIXTURE: &str = include_str!("../../shared/fixtures/workbench-save.json");
+
+#[test]
+fn repository_menu_accepts_only_scoped_request_fields() {
+    let fixture: Value =
+        serde_json::from_str(include_str!("../../shared/fixtures/repository-menu.json")).unwrap();
+    let finder: OpenRepositoryInFinderRequest =
+        serde_json::from_value(fixture["openInFinder"].clone()).unwrap();
+    let remove: RemoveRepositoryRequest =
+        serde_json::from_value(fixture["remove"].clone()).unwrap();
+    assert_eq!(finder.target.repository_id, remove.repository_id);
+    assert_eq!(finder.target.worktree_id, "fix-tree");
+    assert_eq!(finder.locale, LanguageKind::Zh);
+    assert_eq!(remove.locale, LanguageKind::Zh);
+    let mut finder = fixture["openInFinder"].clone();
+    finder["path"] = Value::String("/unused".into());
+    assert!(serde_json::from_value::<OpenRepositoryInFinderRequest>(finder).is_err());
+    let mut remove = fixture["remove"].clone();
+    remove["deleteFiles"] = Value::Bool(true);
+    assert!(serde_json::from_value::<RemoveRepositoryRequest>(remove).is_err());
+}
 
 #[test]
 fn git_history_matches_shared_golden_contract() {

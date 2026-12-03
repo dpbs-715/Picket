@@ -41,11 +41,11 @@ use crate::{
     repository::types::{
         Branch, BranchAction, BranchReply, BranchRequest, Change, CommitSelection, EditorKind,
         LocalKeepReply, LocalKeepRequest, OpenFileAction, OpenFileReply, OpenFileRequest,
-        OpenRequest, PersistedCustomAction, PersistedRepositorySettings,
-        PersistedWindowPreferences, PersistedWorktreeState, Range, ReadReply, ReadTarget,
-        RefreshRequest, Remote, RemoteBranch, RepositoryInfo, RepositorySnapshot, ThemeKind,
-        WindowPosition, WindowSize, WorkbenchRestoreReply, WorkbenchSaveRequest, WorkbenchTab,
-        WorktreeSnapshot,
+        OpenRepositoryInFinderRequest, OpenRequest, PersistedCustomAction,
+        PersistedRepositorySettings, PersistedWindowPreferences, PersistedWorktreeState, Range,
+        ReadReply, ReadTarget, RefreshRequest, Remote, RemoteBranch, RemoveRepositoryRequest,
+        RepositoryInfo, RepositorySnapshot, ThemeKind, WindowPosition, WindowSize,
+        WorkbenchRestoreReply, WorkbenchSaveRequest, WorkbenchTab, WorktreeSnapshot,
     },
     runner::{
         ClearRunLogsRequest, DiscoverRunCommandsProgressEvent, DiscoverRunCommandsReply,
@@ -93,6 +93,8 @@ fn export_all_bindings(dir: &Path) {
     PersistedWindowPreferences::export_all(&cfg).unwrap();
     ReadTarget::export_all(&cfg).unwrap();
     OpenRequest::export_all(&cfg).unwrap();
+    OpenRepositoryInFinderRequest::export_all(&cfg).unwrap();
+    RemoveRepositoryRequest::export_all(&cfg).unwrap();
     RefreshRequest::export_all(&cfg).unwrap();
     LocalKeepRequest::export_all(&cfg).unwrap();
     LocalKeepReply::export_all(&cfg).unwrap();

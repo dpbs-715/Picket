@@ -2,6 +2,8 @@
 //! per-repository settings, opened repositories, and per-worktree extra prompts, selections,
 //! tabs, and UI scope versions).
 //! Never stores API keys or Git write tokens; repository paths come only from Rust.
+mod removal;
+
 use super::*;
 use crate::{
     actions::types::{ActionApprovalMode, deserialize_approval_mode_or_default},

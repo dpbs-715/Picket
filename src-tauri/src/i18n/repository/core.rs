@@ -125,6 +125,38 @@ pub const fn local_keep_limit_exceeded_error(locale: LanguageKind) -> &'static s
     )
 }
 
+pub const fn open_in_finder_failed(locale: LanguageKind) -> &'static str {
+    tr(
+        locale,
+        "Could not open the worktree in Finder.",
+        "无法在 Finder 中打开此工作树。",
+    )
+}
+
+pub const fn remove_busy_git(locale: LanguageKind) -> &'static str {
+    tr(
+        locale,
+        "Finish the pending Git operation before removing this repository.",
+        "请先处理完该仓库的 Git 任务，再移除仓库。",
+    )
+}
+
+pub const fn remove_busy_services(locale: LanguageKind) -> &'static str {
+    tr(
+        locale,
+        "Stop this repository's running services before removing it.",
+        "请先停止该仓库正在运行的服务，再移除仓库。",
+    )
+}
+
+pub const fn remove_saved_state_unreadable(locale: LanguageKind) -> &'static str {
+    tr(
+        locale,
+        "Could not remove the repository: the saved workbench state could not be read.",
+        "无法移除仓库：无法读取已保存的工作台记录。",
+    )
+}
+
 pub const fn repo_directory_inaccessible(locale: LanguageKind) -> &'static str {
     tr(
         locale,

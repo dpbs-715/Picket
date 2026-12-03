@@ -28,6 +28,9 @@ impl RepositoryStore {
             return Err(i18n::repository::local_keep_invalid_path_error(locale).into());
         }
         let _write_guard = self.track_write();
+        let _guard = self
+            .lock_open_repository(&target.repository_id, locale)
+            .await?;
         let path = self
             .inner
             .repositories
@@ -49,10 +52,6 @@ impl RepositoryStore {
         if identity("repo", &common) != target.repository_id {
             return Err(i18n::repository::repo_identity_changed_error(locale).into());
         }
-        let _guard = self
-            .repository_gate(&target.repository_id)?
-            .lock_owned()
-            .await;
         self.resolve_keep_set_for_common(&common)?;
         {
             let mut keep_map = self

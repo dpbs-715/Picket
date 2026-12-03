@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
 import { decodeActionCommandReply, type ActionCommandReply, type OpenActionLinkRequest } from '../../shared/custom-action-protocol';
 import openActionLinkFixture from '../../shared/fixtures/open-action-link.json';
+import repositoryMenuFixture from '../../shared/fixtures/repository-menu.json';
+import type { OpenRepositoryInFinderRequest, RemoveRepositoryRequest } from '../../shared/generated';
 import { decodeGitBranchReply } from '../../shared/git-branch-protocol';
 import type { GitBranchReply } from '../../shared/git-branch-protocol';
 import { decodeGitOpenFileReply } from '../../shared/ide-protocol';
@@ -60,6 +62,19 @@ describe('Desktop Git adapter and shared protocols', () => {
     const result = await desktopWorkbenchBackend.execute({ kind: 'openRepository', requestId: 'open-1' });
     expect(result && 'snapshot' in result ? result.snapshot?.repository.id : undefined).toBe('orders');
     expect(observed).toEqual([['open_repository', { request: { requestId: 'open-1' } }]]);
+  });
+
+  it('sends repository menu commands by identity, without accepting a Finder path from the WebView', async () => {
+    const invoke = vi.fn();
+    mockIPC(invoke);
+    const openInFinder: OpenRepositoryInFinderRequest = { ...repositoryMenuFixture.openInFinder, locale: 'zh' };
+    const remove: RemoveRepositoryRequest = { ...repositoryMenuFixture.remove, locale: 'zh' };
+    await desktopWorkbenchBackend.openRepositoryInFinder!(openInFinder);
+    await desktopWorkbenchBackend.removeRepository!(remove);
+    expect(invoke.mock.calls).toEqual([
+      ['open_repository_in_finder', { request: repositoryMenuFixture.openInFinder }],
+      ['remove_repository', { request: repositoryMenuFixture.remove }],
+    ]);
   });
 
   it('sends the originating action run and exact link selector to Rust', async () => {

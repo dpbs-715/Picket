@@ -1,0 +1,130 @@
+import { act } from 'react';
+import type { OpenRepositoryInFinderRequest } from '../../../../../shared/generated';
+import { getMessages } from '../../../../i18n';
+import { disconnectedBackend, type WorkbenchBackend } from '../../commands';
+import { fixture } from '../fixtures';
+import { assert, button, click, clickElement, createControlledWindow, isPointerTarget, pressKey, type BrowserCheckHarness } from './harness';
+
+export async function runRepositoryMenuChecks({ mount, checks, waitUntil }: BrowserCheckHarness) {
+  const { repositoryMenu: menu, header } = getMessages('en');
+  const opened: OpenRepositoryInFinderRequest[] = [];
+  const copied: string[] = [];
+  const removeAttempts: string[] = [];
+  const running = 'Stop this repository’s running services before removing it.';
+  let removeBlocked = true;
+  let finishRemoval: (() => void) | undefined;
+  const backend: WorkbenchBackend = {
+    ...disconnectedBackend,
+    async openRepositoryInFinder(request) { opened.push(request); },
+    async removeRepository({ repositoryId }) {
+      removeAttempts.push(repositoryId);
+      if (removeBlocked) throw new Error(running);
+      await new Promise<void>((resolve) => { finishRemoval = resolve; });
+    },
+  };
+  const openSwitcher = async (compact = false) => {
+    const trigger = document.querySelector<HTMLButtonElement>(compact ? '.compact-repo-button' : '.repository-button');
+    assert(trigger, 'Missing repository switcher');
+    if (trigger.getAttribute('aria-expanded') !== 'true') await clickElement(trigger);
+  };
+  const openActions = async (name: string) => {
+    const trigger = button(menu.actions(name));
+    await waitUntil(() => trigger.getAttribute('aria-expanded') !== 'true', `previous actions menu for ${name} is closed`);
+    await act(async () => { trigger.focus(); });
+    await pressKey(trigger, 'ArrowDown');
+    await waitUntil(() => trigger.getAttribute('aria-expanded') === 'true', `open actions menu for ${name}`);
+  };
+  const chooseRemoval = async (name: string, id: string) => {
+    await openActions(name);
+    const findRemove = () => Array.from(document.querySelectorAll<HTMLButtonElement>('.repository-row-actions > button'))
+      .find((item) => item.textContent?.trim() === menu.remove);
+    await waitUntil(() => isPointerTarget(findRemove()), `visible Remove menu item for ${name}`);
+    const remove = findRemove()!;
+    const before = removeAttempts.length;
+    await act(async () => { remove.click(); remove.click(); });
+    assert(removeAttempts.length === before + 1 && removeAttempts[before] === id, 'Remove must immediately submit the selected repository ID exactly once');
+    assert(!document.querySelector('[role="alertdialog"]'), 'Remove must not open a second confirmation');
+  };
+  const completeRemoval = async (name: string, compact = false) => {
+    await openSwitcher(compact);
+    assert(button(menu.actions(name)).getAttribute('aria-busy') === 'true', 'The target row must show progress while removal is pending');
+    assert(button(header.openLocalRepository).disabled, 'Do not open a repository while removal is pending');
+    const finish = finishRemoval;
+    assert(finish, 'Expected a pending removal');
+    finishRemoval = undefined;
+    await act(async () => { finish(); });
+    await waitUntil(() => !Array.from(document.querySelectorAll('.repository-menu-name')).some((element) => element.getAttribute('title') === name), 'removed repository leaves the list');
+  };
+
+  const clipboardDescriptor = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+  Object.defineProperty(navigator, 'clipboard', {
+    configurable: true,
+    value: { async writeText(path: string) { copied.push(path); } },
+  });
+  try {
+    const state = fixture();
+    state.activeWorktreeId = 'fix-tree';
+    await mount(state, backend, createControlledWindow().controller);
+    await openSwitcher();
+    const selectedRow = document.querySelector<HTMLElement>('.repository-menu-row[data-current]');
+    assert(selectedRow && getComputedStyle(selectedRow).backgroundColor !== 'rgba(0, 0, 0, 0)', 'The selected background belongs to the whole row');
+    await openActions('my-order-service');
+    const selectedButton = selectedRow.querySelector<HTMLElement>('.repository-menu-item');
+    assert(selectedButton && getComputedStyle(selectedButton).backgroundColor === 'rgba(0, 0, 0, 0)'
+      && getComputedStyle(button(menu.actions('my-order-service'))).backgroundColor === 'rgba(0, 0, 0, 0)',
+    'The split hit targets must stay transparent across the selected and open-action row');
+    assert(isPointerTarget(button(menu.openInFinder)), 'Repository actions must be keyboard reachable and visible above the switcher');
+    await click(menu.openInFinder);
+    assert(opened[0]?.target.worktreeId === 'fix-tree', 'Finder must use the currently displayed linked worktree');
+    await openSwitcher();
+    await openActions('my-order-service');
+    await click(menu.copyPath);
+    assert(copied[0] === '/test-only/order-fix', 'Copy must use the displayed worktree, not the repository root');
+    await openSwitcher();
+    await chooseRemoval('picket-cli', 'cli');
+    await waitUntil(() => Boolean(document.querySelector('.operation-notice [role="alert"]')?.textContent?.includes(running)), 'visible rejection for picket-cli');
+    await openSwitcher();
+    assert(document.querySelector('.repository-menu-error[role="alert"]')?.textContent?.includes(running)
+      && document.querySelector('.repository-menu-name[title="picket-cli"]'), 'A rejected removal must leave the repository in the list with the reason');
+
+    removeBlocked = false;
+    await chooseRemoval('picket-cli', 'cli');
+    await completeRemoval('picket-cli');
+    assert(!document.querySelector('.repository-menu-error'), 'Retry should clear the previous error');
+    assert(document.querySelector('.repository-button')?.textContent?.includes('my-order-service'), 'Removing another repository must not switch the current worktree');
+    await openSwitcher();
+    assert(!document.querySelector('.repository-menu-name[title="picket-cli"]'), 'Removed repository should no longer be in the switcher');
+
+    const compact = fixture('compact');
+    compact.activeWorktreeId = 'fix-tree';
+    const controlled = createControlledWindow();
+    await mount(compact, backend, controlled.controller);
+    await openSwitcher(true);
+    await openActions('my-order-service');
+    const compactCopy = button(menu.copyPath);
+    assert(isPointerTarget(compactCopy) && compactCopy.getBoundingClientRect().bottom < controlled.getSize().height, 'Compact menu must fit and be clickable in the native frame');
+    await act(async () => { compactCopy.click(); });
+    assert(copied[1] === '/test-only/order-fix', 'Compact actions must use the same worktree as Full Mode');
+    await openSwitcher(true);
+    await chooseRemoval('my-order-service', 'orders');
+    await completeRemoval('my-order-service', true);
+    assert(document.querySelector('.compact-repo-button')?.textContent?.includes('picket-cli'), 'Removing the active repository in Compact Mode must select the remaining one');
+    await openSwitcher(true);
+    await chooseRemoval('picket-cli', 'cli');
+    await completeRemoval('picket-cli', true);
+    assert(document.querySelector('.compact-repo-button')?.textContent?.includes('Open Repository'), 'Removing the last repository must return to the open-repository state');
+    assert(controlled.getPos().x === 180 && controlled.getPos().y === 120, 'Repository menu must preserve the Compact window position');
+
+    const busyCompact = fixture('question');
+    busyCompact.windowPrefs = compact.windowPrefs;
+    removeBlocked = true;
+    await mount(busyCompact, backend, createControlledWindow().controller);
+    await openSwitcher(true);
+    await chooseRemoval('my-order-service', 'orders');
+    assert(document.querySelector('.compact-notice-status [role="alert"]')?.textContent?.includes(running), 'Compact Mode must explain a rejection even when a Git task is pending');
+    checks.push('Repository menu: continuous row highlight, displayed worktree path, and direct removal with a pending guard and visible rejection in Full and Compact Mode');
+  } finally {
+    if (clipboardDescriptor) Object.defineProperty(navigator, 'clipboard', clipboardDescriptor);
+    else Reflect.deleteProperty(navigator, 'clipboard');
+  }
+}

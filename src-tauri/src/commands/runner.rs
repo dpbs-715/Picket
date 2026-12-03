@@ -31,6 +31,10 @@ pub async fn start_run_command(
     manager: State<'_, RunProcessManager>,
     request: StartRunCommandRequest,
 ) -> Result<RunProcessSnapshot, AppError> {
+    let _registration = store
+        .lock_open_repository(&request.target.repository_id, request.locale)
+        .await
+        .map_err(|msg| AppError::repository(AppErrorCode::RepoInvalidTarget, msg))?;
     let ctx =
         RunProcessManager::resolve_target_context(&store, &request.target, request.locale).await?;
     manager
@@ -62,6 +66,10 @@ pub async fn restart_run_command(
     manager: State<'_, RunProcessManager>,
     request: RestartRunCommandRequest,
 ) -> Result<RunProcessSnapshot, AppError> {
+    let _registration = store
+        .lock_open_repository(&request.target.repository_id, request.locale)
+        .await
+        .map_err(|msg| AppError::repository(AppErrorCode::RepoInvalidTarget, msg))?;
     let ctx =
         RunProcessManager::resolve_target_context(&store, &request.target, request.locale).await?;
     manager

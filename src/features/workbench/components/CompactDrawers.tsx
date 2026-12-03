@@ -16,6 +16,7 @@ import { Icon, IconButton, RotatingChevron } from '../../../ui/controls';
 import { MOTION_DURATION, MOTION_EASE, m, useInstantMotion } from '../../../ui/motion';
 import { RunCommandIcon } from '../../runner/RunCommandIcon';
 import { resolveRunCommandIcon } from '../../runner/runIcon';
+import type { RepositoryMenuActions } from '../hooks/useRepositoryMenuActions';
 import type { describeRemoteStatus } from '../state/remoteStatus';
 import {
   isActiveSession,
@@ -34,6 +35,7 @@ export type CompactDrawer = 'none' | 'projects' | 'branches' | 'remote' | 'files
 
 export function CompactProjectsDrawer({
   state,
+  actions,
   opening,
   repositoryReadsAvailable,
   onCloseDrawer,
@@ -42,6 +44,7 @@ export function CompactProjectsDrawer({
   onExpandTarget,
 }: {
   state: WorkbenchState;
+  actions?: RepositoryMenuActions;
   opening: boolean;
   repositoryReadsAvailable: boolean;
   onCloseDrawer(): void;
@@ -64,6 +67,8 @@ export function CompactProjectsDrawer({
     >
       <RepositoryMenuList
         state={state}
+        actions={actions}
+        onClose={onCloseDrawer}
         onSwitch={(worktreeId) => {
           onCloseDrawer();
           onSwitchWorktree(worktreeId);
@@ -72,7 +77,7 @@ export function CompactProjectsDrawer({
       <div className="menu-divider">
         <Button
           className="compact-open-repo-item"
-          disabled={opening}
+          disabled={opening || actions?.removal?.kind === 'removing'}
           onClick={() => {
             onCloseDrawer();
             if (repositoryReadsAvailable) {

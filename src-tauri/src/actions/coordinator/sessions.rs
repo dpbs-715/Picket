@@ -84,6 +84,20 @@ impl CustomActionCoordinator {
         Ok(())
     }
 
+    pub(crate) fn has_active_session_for_repository(
+        &self,
+        repository_id: &str,
+    ) -> Result<bool, AppError> {
+        let sessions = self
+            .inner
+            .active_sessions
+            .lock()
+            .map_err(|_| AppError::internal("Session cache lock is unavailable"))?;
+        Ok(sessions
+            .values()
+            .any(|session| session.repository_id == repository_id && session.status.is_active()))
+    }
+
     pub(super) fn ensure_no_busy_session(
         &self,
         worktree_id: &str,

@@ -3,6 +3,7 @@ import { getMessages } from '../../../i18n/messages';
 import { isCustomActionWorkbenchAction, reduceCustomAction } from './reducerCustomActions';
 import { isRunCommandWorkbenchAction, reduceRunCommands } from './reducerRunCommands';
 import { receiveEvent, updateWorktreeSelection } from './reducerEvents';
+import { removeRepositoryFromWorkbench } from './repositoryRemoval';
 import {
   applyLocalKeepUpdate,
   finishActionCommand,
@@ -86,8 +87,13 @@ function reduceWorktreeLocal(worktree: Worktree, action: WorkbenchAction): Workt
 
 export function workbenchReducer(state: WorkbenchState, action: WorkbenchAction): WorkbenchState {
   if (action.type === 'workbenchHydrated') return hydrateWorkbench(state, action.restored);
+  if (action.type === 'repositoryRemoved') return removeRepositoryFromWorkbench(state, action.repositoryId);
   if (action.type === 'traySnapshotsSynced') {
-    return action.snapshots.reduce((acc, snap) => mergeSnapshot(acc, snap, false), state);
+    // A tray read can finish after a repository has been removed. Only an explicit open may add it back.
+    return action.snapshots.reduce((acc, snap) => {
+      const repository = acc.repositories.find((item) => item.id === snap.repository.id);
+      return repository && (repository.readSequence ?? -1) < snap.readSequence ? mergeSnapshot(acc, snap, false) : acc;
+    }, state);
   }
   if (action.type === 'event' && action.event.type === 'actionProgress') {
     return receiveActionProgress(

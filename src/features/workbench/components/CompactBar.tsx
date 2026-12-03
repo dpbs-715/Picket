@@ -17,6 +17,7 @@ import { ButtonGroup } from '../../../ui/shadcn/button-group';
 import { Checkbox } from '../../../ui/shadcn/checkbox';
 import { RunCommandIcon } from '../../runner/RunCommandIcon';
 import { resolveRunCommandIcon } from '../../runner/runIcon';
+import type { RepositoryMenuActions } from '../hooks/useRepositoryMenuActions';
 import { describeRemoteStatus } from '../state/remoteStatus';
 import {
   compactStatusSummary,
@@ -47,6 +48,7 @@ import { WindowPinButton } from './WindowPinButton';
 interface Props {
   state: WorkbenchState;
   repository?: Repository;
+  repositoryMenuActions?: RepositoryMenuActions;
   worktree?: Worktree;
   hasModel: boolean;
   customActions: CustomActionConfig[];
@@ -120,7 +122,7 @@ export function CompactBar(props: Props) {
     && !worktree.detached
     && (worktree.files.length > 0 || !!worktree.submoduleChanges?.length);
 
-  const notice = props.notice?.text && (!worktree || !isActiveSession(worktree)) ? props.notice : undefined;
+  const notice = props.notice?.text && (props.notice.showWhileBusy || !worktree || !isActiveSession(worktree)) ? props.notice : undefined;
   const effectiveDrawer: CompactDrawer =
     (drawer === 'notice' && (!notice || notice !== openedNotice))
     || (drawer === 'files' && !canShowSelectionTrigger)
@@ -150,7 +152,8 @@ export function CompactBar(props: Props) {
   useEffect(() => {
     if (effectiveDrawer === 'none') return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
+      if (event.key === 'Escape' && !event.defaultPrevented
+          && !(event.target instanceof Element && event.target.closest('[role="menu"], [role="alertdialog"]'))) {
         event.preventDefault();
         setDrawer('none');
       }
@@ -327,6 +330,7 @@ export function CompactBar(props: Props) {
       {effectiveDrawer === 'projects' && (
         <CompactProjectsDrawer
           state={state}
+          actions={props.repositoryMenuActions}
           opening={props.opening}
           repositoryReadsAvailable={props.repositoryReadsAvailable}
           onCloseDrawer={() => setDrawer('none')}

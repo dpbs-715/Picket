@@ -28,6 +28,7 @@ import type {
   UpdateProviderConnectionInput,
 } from '../../../shared/model-protocol';
 import type { GitLocalKeepReply, GitReadReply } from '../../../shared/git-read-protocol';
+import type { OpenRepositoryInFinderRequest, RemoveRepositoryRequest } from '../../../shared/generated';
 import type {
   DiscoverRunCommandsProgressEvent,
   DiscoverRunCommandsReply,
@@ -97,6 +98,8 @@ export interface WorkbenchBackend {
   repositoryReadsAvailable?: boolean;
   execute(command: WorkbenchCommand): Promise<WorkbenchCommandReply>;
   openGitHistoryWindow?(request: OpenGitHistoryRequest): Promise<void>;
+  openRepositoryInFinder?(request: OpenRepositoryInFinderRequest): Promise<void>;
+  removeRepository?(request: RemoveRepositoryRequest): Promise<void>;
   openActionLink?(request: OpenActionLinkRequest): Promise<void>;
   respondActionQuestion?(request: RespondActionQuestionRequest): Promise<boolean>;
   generateCustomAction?(

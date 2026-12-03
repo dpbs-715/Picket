@@ -8,13 +8,15 @@ import '../shared/floating-surface.css';
 
 export const DropdownMenu = MenuPrimitive.Root;
 export const DropdownMenuTrigger = MenuPrimitive.Trigger;
+export const DropdownMenuSeparator = MenuPrimitive.Separator;
 
-export function DropdownMenuContent(props: MenuPrimitive.Popup.Props) {
+export function DropdownMenuContent({ side = 'top', align = 'end', ...props }: MenuPrimitive.Popup.Props
+  & Pick<MenuPrimitive.Positioner.Props, 'side' | 'align'>) {
   const host = useContext(OverlayPortalContext);
   const instant = useInstantMotion();
   return (
     <MenuPrimitive.Portal container={host ?? undefined}>
-      <MenuPrimitive.Positioner data-slot="floating-positioner" side="top" align="end" sideOffset={5} collisionPadding={8}>
+      <MenuPrimitive.Positioner data-slot="floating-positioner" side={side} align={align} sideOffset={5} collisionPadding={8}>
         <MenuPrimitive.Popup data-slot="floating-surface" data-instant-motion={instant || undefined} {...props} />
       </MenuPrimitive.Positioner>
     </MenuPrimitive.Portal>

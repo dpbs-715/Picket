@@ -4,11 +4,18 @@ import { useI18n } from '../../../i18n';
 import { Icon } from '../../../ui/controls';
 import { Button } from '../../../ui/shadcn/button';
 import { EmptyDescription } from '../../../ui/shadcn/empty';
+import type { RepositoryMenuActions } from '../hooks/useRepositoryMenuActions';
 import type { Repository, WorkbenchState } from '../state/workbench';
+import { RepositoryRowActions } from './RepositoryRowActions';
+import './repository-menu.css';
 
-export function RepositoryMenuList({ state, onSwitch }: {
-  state: Pick<WorkbenchState, 'activeWorktreeId' | 'repositories' | 'worktrees'>;
+type RepositoryMenuState = Pick<WorkbenchState, 'activeWorktreeId' | 'repositories' | 'worktrees'>;
+
+export function RepositoryMenuList({ state, actions, onSwitch, onClose }: {
+  state: RepositoryMenuState;
+  actions?: RepositoryMenuActions;
   onSwitch(worktreeId: string): void;
+  onClose(): void;
 }) {
   const { t } = useI18n();
   const hasRepositories = state.repositories.length > 0;
@@ -16,20 +23,39 @@ export function RepositoryMenuList({ state, onSwitch }: {
     if (hasRepositories) void requestTrayRefresh().catch(() => {});
   }, [hasRepositories]);
 
+  const rejection = actions?.removal?.kind === 'failed' ? actions.removal : undefined;
+  const rejectedRepository = rejection && state.repositories.find((repo) => repo.id === rejection.repositoryId);
   return (
-    <div className="repository-menu-list scroll-area">
-      {state.repositories.map((repository) => (
-        <RepositoryMenuItem key={repository.id} state={state} repository={repository} onSwitch={onSwitch} />
-      ))}
-      {!hasRepositories && <EmptyDescription className="muted menu-note">{t.header.noRepositoriesOpened}</EmptyDescription>}
-    </div>
+    <>
+      <div className="repository-menu-list scroll-area">
+        {state.repositories.map((repository) => (
+          <RepositoryMenuItem
+            key={repository.id}
+            state={state}
+            repository={repository}
+            actions={actions}
+            onSwitch={onSwitch}
+            onClose={onClose}
+          />
+        ))}
+        {!hasRepositories && <EmptyDescription className="muted menu-note">{t.header.noRepositoriesOpened}</EmptyDescription>}
+      </div>
+      {rejection && rejectedRepository && (
+        <div className="repository-menu-error scroll-area" role="alert">
+          <Icon name="alertCircle" />
+          <span>{t.repositoryMenu.removeRejected(rejectedRepository.name, rejection.message)}</span>
+        </div>
+      )}
+    </>
   );
 }
 
-function RepositoryMenuItem({ state, repository, onSwitch }: {
-  state: Pick<WorkbenchState, 'activeWorktreeId' | 'worktrees'>;
+function RepositoryMenuItem({ state, repository, actions, onSwitch, onClose }: {
+  state: Pick<RepositoryMenuState, 'activeWorktreeId' | 'worktrees'>;
   repository: Repository;
+  actions?: RepositoryMenuActions;
   onSwitch(worktreeId: string): void;
+  onClose(): void;
 }) {
   const { t } = useI18n();
   const worktrees = state.worktrees.filter((tree) => tree.repositoryId === repository.id);
@@ -42,21 +68,29 @@ function RepositoryMenuItem({ state, repository, onSwitch }: {
   );
 
   return (
-    <Button
-      className="repository-menu-item"
-      aria-pressed={isCurrent}
-      onClick={() => { if (target) onSwitch(target.worktreeId); }}
-    >
-      <span className="repository-menu-copy">
-        <span className="repository-menu-name mono truncate" title={repository.name}>{repository.name}</span>
-        {branch && <span className="repository-menu-branch mono small truncate" title={branch}>{branch}</span>}
-      </span>
-      <span className="repository-menu-markers">
-        {hasChanges && (
-          <span className="repository-menu-dirty status-dot" role="img" aria-label={t.header.repositoryHasChanges} title={t.header.repositoryHasChanges} />
-        )}
-        {isCurrent && <Icon name="check" className="repository-menu-current" />}
-      </span>
-    </Button>
+    <div className="repository-menu-row" data-current={isCurrent || undefined}>
+      <Button
+        className="repository-menu-item"
+        aria-pressed={isCurrent}
+        onClick={() => { if (target) onSwitch(target.worktreeId); }}
+      >
+        <span className="repository-menu-copy">
+          <span className="repository-menu-name mono truncate" title={repository.name}>{repository.name}</span>
+          {branch && <span className="repository-menu-branch mono small truncate" title={branch}>{branch}</span>}
+        </span>
+        <span className="repository-menu-markers">
+          {hasChanges && (
+            <span className="repository-menu-dirty status-dot" role="img" aria-label={t.header.repositoryHasChanges} title={t.header.repositoryHasChanges} />
+          )}
+          {isCurrent && <Icon name="check" className="repository-menu-current" />}
+        </span>
+      </Button>
+      {actions && <RepositoryRowActions
+        repository={repository}
+        worktree={target}
+        actions={actions}
+        onClose={onClose}
+      />}
+    </div>
   );
 }

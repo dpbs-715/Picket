@@ -18,6 +18,8 @@ pub mod persistence;
 mod persistence_tests;
 pub mod read_tools;
 pub mod remote;
+#[cfg(test)]
+mod removal_tests;
 mod runner;
 #[cfg(any(test, feature = "smoke-harness"))]
 pub mod smoke;
@@ -244,6 +246,33 @@ impl RepositoryStore {
                     .map(|reg| (id, reg.primary_root.clone()))
             })
             .collect())
+    }
+
+    pub(crate) async fn lock_open_repository(
+        &self,
+        repository_id: &str,
+        locale: LanguageKind,
+    ) -> Result<tokio::sync::OwnedMutexGuard<()>> {
+        let not_opened = || i18n::repository::repo_not_opened_error(locale);
+        let gate = self
+            .inner
+            .gates
+            .lock()
+            .map_err(|_| "Repository gate is unavailable")?
+            .get(repository_id)
+            .cloned()
+            .ok_or_else(not_opened)?;
+        let guard = gate.lock_owned().await;
+        if !self
+            .inner
+            .repositories
+            .lock()
+            .map_err(|_| "Repository registry is unavailable")?
+            .contains_key(repository_id)
+        {
+            return Err(not_opened().into());
+        }
+        Ok(guard)
     }
 
     fn repository_gate(&self, repository_id: &str) -> Result<Arc<tokio::sync::Mutex<()>>> {

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { repositoryReply } from '../testing/repository-fixture';
+import { fixture } from '../testing/fixtures';
 import { emptyWorkbench, workbenchReducer } from './workbench';
 import type { WorkbenchState } from './workbench';
 
@@ -13,6 +14,34 @@ function refresh(state: WorkbenchState, change: (reply: ReturnType<typeof reposi
   return workbenchReducer(state, { type: 'repositoryReadFinished', key: 'orders', reply });
 }
 const active = (state: WorkbenchState) => state.worktrees.find((tree) => tree.worktreeId === 'pay-tree')!;
+
+describe('Removing repositories from the workbench', () => {
+  it('keeps project settings and the current worktree when removing a different repository', () => {
+    const state = fixture();
+    state.repositorySettings.cli.runCommands = [{ id: 'serve', label: 'Serve', command: 'npm start' }];
+    const after = workbenchReducer(state, { type: 'repositoryRemoved', repositoryId: 'cli' });
+    expect(after.activeWorktreeId).toBe('pay-tree');
+    expect(after.worktrees).toEqual(state.worktrees.filter((tree) => tree.repositoryId === 'orders'));
+    expect(after.repositorySettings).toBe(state.repositorySettings);
+  });
+
+  it('falls back to the first remaining repository and ignores late background results', () => {
+    let state = fixture();
+    state = workbenchReducer(state, { type: 'repositoryReadStarted', key: 'orders', requestId: 'read' });
+    state = workbenchReducer(state, { type: 'repositoryBranchStarted', repositoryId: 'orders', requestId: 'branch' });
+    const after = workbenchReducer(state, { type: 'repositoryRemoved', repositoryId: 'orders' });
+    expect(after.repositories.map(({ id }) => id)).toEqual(['cli']);
+    expect(after.worktrees.map(({ worktreeId }) => worktreeId)).toEqual(['cli-tree']);
+    expect(after.activeWorktreeId).toBe('cli-tree');
+    expect(after.repositoryReads.orders).toBeUndefined();
+    expect(after.repositoryBranches.orders).toBeUndefined();
+    const late = repositoryReply('read', 92);
+    expect(workbenchReducer(after, { type: 'repositoryReadFinished', key: 'orders', reply: late })).toBe(after);
+    expect(workbenchReducer(after, { type: 'traySnapshotsSynced', snapshots: [late.snapshot!] })).toBe(after);
+    expect(workbenchReducer(after, { type: 'repositoryRemoved', repositoryId: 'cli' }).activeWorktreeId).toBeNull();
+    expect(open(after, 'reopen', 93).repositories.map(({ id }) => id)).toEqual(['cli', 'orders']);
+  });
+});
 
 describe('Real repository snapshot merged with local prompt state', () => {
   it('displays Git snapshot on open, seeds repositorySettings, and selects all normal changes including lockfiles by default', () => {

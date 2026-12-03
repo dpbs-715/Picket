@@ -43,6 +43,19 @@ export interface WorkbenchMessages {
     syncing: string;
     pullAndRebase: string;
   };
+  repositoryMenu: {
+    actions(name: string): string;
+    openInFinder: string;
+    openInFinderFailed: string;
+    copyPath: string;
+    copiedPath: string;
+    copyPathFailed: string;
+    remove: string;
+    removing: string;
+    removed(name: string): string;
+    removeRejected(name: string, message: string): string;
+    removeFailed: string;
+  };
   changes: {
     panelLabel: string;
     selectAll: string;
@@ -255,6 +268,19 @@ export const workbenchEn: WorkbenchMessages = {
     noCommitDifferences: 'No known commit differences',
     syncing: 'Syncing…',
     pullAndRebase: 'Pull & Rebase',
+  },
+  repositoryMenu: {
+    actions: (name) => `More actions for ${name}`,
+    openInFinder: 'Open in Finder',
+    openInFinderFailed: 'Could not open the directory in Finder.',
+    copyPath: 'Copy Path',
+    copiedPath: 'Worktree path copied.',
+    copyPathFailed: 'Could not copy the worktree path.',
+    remove: 'Remove from Picket',
+    removing: 'Removing…',
+    removed: (name) => `Removed “${name}” from Picket.`,
+    removeRejected: (name, message) => `${name}: ${message}`,
+    removeFailed: 'Could not remove the repository.',
   },
   changes: {
     panelLabel: 'Changed Files',
@@ -479,6 +505,19 @@ export const workbenchZh: WorkbenchMessages = {
     noCommitDifferences: '未发现提交差异',
     syncing: '同步中…',
     pullAndRebase: '拉取并变基',
+  },
+  repositoryMenu: {
+    actions: (name) => `${name} 的更多操作`,
+    openInFinder: '在 Finder 中打开',
+    openInFinderFailed: '无法在 Finder 中打开该目录。',
+    copyPath: '复制路径',
+    copiedPath: '已复制工作树路径。',
+    copyPathFailed: '无法复制工作树路径。',
+    remove: '从 Picket 移除',
+    removing: '正在移除…',
+    removed: (name) => `已从 Picket 移除「${name}」。`,
+    removeRejected: (name, message) => `${name}：${message}`,
+    removeFailed: '无法移除仓库。',
   },
   changes: {
     panelLabel: '变更文件',

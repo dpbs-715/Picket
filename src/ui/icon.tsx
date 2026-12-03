@@ -3,6 +3,7 @@ import type { SVGProps } from 'react';
 const iconPaths = {
   down: 'm6 9 6 6 6-6', up: 'm6 15 6-6 6 6', right: 'm9 6 6 6-6 6', left: 'm15 18-6-6 6-6',
   close: 'm6 6 12 12M6 18 18 6', check: 'm5 12 4 4L19 6', plus: 'M12 5v14M5 12h14',
+  more: 'M5 12h.01M12 12h.01M19 12h.01',
   history: 'M3 11a9 9 0 1 1 3 8M3 4v7h7M12 7v5l3 2',
   pin: 'm16 3 5 5-4 1-4 5v4l-3-3-6 6M4 11h4l5-4 1-4',
   expand: 'M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7',

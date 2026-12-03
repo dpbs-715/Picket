@@ -255,7 +255,10 @@ export function finishRepositoryLocalKeep(
   repositoryId: string,
   reply: GitLocalKeepReply,
 ): WorkbenchState {
-  if (reply.snapshot.repository.id !== repositoryId) return state;
+  if (reply.snapshot.repository.id !== repositoryId || !state.worktrees.some((tree) =>
+    tree.repositoryId === repositoryId && tree.worktreeId === reply.target.worktreeId
+    && tree.sessionId === reply.target.sessionId,
+  )) return state;
   return mergeSnapshot(state, reply.snapshot, false);
 }
 

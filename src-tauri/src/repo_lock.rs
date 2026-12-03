@@ -19,6 +19,7 @@ pub enum RepoWriteKind {
     PullRebase,
     CustomAction,
     BranchSwitch,
+    RemoveRepository,
     Reconcile,
 }
 
@@ -94,6 +95,7 @@ fn busy_error_message(
                     .into()
             }
         },
+        (_, RepoWriteKind::RemoveRepository) => i18n::repository::remove_busy_git(locale).into(),
         (_, RepoWriteKind::Reconcile) => String::new(),
     }
 }

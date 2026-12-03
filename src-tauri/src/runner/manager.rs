@@ -342,6 +342,20 @@ impl RunProcessManager {
             .collect()
     }
 
+    pub(crate) fn has_active_process_for_repository(
+        &self,
+        repository_id: &str,
+    ) -> Result<bool, AppError> {
+        let processes = self
+            .inner
+            .processes
+            .lock()
+            .map_err(|_| AppError::internal("Run process registry lock is unavailable"))?;
+        Ok(processes.values().any(|entry| {
+            entry.snapshot.repository_id == repository_id && entry.snapshot.status.is_active()
+        }))
+    }
+
     #[cfg(test)]
     pub fn has_active_processes(&self) -> bool {
         self.inner

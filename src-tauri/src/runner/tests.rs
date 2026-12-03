@@ -312,6 +312,16 @@ async fn spawns_streams_logs_extracts_urls_enforces_single_instance_and_kills_pr
     assert_eq!(started.status, RunProcessStatus::Running);
     assert_eq!(started.cwd, "web");
     assert!(manager.has_active_processes());
+    assert!(
+        manager
+            .has_active_process_for_repository(&started.repository_id)
+            .unwrap()
+    );
+    assert!(
+        !manager
+            .has_active_process_for_repository("other-repo")
+            .unwrap()
+    );
     assert_eq!(manager.tray_running_services().len(), 1);
 
     // Same worktree + commandId must enforce single-instance:
@@ -382,6 +392,11 @@ async fn spawns_streams_logs_extracts_urls_enforces_single_instance_and_kills_pr
         .unwrap();
     assert_eq!(stopped.status, RunProcessStatus::Exited);
     assert!(!manager.has_active_processes());
+    assert!(
+        !manager
+            .has_active_process_for_repository(&started.repository_id)
+            .unwrap()
+    );
     assert!(manager.tray_running_services().is_empty());
 
     #[cfg(unix)]

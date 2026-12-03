@@ -1,0 +1,7 @@
+{
+  "openInFinder": {
+    "target": { "repositoryId": "orders", "worktreeId": "fix-tree", "sessionId": "fix-session", "scopeVersion": "scope-1" },
+    "locale": "zh"
+  },
+  "remove": { "repositoryId": "orders", "locale": "zh" }
+}

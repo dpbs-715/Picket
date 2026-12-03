@@ -11,13 +11,13 @@ export function useNoticeFeedback(viewKey: string) {
   }, [activeNotice]);
 
   function notify(text: string, key = viewKey, options: NotifyOptions = false) {
-    const { showModelSettings, tone = 'error', title, placement } =
+    const { showModelSettings, showWhileBusy, tone = 'error', title, placement } =
       typeof options === 'boolean' ? { showModelSettings: options } : options;
     noticeSeqRef.current += 1;
     const seq = noticeSeqRef.current;
     setFeedback((previous) => ({
       ...previous,
-      [key]: text ? { text, tone, seq, title, showModelSettings, placement } : { text: '' },
+      [key]: text ? { text, tone, seq, title, showModelSettings, showWhileBusy, placement } : { text: '' },
     }));
   }
 

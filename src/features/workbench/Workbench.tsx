@@ -20,6 +20,7 @@ import { useDockResize } from './hooks/useDockResize';
 import { useNoticeFeedback } from './hooks/useNoticeFeedback';
 import { useOpenActionLink } from './hooks/useOpenActionLink';
 import { useOpenGitHistory } from './hooks/useOpenGitHistory';
+import { useRepositoryMenuActions } from './hooks/useRepositoryMenuActions';
 import { useRunProcesses } from './hooks/useRunProcesses';
 import { useSettingsServices } from './hooks/useSettingsServices';
 import { useWindowMode } from './hooks/useWindowMode';
@@ -150,6 +151,7 @@ export function Workbench({
   const { setFeedback, activeNotice, setNoticePaused, notify } = useNoticeFeedback(viewKey);
   const actionLink = useOpenActionLink(backend.openActionLink, worktree?.activeRun, state.locale, notify);
   const gitHistory = useOpenGitHistory(backend.openGitHistoryWindow, worktree, activeEditor, state.locale, notify);
+  const repositoryMenuActions = useRepositoryMenuActions(backend, dispatch, notify);
 
   function clearTransientOverlays() {
     setModelOverlay({ kind: 'closed' });
@@ -352,6 +354,7 @@ export function Workbench({
               <CompactBar
                 state={state}
                 repository={repository}
+                repositoryMenuActions={repositoryMenuActions}
                 worktree={worktree}
                 hasModel={!!model}
                 customActions={activeRepoCustomActions}
@@ -417,6 +420,7 @@ export function Workbench({
                   state={state}
                   worktree={worktree}
                   repository={repository}
+                  repositoryMenuActions={repositoryMenuActions}
                   activeMainView={effectiveMainView}
                   activeRunCount={runner.activeCountForWorktree}
                   opening={opening}

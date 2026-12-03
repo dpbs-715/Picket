@@ -7,6 +7,7 @@ import { createBrowserCheckHarness } from './checks/harness';
 import { runLocalKeepChecks } from './checks/localKeepChecks';
 import { runMessageDockTransitionChecks } from './checks/messageDockTransitionChecks';
 import { runRepositoryAndWorkflowChecks } from './checks/repositoryAndWorkflowChecks';
+import { runRepositoryMenuChecks } from './checks/repositoryMenuChecks';
 import { runRunCommandsChecks } from './checks/runCommandsChecks';
 import { runRunCommandGroupChecks } from './checks/runCommandGroupChecks';
 import { runGitHistoryEntryChecks } from './checks/gitHistoryEntryChecks';
@@ -24,6 +25,7 @@ export async function verifyWorkbench(root: Root) {
     await runMessageDockTransitionChecks(harness);
     await runCoreWorkbenchChecks(harness);
     await runRepositoryAndWorkflowChecks(harness);
+    await runRepositoryMenuChecks(harness);
     await runLocalKeepChecks(harness);
     await runCompactModeChecks(harness);
     await runSettingsUpdaterMotionChecks(harness);

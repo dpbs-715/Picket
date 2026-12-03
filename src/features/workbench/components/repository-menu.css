@@ -1,0 +1,95 @@
+.popover.repository-menu {
+  width: 230px;
+  display: flex;
+  flex-direction: column;
+}
+
+.repository-menu-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.repository-menu-row {
+  --repository-row-hover: var(--fill-4);
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  border-radius: 6px;
+  transition: background-color var(--motion-fast) var(--ease-out);
+}
+
+.repository-menu-row[data-current] {
+  --repository-row-hover: var(--indigo-bg-16);
+  background-color: var(--indigo-bg-11);
+}
+
+.repository-menu-row:is(:hover, :has(> .repository-row-more[aria-expanded='true'])) {
+  background-color: var(--repository-row-hover);
+}
+
+.repository-menu-row > :is(.repository-menu-item, .repository-row-more):is(:hover, :active, [aria-pressed='true'], [aria-expanded='true']) {
+  background-color: transparent;
+}
+
+.repository-menu-row > button:focus-visible { outline-offset: -2px; }
+
+.repository-menu-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  justify-content: stretch;
+  gap: 6px;
+  padding: 5px 6px 5px 8px;
+  text-align: left;
+}
+
+.repository-menu-copy { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; }
+.repository-menu-name { font-size: 12px; line-height: 16px; }
+.repository-menu-row:is([data-current], :hover) .repository-menu-name { color: var(--text-strong); }
+.repository-menu-branch { color: var(--text-muted); line-height: 14px; }
+.repository-menu-markers { display: grid; grid-template-columns: 5px 12px; align-items: center; gap: 5px; }
+.repository-menu-markers .repository-menu-dirty { grid-area: 1 / 1; width: 5px; height: 5px; color: var(--amber); }
+.repository-menu-current { grid-area: 1 / 2; color: var(--indigo-text); }
+
+.repository-menu-row > .repository-row-more {
+  flex: 0 0 28px;
+  width: 28px;
+  height: 28px;
+  margin-inline-end: 3px;
+  color: var(--muted);
+}
+
+.repository-menu-row > .repository-row-more:is(:hover, :focus-visible, [aria-expanded='true'], [aria-busy='true']) {
+  color: var(--text-strong);
+}
+
+.repository-menu-row > .repository-row-more .icon { width: 14px; height: 14px; }
+.repository-row-more .icon:not([data-slot='spinner']) { stroke-width: 2.8; }
+
+.popover.repository-row-actions { width: max-content; min-width: 144px; }
+.popover.repository-row-actions > button { justify-content: flex-start; gap: 8px; min-height: 28px; padding: 5px 8px; }
+.repository-row-actions > button:is([data-highlighted], :hover:not(:disabled)) { background-color: var(--fill-4); }
+.repository-row-actions > button .icon { color: var(--text-muted); }
+.repository-row-action-separator { border-top: 1px solid var(--line); margin: 3px 4px; }
+
+.repository-menu-error {
+  display: flex;
+  align-items: flex-start;
+  flex-shrink: 0;
+  gap: 6px;
+  max-height: 54px;
+  margin-top: 4px;
+  padding: 5px 7px;
+  border-radius: 5px;
+  background: var(--amber-bg);
+  color: var(--text-secondary);
+  font-size: 10.5px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.repository-menu-error .icon { width: 12px; height: 12px; margin-top: 1px; color: var(--amber); }
+.repository-menu > .menu-divider, .compact-projects-drawer > .menu-divider { flex-shrink: 0; }

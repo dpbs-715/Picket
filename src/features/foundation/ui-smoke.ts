@@ -46,6 +46,24 @@ function findExtraUntrackedCheckbox(): HTMLElement | undefined {
     });
 }
 
+async function assertNativeHeaderAlignment(compact: boolean) {
+  const nativeCenters = await invoke<number[]>('read_smoke_titlebar_button_centers');
+  const repository = document.querySelector(compact ? '.compact-repo-button' : '.repository-button');
+  const tools = document.querySelectorAll(compact ? '.compact-tools .icon-button' : '.header-tools .icon-button');
+  if (!repository || nativeCenters.length !== 3 || tools.length !== (compact ? 3 : 4)) {
+    throw new Error('Native window buttons, repository selector, or header tools are missing');
+  }
+  const center = (element: Element) => {
+    const { top, height } = element.getBoundingClientRect();
+    return top + height / 2;
+  };
+  const repositoryParts = [repository, ...repository.querySelectorAll(':scope > span, :scope > svg')];
+  const controls = [...repositoryParts.map(center), ...Array.from(tools, (button) => center(button.querySelector('svg') ?? button))];
+  if ([...nativeCenters, ...controls].some((y) => Math.abs(y - nativeCenters[0]) > 0.25)) {
+    throw new Error(`${compact ? 'Compact' : 'Full'} titlebar centers differ: native=${nativeCenters}, repository/tools=${controls}`);
+  }
+}
+
 async function checkDefaultWorkbench() {
   await waitForUi(() => !!document.querySelector('.workbench'), 'default-workbench-mounted');
   const text = document.querySelector('.workbench')!.textContent ?? '';
@@ -68,6 +86,7 @@ async function checkDefaultWorkbench() {
     || repositoryButton.getBoundingClientRect().left < 78 || !firstRow.hasAttribute('data-tauri-drag-region')) {
     throw new Error('Native titlebar is not overlaid or the repository overlaps window controls');
   }
+  await assertNativeHeaderAlignment(false);
   document.querySelector<HTMLButtonElement>('button[aria-label="Settings"]')!.click();
   await waitForUi(() => !!document.querySelector('.overlay-heading h1'), 'default-settings-open');
   if (document.querySelector('.overlay-heading h1')!.getBoundingClientRect().left < 84) throw new Error('Settings overlaps native window controls');
@@ -150,6 +169,8 @@ async function checkDefaultWorkbench() {
         `Collapse -> Compact must lock resizing and preserve top-left and all-spaces (pinned=${compactPinned}, allSpaces=${compactAllSpaces}, h=${compactLogicalHeight}, resizable=${compactResizable}, pos=${JSON.stringify(compactOuterPos)}, initialPos=${JSON.stringify(initialOuterPos)})`,
       );
     }
+
+    await assertNativeHeaderAlignment(true);
 
     // Drawers can still grow the native frame without unlocking manual resizing.
     const drawerHeight = 200;
@@ -245,6 +266,10 @@ async function checkReadOnlyRepository() {
   // ordinary launches always use the actual macOS directory picker.
   [...document.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent === 'Open Local Repository…')!.click();
   await waitForUi(() => !!fileCheckbox('part.txt'));
+  await assertNativeHeaderAlignment(false);
+  if (typeof navigator.clipboard?.writeText !== 'function') {
+    throw new Error('Native WebView does not expose clipboard write for the repository path menu');
+  }
   const partial = fileCheckbox('part.txt')!.closest('.file-row')!;
   if (!partial.textContent?.includes('Partial staged') || !partial.textContent.includes('+1') || !partial.textContent.includes('-1')) {
     throw new Error('Real Git partial stats did not reach the workbench');

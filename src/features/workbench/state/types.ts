@@ -220,6 +220,7 @@ export type WorkbenchAction =
   | { type: 'repositoryReadStarted'; key: string; requestId: string }
   | { type: 'repositoryReadFinished'; key: string; reply: GitReadReply }
   | { type: 'traySnapshotsSynced'; snapshots: GitRepositorySnapshot[] }
+  | { type: 'repositoryRemoved'; repositoryId: string }
   | { type: 'repositoryReadFailed'; key: string; requestId: string; worktreeId?: string; error?: string }
   | { type: 'localKeepUpdated'; repositoryId: string; paths: string[]; keep: boolean }
   | { type: 'repositoryLocalKeepFinished'; repositoryId: string; reply: GitLocalKeepReply }

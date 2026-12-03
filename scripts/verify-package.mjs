@@ -70,6 +70,7 @@ function verifyReleaseBundleNoSmokeBackdoors(bundleDir, distDir) {
     'verify_m5_conflict_smoke',
     'verify_tray_smoke',
     'verify_git_history_motion_smoke',
+    'read_smoke_titlebar_button_centers',
     'picket:git-history-motion-smoke',
     'picket:foundation-smoke',
     '__PICKET_UI_SMOKE__',
@@ -268,6 +269,7 @@ try {
     ui = {
       workbenchEmptyStateVerified: true,
       nativeTitlebarOverlayVerified: true,
+      nativeTitlebarControlsAligned: true,
       overlayHeadingClearanceVerified: true,
       windowPinVerified: true,
       realRepositoryReadVerified: true,
