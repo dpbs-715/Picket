@@ -193,6 +193,7 @@ impl RepositoryStore {
     pub(super) async fn ensure_branch_target_write_allowed(
         &self,
         root: &Path,
+        common: &Path,
         head: &str,
         target_head: &str,
         before: &BranchState,
@@ -201,6 +202,25 @@ impl RepositoryStore {
         let reader = self.inner.reader.with_locale(locale);
         let diff_paths =
             diff_paths_between_commits(&reader, root, head, target_head, locale).await?;
+
+        if head != target_head && !before.working.is_empty() {
+            let kept = self.resolve_keep_set_for_common(common)?;
+            if before.working.iter().any(|(path, _)| !kept.contains(path)) {
+                return Err(i18n::repository::branch_dirty_cross_commit_error(locale).into());
+            }
+            for (path, _) in &before.working {
+                let kept_path = Path::new(path);
+                if diff_paths
+                    .iter()
+                    .map(Path::new)
+                    .any(|changed| changed.starts_with(kept_path) || kept_path.starts_with(changed))
+                {
+                    return Err(i18n::repository::branch_local_keep_overlap_error(
+                        locale, path,
+                    ));
+                }
+            }
+        }
 
         // 1. Sparse-checkout & target-scoped hidden index flags (`assume-unchanged` / `skip-worktree`):
         if commit::is_sparse_checkout_enabled(&reader, root, locale).await? {

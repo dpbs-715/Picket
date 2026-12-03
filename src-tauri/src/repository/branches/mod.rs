@@ -48,7 +48,28 @@ impl BranchState {
     }
 
     fn preserves_changes(&self, next: &Self) -> bool {
-        self.index == next.index && self.working == next.working
+        self.working == next.working
+            && if self.head == next.head {
+                self.index == next.index
+            } else {
+                // An ordinary cross-commit switch updates clean index entries. The staged
+                // entries at paths that had local drafts must still be identical.
+                self.dirty_index_entries().eq(next.dirty_index_entries())
+            }
+    }
+
+    fn dirty_index_entries(&self) -> impl Iterator<Item = &[u8]> {
+        let dirty: BTreeSet<_> = self
+            .working
+            .iter()
+            .map(|(path, _)| path.as_bytes())
+            .collect();
+        self.index.split(|byte| *byte == 0).filter(move |record| {
+            record
+                .splitn(2, |byte| *byte == b'\t')
+                .nth(1)
+                .is_some_and(|path| dirty.contains(path))
+        })
     }
 }
 
@@ -116,7 +137,7 @@ impl RepositoryStore {
         })
     }
 
-    async fn registered_branch_path(&self, request: &BranchRequest) -> Result<PathBuf> {
+    async fn registered_branch_paths(&self, request: &BranchRequest) -> Result<(PathBuf, PathBuf)> {
         let locale = request.locale;
         let registered = self
             .inner
@@ -156,7 +177,7 @@ impl RepositoryStore {
         {
             return Err(i18n::repository::repo_identity_changed_error(locale).into());
         }
-        Ok(root)
+        Ok((root, common))
     }
 
     async fn validate_branch_name(&self, root: &Path, branch: &str) -> Result<()> {
@@ -206,7 +227,7 @@ impl RepositoryStore {
             .lock_owned()
             .await;
         let _write_guard = self.track_write();
-        let root = self.registered_branch_path(request).await?;
+        let (root, common) = self.registered_branch_paths(request).await?;
         self.ensure_branch_base_write_allowed(&root, locale).await?;
         let before = self
             .branch_state(&root, locale)
@@ -349,13 +370,17 @@ impl RepositoryStore {
                     }
                 }
             };
-        if !before.working.is_empty() && checkout_head != head {
-            return Err(i18n::repository::branch_dirty_cross_commit_error(locale).into());
-        }
         // Recheck after all validation and any slow filesystem inspection.
         self.ensure_branch_base_write_allowed(&root, locale).await?;
-        self.ensure_branch_target_write_allowed(&root, head, &checkout_head, &before, locale)
-            .await?;
+        self.ensure_branch_target_write_allowed(
+            &root,
+            &common,
+            head,
+            &checkout_head,
+            &before,
+            locale,
+        )
+        .await?;
         if self
             .branch_state(&root, locale)
             .await

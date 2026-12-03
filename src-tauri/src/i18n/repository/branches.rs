@@ -62,9 +62,20 @@ pub const fn branch_unborn_head_error(locale: LanguageKind) -> &'static str {
 pub const fn branch_dirty_cross_commit_error(locale: LanguageKind) -> &'static str {
     tr(
         locale,
-        "Working tree has staged or unstaged changes and cannot switch safely to a different commit; handle current changes in Git / IDE first",
-        "当前有暂存或未暂存改动，不能安全切换到不同提交；请先在 Git / IDE 中处理当前改动后再切换分支",
+        "Handle changes outside Local Keep before switching to a different commit.",
+        "请先处理「本地保留」以外的改动，再切换分支。",
     )
+}
+
+pub fn branch_local_keep_overlap_error(locale: LanguageKind, path: &str) -> String {
+    match locale {
+        LanguageKind::En => {
+            format!(
+                "The target branch also changes {path}. Handle your Local Keep edit in Git or your IDE first."
+            )
+        }
+        LanguageKind::Zh => format!("目标分支也改动了「{path}」。请先处理这份本地保留改动。"),
+    }
 }
 
 pub const fn branch_external_filter_error(locale: LanguageKind) -> &'static str {

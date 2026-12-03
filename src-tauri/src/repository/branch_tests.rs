@@ -131,6 +131,88 @@ async fn refuses_dirty_cross_commit_checkout_without_stash_or_reset() {
 }
 
 #[tokio::test]
+async fn switches_local_and_remote_branches_with_only_nonoverlapping_local_keep_changes() {
+    let fixture = Fixture::new().unwrap();
+    let root = fixture.root.parent().unwrap().join("linked worktree");
+    let env = root.join(".env.dev");
+    fs::write(&env, b"MODE=base\nPORT=8080\n").unwrap();
+    git(&root, &["add", "--", ".env.dev"]).unwrap();
+    git(&root, &["commit", "-m", "test: add env defaults"]).unwrap();
+    git(&root, &["branch", "feat/keep-base"]).unwrap();
+    git(
+        &root,
+        &["push", "origin", "HEAD:refs/heads/feat/keep-remote"],
+    )
+    .unwrap();
+
+    fs::write(root.join("notes.txt"), "different branch\n").unwrap();
+    git(&root, &["add", "--", "notes.txt"]).unwrap();
+    git(&root, &["commit", "-m", "test: unrelated target change"]).unwrap();
+    git(&root, &["branch", "feat/keep-safe"]).unwrap();
+
+    fs::write(&env, b"MODE=target\nPORT=8080\n").unwrap();
+    git(&root, &["add", "--", ".env.dev"]).unwrap();
+    git(&root, &["commit", "-m", "test: conflicting target change"]).unwrap();
+    git(&root, &["branch", "feat/keep-overlap"]).unwrap();
+    git(&root, &["switch", "feat/keep-base"]).unwrap();
+
+    let staged = b"MODE=local\nPORT=8080\n";
+    let draft = b"MODE=local\nPORT=9000\n";
+    fs::write(&env, staged).unwrap();
+    git(&root, &["add", "--", ".env.dev"]).unwrap();
+    fs::write(&env, draft).unwrap();
+    fs::write(root.join("local.env"), b"untracked draft\n").unwrap();
+
+    let store = RepositoryStore::default();
+    let opened = store.open(&root).await.unwrap();
+    let keep_request = request(&opened, "feat/keep-safe");
+    let kept = store
+        .set_local_keep(
+            &keep_request.target,
+            &[".env.dev".into(), "local.env".into()],
+            true,
+            keep_request.locale,
+        )
+        .await
+        .unwrap();
+    let switched = store
+        .change_branch(&request(&kept, "feat/keep-safe"))
+        .await
+        .unwrap();
+    assert_eq!(active(&switched).branch, "feat/keep-safe");
+    assert!(root.join("notes.txt").is_file());
+
+    let mut checkout = request(&switched, "origin/feat/keep-remote");
+    checkout.action = BranchAction::CheckoutRemoteBranch;
+    let tracked = store.change_branch(&checkout).await.unwrap();
+    assert_eq!(active(&tracked).branch, "feat/keep-remote");
+    assert!(!root.join("notes.txt").exists());
+    assert_eq!(
+        tracked.repository.local_keep_paths,
+        [".env.dev", "local.env"]
+    );
+
+    let before_blocked = index(&root);
+    let error = store
+        .change_branch(&request(&tracked, "feat/keep-overlap"))
+        .await
+        .unwrap_err();
+    assert!(
+        error.contains("target branch also changes .env.dev"),
+        "{error}"
+    );
+    assert_eq!(branch(&root), "feat/keep-remote");
+    assert_eq!(index(&root), before_blocked);
+    assert_eq!(git(&root, &["show", ":.env.dev"]).unwrap(), staged);
+    assert_eq!(fs::read(&env).unwrap(), draft);
+    assert_eq!(
+        fs::read(root.join("local.env")).unwrap(),
+        b"untracked draft\n"
+    );
+    assert!(git(&root, &["stash", "list"]).unwrap().is_empty());
+}
+
+#[tokio::test]
 async fn rejects_stale_head_branch_index_and_unstaged_half_of_a_partial_file() {
     for change in ["head", "branch", "index", "draft"] {
         let fixture = Fixture::new().unwrap();

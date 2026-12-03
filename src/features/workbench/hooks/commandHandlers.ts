@@ -226,6 +226,12 @@ export function applyCommandError(
     if (backend.repositoryReadsAvailable) {
       triggerRefresh(command.target);
     }
+    notify(message, targetKey, {
+      tone: 'warning',
+      title: getMessages(latestState.current.locale).workbench.branchSwitchIncomplete,
+      placement: 'in-flow',
+    });
+    return;
   }
   if (command.kind === 'setLocalKeep' && backend.repositoryReadsAvailable) {
     triggerRefresh(command.target);

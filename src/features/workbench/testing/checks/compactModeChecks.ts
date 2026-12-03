@@ -697,14 +697,14 @@ export async function runCompactModeChecks(harness: BrowserCheckHarness) {
     await tick();
     assert(
       Boolean(document.querySelector('.compact-branches-drawer'))
-        && compactBottomEl().querySelector('.compact-notice-trigger')?.textContent?.includes(compactBranchError)
+        && compactBottomEl().querySelector('.operation-notice-warning .compact-notice-trigger')?.textContent?.includes('Branch switch did not complete')
         && !document.querySelector('.compact-notice-details')
         && compactBarEl().scrollHeight <= 280
         && noticeWin.getSize().height >= Math.ceil(compactBarEl().scrollHeight)
         && compactBottomEl().getBoundingClientRect().bottom <= noticeWin.getSize().height + 1,
-      'A failed branch switch should retain the branch drawer and show an error in the existing status row',
+      'A blocked branch switch should retain the branch drawer and show a short warning in the existing status row',
     );
-    await click(compactBranchError);
+    await click('Branch switch did not complete');
     const details = document.querySelector('.compact-notice-details');
     assert(
       details?.textContent?.includes(compactBranchError)

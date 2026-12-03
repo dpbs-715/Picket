@@ -196,6 +196,7 @@ export interface WorkbenchMessages {
     openFileMismatchError: string;
     openedInEditor(shortName: string, action: GitOpenFileAction, fileName: string, line?: number): string;
     branchMismatchError: string;
+    branchSwitchIncomplete: string;
     remoteBranchCheckedOut(landedBranch: string, remoteBranch: string): string;
     branchSwitched(landedBranch: string): string;
     readMismatchError: string;
@@ -418,9 +419,10 @@ export const workbenchEn: WorkbenchMessages = {
       return `Opened diff in ${shortName}: ${fileName}`;
     },
     branchMismatchError: 'Git did not return a matching branch result. Refresh to verify status.',
+    branchSwitchIncomplete: 'Branch switch did not complete',
     remoteBranchCheckedOut: (landedBranch, remoteBranch) =>
-      `Checked out ${landedBranch} (tracking ${remoteBranch}); prompt and selection preserved.`,
-    branchSwitched: (landedBranch) => `Switched to ${landedBranch}; prompt and selection preserved.`,
+      `Checked out ${landedBranch} (tracking ${remoteBranch}).`,
+    branchSwitched: (landedBranch) => `Switched to ${landedBranch}.`,
     readMismatchError: 'Git did not return a matching read result; prompt and selection preserved.',
     genericOperationFailed: 'Operation did not complete; prompt and selection preserved.',
     detachedPrimaryBlocked: 'HEAD is detached. Switch to a local branch in the header or in your IDE/terminal first; prompt and selection preserved.',
@@ -641,9 +643,10 @@ export const workbenchZh: WorkbenchMessages = {
       return `已在 ${shortName} ${detail}`;
     },
     branchMismatchError: 'Git 未返回匹配的分支结果，请刷新核对实际状态。',
+    branchSwitchIncomplete: '分支切换未完成',
     remoteBranchCheckedOut: (landedBranch, remoteBranch) =>
-      `已检出 ${landedBranch}（跟踪 ${remoteBranch}），提示词和选择已保留。`,
-    branchSwitched: (landedBranch) => `已切换到 ${landedBranch}，提示词和选择已保留。`,
+      `已检出 ${landedBranch}（跟踪 ${remoteBranch}）。`,
+    branchSwitched: (landedBranch) => `已切换到 ${landedBranch}。`,
     readMismatchError: 'Git 未返回匹配的读取结果，当前提示词与选择已保留。',
     genericOperationFailed: '操作未完成，当前提示词与选择已保留。',
     detachedPrimaryBlocked: '当前处于分离 HEAD，请先在顶部切换已有分支，或在 IDE / 终端切好分支。提示词和所选范围已保留。',

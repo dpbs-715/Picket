@@ -153,6 +153,8 @@ export async function runRepositoryAndWorkflowChecks(harness: BrowserCheckHarnes
   await act(async () => { branchResponse.finish!({ protocolVersion: 1, kind: 'branch', requestId: branchResponse.command!.requestId, target: branchResponse.command!.target, action: 'switchBranch', outcome: 'completed', snapshot: branchSnapshot }); });
   await harness.waitUntil(() => !document.querySelector('.branch-menu') && !!document.querySelector('.branch-anchor > button')?.textContent?.includes('feat/invoice'), 'Branch switch should apply the Git snapshot and close the menu');
   assert(promptArea.value === 'Newer instruction typed while waiting for Git' && checkboxState(document.querySelector('[aria-label="Select src/api/pay.ts"]')) === 'false', 'Branch switch reply overwrote newer prompt or selection');
+  const branchReceipt = () => document.querySelector('.operation-notice-success:not([inert]) .operation-notice-text')?.textContent;
+  assert(branchReceipt() === 'Switched to feat/invoice.', 'Local branch receipt should only announce the destination');
   await act(async () => { document.querySelector<HTMLButtonElement>('.branch-anchor > button')!.click(); });
   await act(async () => {
     [...document.querySelectorAll<HTMLButtonElement>('.branch-menu .branch-group-toggle')].find((btn) => btn.textContent?.includes('Remote Branches'))!.click();
@@ -168,6 +170,7 @@ export async function runRepositoryAndWorkflowChecks(harness: BrowserCheckHarnes
   remoteCheckoutSnapshot.repository.branches.push({ name: 'feat/reconcile', worktreeId: 'pay-tree' });
   await act(async () => { branchResponse.finish!({ protocolVersion: 1, kind: 'branch', requestId: remoteCmd.requestId, target: remoteCmd.target, action: 'checkoutRemoteBranch', outcome: 'completed', snapshot: remoteCheckoutSnapshot }); });
   await harness.waitUntil(() => !document.querySelector('.branch-menu') && !!document.querySelector('.branch-anchor > button')?.textContent?.includes('feat/reconcile'), 'Remote branch checkout should update the branch and close the menu');
+  assert(branchReceipt() === 'Checked out feat/reconcile (tracking mirror/feat/reconcile).', 'Remote branch receipt should announce only the checkout and tracking branch');
   await act(async () => { document.querySelector<HTMLButtonElement>('.branch-anchor > button')!.click(); });
   await act(async () => {
     [...document.querySelectorAll<HTMLButtonElement>('[data-branch-group="local"] button')].find((btn) => btn.textContent?.includes('fix/npe'))!.click();
@@ -189,6 +192,34 @@ export async function runRepositoryAndWorkflowChecks(harness: BrowserCheckHarnes
   await act(async () => { branchResponse.finish!({ protocolVersion: 1, kind: 'branch', requestId: branchResponse.command!.requestId, target: branchResponse.command!.target, action: 'switchBranch', outcome: 'completed', snapshot: lateBranchSnapshot }); });
   assert(document.querySelector('.branch-anchor > button')?.textContent?.includes('fix/npe'), 'Late branch reply stole active worktree view');
   checks.push('Late branch reply updates only source worktree when view switched mid-flight');
+
+  await mount(fixture('empty'), { ...reads, async execute(command) {
+    if (command.kind === 'switchBranch') {
+      throw new Error('The target branch also changes .env.dev. Handle your Local Keep edit in Git or your IDE first.');
+    }
+    if (command.kind !== 'openRepository' && command.kind !== 'refresh') return reads.execute(command);
+    const reply = repositoryReply(command.requestId, nextReadSequence());
+    if (command.kind === 'refresh') reply.target = command.target;
+    reply.snapshot!.repository.localKeepPaths = ['.env.dev'];
+    const tree = reply.snapshot!.worktrees[0];
+    tree.files = [{ ...tree.files[0], id: 'env-dev', path: '.env.dev', localKeep: true }];
+    return reply;
+  } });
+  await click('Open Local Repository…');
+  await clickElement(document.querySelector<HTMLButtonElement>('.local-keep-header')!);
+  await clickElement(document.querySelector<HTMLButtonElement>('.branch-anchor > button')!);
+  await clickElement([...document.querySelectorAll<HTMLButtonElement>('[data-branch-group="local"] button')]
+    .find((btn) => btn.textContent?.includes('feat/invoice'))!);
+  const branchWarning = document.querySelector<HTMLElement>('.operation-notice-layer.is-in-flow .operation-notice-warning');
+  const keptFile = document.querySelector<HTMLElement>('.local-keep-section [data-file-path=".env.dev"]');
+  assert(branchWarning?.textContent?.includes('Branch switch did not complete')
+    && branchWarning.textContent.includes('.env.dev'), 'A blocked switch must name the affected file in a warning');
+  assert(keptFile && branchWarning && keptFile.getBoundingClientRect().bottom <= branchWarning.getBoundingClientRect().top,
+    'The branch warning must not cover the Local Keep file row');
+  assert(document.querySelector('.branch-anchor > button')?.textContent?.includes('feat/pay'), 'A blocked switch must not change the displayed branch');
+  await click('Dismiss notice');
+  assert(!document.querySelector('.operation-notice-warning'), 'Branch warning should be dismissible');
+  checks.push('Blocked branch switch shows a dismissible warning below the Local Keep rows');
 
   // 14. Per-project Editor & Commit Message Language isolation (`orders` vs `cli`) + C-Push forwarding:
   const isolatedOpenCalls: Extract<WorkbenchCommand, { kind: 'openFile' }>[] = [];

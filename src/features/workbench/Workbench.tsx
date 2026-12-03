@@ -315,7 +315,7 @@ export function Workbench({
     return <div className="workbench-hydrating" aria-busy="true" />;
   }
 
-  const noticePlacement = hasExpandedDock ? 'in-flow' : 'floating';
+  const noticePlacement = hasExpandedDock || activeNotice?.placement === 'in-flow' ? 'in-flow' : 'floating';
   const operationNotice = (
     <OperationNoticeBar
       viewKey={viewKey}
