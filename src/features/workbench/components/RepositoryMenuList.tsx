@@ -12,11 +12,13 @@ import './repository-menu.css';
 
 type RepositoryMenuState = Pick<WorkbenchState, 'activeWorktreeId' | 'repositories' | 'worktrees'>;
 
-export function RepositoryMenuList({ state, actions, onSwitch, onClose }: {
+export function RepositoryMenuList({ state, actions, opening, onSwitch, onClose, onOpenRepository }: {
   state: RepositoryMenuState;
   actions?: RepositoryMenuActions;
+  opening: boolean;
   onSwitch(worktreeId: string): void;
   onClose(): void;
+  onOpenRepository(): void;
 }) {
   const { t } = useI18n();
   const hasRepositories = state.repositories.length > 0;
@@ -47,6 +49,16 @@ export function RepositoryMenuList({ state, actions, onSwitch, onClose }: {
           <span>{t.repositoryMenu.removeRejected(rejectedRepository.name, rejection.message)}</span>
         </Alert>
       )}
+      <div className="repository-menu-footer">
+        <Button
+          className="repository-menu-open"
+          disabled={opening || actions?.removal?.kind === 'removing'}
+          onClick={() => { onClose(); onOpenRepository(); }}
+        >
+          <Icon name="plus" />
+          <span className="truncate">{t.header.openLocalRepository}</span>
+        </Button>
+      </div>
     </>
   );
 }
@@ -75,16 +87,19 @@ function RepositoryMenuItem({ state, repository, actions, onSwitch, onClose }: {
         aria-pressed={isCurrent}
         onClick={() => { if (target) onSwitch(target.worktreeId); }}
       >
+        {isCurrent && <Icon name="check" className="repository-menu-current" strokeWidth={2} />}
         <span className="repository-menu-copy">
-          <span className="repository-menu-name mono truncate" title={repository.name}>{repository.name}</span>
-          {branch && <span className="repository-menu-branch mono small truncate" title={branch}>{branch}</span>}
-        </span>
-        <span className="repository-menu-markers">
-          {hasChanges && (
-            <span className="repository-menu-dirty status-dot" role="img" aria-label={t.header.repositoryHasChanges} title={t.header.repositoryHasChanges} />
+          <span className="repository-menu-name truncate" title={repository.name}>{repository.name}</span>
+          {branch && (
+            <span className="repository-menu-branch">
+              <Icon name="branch" />
+              <span className="repository-menu-branch-label mono truncate" title={branch}>{branch}</span>
+            </span>
           )}
-          {isCurrent && <Icon name="check" className="repository-menu-current" />}
         </span>
+        {hasChanges && (
+          <span className="repository-menu-dirty status-dot" role="img" aria-label={t.header.repositoryHasChanges} title={t.header.repositoryHasChanges} />
+        )}
       </Button>
       {actions && <RepositoryRowActions
         repository={repository}

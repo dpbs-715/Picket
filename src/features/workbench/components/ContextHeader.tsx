@@ -95,8 +95,14 @@ export function ContextHeader(props: Props) {
             <span className="mono truncate">{repository?.name ?? (props.opening ? t.header.opening : t.header.openRepository)}</span>
             <RotatingChevron open={menu === 'repository'} direction="down-up" />
           </Button>}>
-          <RepositoryMenuList state={state} actions={props.repositoryMenuActions} onSwitch={switchTree} onClose={close} />
-          <div className="menu-divider"><Button disabled={props.opening || props.repositoryMenuActions?.removal?.kind === 'removing'} onClick={() => { close(); props.onOpenRepository(); }}><Icon name="plus" />{t.header.openLocalRepository}</Button></div>
+          <RepositoryMenuList
+            state={state}
+            actions={props.repositoryMenuActions}
+            opening={props.opening}
+            onSwitch={switchTree}
+            onClose={close}
+            onOpenRepository={props.onOpenRepository}
+          />
         </Popover>
       </div>
       <div className="row header-tools">

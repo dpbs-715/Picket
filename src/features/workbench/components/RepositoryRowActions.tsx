@@ -47,7 +47,13 @@ export function RepositoryRowActions({ repository, worktree, actions, onClose }:
         busy={removingThisRepository}
         className="repository-row-more"
       />} />
-      <DropdownMenuContent className="popover repository-row-actions" align="center" side="left" aria-label={label}>
+      <DropdownMenuContent
+        className="popover repository-row-actions"
+        side="bottom"
+        align="start"
+        collisionAvoidance={{ align: 'shift', fallbackAxisSide: 'none' }}
+        aria-label={label}
+      >
         <DropdownMenuItem disabled={removingThisRepository || !worktree || !actions.openInFinder} onClick={() => {
           if (worktree && actions.openInFinder) {
             void perform(() => actions.openInFinder!({ target: targetOf(worktree), locale }), copy.openInFinderFailed);

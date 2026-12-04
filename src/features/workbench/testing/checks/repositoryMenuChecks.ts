@@ -82,7 +82,16 @@ export async function runRepositoryMenuChecks({ mount, checks, waitUntil }: Brow
     await openSwitcher();
     const selectedRow = document.querySelector<HTMLElement>('.repository-menu-row[data-current]');
     assert(selectedRow && getComputedStyle(selectedRow).backgroundColor !== 'rgba(0, 0, 0, 0)', 'The selected background belongs to the whole row');
-    await openActions('my-order-service');
+    const trailingIcons = Array.from(document.querySelectorAll('.repository-menu-row .repository-row-more'), (icon) => icon.getBoundingClientRect());
+    assert(trailingIcons.length === state.repositories.length && trailingIcons.every((icon) => icon.left === trailingIcons[0].left),
+      'Row actions must stay aligned in a fixed trailing column');
+    const rowActions = button(menu.actions('my-order-service'));
+    const popup = await openActions('my-order-service');
+    await waitUntil(() => {
+      const trigger = rowActions.getBoundingClientRect();
+      const bounds = popup.getBoundingClientRect();
+      return bounds.top >= trigger.bottom && bounds.right > trigger.right && bounds.right <= innerWidth;
+    }, () => `repository actions open to the lower right when there is room (trigger=${JSON.stringify(rowActions.getBoundingClientRect())}, popup=${JSON.stringify(popup.getBoundingClientRect())}, viewport=${innerWidth})`);
     const selectedButton = selectedRow.querySelector<HTMLElement>('.repository-menu-item');
     assert(selectedButton && getComputedStyle(selectedButton).backgroundColor === 'rgba(0, 0, 0, 0)'
       && getComputedStyle(button(menu.actions('my-order-service'))).backgroundColor === 'rgba(0, 0, 0, 0)',
@@ -92,10 +101,21 @@ export async function runRepositoryMenuChecks({ mount, checks, waitUntil }: Brow
       'Repository actions must separate removal from the other actions');
     await click(menu.openInFinder);
     assert(opened[0]?.target.worktreeId === 'fix-tree', 'Finder must use the currently displayed linked worktree');
-    await openSwitcher();
-    await openActions('my-order-service');
-    await click(menu.copyPath);
-    assert(copied[0] === '/test-only/order-fix', 'Copy must use the displayed worktree, not the repository root');
+    document.documentElement.classList.add('native-titlebar');
+    try {
+      await openSwitcher();
+      const menuAtEdge = await openActions('my-order-service');
+      await waitUntil(() => {
+        const trigger = button(menu.actions('my-order-service')).getBoundingClientRect();
+        const bounds = menuAtEdge.getBoundingClientRect();
+        return bounds.top >= trigger.bottom && bounds.left < trigger.left
+          && bounds.right > trigger.right && bounds.right <= innerWidth;
+      }, 'repository actions stay below the trigger and fit near the right window edge');
+      await click(menu.copyPath);
+      assert(copied[0] === '/test-only/order-fix', 'Copy must use the displayed worktree, not the repository root');
+    } finally {
+      document.documentElement.classList.remove('native-titlebar');
+    }
     await openSwitcher();
     await chooseRemoval('picket-cli', 'cli');
     await waitUntil(() => Boolean(document.querySelector('.operation-notice [role="alert"]')?.textContent?.includes(running)), 'visible rejection for picket-cli');
@@ -138,7 +158,7 @@ export async function runRepositoryMenuChecks({ mount, checks, waitUntil }: Brow
     await openSwitcher(true);
     await chooseRemoval('my-order-service', 'orders');
     assert(document.querySelector('.compact-notice-status [role="alert"]')?.textContent?.includes(running), 'Compact Mode must explain a rejection even when a Git task is pending');
-    checks.push('Repository menu: continuous row highlight, displayed worktree path, and direct removal with a pending guard and visible rejection in Full and Compact Mode');
+    checks.push('Repository menu: lower-right row actions with edge avoidance, displayed worktree path, and direct removal with a pending guard and visible rejection in Full and Compact Mode');
   } finally {
     if (clipboardDescriptor) Object.defineProperty(navigator, 'clipboard', clipboardDescriptor);
     else Reflect.deleteProperty(navigator, 'clipboard');

@@ -728,13 +728,14 @@ export async function runCoreWorkbenchChecks(harness: BrowserCheckHarness) {
   const activeEntry = document.querySelector<HTMLButtonElement>('.repository-menu-item[aria-pressed="true"]')!;
   const name = activeEntry.querySelector<HTMLElement>('.repository-menu-name')!;
   const branch = activeEntry.querySelector<HTMLElement>('.repository-menu-branch')!;
+  const branchLabel = branch.querySelector<HTMLElement>('.repository-menu-branch-label')!;
   const nameRect = name.getBoundingClientRect();
   const branchRect = branch.getBoundingClientRect();
-  assert(branch.textContent === longBranch && branchRect.top >= nameRect.bottom
+  assert(branchLabel.textContent === longBranch && branchRect.top >= nameRect.bottom
     && branchRect.left === nameRect.left && branchRect.width === nameRect.width
-    && name.scrollWidth > name.clientWidth && branch.scrollWidth > branch.clientWidth
-    && name.title === longRepository && branch.title === longBranch,
-    'Long repository and branch names should share an aligned two-line layout with their full tooltip text');
+    && name.scrollWidth > name.clientWidth && branchLabel.scrollWidth > branchLabel.clientWidth
+    && name.title === longRepository && branchLabel.title === longBranch,
+    'Long repository and branch names should truncate independently in the aligned text column');
   const changeDot = activeEntry.querySelector('.repository-menu-dirty');
   assert(changeDot && changeDot.getBoundingClientRect().left > nameRect.right,
     'Submodule changes on the displayed worktree should show a dot clear of the name');
@@ -752,9 +753,12 @@ export async function runCoreWorkbenchChecks(harness: BrowserCheckHarness) {
   const currentMark = activeEntry.querySelector('.repository-menu-current');
   assert(currentMark?.getAttribute('aria-hidden') === 'true'
     && list.querySelectorAll('.repository-menu-current').length === 1
-    && changeDot.getBoundingClientRect().right < currentMark.getBoundingClientRect().left,
-    'Only the current repository should have a checkmark, separate from the change indicator');
-  const openRepository = document.querySelector('.repository-menu .menu-divider button')!;
+    && currentMark.getBoundingClientRect().right < nameRect.left
+    && Array.from(list.querySelectorAll('.repository-menu-name')).every((label) => label.getBoundingClientRect().left === nameRect.left),
+    'The current repository checkmark must have its own leading column without shifting the repository names');
+  const openRepository = document.querySelector('.repository-menu .repository-menu-open')!;
+  assert(openRepository.querySelector('span')!.getBoundingClientRect().left === nameRect.left,
+    'Open Local Repository must align with the list labels');
   const openRepositoryTop = openRepository.getBoundingClientRect().top;
   list.scrollTop = list.scrollHeight;
   assert(list.scrollTop > 0 && list.lastElementChild!.getBoundingClientRect().bottom <= list.getBoundingClientRect().bottom + 1
@@ -772,5 +776,5 @@ export async function runCoreWorkbenchChecks(harness: BrowserCheckHarness) {
   assert(document.querySelector<HTMLElement>('[data-overlay-back]')!.getBoundingClientRect().left >= 80 && document.querySelectorAll('.overlay-heading h1')[1].getBoundingClientRect().left >= 84, 'Add Provider nav header overlapped native window controls');
   assert(!document.querySelector('.overlay-heading button[data-tauri-drag-region]'), 'Overlay close button must not carry drag region');
   document.documentElement.classList.remove('native-titlebar');
-  checks.push('Native titlebar clearance, compact two-line repository rows with gaps and a current checkmark, Local Keep excluded from change dots, pinned menu action, and overlay drag boundaries');
+  checks.push('Native titlebar clearance, aligned repository names and branches, leading checkmark, Local Keep excluded from change dots, fixed menu action, and overlay drag boundaries');
 }

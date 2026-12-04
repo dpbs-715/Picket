@@ -219,7 +219,9 @@ export async function runCompactModeChecks(harness: BrowserCheckHarness) {
   const projectItems = [...document.querySelectorAll<HTMLButtonElement>('.compact-projects-drawer .repository-menu-item')];
   const [currentProject, nextProject] = projectItems.map((item) => item.getBoundingClientRect());
   assert(currentProject.height === 44 && Math.abs(nextProject.top - currentProject.bottom - 4) <= 0.5
-    && projectItems[0].querySelector('.repository-menu-current'), 'Compact project drawer should share row spacing and current marker with Full Mode');
+    && projectItems[0].querySelector('.repository-menu-current')!.getBoundingClientRect().right
+      < projectItems[0].querySelector('.repository-menu-name')!.getBoundingClientRect().left,
+    'Compact project drawer should share row spacing and the leading current marker with Full Mode');
   const cliProjectBtn = projectItems.find((item) => item.textContent?.includes('picket-cli'))!;
   const cliNameRect = cliProjectBtn.querySelector('.repository-menu-name')!.getBoundingClientRect();
   const cliBranch = cliProjectBtn.querySelector('.repository-menu-branch')!;
@@ -227,6 +229,8 @@ export async function runCompactModeChecks(harness: BrowserCheckHarness) {
   assert(cliBranch.textContent === 'main' && cliBranchRect.top >= cliNameRect.bottom
     && cliBranchRect.left === cliNameRect.left && cliBranchRect.width === cliNameRect.width,
     'Compact project drawer should show the destination branch below the repository name');
+  assert(document.querySelector('.compact-projects-drawer .repository-menu-open span')!.getBoundingClientRect().left === cliNameRect.left,
+    'Compact project drawer should align its open repository action with the repository names');
   assert(cliProjectBtn.querySelector('[aria-label="Uncommitted changes (excluding Local Keep)"]'),
     'Compact project drawer should show the marker when there are normal changes');
   await act(async () => {

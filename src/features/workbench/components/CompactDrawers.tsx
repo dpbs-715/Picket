@@ -68,29 +68,17 @@ export function CompactProjectsDrawer({
       <RepositoryMenuList
         state={state}
         actions={actions}
+        opening={opening}
         onClose={onCloseDrawer}
         onSwitch={(worktreeId) => {
           onCloseDrawer();
           onSwitchWorktree(worktreeId);
         }}
+        onOpenRepository={() => {
+          if (repositoryReadsAvailable) onOpenRepository();
+          else onExpandTarget('repo');
+        }}
       />
-      <div className="menu-divider">
-        <Button
-          className="compact-open-repo-item"
-          disabled={opening || actions?.removal?.kind === 'removing'}
-          onClick={() => {
-            onCloseDrawer();
-            if (repositoryReadsAvailable) {
-              onOpenRepository();
-            } else {
-              onExpandTarget('repo');
-            }
-          }}
-        >
-          <Icon name="plus" />
-          {t.header.openLocalRepository}
-        </Button>
-      </div>
     </m.div>
   );
 }
