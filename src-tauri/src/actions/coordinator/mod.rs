@@ -29,7 +29,9 @@ mod workspace_tests;
 pub(super) use questions::SessionAuthGrants;
 
 use super::types::*;
-use crate::{bounded_cache::BoundedMap, repo_lock::RepoWriteCoordinator};
+use crate::{
+    bounded_cache::BoundedMap, repo_lock::RepoWriteCoordinator, runner::user_env::UserEnvCache,
+};
 use questions::PendingQuestion;
 use std::{
     collections::HashMap,
@@ -47,6 +49,7 @@ const MAX_PROCESSED_REQUESTS: usize = 128;
 
 pub(super) struct CoordinatorInner {
     pub(super) write_coordinator: RepoWriteCoordinator,
+    pub(super) user_env: UserEnvCache,
     pub(super) active_operations: AtomicUsize,
     pending_questions: Mutex<HashMap<(String, String), PendingQuestion>>,
     active_pi_requests: Mutex<HashMap<String, String>>,
@@ -58,14 +61,15 @@ pub(super) struct CoordinatorInner {
 
 impl Default for CoordinatorInner {
     fn default() -> Self {
-        Self::with_write_coordinator(RepoWriteCoordinator::default())
+        Self::new(RepoWriteCoordinator::default(), UserEnvCache::default())
     }
 }
 
 impl CoordinatorInner {
-    fn with_write_coordinator(write_coordinator: RepoWriteCoordinator) -> Self {
+    fn new(write_coordinator: RepoWriteCoordinator, user_env: UserEnvCache) -> Self {
         Self {
             write_coordinator,
+            user_env,
             active_operations: AtomicUsize::default(),
             pending_questions: Mutex::default(),
             active_pi_requests: Mutex::default(),
@@ -109,9 +113,9 @@ impl Drop for ActivePiRequestGuard {
 }
 
 impl CustomActionCoordinator {
-    pub fn with_write_coordinator(write_coordinator: RepoWriteCoordinator) -> Self {
+    pub fn new(write_coordinator: RepoWriteCoordinator, user_env: UserEnvCache) -> Self {
         Self {
-            inner: Arc::new(CoordinatorInner::with_write_coordinator(write_coordinator)),
+            inner: Arc::new(CoordinatorInner::new(write_coordinator, user_env)),
         }
     }
 

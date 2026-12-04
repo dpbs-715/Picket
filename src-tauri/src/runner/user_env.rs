@@ -1,7 +1,7 @@
-//! User login-shell environment resolution for Run commands.
+//! User login-shell environment resolution for local processes.
 //!
-//! Strictly uses the user's own local shell and environment (never falls back to Picket's
-//! bundled `picket-node` and never injects Picket's model API credentials).
+//! Run uses the resolved environment. Custom Action commands request only the login-shell
+//! PATH. This probe never uses Picket's bundled Node or injects model API credentials.
 
 use super::{process_io::ProcessGroupKillGuard, types::UserEnvSummary};
 use crate::i18n::{self, LanguageKind};
@@ -78,6 +78,15 @@ impl UserEnvCache {
         let resolved = probe_user_login_env().await;
         *guard = Some(resolved.clone());
         resolved
+    }
+
+    pub(crate) async fn login_shell_path(&self) -> Option<String> {
+        let mut env = self.get_or_load().await;
+        if env.loaded_from_login_shell {
+            env.vars.remove("PATH")
+        } else {
+            None
+        }
     }
 
     pub async fn refresh(&self) -> ResolvedUserEnv {

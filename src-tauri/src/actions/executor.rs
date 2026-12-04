@@ -9,8 +9,9 @@ use super::{
 };
 use crate::command_output::{CaptureError, capture_command_output};
 use std::{
+    ffi::OsStr,
     fs,
-    io::Write,
+    io::{self, Write},
     os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     process::Stdio,
@@ -221,32 +222,79 @@ fn is_executable_regular_file(path: &Path) -> bool {
         .unwrap_or(false)
 }
 
+#[derive(Debug, thiserror::Error)]
+pub enum RepoCommandError {
+    #[error("{0}")]
+    MissingExecutable(String),
+    #[error("{0}")]
+    Execution(String),
+}
+
+fn repo_command_search_dirs(
+    worktree_root: &Path,
+    login_shell_path: Option<&str>,
+    fallback_path: &OsStr,
+) -> Vec<PathBuf> {
+    let canon_root =
+        fs::canonicalize(worktree_root).unwrap_or_else(|_| worktree_root.to_path_buf());
+    let mut dirs = Vec::new();
+    // Prefer the user's toolchain. Empty, relative, and worktree-local entries must not turn
+    // a bare command into an implicit worktree executable. Those still require explicit `./`.
+    for dir in std::env::split_paths(login_shell_path.unwrap_or_default())
+        .chain(std::env::split_paths(fallback_path))
+        .chain([PathBuf::from("/usr/bin"), PathBuf::from("/bin")])
+    {
+        if dir.is_absolute()
+            && !dirs.contains(&dir)
+            && !dir.starts_with(worktree_root)
+            && !fs::canonicalize(&dir).is_ok_and(|resolved| resolved.starts_with(&canon_root))
+        {
+            dirs.push(dir);
+        }
+    }
+    dirs
+}
+
 fn resolve_repo_command_binary(
     worktree_root: &Path,
     clean_command: &str,
     bundled_node_path: Option<&Path>,
-    override_dirs: Option<&[PathBuf]>,
-) -> Result<PathBuf, String> {
+    search_dirs: &[PathBuf],
+) -> Result<PathBuf, RepoCommandError> {
     if let Some(rel) = clean_command.strip_prefix("./") {
-        let canon_root = fs::canonicalize(worktree_root)
-            .map_err(|_| "Cannot verify worktree directory for command execution".to_owned())?;
+        let canon_root = fs::canonicalize(worktree_root).map_err(|_| {
+            RepoCommandError::Execution(
+                "Cannot verify worktree directory for command execution".into(),
+            )
+        })?;
         let candidate = canon_root.join(rel);
-        let resolved = fs::canonicalize(&candidate)
-            .map_err(|_| format!("Worktree executable not found: `{clean_command}`"))?;
+        let resolved = fs::canonicalize(&candidate).map_err(|err| {
+            if err.kind() == io::ErrorKind::NotFound {
+                RepoCommandError::MissingExecutable(format!(
+                    "Worktree executable not found: `{clean_command}`"
+                ))
+            } else {
+                RepoCommandError::Execution(format!("Cannot resolve `{clean_command}`: {err}"))
+            }
+        })?;
         if !resolved.starts_with(&canon_root) {
-            return Err(format!(
+            return Err(RepoCommandError::Execution(format!(
                 "Command `{clean_command}` resolves outside the active repository worktree."
-            ));
+            )));
         }
         if !is_executable_regular_file(&resolved) {
-            return Err(format!(
+            return Err(RepoCommandError::Execution(format!(
                 "Target `{clean_command}` is not an executable file inside the worktree."
-            ));
+            )));
         }
         return Ok(resolved);
     }
 
-    if let Some(found) = resolve_cli_binary(clean_command, override_dirs) {
+    if let Some(found) = search_dirs
+        .iter()
+        .map(|dir| dir.join(clean_command))
+        .find(|candidate| is_executable_regular_file(candidate))
+    {
         return Ok(found);
     }
     if clean_command == "node"
@@ -255,9 +303,9 @@ fn resolve_repo_command_binary(
     {
         return Ok(node_path.to_path_buf());
     }
-    Err(format!(
-        "Command `{clean_command}` was not found on PATH (checked system PATH, Homebrew, ~/.local/bin, and ~/.cargo/bin)."
-    ))
+    Err(RepoCommandError::MissingExecutable(format!(
+        "Command `{clean_command}` was not found on PATH."
+    )))
 }
 
 pub async fn exec_controlled_repo_command(
@@ -266,11 +314,21 @@ pub async fn exec_controlled_repo_command(
     args: &[String],
     bundled_node_path: Option<&Path>,
     override_dirs: Option<&[PathBuf]>,
+    login_shell_path: Option<&str>,
     timeout_secs: Option<u64>,
-) -> Result<ControlledCliOutput, String> {
-    let clean = validate_repo_command_target(command).map_err(|(_, reason)| reason)?;
-    let binary =
-        resolve_repo_command_binary(worktree_root, &clean, bundled_node_path, override_dirs)?;
+) -> Result<ControlledCliOutput, RepoCommandError> {
+    let clean = validate_repo_command_target(command)
+        .map_err(|(_, reason)| RepoCommandError::Execution(reason))?;
+    let fallback_path = build_augmented_path(override_dirs);
+    let dirs = repo_command_search_dirs(worktree_root, login_shell_path, &fallback_path);
+    let binary = resolve_repo_command_binary(
+        worktree_root,
+        &clean,
+        bundled_node_path,
+        override_dirs.unwrap_or(&dirs),
+    )?;
+    let path = std::env::join_paths(&dirs)
+        .map_err(|err| RepoCommandError::Execution(format!("Cannot build command PATH: {err}")))?;
     let clamped_timeout = Duration::from_secs(
         timeout_secs
             .unwrap_or(DEFAULT_REPO_CMD_TIMEOUT_SECS)
@@ -280,7 +338,7 @@ pub async fn exec_controlled_repo_command(
     let mut cmd = Command::new(&binary);
     cmd.current_dir(worktree_root)
         .args(args)
-        .env("PATH", build_augmented_path(override_dirs))
+        .env("PATH", path)
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("NO_COLOR", "1")
         .env("CLICOLOR", "0")
@@ -289,7 +347,9 @@ pub async fn exec_controlled_repo_command(
         .stderr(Stdio::piped())
         .kill_on_drop(true);
 
-    run_child_bounded(cmd, &clean, clamped_timeout).await
+    run_child_bounded(cmd, &clean, clamped_timeout)
+        .await
+        .map_err(RepoCommandError::Execution)
 }
 
 async fn run_child_bounded(
@@ -391,6 +451,7 @@ echo "https://github.com/dpbs-715/Picket/actions/runs/424242"
             ],
             Some(&mock_node),
             Some(std::slice::from_ref(&empty_bin)),
+            None,
             Some(15),
         )
         .await
@@ -414,6 +475,7 @@ echo "https://github.com/dpbs-715/Picket/actions/runs/424242"
             &["v0.2.1".into()],
             None,
             Some(std::slice::from_ref(&empty_bin)),
+            None,
             Some(15),
         )
         .await
@@ -432,11 +494,44 @@ echo "https://github.com/dpbs-715/Picket/actions/runs/424242"
             &[],
             None,
             Some(&[empty_bin]),
+            None,
             Some(15),
         )
         .await
         .unwrap_err();
-        assert!(err.contains("outside"));
+        assert!(err.to_string().contains("outside"));
+    }
+
+    #[test]
+    fn project_command_path_prefers_login_shell_and_excludes_worktree_dirs() {
+        let temp = tempfile::tempdir().unwrap();
+        let repo = temp.path().join("repo");
+        let repo_bin = repo.join("bin");
+        let repo_alias = temp.path().join("repo-bin-alias");
+        let toolchain_bin = temp.path().join("toolchain/bin");
+        let fallback_bin = temp.path().join("fallback/bin");
+        fs::create_dir_all(&repo_bin).unwrap();
+        std::os::unix::fs::symlink(&repo_bin, &repo_alias).unwrap();
+        let login_path = std::env::join_paths([
+            Path::new(""),
+            Path::new("./bin"),
+            &repo_bin,
+            &repo_alias,
+            &toolchain_bin,
+            &toolchain_bin,
+        ])
+        .unwrap();
+        let fallback_path = std::env::join_paths([&fallback_bin, &toolchain_bin]).unwrap();
+
+        assert_eq!(
+            repo_command_search_dirs(&repo, login_path.to_str(), &fallback_path),
+            [
+                toolchain_bin,
+                fallback_bin,
+                PathBuf::from("/usr/bin"),
+                PathBuf::from("/bin"),
+            ]
+        );
     }
 
     #[tokio::test]

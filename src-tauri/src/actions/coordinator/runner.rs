@@ -182,10 +182,19 @@ async fn dispatch_action_tool(
                 .as_ref()
                 .and_then(|details| details.get("policyCode"))
                 .and_then(Value::as_str);
-            let reason = code.map_or_else(
-                || i18n::actions::action_tool_failed(ctx.locale),
-                |code| i18n::actions::action_tool_rejection_reason(ctx.locale, code),
-            );
+            let reason = if let Some(code) = code {
+                i18n::actions::action_tool_rejection_reason(ctx.locale, code)
+            } else if tool_name == "run_repo_command"
+                && let Some(failure) = result
+                    .details
+                    .as_ref()
+                    .and_then(|details| details.get("repoCommandFailure"))
+                    .and_then(Value::as_str)
+            {
+                i18n::actions::action_repo_command_failure(ctx.locale, failure)
+            } else {
+                i18n::actions::action_tool_failed(ctx.locale)
+            };
             let path = result
                 .details
                 .as_ref()

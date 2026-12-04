@@ -384,6 +384,22 @@ pub(crate) fn action_tool_failed(locale: LanguageKind) -> &'static str {
     tr(locale, "Tool failed", "工具执行失败")
 }
 
+pub(crate) fn action_repo_command_failure(locale: LanguageKind, code: &str) -> &'static str {
+    match code {
+        "executableNotFound" => tr(
+            locale,
+            "Command not found. Check that it is available in your terminal.",
+            "找不到此命令，请确认能在终端运行。",
+        ),
+        "nodeNotFound" => tr(
+            locale,
+            "This command could not find Node.js on PATH.",
+            "此命令在 PATH 中找不到 Node.js。",
+        ),
+        _ => action_tool_failed(locale),
+    }
+}
+
 pub fn action_tool_status_label(locale: LanguageKind, tool_name: &str, detail: &str) -> String {
     match (locale, tool_name) {
         (LanguageKind::En, "check_cli_env") => "Checking local Git / gh / glab environment".into(),

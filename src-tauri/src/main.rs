@@ -75,6 +75,7 @@ fn main() {
     }
 
     let repo_writes = repo_lock::RepoWriteCoordinator::default();
+    let run_processes = runner::RunProcessManager::default();
     let builder = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
@@ -86,8 +87,11 @@ fn main() {
         .manage(ModelStore::default())
         .manage(RepositoryPicker::default())
         .manage(PiSupervisor::default())
-        .manage(CustomActionCoordinator::with_write_coordinator(repo_writes))
-        .manage(runner::RunProcessManager::default())
+        .manage(CustomActionCoordinator::new(
+            repo_writes,
+            run_processes.user_env_cache().clone(),
+        ))
+        .manage(run_processes)
         .manage(tools_window::ToolsWindowState::default())
         .manage(SkillManager::default())
         .manage(UpdateManager::default())

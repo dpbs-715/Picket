@@ -324,7 +324,7 @@ mod tests {
         let fixture = Fixture::new().unwrap();
         let shared = RepoWriteCoordinator::default();
         let store = RepositoryStore::with_write_coordinator(shared.clone());
-        let _actions = CustomActionCoordinator::with_write_coordinator(shared.clone());
+        let _actions = CustomActionCoordinator::new(shared.clone(), Default::default());
 
         let opened = store.open(&fixture.root).await.unwrap();
         let wt = &opened.worktrees[0];

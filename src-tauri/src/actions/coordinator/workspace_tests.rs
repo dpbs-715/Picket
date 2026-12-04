@@ -29,6 +29,7 @@ use crate::{
         remote::RebaseSyncOutcome,
         types::{CommitRequest, CommitSelection, ReadTarget},
     },
+    runner::user_env::ResolvedUserEnv,
     skills::RuntimeSkillSnapshot,
 };
 use serde_json::json;
@@ -164,11 +165,16 @@ async fn edit_command_and_commit_release_loop_preserves_unselected_and_local_kee
     .unwrap();
     fs::write(root.join("local.txt"), "keep-me=2\n").unwrap();
 
-    // Create a mock verifier executable inside mock_bin:
+    // The verifier and its child are installed only on the user's login-shell PATH.
+    let check_helper = mock_bin.join("picket-fixture-check-helper");
+    fs::write(&check_helper, "#!/bin/sh\nprintf 'shell-toolchain-ok\\n'\n").unwrap();
+    fs::set_permissions(&check_helper, fs::Permissions::from_mode(0o755)).unwrap();
     let verifier = mock_bin.join("verify-versions");
     fs::write(
         &verifier,
         r#"#!/bin/sh
+[ -z "${PICKET_FIXTURE_LOGIN_ONLY+x}" ] &&
+picket-fixture-check-helper &&
 grep -q '"0.2.1"' package.json &&
 grep -q '"0.2.1"' src-tauri/tauri.conf.json &&
 grep -q 'version = "0.2.1"' src-tauri/Cargo.toml &&
@@ -189,7 +195,18 @@ echo "versionVerified=true tag=$1"
         scope_version: tree.status_version.clone(),
     };
     let coordinator = CustomActionCoordinator::default();
-    coordinator.set_override_cli_dirs(Some(vec![mock_bin.clone()]));
+    coordinator
+        .inner
+        .user_env
+        .set_for_test(ResolvedUserEnv {
+            shell: "/bin/sh".into(),
+            vars: BTreeMap::from([
+                ("PATH".into(), mock_bin.to_string_lossy().into_owned()),
+                ("PICKET_FIXTURE_LOGIN_ONLY".into(), "not imported".into()),
+            ]),
+            loaded_from_login_shell: true,
+        })
+        .await;
 
     let run_state = Arc::new(Mutex::new(ActionRunState::default()));
     let mut local_keep = HashSet::new();
@@ -357,11 +374,53 @@ echo "versionVerified=true tag=$1"
         "verify-versions failed: {}",
         verify_cmd.content
     );
+    assert!(verify_cmd.content.contains("shell-toolchain-ok"));
     assert!(
         verify_cmd
             .content
             .contains("versionVerified=true tag=v0.2.1")
     );
+
+    let missing = handle_run_repo_command(
+        &ctx,
+        "c-missing",
+        &json!({ "command": "./scripts/missing-verify" }),
+        "Running missing-verify".into(),
+    )
+    .await;
+    assert_eq!(
+        missing.details,
+        Some(json!({ "repoCommandFailure": "executableNotFound" }))
+    );
+
+    let missing_node = mock_bin.join("picket-fixture-needs-node");
+    fs::write(
+        &missing_node,
+        "#!/bin/sh\nprintf '%s\\n' 'fixture output; do not save' 'exec: node: not found' >&2\nexit 127\n",
+    )
+    .unwrap();
+    fs::set_permissions(&missing_node, fs::Permissions::from_mode(0o755)).unwrap();
+    let failed = handle_run_repo_command(
+        &ctx,
+        "c-missing-node",
+        &json!({ "command": "picket-fixture-needs-node" }),
+        "Running picket-fixture-needs-node".into(),
+    )
+    .await;
+    assert_eq!(
+        failed.details,
+        Some(json!({ "repoCommandFailure": "nodeNotFound" }))
+    );
+    let last_label = run_state
+        .lock()
+        .unwrap()
+        .timeline
+        .last()
+        .unwrap()
+        .label
+        .clone();
+    assert!(last_label.contains("exit 127"));
+    assert!(!last_label.contains("fixture output; do not save"));
 
     // 7. Committing an unedited/unselected file via `editedPaths` is rejected:
     let bad_commit = handle_commit_exact_scope(

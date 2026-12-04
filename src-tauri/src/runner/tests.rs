@@ -7,7 +7,7 @@ use super::{
         extract_local_urls, make_process_id, normalize_run_cwd, normalize_run_group,
         strip_ansi_codes, validate_local_http_url, validate_run_commands, validate_run_env_entries,
     },
-    user_env::{ResolvedUserEnv, parse_marked_env_bytes},
+    user_env::{ResolvedUserEnv, UserEnvCache, parse_marked_env_bytes},
     workspace_scan::scan_workspace_modules,
 };
 use crate::{error::AppErrorCode, i18n::LanguageKind};
@@ -85,6 +85,22 @@ fn parses_marked_nul_delimited_user_env_ignoring_shell_banners_and_picket_intern
     assert!(!parsed.contains_key("PICKET_DIST_DIR"));
     assert!(!parsed.contains_key("SHLVL"));
     assert!(!parsed.get("PATH").unwrap().contains("picket-node"));
+}
+
+#[tokio::test]
+async fn shares_only_a_successfully_loaded_login_shell_path() {
+    let cache = UserEnvCache::default();
+    let mut env = test_user_env();
+    cache.set_for_test(env.clone()).await;
+    assert_eq!(
+        cache.login_shell_path().await,
+        env.vars.get("PATH").cloned()
+    );
+    assert_eq!(cache.get_or_load().await.vars, env.vars);
+
+    env.loaded_from_login_shell = false;
+    cache.set_for_test(env).await;
+    assert!(cache.login_shell_path().await.is_none());
 }
 
 #[test]

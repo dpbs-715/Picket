@@ -10,13 +10,13 @@ use super::{
 };
 use crate::{
     actions::{
-        executor::{exec_controlled_git, exec_controlled_repo_command},
+        executor::{RepoCommandError, exec_controlled_git, exec_controlled_repo_command},
         policy::{CommandDecision, classify_repo_command},
     },
     pi_runtime::PiToolExecutionResult,
     repository::{ai_context::is_sensitive_local_file, read_tools::validate_safe_repo_path},
 };
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::{
     collections::{HashMap, HashSet},
     fs,
@@ -78,6 +78,13 @@ fn read_regular_worktree_file_hash(canon_root: &Path, path: &str) -> Option<Stri
 
 fn is_partially_staged(xy: [u8; 2]) -> bool {
     xy[0] != b' ' && xy[0] != b'?' && xy[1] != b' '
+}
+
+fn missing_command_result(content: String, code: &str) -> PiToolExecutionResult {
+    PiToolExecutionResult {
+        details: Some(json!({ "repoCommandFailure": code })),
+        ..PiToolExecutionResult::error(content)
+    }
 }
 
 pub(super) async fn handle_run_repo_command(
@@ -149,12 +156,18 @@ pub(super) async fn handle_run_repo_command(
         .unwrap_or_default();
 
     let override_dirs = ctx.coordinator.override_cli_dirs();
+    let login_shell_path = if override_dirs.is_none() {
+        ctx.coordinator.inner.user_env.login_shell_path().await
+    } else {
+        None
+    };
     match exec_controlled_repo_command(
         &ctx.root,
         command,
         &raw_args,
         Some(&ctx.bundled_node_path),
         override_dirs.as_deref(),
+        login_shell_path.as_deref(),
         timeout_secs,
     )
     .await
@@ -217,6 +230,13 @@ pub(super) async fn handle_run_repo_command(
                     st.action_edited_hashes.insert(path.clone(), hash);
                     st.committed_edited_paths.remove(&path);
                 }
+                let status_label = if !out.success
+                    && let Some(code) = out.exit_code
+                {
+                    format!("{status_label} · exit {code}")
+                } else {
+                    status_label
+                };
                 push_timeline_step(
                     &mut st.timeline,
                     if out.success { "done" } else { "failed" },
@@ -247,10 +267,20 @@ pub(super) async fn handle_run_repo_command(
             }
             if out.success {
                 PiToolExecutionResult::success(body)
+            } else if out.exit_code == Some(127)
+                && out.stderr.lines().any(|line| {
+                    line.ends_with(": node: not found")
+                        || line.ends_with(": node: No such file or directory")
+                })
+            {
+                missing_command_result(body, "nodeNotFound")
             } else {
                 PiToolExecutionResult::error(body)
             }
         }
-        Err(err) => PiToolExecutionResult::error(err),
+        Err(RepoCommandError::MissingExecutable(message)) => {
+            missing_command_result(message, "executableNotFound")
+        }
+        Err(RepoCommandError::Execution(message)) => PiToolExecutionResult::error(message),
     }
 }

@@ -272,7 +272,6 @@ pub fn merge_run_process_env(
 }
 
 impl RunProcessManager {
-    #[cfg(test)]
     pub(crate) fn user_env_cache(&self) -> &UserEnvCache {
         &self.inner.user_env
     }
