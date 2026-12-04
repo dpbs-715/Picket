@@ -331,41 +331,6 @@ pub(crate) async fn read_main_window_visible_on_all_spaces(
         .map_err(|_| "Window spaces inspection task did not run on main thread".to_string())?
 }
 
-#[cfg(feature = "smoke-harness")]
-pub(crate) async fn read_titlebar_button_centers(
-    window: tauri::WebviewWindow,
-) -> Result<Vec<f64>, String> {
-    use objc2_app_kit::NSWindowButton;
-    let (tx, rx) = oneshot::channel();
-    let win_for_main = window.clone();
-    window
-        .run_on_main_thread(move || {
-            let result = autoreleasepool(|_| {
-                let window =
-                    unsafe { ns_window_ref(&win_for_main, "Main NSWindow is unavailable") }?;
-                let height = window.frame().size.height;
-                [
-                    NSWindowButton::CloseButton,
-                    NSWindowButton::MiniaturizeButton,
-                    NSWindowButton::ZoomButton,
-                ]
-                .into_iter()
-                .map(|kind| {
-                    let button = window
-                        .standardWindowButton(kind)
-                        .ok_or("Missing native window button")?;
-                    let rect = button.convertRect_toView(button.bounds(), None);
-                    Ok(height - rect.origin.y - rect.size.height / 2.0)
-                })
-                .collect::<Result<Vec<f64>, String>>()
-            });
-            let _ = tx.send(result);
-        })
-        .map_err(|error| error.to_string())?;
-    rx.await
-        .map_err(|_| "Window button inspection did not run on main thread".to_string())?
-}
-
 #[allow(clippy::too_many_arguments)]
 pub fn configure_main_window_startup_on_main(
     window: &tauri::WebviewWindow,

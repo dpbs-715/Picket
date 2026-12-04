@@ -246,6 +246,9 @@ impl StartupSplashCoordinator {
             );
         }
 
+        #[cfg(target_os = "macos")]
+        window_motion::install_main_titlebar_layout(&main_window);
+
         if ui_smoke || window_motion::prefers_reduced_motion() {
             if let Ok(mut phase) = self.phase.lock() {
                 *phase = StartupPhase::Bypassed;

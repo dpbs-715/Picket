@@ -9,7 +9,7 @@ pub(super) const MAX_WINDOW_DIMENSION: f64 = 16_384.0;
 pub(super) const MAX_COORDINATE_ABS: f64 = 65_536.0;
 pub(super) const MAX_DURATION_MS: u32 = 600;
 pub(super) const FRAME_EPSILON: f64 = 0.5;
-const TITLEBAR_VISIBLE_HEIGHT: f64 = 38.0;
+pub(super) const WORKBENCH_TITLEBAR_HEIGHT: f64 = 38.0;
 const MIN_VISIBLE_HORIZONTAL_OVERLAP: f64 = 80.0;
 pub(super) const NS_WINDOW_COLLECTION_BEHAVIOR_CAN_JOIN_ALL_SPACES: usize = 1 << 0;
 pub(super) const NS_WINDOW_COLLECTION_BEHAVIOR_MOVE_TO_ACTIVE_SPACE: usize = 1 << 1;
@@ -290,7 +290,7 @@ pub fn resolve_visible_window_position(
         let overlap_right = (desired_x + width).min(monitor.x + monitor.width);
         let horizontal_ok = overlap_right - overlap_left >= required_overlap;
         let vertical_ok = desired_y >= monitor.y
-            && desired_y + TITLEBAR_VISIBLE_HEIGHT <= monitor.y + monitor.height;
+            && desired_y + WORKBENCH_TITLEBAR_HEIGHT <= monitor.y + monitor.height;
         horizontal_ok && vertical_ok
     }) {
         return (desired_x.round(), desired_y.round(), matched);

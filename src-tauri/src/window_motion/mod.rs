@@ -15,6 +15,9 @@ use fallback as platform;
 #[cfg(target_os = "macos")]
 use macos as platform;
 
+#[cfg(target_os = "macos")]
+pub(crate) use platform::install_main_titlebar_layout;
+
 pub use geometry::{
     AnimateWindowFrameReply, AnimateWindowFrameRequest, MonitorWorkArea,
     resolve_visible_window_position,

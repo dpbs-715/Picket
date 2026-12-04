@@ -100,7 +100,8 @@ function createMockWindowEnv(initial?: {
 
 describe('macOS native overlaid titlebar and compact window configuration', () => {
   it('keeps native window controls, 400x700 default size, and 400x480 full-mode minimum size', () => {
-    expect(config.app.windows.find((window: { label: string }) => window.label === 'main')).toMatchObject({
+    const mainWindow = config.app.windows.find((window: { label: string }) => window.label === 'main');
+    expect(mainWindow).toMatchObject({
       title: 'Picket',
       width: 400,
       height: 700,
@@ -110,9 +111,10 @@ describe('macOS native overlaid titlebar and compact window configuration', () =
       decorations: true,
       titleBarStyle: 'Overlay',
       hiddenTitle: true,
-      trafficLightPosition: { x: 12, y: 21 },
       dragDropEnabled: false,
     });
+    // AppKit button centers are aligned at runtime, not with a fixed Tauri offset.
+    expect(mainWindow).not.toHaveProperty('trafficLightPosition');
   });
 
   it('grants only minimal window geometry, focus, pin, drag, and notification permissions without shell or filesystem access', () => {

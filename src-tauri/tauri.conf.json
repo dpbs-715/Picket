@@ -16,7 +16,6 @@
       "minWidth": 400, "minHeight": 480, "resizable": true, "visible": false,
       "backgroundColor": "#0B0D10",
       "decorations": true, "titleBarStyle": "Overlay", "hiddenTitle": true,
-      "trafficLightPosition": { "x": 12, "y": 21 },
       "dragDropEnabled": false
     }],
     "security": {

@@ -180,6 +180,7 @@ async function checkDefaultWorkbench() {
       throw new Error(`Compact drawer resize failed or unlocked the window (h=${drawerSize.height / pinScale}, resizable=${drawerResizable})`);
     }
     await desktopWindowController.adjustCompactHeight(compactLogicalHeight);
+    await assertNativeHeaderAlignment(true);
 
     // 3. Unpin in Compact Mode toggles always-on-top and all-spaces off while staying in Compact Mode:
     document.querySelector<HTMLButtonElement>('button[aria-label="Unpin Window"]')!.click();
@@ -256,6 +257,7 @@ async function checkDefaultWorkbench() {
       'expand-back-to-full-for-smoke',
     );
     if (!(await window.isResizable())) throw new Error('Full Mode must restore manual resizing');
+    await assertNativeHeaderAlignment(false);
   } finally {
     await setWindowPinned(wasPinned);
   }
@@ -733,6 +735,7 @@ export function registerUiSmoke() {
       if (!coldPinned || !coldAllSpaces || coldResizable || coldHeight < 80 || coldHeight > 112) {
         throw new Error(`Cold restart must restore pinned Compact Mode with resizing locked (pinned=${coldPinned}, allSpaces=${coldAllSpaces}, height=${coldHeight}, resizable=${coldResizable})`);
       }
+      await assertNativeHeaderAlignment(true);
 
       // Path 1 real WKWebView verification: Compact -> Standalone Settings -> Compact without mounting/flashing full workbench:
       let sawWorkbenchDuringCompactSettings = false;
