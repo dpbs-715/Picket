@@ -100,6 +100,7 @@ button:disabled {
 }
 
 .run-logs-shell {
+  --spinner-duration: 850ms;
   height: 100%;
 }
 
@@ -326,16 +327,6 @@ button:disabled {
   background: color-mix(in srgb, var(--logs-red) 17%, transparent);
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  .run-logs-btn[aria-busy='true'] .icon {
-    animation: run-logs-spin 850ms linear infinite;
-  }
-}
-
-@keyframes run-logs-spin {
-  to { transform: rotate(360deg); }
-}
-
 .run-logs-submeta {
   grid-column: 1 / -1;
   display: flex;
@@ -349,13 +340,10 @@ button:disabled {
 
 .run-logs-status,
 .run-logs-location {
-  display: inline-flex;
-  align-items: center;
   gap: 5px;
 }
 
 .run-logs-status {
-  flex: none;
   padding: 3px 7px;
   border-radius: 5px;
   color: var(--logs-status-color, var(--logs-muted));
@@ -366,6 +354,8 @@ button:disabled {
 }
 
 .run-logs-location {
+  display: inline-flex;
+  align-items: center;
   min-width: 0;
 }
 

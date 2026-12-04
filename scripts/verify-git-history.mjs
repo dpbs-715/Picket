@@ -6,6 +6,7 @@ function installGitHistoryFixture({ selection, page, detail }) {
   const requests = [];
   const copied = [];
   let nextId = 0;
+  let hold;
   const emit = (event, payload) => {
     for (const [id, listener] of listeners) if (listener.event === event) listener.handler({ id, event, payload });
   };
@@ -21,6 +22,7 @@ function installGitHistoryFixture({ selection, page, detail }) {
     transformCallback: (callback) => callback,
     async invoke(command, args = {}) {
       const { request } = args;
+      if (hold?.command === command) await hold.promise;
       switch (command) {
         case 'plugin:event|listen': listeners.set(++nextId, args); return nextId;
         case 'plugin:event|unlisten': return;
@@ -42,16 +44,15 @@ function installGitHistoryFixture({ selection, page, detail }) {
           const message = request.oid === detail.commit.oid ? detail.message : `${commit.subject}\n\nFixture details for the selected commit.`;
           return { ...detail, requestId: request.requestId, target: request.target, commit, message, comparisonParent: commit.parents[0] ?? null };
         }
-        case 'open_git_history_diff':
-          requests.push({ command, request });
-          await new Promise((resolve) => setTimeout(resolve, 50));
-          return;
+        case 'open_git_history_diff': requests.push({ command, request }); return;
         default: throw new Error(`Unexpected Git Log command: ${command}`);
       }
     },
   };
   window.historyFixture = {
     requests, copied,
+    holdRequest(command) { hold = { command, ...Promise.withResolvers() }; },
+    releaseRequest() { hold.resolve(); hold = undefined; },
     openHistory(repositoryId, repositoryName) {
       const original = selection.context;
       const target = { ...original.target, repositoryId, scopeVersion: 'v2' };
@@ -130,6 +131,11 @@ export async function verifyGitHistory({ send, evaluate, navigate, capture }) {
     })`);
   };
   const motionPreference = (value) => send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value }] });
+  const spinner = (button) => `document.querySelector(${JSON.stringify(`${button}[aria-busy="true"] [data-slot="spinner"]`)})`;
+  const expectSpinner = (button, animation) => waitFor(
+    `${spinner(button)} && getComputedStyle(${spinner(button)}).animationName === '${animation}'`,
+    `Expected ${button} to render the shared spinner with animation ${animation}`,
+  );
   const tabs = 'document.querySelectorAll(\'[role="tab"]\')';
   const pane = '.tools-window-pane:not([hidden])';
   const captureSettled = async (name) => {
@@ -162,6 +168,12 @@ export async function verifyGitHistory({ send, evaluate, navigate, capture }) {
     return style.display === 'block' && style.textOverflow === 'ellipsis';
   })()`), 'Long Git Log ref badges must support text truncation');
   assert.equal(await evaluate(`document.querySelector('[data-oid="${firstOid}"] .git-history-graph').querySelectorAll('path').length`), 2);
+  const refreshButton = 'button[aria-label="Refresh Git Log"]';
+  await evaluate(`window.historyFixture.holdRequest('list_git_history')`);
+  await click(refreshButton);
+  await expectSpinner(refreshButton, 'picket-spin');
+  await evaluate('window.historyFixture.releaseRequest()');
+  await waitFor(`!document.querySelector(${JSON.stringify(refreshButton)}).disabled`, 'Refresh must be enabled when Git Log finishes reading');
   await click('.git-history-more');
   await waitFor(`document.querySelectorAll('.git-history-commit').length === 4`, 'Older commits must append without replacing the selected row');
   assert(await evaluate(`document.querySelector('[data-oid="${firstOid}"]').matches('[aria-pressed="true"]')`));
@@ -169,10 +181,18 @@ export async function verifyGitHistory({ send, evaluate, navigate, capture }) {
 
   await click('button[aria-label="Copy full hash"]');
   assert.deepEqual(await evaluate('window.historyFixture.copied'), [firstOid]);
+  const diffButton = '.git-history-file .icon-button';
   await evaluate(`(() => {
-    const diff = document.querySelector('.git-history-file .icon-button');
+    window.historyFixture.holdRequest('open_git_history_diff');
+    const diff = document.querySelector(${JSON.stringify(diffButton)});
     diff.click(); diff.click();
   })()`);
+  await expectSpinner(diffButton, 'picket-spin');
+  await motionPreference('reduce');
+  await expectSpinner(diffButton, 'none');
+  await evaluate('window.historyFixture.releaseRequest()');
+  await waitFor(`!document.querySelector('${diffButton}').disabled`, 'Diff controls should be enabled after opening the diff');
+  await motionPreference('no-preference');
   const diffRequests = await evaluate(`window.historyFixture.requests.filter(({ command }) => command === 'open_git_history_diff').map(({ request }) => ({ oid: request.oid, path: request.path, editor: request.editor, target: request.target }))`);
   assert.deepEqual(diffRequests, [{ oid: firstOid, path: fixture.detail.files[0].path, editor: 'idea', target: fixture.page.target }]);
 
@@ -196,8 +216,9 @@ export async function verifyGitHistory({ send, evaluate, navigate, capture }) {
   assert.deepEqual(lastListRequest.scope, { kind: 'branch', name: 'refs/heads/retry' });
   assert.deepEqual(lastListRequest.target, fixture.page.target);
 
+  const searchInput = '.git-history-search[data-slot="input-group"] > [data-slot="input-group-control"]';
   const searchHistory = (query) => evaluate(`(() => {
-    const input = document.querySelector('.git-history-search input');
+    const input = document.querySelector('${searchInput}');
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, ${JSON.stringify(query)});
     input.dispatchEvent(new Event('input', { bubbles: true }));
   })()`);
@@ -206,6 +227,14 @@ export async function verifyGitHistory({ send, evaluate, navigate, capture }) {
     `document.querySelector('.git-history-commits [data-slot="empty"]')?.textContent === 'No matching commits'`,
     'An unmatched Git Log search must render the shared empty state',
   );
+  await evaluate(`(() => {
+    const clear = document.querySelector('.git-history-search [data-slot="input-group-button"][aria-label="Clear commit search"]');
+    clear.focus();
+    clear.click();
+  })()`);
+  assert(await evaluate(`document.activeElement.matches('${searchInput}') && document.activeElement.value === ''`),
+    'Clearing the Git Log query should return focus to the search input');
+  await waitFor(`document.querySelectorAll('.git-history-commit').length === 2`, 'Clearing the query must restore the current branch results');
   const search = 'bound payment';
   await searchHistory(search);
   await waitFor(`document.querySelectorAll('.git-history-commit').length === 1 && !document.querySelector('.git-history-graph')`, 'Filtered search results should not draw false ancestry');
@@ -217,6 +246,13 @@ export async function verifyGitHistory({ send, evaluate, navigate, capture }) {
 
   await size(480, 320);
   await waitFor(`document.querySelector('.git-history-branch-select').getClientRects().length > 0 && document.querySelector('.git-history-branches').getClientRects().length === 0`, 'Narrow Git Log must collapse the branch sidebar');
+  assert(await evaluate(`(() => {
+    const input = document.querySelector('${searchInput}');
+    const group = input.parentElement;
+    const clear = group.querySelector('[data-slot="input-group-button"]');
+    return group.offsetHeight === 28 && input.clientWidth > 0
+      && clear.getBoundingClientRect().right <= group.getBoundingClientRect().right;
+  })()`), 'The minimum-width Git Log toolbar must fit the search input and clear button');
   await evaluate(`(() => {
     const trigger = document.querySelector('.git-history-branch-select');
     trigger.focus();

@@ -7,6 +7,7 @@ import type {
 } from '../../../../shared/message-user-protocol';
 import { useI18n } from '../../../i18n';
 import { Icon } from '../../../ui/controls';
+import { Alert } from '../../../ui/shadcn/alert';
 import { Badge } from '../../../ui/shadcn/badge';
 import { Button } from '../../../ui/shadcn/button';
 import { Spinner } from '../../../ui/shadcn/spinner';
@@ -259,8 +260,9 @@ export function MessageBlocks({ blocks, editorShort, onOpenRepoPath }: Props) {
               : tone === 'warning'
                 ? 'alertCircle'
                 : 'info';
+          const role = tone === 'danger' ? 'alert' : tone === 'success' ? 'status' : 'note';
           return (
-            <div key={idx} className={`d2-callout is-${tone}`}>
+            <Alert key={idx} className={`d2-callout is-${tone}`} role={role}>
               <span className="d2-callout-icon" aria-hidden="true">
                 <Icon name={iconName} />
               </span>
@@ -268,7 +270,7 @@ export function MessageBlocks({ blocks, editorShort, onOpenRepoPath }: Props) {
                 {block.title && <div className="d2-callout-title">{block.title}</div>}
                 <div className="d2-callout-content">{block.content}</div>
               </div>
-            </div>
+            </Alert>
           );
         }
 

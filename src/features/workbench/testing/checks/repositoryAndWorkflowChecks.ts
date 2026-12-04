@@ -449,6 +449,11 @@ export async function runRepositoryAndWorkflowChecks(harness: BrowserCheckHarnes
       title: 'Attention',
       content: 'One high-risk finding blocks release.',
     },
+    {
+      type: 'callout',
+      tone: 'success',
+      content: 'Checks completed.',
+    },
   );
   await mount(richState, {
     ...disconnectedBackend,
@@ -485,7 +490,8 @@ export async function runRepositoryAndWorkflowChecks(harness: BrowserCheckHarnes
       && !!document.querySelector('.d2-md strong')
       && !document.querySelector('.d2-md img')
       && text().includes('<img src=x onerror=alert(1)>')
-      && !!document.querySelector('.d2-callout.is-warning')
+      && !!document.querySelector('.d2-callout.is-warning[data-slot="alert"][role="note"]')
+      && document.querySelector('.d2-callout.is-success[data-slot="alert"][role="status"]')?.textContent === 'Checks completed.'
       && document.querySelectorAll('.d2-fact-seg').length === 4
       && document.querySelectorAll('.d2-group-row.is-clickable').length === 2
       && document.querySelectorAll('.d2-sev-tag[data-slot="badge"]').length === 2

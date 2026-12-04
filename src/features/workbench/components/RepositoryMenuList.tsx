@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { requestTrayRefresh } from '../../../desktop/tray';
 import { useI18n } from '../../../i18n';
 import { Icon } from '../../../ui/controls';
+import { Alert } from '../../../ui/shadcn/alert';
 import { Button } from '../../../ui/shadcn/button';
 import { EmptyDescription } from '../../../ui/shadcn/empty';
 import type { RepositoryMenuActions } from '../hooks/useRepositoryMenuActions';
@@ -41,10 +42,10 @@ export function RepositoryMenuList({ state, actions, onSwitch, onClose }: {
         {!hasRepositories && <EmptyDescription className="muted menu-note">{t.header.noRepositoriesOpened}</EmptyDescription>}
       </div>
       {rejection && rejectedRepository && (
-        <div className="repository-menu-error scroll-area" role="alert">
+        <Alert className="repository-menu-error scroll-area">
           <Icon name="alertCircle" />
           <span>{t.repositoryMenu.removeRejected(rejectedRepository.name, rejection.message)}</span>
-        </div>
+        </Alert>
       )}
     </>
   );

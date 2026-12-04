@@ -193,7 +193,7 @@ Run `pnpm desktop build` to create `src-tauri/target/release/bundle/macos/Picket
 Built with **Tauri 2 (Rust)**, **React 19 + TypeScript**, and an isolated **Pi Core** sidecar process. Shared React controls use [shadcn/ui](https://ui.shadcn.com/) with Picket's desktop theme:
 
 - `src/` — React workbench UI, Compact Mode, menu bar Tray Popover, independent Run Logs window, and `src/desktop/` typed IPC layer.
-- `src/ui/shadcn/` — Shared controls adapted from shadcn/ui's Base UI components, including form pickers, tabs, menus, dialogs, progress bars, and empty states. Action hints appear on hover or keyboard focus. Single-choice questions, provider selection, and Run icon selection support arrow keys.
+- `src/ui/shadcn/` — Shared controls adapted from shadcn/ui's Base UI components, including form pickers, tabs, menus, dialogs, progress bars, and empty states. The Run list, AI Scan results, and Git Log use the same search control. Its clear button returns focus to the input. Action hints appear on hover or keyboard focus. Single-choice questions, provider selection, and Run icon selection support arrow keys.
 - `shared/` — Shared IPC protocols and Rust-generated TypeScript contracts (`shared/generated/`, synced via `pnpm protocol:sync`).
 - `agent/` — Bundled Pi Core sidecar runtime, execution profiles, tool loop guards, and built-in Git skills.
 - `src-tauri/` — Native Rust desktop coordinator for Git reads/writes, unified Action sessions, local Run process groups, window motion, menu bar tray, isolated credentials, and signed in-app updates.

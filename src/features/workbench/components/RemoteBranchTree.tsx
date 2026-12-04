@@ -4,6 +4,7 @@ import type { GitRemoteBranch } from '../../../../shared/git-read-protocol';
 import { useI18n } from '../../../i18n';
 import { Icon } from '../../../ui/controls';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../../../ui/shadcn/collapsible';
+import { EmptyDescription } from '../../../ui/shadcn/empty';
 import type { Repository, Worktree } from '../state/workbench';
 import { BranchMenuItem } from './BranchMenuItem';
 import { buildRemoteBranchTree, containsLocalBranch, type RemoteBranchTreeNodes } from './remoteBranchGroups';
@@ -60,7 +61,7 @@ export function RemoteBranchTree({ repository, worktree, repoWorktrees, branchDi
     <div className="branch-group-list" data-branch-group="remote">
       {roots.size > 0 ? (
         <BranchTreeLevel nodes={roots} depth={0} currentBranch={currentBranch} renderBranch={renderBranch} />
-      ) : <p className="muted menu-note">{t.header.noRemoteBranches}</p>}
+      ) : <EmptyDescription className="muted menu-note">{t.header.noRemoteBranches}</EmptyDescription>}
     </div>
   );
 }

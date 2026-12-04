@@ -16,7 +16,7 @@ import { Badge } from '../../ui/shadcn/badge';
 import { Alert } from '../../ui/shadcn/alert';
 import { Button } from '../../ui/shadcn/button';
 import { Spinner } from '../../ui/shadcn/spinner';
-import { Empty } from '../../ui/shadcn/empty';
+import { Empty, EmptyDescription } from '../../ui/shadcn/empty';
 import { FieldLabel } from '../../ui/shadcn/field';
 import { Input } from '../../ui/shadcn/input';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../ui/shadcn/tabs';
@@ -232,7 +232,7 @@ export function CreateWithPiPane(props: CreateWithPiPaneProps) {
       {!props.hasModel ? (
         <div className="custom-action-shell-body scroll-area">
           <Empty className="model-empty">
-            <p className="muted">{t.actions.createNeedsModel}</p>
+            <EmptyDescription className="muted">{t.actions.createNeedsModel}</EmptyDescription>
             <Button className="primary compact" onClick={props.onConfigureModel}>
               <Icon name="settings" />
               {t.primaryActions.configureModel}

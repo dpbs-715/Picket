@@ -90,7 +90,7 @@ export async function runSkillsAndSyncChecks(harness: BrowserCheckHarness) {
     await tick();
     assert(
       skillsSection()?.dataset.skillsMode === 'bundled'
-        && (skillsSection()?.textContent ?? '').includes('Repository not reachable')
+        && skillsSection()?.querySelector('.skills-feedback[data-slot="alert"][role="alert"]')?.textContent?.includes('Repository not reachable')
         && document.querySelector<HTMLInputElement>('[data-skills-source-input]')?.value === 'https://github.com/acme/team-skills',
       'Failed skill sync did not preserve mode, error alert, and edited source repository URL',
     );
@@ -100,10 +100,11 @@ export async function runSkillsAndSyncChecks(harness: BrowserCheckHarness) {
     assert(
       skillsSection()?.dataset.skillsMode === 'synced'
         && syncedRepos.at(-1) === 'https://github.com/acme/team-skills'
-        && (skillsSection()?.textContent ?? '').includes('1234567')
+        && skillsSection()?.querySelector('.skills-commit-badge')?.textContent === '1234567'
+        && skillsSection()?.querySelector('.skills-feedback[data-slot="alert"][role="status"]')?.textContent === 'Synced (1234567).'
         && !document.querySelector('[data-skills-source-input]')
         && Boolean(document.querySelector('[data-skills-reset]')),
-      'Successful skill sync did not update mode, commit metadata, or reveal Restore Built-in',
+      'Successful skill sync must update mode and commit metadata, announce success as status, and reveal Restore Built-in',
     );
 
     const customSkillCheck = document.querySelector<HTMLElement>('[data-skill-name="release-tag"] [role="checkbox"]')!;
@@ -136,6 +137,8 @@ export async function runSkillsAndSyncChecks(harness: BrowserCheckHarness) {
     await click('Manage Actions…');
     const managerOverlay = document.querySelector<HTMLElement>('.overlay[data-overlay-depth="0"]');
     assert(Boolean(managerOverlay) && (managerOverlay?.textContent ?? '').includes('Manage Actions'), 'Manage Actions did not open at stack depth 0');
+    assert(managerOverlay?.querySelector('.model-empty [data-slot="empty-description"]')?.textContent === 'No custom actions yet.',
+      'Manage Actions must show the shared empty description before any actions have been created');
     await click('Manual');
     const overlaysAfterPush = [...document.querySelectorAll<HTMLElement>('.overlay')];
     assert(

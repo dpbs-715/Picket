@@ -71,7 +71,7 @@ export async function runLocalKeepChecks(harness: BrowserCheckHarness) {
   });
 
   const keepHeader = () => document.querySelector<HTMLButtonElement>('.local-keep-header')!;
-  const keepCount = () => document.querySelector('.local-keep-count')?.textContent?.trim();
+  const keepCount = () => document.querySelector('.local-keep-count[data-slot="badge"]')?.textContent?.trim();
   assert(
     keepHeader().getAttribute('aria-expanded') === 'false' && keepCount() === '0',
     'Local Keep group must render at bottom collapsed by default with 0 count',
@@ -125,7 +125,7 @@ export async function runLocalKeepChecks(harness: BrowserCheckHarness) {
   assert(
     batchMenuItems.length === 1
       && batchMenuItems[0].textContent?.includes('Keep Locally (Do Not Commit)')
-      && batchMenuItems[0].textContent?.includes('3'),
+      && batchMenuItems[0].querySelector('[data-slot="badge"]')?.textContent === '3',
     'Right-clicking multi-selected rows must show single Keep Locally menu item with batch count 3',
   );
   await clickElement(batchMenuItems[0]);
@@ -143,7 +143,7 @@ export async function runLocalKeepChecks(harness: BrowserCheckHarness) {
   assert(
     document.querySelectorAll('.file-context-menu [role="menuitem"]').length === 1
       && restoreBatchItem.textContent?.includes('Move Back to Changes')
-      && restoreBatchItem.textContent?.includes('3'),
+      && restoreBatchItem.querySelector('[data-slot="badge"]')?.textContent === '3',
     'Right-clicking multi-selected Local Keep rows must show Move Back to Changes with count 3',
   );
   await clickElement(restoreBatchItem);
@@ -493,6 +493,7 @@ export async function runLocalKeepChecks(harness: BrowserCheckHarness) {
     assert(
       Boolean(moduleHeading)
         && moduleHeading.classList.contains('is-module')
+        && moduleHeading.querySelector('.directory-count[data-slot="badge"]')
         && moduleHeading.getBoundingClientRect().height <= 28
         && Boolean(compactedMainHeading)
         && (compactedMainHeading.textContent ?? '').includes('main/…')

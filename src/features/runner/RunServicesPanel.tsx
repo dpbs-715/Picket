@@ -7,11 +7,11 @@ import {
 } from '../../../shared/run-protocol';
 import { useI18n } from '../../i18n';
 import { Icon, IconButton, RotatingChevron } from '../../ui/controls';
+import { SearchInput } from '../../ui/searchInput';
 import { Badge } from '../../ui/shadcn/badge';
 import { Button } from '../../ui/shadcn/button';
-import { Empty, EmptyMedia, EmptyTitle } from '../../ui/shadcn/empty';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../../ui/shadcn/collapsible';
-import { Input } from '../../ui/shadcn/input';
+import { Empty, EmptyDescription, EmptyMedia, EmptyTitle } from '../../ui/shadcn/empty';
 import { RunCommandIcon } from './RunCommandIcon';
 import { formatElapsedDuration, formatLocalPortChip, resolveRunCommandIcon } from './runIcon';
 
@@ -267,26 +267,10 @@ export function RunServicesPanel(props: Props) {
               tooltip={t.run.openLogsHint}
               onClick={() => props.onOpenLogs(processId)}
             >
-              {isStarting && (
-                <span className="run-inline-status">
-                  {t.run.statusStarting}
-                </span>
-              )}
-              {isStopping && (
-                <span className="run-inline-status">
-                  {t.run.statusStopping}
-                </span>
-              )}
-              {isFailed && (
-                <span className="run-inline-status is-failed">
-                  {t.run.statusFailed(proc?.exitCode)}
-                </span>
-              )}
-              {isExited && (
-                <span className="run-inline-status is-exited">
-                  {t.run.statusExited(proc?.exitCode)}
-                </span>
-              )}
+              {isStarting && <Badge className="run-inline-status">{t.run.statusStarting}</Badge>}
+              {isStopping && <Badge className="run-inline-status">{t.run.statusStopping}</Badge>}
+              {isFailed && <Badge className="run-inline-status is-failed">{t.run.statusFailed(proc?.exitCode)}</Badge>}
+              {isExited && <Badge className="run-inline-status is-exited">{t.run.statusExited(proc?.exitCode)}</Badge>}
               <span className="truncate">
                 {proc?.lastLogLine || proc?.errorMessage || (active ? t.run.logsNoOutputYet : t.run.logsViewPreviousHint)}
               </span>
@@ -369,8 +353,8 @@ export function RunServicesPanel(props: Props) {
             tooltip={t.run.openLogsHint}
             onClick={() => props.onOpenLogs(proc.processId)}
           >
-            {isStarting && <span className="run-inline-status">{t.run.statusStarting}</span>}
-            {isStopping && <span className="run-inline-status">{t.run.statusStopping}</span>}
+            {isStarting && <Badge className="run-inline-status">{t.run.statusStarting}</Badge>}
+            {isStopping && <Badge className="run-inline-status">{t.run.statusStopping}</Badge>}
             <span className="truncate">{proc.lastLogLine || t.run.logsNoOutputYet}</span>
           </Button>
           <div className="run-telemetry-actions">
@@ -450,7 +434,7 @@ export function RunServicesPanel(props: Props) {
           >
             <Icon name="sliders" />
             {props.sharedEnvCount > 0 && (
-              <span className="run-toolbar-env-count">{props.sharedEnvCount}</span>
+              <Badge className="run-toolbar-env-count">{props.sharedEnvCount}</Badge>
             )}
           </Button>
           <IconButton
@@ -469,22 +453,15 @@ export function RunServicesPanel(props: Props) {
       </div>
 
       {isLargeList && (
-        <div className="run-filter-bar">
-          <Icon name="search" className="run-filter-icon" />
-          <Input
-            type="search"
-            className="run-filter-input"
-            data-run-filter-input
-            value={filterQuery}
-            onChange={(e) => setFilterQuery(e.target.value)}
-            placeholder={t.run.filterPlaceholder}
-            aria-label={t.run.filterPlaceholder}
-            spellCheck={false}
-          />
-          {filterQuery && (
-            <IconButton icon="close" label={t.run.filterClearAction} className="run-filter-clear" onClick={() => setFilterQuery('')} />
-          )}
-        </div>
+        <SearchInput
+          className="run-filter-bar"
+          data-run-filter-input
+          label={t.run.filterPlaceholder}
+          clearLabel={t.run.filterClearAction}
+          value={filterQuery}
+          onValueChange={setFilterQuery}
+          spellCheck={false}
+        />
       )}
 
       {props.commands.length === 0 && orphanedActiveProcesses.length === 0 ? (
@@ -512,7 +489,7 @@ export function RunServicesPanel(props: Props) {
         </Empty>
       ) : filteredCommands.length === 0 && orphanedActiveProcesses.length === 0 ? (
         <Empty className="run-panel-empty run-panel-filter-empty">
-          <p className="muted small">{t.run.filterEmptyResult(filterQuery.trim())}</p>
+          <EmptyDescription className="muted small">{t.run.filterEmptyResult(filterQuery.trim())}</EmptyDescription>
           <Button className="secondary compact" onClick={() => setFilterQuery('')}>
             {t.run.filterClearAction}
           </Button>
@@ -529,7 +506,7 @@ export function RunServicesPanel(props: Props) {
               <div className="run-section-header">
                 <span className="run-section-dot" aria-hidden="true" />
                 <span className="run-section-label">{t.run.runningSectionTitle}</span>
-                <span className="run-section-count">{activeCommands.length + orphanedActiveProcesses.length}</span>
+                <Badge className="run-section-count">{activeCommands.length + orphanedActiveProcesses.length}</Badge>
               </div>
               <div className="run-group-body">
                 {orphanedActiveProcesses.map((proc) => renderOrphanedProcessCard(proc))}
@@ -547,7 +524,7 @@ export function RunServicesPanel(props: Props) {
                   <CollapsibleTrigger className="run-group-header" data-run-group-toggle={bucket.key}>
                     <RotatingChevron open={!collapsed} direction="right-down" />
                     <span className="run-group-title truncate">{bucket.title}</span>
-                    <span className="run-section-count">{bucket.totalCount}</span>
+                    <Badge className="run-section-count">{bucket.totalCount}</Badge>
                     {bucket.runningCount > 0 && (
                       <Badge className="run-group-running-pill">
                         {t.run.groupRunningBadge(bucket.runningCount)}

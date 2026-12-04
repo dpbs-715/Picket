@@ -159,6 +159,8 @@ export async function runRunCommandsChecks(harness: BrowserCheckHarness) {
   await clickElement(stopAllBtn);
   await tick();
   assert(stoppedProcesses.length === 2, `Stop All must stop both running services (got ${stoppedProcesses.length})`);
+  assert(document.querySelector('.run-inline-status.is-exited[data-slot="badge"]')?.textContent === 'Exited (0)',
+    'Stopped services with logs must keep their exit code in the status badge');
   const telemetryStrip = document.querySelector<HTMLElement>('.run-telemetry-strip');
   const telemetryOutput = telemetryStrip?.querySelector<HTMLButtonElement>('.run-telemetry-output');
   const telemetryActions = telemetryStrip?.querySelector<HTMLElement>('.run-telemetry-actions');
@@ -261,7 +263,8 @@ export async function runRunCommandsChecks(harness: BrowserCheckHarness) {
   await tick();
   const stopWhileStartingBtn = document.querySelector<HTMLButtonElement>('.run-stop-icon');
   assert(
-    !!stopWhileStartingBtn && !stopWhileStartingBtn.disabled && text().includes('Starting'),
+    !!stopWhileStartingBtn && !stopWhileStartingBtn.disabled
+      && document.querySelector('.run-inline-status[data-slot="badge"]')?.textContent === 'Starting',
     'Stop button must remain enabled while process status is starting so users can cancel startup',
   );
   await clickElement(stopWhileStartingBtn!);
@@ -350,7 +353,8 @@ export async function runRunCommandsChecks(harness: BrowserCheckHarness) {
   assert(
     !!document.querySelector('[data-discover-group="Maven"]')
       && !!document.querySelector('[data-discover-group="Spring Boot"]')
-      && !!document.querySelector('[data-run-discover-filter]')
+      && !!document.querySelector('[data-run-discover-filter][data-slot="input-group-control"]')
+      && document.querySelector('[data-discover-group="Spring Boot"] .run-discover-group-count[data-slot="badge"]')?.textContent?.trim() === '6/6'
       && document.querySelectorAll('.run-discover-row input[type="text"]').length === 0
       && !!firstDiscoverCopy
       && getComputedStyle(firstDiscoverCopy).alignItems === 'stretch'
@@ -370,6 +374,13 @@ export async function runRunCommandsChecks(harness: BrowserCheckHarness) {
     !!document.querySelector('[data-discover-group="Spring Boot"] .run-discover-group-list'),
     'Clicking a collapsed group toggle in DiscoverRunCommandsModal must expand its candidate rows',
   );
+  const discoverFilter = document.querySelector<HTMLInputElement>('[data-run-discover-filter]')!;
+  type(discoverFilter, 'no match');
+  assert(document.querySelector('.run-discover-empty [data-slot="empty-description"]')?.textContent === 'No services match "no match".',
+    'An unmatched AI Scan filter must use the shared empty description');
+  await clickElement(button('Clear filter'));
+  assert(document.activeElement === discoverFilter && !discoverFilter.value && document.querySelectorAll('.run-discover-row').length === 7,
+    'Clearing the AI Scan filter must restore all rows and return focus to the input');
   await clickElement(button('Add Selected (7)'));
   await tick();
   const firstRunGroupHeader = document.querySelector<HTMLButtonElement>('[data-run-group-toggle="Maven"]');
@@ -377,7 +388,8 @@ export async function runRunCommandsChecks(harness: BrowserCheckHarness) {
   const headerRect = firstRunGroupHeader?.getBoundingClientRect();
   const headerFirstChildRect = firstRunGroupHeader?.firstElementChild?.getBoundingClientRect();
   assert(
-    !!document.querySelector('[data-run-filter-input]')
+    !!document.querySelector('[data-run-filter-input][data-slot="input-group-control"]')
+      && firstRunGroupHeader?.querySelector('.run-section-count[data-slot="badge"]')?.textContent === '1'
       && !!document.querySelector('[data-run-group="Maven"]')
       && !!document.querySelector('[data-run-group="Spring Boot"]')
       && !!headerStyle
@@ -398,12 +410,15 @@ export async function runRunCommandsChecks(harness: BrowserCheckHarness) {
   await clickElement(button('Save Shared Env'));
   await tick();
   assert(
-    document.querySelector('.run-toolbar-env-count')?.textContent?.trim() === '1',
+    document.querySelector('.run-toolbar-env-count[data-slot="badge"]')?.textContent?.trim() === '1',
     'Toolbar Shared Env button must show count badge after saving shared env',
   );
 
   // Filter down to BusinessServerApplication, start it, clear filter, and verify it pins into Running Now:
   const filterInput = document.querySelector<HTMLInputElement>('[data-run-filter-input]')!;
+  const searchIcon = document.querySelector<HTMLElement>('.run-filter-bar [data-slot="input-group-addon"][data-align="inline-start"]')!;
+  await clickElement(searchIcon);
+  assert(document.activeElement === filterInput, 'Clicking the Run search icon must focus the input');
   type(filterInput, 'Business');
   await tick();
   assert(
@@ -412,11 +427,11 @@ export async function runRunCommandsChecks(harness: BrowserCheckHarness) {
   );
   await clickElement(document.querySelector<HTMLButtonElement>('.run-start-icon')!);
   await tick();
-  type(filterInput, '');
-  await tick();
+  await clickElement(button('Clear filter'));
   assert(
     multiSharedEnvSeen?.some((e) => e.key === 'SPRING_PROFILES_ACTIVE' && e.value === 'dev')
-      && !!document.querySelector('[data-run-running-section]')
+      && document.activeElement === filterInput && !filterInput.value
+      && document.querySelector('[data-run-running-section] .run-section-count[data-slot="badge"]')?.textContent === '1'
       && !!document.querySelector('[data-run-running-section] .run-service-card.is-running')
       && !!document.querySelector('[data-run-running-section] .run-group-inline-pill[data-slot="badge"]')
       && document.querySelector('.run-group-running-pill[data-slot="badge"]')?.textContent === '1 running',
@@ -817,7 +832,9 @@ export async function runRunCommandsChecks(harness: BrowserCheckHarness) {
     const getStartedCount = () => startedIds.length;
     await act(async () => { root.render(renderStrictDiscover(false, 'strict-2')); });
     await tick();
-    assert(getStartedCount() === 0, 'Modal opened without a model must not start scanning');
+    assert(getStartedCount() === 0
+      && document.querySelector('.run-discover-empty [data-slot="empty-description"]')?.textContent?.includes('Configure a model first'),
+    'The AI Scan modal must show an empty description instead of scanning without a model');
     await act(async () => { root.render(renderStrictDiscover(true, 'strict-2')); });
     await tick();
     assert(getStartedCount() === 1 && pendingResolvers.has(startedIds[0]), 'Configuring a model must trigger exactly one scan');
@@ -834,7 +851,8 @@ export async function runRunCommandsChecks(harness: BrowserCheckHarness) {
     await tick();
     assert(
       !document.querySelector('.run-discover-scanning')
-        && (document.body.textContent ?? '').includes('Post-config scan completed.'),
+        && (document.body.textContent ?? '').includes('Post-config scan completed.')
+        && document.querySelector('.run-discover-empty [data-slot="empty-description"]')?.textContent?.includes('No runnable commands were detected'),
       'DiscoverRunCommandsModal must complete scanning after hasModel transitions false -> true',
     );
   }

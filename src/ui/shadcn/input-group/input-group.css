@@ -1,0 +1,71 @@
+[data-slot='input-group'] {
+  display: flex;
+  align-items: center;
+  gap: var(--input-group-gap, 6px);
+  min-width: 0;
+  height: 28px;
+  padding-inline: var(--input-group-inset, 9px 6px);
+  border: 1px solid var(--input-group-border, var(--line));
+  border-radius: var(--input-group-radius, 7px);
+  background: var(--input-group-bg, var(--surface-input-deep));
+  color: var(--input-group-muted, var(--muted));
+  font-size: var(--input-group-font-size, 11.5px);
+  transition: border-color var(--motion-fast, 0s) var(--ease-out, ease-out);
+}
+
+[data-slot='input-group']:focus-within {
+  border-color: var(--input-group-focus, var(--line-focus));
+}
+
+[data-slot='input-group-addon'] {
+  display: flex;
+  flex: none;
+  align-items: center;
+}
+
+[data-slot='input-group-addon'][data-align='inline-start'] {
+  order: -1;
+  cursor: text;
+}
+
+[data-slot='input-group-addon'][data-align='inline-end'] { order: 1; }
+
+[data-slot='input-group-addon'] > .icon {
+  width: var(--input-group-icon-size, 12.5px);
+  height: var(--input-group-icon-size, 12.5px);
+}
+
+[data-slot='input-group'] > [data-slot='input-group-control'] {
+  flex: 1;
+  width: 0;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  outline: none;
+  appearance: none;
+  background: transparent;
+  box-shadow: none;
+  color: var(--input-group-text, var(--text));
+  font: inherit;
+}
+
+[data-slot='input-group'] > [data-slot='input-group-control']::placeholder { color: var(--input-group-muted, var(--muted)); }
+[data-slot='input-group-control']::-webkit-search-cancel-button { display: none; }
+
+[data-slot='input-group-addon'] > [data-slot='input-group-button'] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--input-group-button-size, 20px);
+  height: var(--input-group-button-size, 20px);
+  padding: 0;
+  border-radius: 5px;
+  color: inherit;
+}
+
+[data-slot='input-group-button']:hover:not(:disabled) {
+  background: var(--input-group-hover, var(--fill-5));
+  color: var(--input-group-hover-text, var(--text-strong));
+}

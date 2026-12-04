@@ -57,37 +57,21 @@
 }
 
 .git-history-search {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  min-width: 0;
+  --input-group-border: var(--logs-border);
+  --input-group-focus: var(--logs-indigo);
+  --input-group-bg: var(--logs-bg);
+  --input-group-muted: var(--logs-muted);
+  --input-group-text: var(--logs-text);
+  --input-group-hover: var(--logs-hover);
+  --input-group-hover-text: var(--logs-text-strong);
+  --input-group-gap: 5px;
+  --input-group-inset: 8px 3px;
+  --input-group-radius: 6px;
+  --input-group-font-size: 1em;
+  --input-group-icon-size: 14px;
+  --input-group-button-size: 26px;
   width: min(42%, 240px);
-  height: 28px;
-  padding-inline: 8px 3px;
-  border: 1px solid var(--logs-border);
-  border-radius: 6px;
-  background: var(--logs-bg);
-  color: var(--logs-muted);
 }
-
-.git-history-search:focus-within {
-  border-color: var(--logs-indigo);
-}
-
-.git-history-search input {
-  min-width: 0;
-  flex: 1;
-  padding: 0;
-  border: 0;
-  outline: 0;
-  appearance: none;
-  background: transparent;
-  color: var(--logs-text);
-  font: inherit;
-}
-
-.git-history-search input::placeholder { color: var(--logs-muted); }
-.git-history-search input::-webkit-search-cancel-button { display: none; }
 
 .git-history-panel .icon-button {
   display: inline-grid;
@@ -104,10 +88,8 @@
   color: var(--logs-text-strong);
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  .git-history-panel[data-motion-mode='animated'] [aria-busy='true'].icon-button .icon {
-    animation: run-logs-spin 850ms linear infinite;
-  }
+.git-history-panel[data-motion-mode='instant'] [data-slot='spinner'] {
+  animation-play-state: paused;
 }
 
 .git-history-panel[data-motion-mode='animated'] :is(.git-history-branch-item, .git-history-commit) {

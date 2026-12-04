@@ -73,7 +73,6 @@
 .popover.repository-row-actions > button { justify-content: flex-start; gap: 8px; min-height: 28px; padding: 5px 8px; }
 .repository-row-actions > button:is([data-highlighted], :hover:not(:disabled)) { background-color: var(--fill-4); }
 .repository-row-actions > button .icon { color: var(--text-muted); }
-.repository-row-action-separator { border-top: 1px solid var(--line); margin: 3px 4px; }
 
 .repository-menu-error {
   display: flex;

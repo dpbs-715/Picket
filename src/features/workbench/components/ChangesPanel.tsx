@@ -300,7 +300,7 @@ export function ChangesPanel(props: Props) {
           {isCollapsed && conflictCount > 0 && (
             <span className="directory-conflict-dot" title={t.changes.localKeepConflicts(conflictCount)} aria-hidden="true" />
           )}
-          {showCount && <span className="directory-count">{node.allFiles.length}</span>}
+          {showCount && <Badge className="directory-count">{node.allFiles.length}</Badge>}
         </Button>
       </div>
     );
@@ -509,7 +509,7 @@ export function ChangesPanel(props: Props) {
                 <span className="drop-zone-pill accent">{t.changes.dropToLocalKeepHint}</span>
               )}
             </span>
-            <span className="dynamic-count local-keep-count">{kept.length}</span>
+            <Badge className="dynamic-count local-keep-count">{kept.length}</Badge>
           </CollapsibleTrigger>
           <AnimatedCollapsibleContent>
             <div

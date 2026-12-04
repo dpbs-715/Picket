@@ -109,7 +109,7 @@ function CommitDetails({ context, detail, animated }: { context: GitHistoryConte
                     {(slash >= 0 || file.previousPath) && <small className="truncate">{file.previousPath ? location : file.path.slice(0, slash)}</small>}
                   </span>
                   <IconButton icon={pendingPath === file.path ? 'loader' : 'arrowUpRight'} label={t.openDiff(file.path)}
-                    aria-busy={pendingPath === file.path || undefined} disabled={pendingPath !== undefined}
+                    busy={pendingPath === file.path} disabled={pendingPath !== undefined}
                     onClick={() => void openDiff(file)} onDoubleClick={(event) => event.stopPropagation()} />
                 </li>
               );

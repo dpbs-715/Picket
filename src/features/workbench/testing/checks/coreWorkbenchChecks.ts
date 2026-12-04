@@ -44,6 +44,10 @@ export async function runCoreWorkbenchChecks(harness: BrowserCheckHarness) {
     'Idle default state must place prompt icon inside footer with zero extra strip height until opened',
   );
   assert(!text().includes('Or click C-Push below') && !text().includes('Configure a model first'), 'Minimalist context strip must not render verbose filler descriptions');
+  await click('C-Push Session History');
+  assert(document.querySelector('.history-menu [data-slot="empty-description"]')?.textContent === 'No session history',
+    'The session menu must show its inline empty description');
+  await click('C-Push Session History');
   await click('Open Repository');
   assert(
     document.querySelector('.repository-menu-list [data-slot="empty-description"]')?.textContent === 'No repository opened yet',
@@ -406,7 +410,19 @@ export async function runCoreWorkbenchChecks(harness: BrowserCheckHarness) {
   await clickElement(origin);
   assert(!remoteTree.querySelector('.remote-branch-leaf'), 'Collapsing a remote should hide all its branch rows');
   await act(async () => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
-  checks.push('IDEA-style branch menu, sorted remote tree, aligned local and remote branch rows, and Protected branch direct C-Push');
+
+  const emptyBranches = fixture('single');
+  emptyBranches.repositories[1].branches = [];
+  emptyBranches.repositories[1].remoteBranches = [];
+  await mount(emptyBranches);
+  await click('main');
+  await clickElement(document.querySelectorAll<HTMLButtonElement>('.branch-menu .branch-group-toggle')[1]);
+  assert(
+    document.querySelector('[data-branch-group="local"] [data-slot="empty-description"]')?.textContent === 'No local branches'
+      && document.querySelector('[data-branch-group="remote"] [data-slot="empty-description"]')?.textContent === 'No remote tracking branches',
+    'Local and remote branch groups must use inline empty descriptions when there are no branches',
+  );
+  checks.push('IDEA-style branch menu, sorted remote tree, aligned rows, empty descriptions, and Protected branch direct C-Push');
 
   // 8. Provider connection fields, collapsible Advanced options (API Format + token defaults), and disconnected boundaries:
   await mount(fixture('no-model'));

@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { isRunProcessActive, type RunLogBatchEvent, type RunLogLine, type RunProcessSnapshot } from '../../../shared/run-protocol';
 import { useI18n } from '../../i18n';
 import { Icon } from '../../ui/controls';
+import { Badge } from '../../ui/shadcn/badge';
 import { Button } from '../../ui/shadcn/button';
 import { Empty, EmptyDescription, EmptyMedia, EmptyTitle } from '../../ui/shadcn/empty';
 import { Spinner } from '../../ui/shadcn/spinner';
@@ -134,10 +135,10 @@ export function RunLogsPanel({ process, loadLogs, subscribeLogs, onStop, onClear
           )}
         </div>
         <div className="run-logs-submeta">
-          <span className={`run-logs-status is-${process.status}`}>
+          <Badge className={`run-logs-status is-${process.status}`}>
             <span className={`run-logs-dot is-${process.status}`} aria-hidden="true" />
             {statusText}
-          </span>
+          </Badge>
           <span className="run-logs-location" title={location}>
             <Icon name="folder" />
             <span className="truncate">{location}</span>

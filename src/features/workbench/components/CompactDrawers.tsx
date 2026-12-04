@@ -198,7 +198,7 @@ export function CompactFilesDrawer({
               <RotatingChevron open={localKeepOpen} />
               <span className="truncate">{t.changes.localKeepTitle}</span>
             </span>
-            <span className="muted small mono">{keptFiles.length}</span>
+            <Badge className="muted small mono">{keptFiles.length}</Badge>
           </CollapsibleTrigger>
           <CollapsibleContent>
             {keptFiles.map((file) => {

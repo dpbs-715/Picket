@@ -202,6 +202,14 @@ export async function runCustomActionsChecks(harness: BrowserCheckHarness) {
         && menuRect.right <= innerWidth + 1,
       `Action switcher menu must open upward within viewport bounds (menu=${JSON.stringify({ top: menuRect.top, bottom: menuRect.bottom, left: menuRect.left, right: menuRect.right })}, toggleTop=${toggleRect.top}, viewport=${innerWidth}x${innerHeight})`,
     );
+    const divider = switcherMenu!.querySelector('[data-slot="dropdown-menu-separator"][role="separator"]');
+    const beforeDivider = divider?.previousElementSibling;
+    const afterDivider = divider?.nextElementSibling;
+    assert(beforeDivider instanceof HTMLButtonElement && afterDivider?.textContent === 'Create with Picket…',
+      'The action menu must separate action choices from the create and manage items');
+    await act(async () => { beforeDivider.focus(); });
+    await pressKey(beforeDivider, 'ArrowDown');
+    assert(document.activeElement === afterDivider, 'ArrowDown must skip the action menu separator');
     await click('Create with Picket…');
     assert(Boolean(document.querySelector('.create-pi-pane')), 'Create with Pi menu entry must open Create modal in Pi mode');
     const createDesc = document.querySelector<HTMLTextAreaElement>('.create-pi-pane textarea')!;

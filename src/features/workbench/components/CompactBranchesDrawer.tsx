@@ -4,6 +4,7 @@ import { Icon, RotatingChevron } from '../../../ui/controls';
 import { MOTION_DURATION, MOTION_EASE, m, useInstantMotion } from '../../../ui/motion';
 import { Button } from '../../../ui/shadcn/button';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../../../ui/shadcn/collapsible';
+import { EmptyDescription } from '../../../ui/shadcn/empty';
 import { isProtected, type Repository, type WorkbenchState, type Worktree } from '../state/workbench';
 import { BranchMenuItem } from './BranchMenuItem';
 import { RemoteBranchTree } from './RemoteBranchTree';
@@ -80,7 +81,7 @@ export function CompactBranchesDrawer({
                 )}
               </BranchMenuItem>
             )) : (
-              <p className="muted menu-note">{t.header.noLocalBranches}</p>
+              <EmptyDescription className="muted menu-note">{t.header.noLocalBranches}</EmptyDescription>
             )}
         </CollapsibleContent>
       </Collapsible>

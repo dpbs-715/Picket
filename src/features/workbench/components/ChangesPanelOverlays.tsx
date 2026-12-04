@@ -1,4 +1,5 @@
 import { useI18n } from '../../../i18n';
+import { Badge } from '../../../ui/shadcn/badge';
 import { ContextMenu, ContextMenuItem } from '../../../ui/shadcn/context-menu';
 import type { ContextMenuState, DragState } from './changesPanelSelection';
 
@@ -30,7 +31,7 @@ export function ChangesPanelOverlays({
         >
           <ContextMenuItem onClick={onToggleLocalKeep}>
             <span>{contextMenu.isLocalKeep ? t.changes.moveBackToChangesAction : t.changes.keepLocallyAction}</span>
-            {contextMenu.paths.length > 1 && <span className="dynamic-count">{contextMenu.paths.length}</span>}
+            {contextMenu.paths.length > 1 && <Badge className="dynamic-count">{contextMenu.paths.length}</Badge>}
           </ContextMenuItem>
         </ContextMenu>
       )}
@@ -45,7 +46,7 @@ export function ChangesPanelOverlays({
         >
           <span className="truncate">{dragState.name}</span>
           {dragState.paths.length > 1 && (
-            <span className="dynamic-count">+{dragState.paths.length - 1}</span>
+            <Badge className="dynamic-count">+{dragState.paths.length - 1}</Badge>
           )}
         </div>
       )}

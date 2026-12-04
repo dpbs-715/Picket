@@ -3,7 +3,7 @@ import type { GitHistoryContext, GitHistoryScope } from '../../../shared/git-his
 import { useI18n } from '../../i18n';
 import { Icon, IconButton } from '../../ui/controls';
 import { useInstantMotion } from '../../ui/motion';
-import { Input } from '../../ui/shadcn/input';
+import { SearchInput } from '../../ui/searchInput';
 import { GitHistoryBranches, GitHistoryBranchSelect } from './GitHistoryBranches';
 import { GitHistoryCommitList } from './GitHistoryCommitList';
 import { GitHistoryDetails } from './GitHistoryDetails';
@@ -54,14 +54,10 @@ export function GitHistoryPanel({ context, active }: { context: GitHistoryContex
           {context.worktreeLabel !== context.repositoryName && <span className="truncate">/ {context.worktreeLabel}</span>}
         </div>
         <GitHistoryBranchSelect {...branches} container={panelRef} />
-        <div className="git-history-search">
-          <Icon name="search" />
-          <Input aria-label={t.search} type="search" placeholder={t.search} value={history.search} maxLength={160}
-            onChange={(event) => changeSearch(event.currentTarget.value)} />
-          {history.search && <IconButton icon="close" label={t.clearSearch} onClick={() => changeSearch('')} />}
-        </div>
+        <SearchInput className="git-history-search" label={t.search} clearLabel={t.clearSearch}
+          value={history.search} maxLength={160} onValueChange={changeSearch} />
         <IconButton icon={history.reading ? 'loader' : 'refresh'} label={t.refresh} disabled={history.reading}
-          aria-busy={history.reading || undefined} onClick={history.refresh} />
+          busy={history.reading} onClick={history.refresh} />
       </div>
       <div className="git-history-workspace" data-show-details={showNarrowDetails && !!history.selected}>
         <GitHistoryBranches {...branches} />

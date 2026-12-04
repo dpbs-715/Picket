@@ -156,7 +156,7 @@ export function SkillsSection({
           <Alert render={<p />} className="help danger skills-feedback">{skillsError}</Alert>
         )}
         {!skillsError && skillsNotice && (
-          <p className="help success skills-feedback" role="status">{skillsNotice}</p>
+          <Alert render={<p />} className="help success skills-feedback" role="status">{skillsNotice}</Alert>
         )}
       </div>
 

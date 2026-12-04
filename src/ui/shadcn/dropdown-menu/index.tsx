@@ -5,10 +5,14 @@ import { useInstantMotion } from '../../motion';
 import { OverlayPortalContext } from '../../overlayPortal';
 import { Button } from '../button';
 import '../shared/floating-surface.css';
+import './dropdown-menu.css';
 
 export const DropdownMenu = MenuPrimitive.Root;
 export const DropdownMenuTrigger = MenuPrimitive.Trigger;
-export const DropdownMenuSeparator = MenuPrimitive.Separator;
+
+export function DropdownMenuSeparator(props: MenuPrimitive.Separator.Props) {
+  return <MenuPrimitive.Separator data-slot="dropdown-menu-separator" {...props} />;
+}
 
 export function DropdownMenuContent({ side = 'top', align = 'end', ...props }: MenuPrimitive.Popup.Props
   & Pick<MenuPrimitive.Positioner.Props, 'side' | 'align'>) {

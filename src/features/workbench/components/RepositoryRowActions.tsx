@@ -61,7 +61,7 @@ export function RepositoryRowActions({ repository, worktree, actions, onClose }:
           <Icon name="copy" />{copy.copyPath}
         </DropdownMenuItem>
         {actions.remove && <>
-          <DropdownMenuSeparator className="repository-row-action-separator" />
+          <DropdownMenuSeparator />
           <DropdownMenuItem disabled={removal !== undefined} onClick={() => {
             onClose();
             actions.remove?.(repository, locale);

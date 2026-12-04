@@ -4,7 +4,9 @@ import { useI18n } from '../../../i18n';
 import { Icon, RotatingChevron } from '../../../ui/controls';
 import { Button } from '../../../ui/shadcn/button';
 import { ButtonGroup } from '../../../ui/shadcn/button-group';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '../../../ui/shadcn/dropdown-menu';
+import {
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
+} from '../../../ui/shadcn/dropdown-menu';
 import { Popover } from '../../../ui/shadcn/popover';
 import { formatModelDisplayLabel } from '../../settings/modelProviders';
 import type { ModelConfiguration, ProviderConnection } from '../../settings/modelProviders';
@@ -159,17 +161,16 @@ export function ActionFooter(props: Props) {
                     {props.activeAction?.id === item.id && <Icon name="check" className="success" />}
                   </DropdownMenuItem>
                 ))}
-                <div className="menu-divider">
-                  <DropdownMenuItem onClick={() => props.onNewAction('create')}>
-                    <Icon name="sparkles" />{t.footer.createWithPiMenuItem}
-                  </DropdownMenuItem>
-                  <DropdownMenuItem onClick={() => props.onNewAction('manual')}>
-                    <Icon name="plus" />{t.footer.newActionMenuItem}
-                  </DropdownMenuItem>
-                  <DropdownMenuItem onClick={props.onManageActions}>
-                    <Icon name="settings" />{t.footer.manageActionsMenuItem}
-                  </DropdownMenuItem>
-                </div>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem onClick={() => props.onNewAction('create')}>
+                  <Icon name="sparkles" />{t.footer.createWithPiMenuItem}
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => props.onNewAction('manual')}>
+                  <Icon name="plus" />{t.footer.newActionMenuItem}
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={props.onManageActions}>
+                  <Icon name="settings" />{t.footer.manageActionsMenuItem}
+                </DropdownMenuItem>
               </DropdownMenuContent>
           </DropdownMenu>
         </div>

@@ -134,7 +134,8 @@ export async function verifyRunLogTabs({ send, evaluate, navigate, capture }) {
 
   await evaluate(`window.runLogsFixture.setAppearance('zh', 'light')`);
   await waitFor(`document.documentElement.dataset.theme === 'light' && document.documentElement.lang === 'zh-CN'
-    && document.querySelector('.run-logs-status.is-failed').textContent !== 'Failed'`, 'Run Logs did not apply the light theme and Chinese labels');
+    && document.querySelector('.run-logs-status.is-failed[data-slot="badge"]')?.textContent.includes('失败')`,
+    'The Run Logs status badge must follow the light theme and Chinese labels');
   const minOutputHeight = 180;
   const classicScrollbarHeight = 15;
   // Reproduce a space-reserving scrollbar without changing macOS settings.
@@ -252,8 +253,11 @@ export async function verifyRunLogTabs({ send, evaluate, navigate, capture }) {
     const [clear, stop] = document.querySelectorAll('.run-logs-btn');
     clear.click(); clear.click(); stop.click();
   })()`);
-  await waitFor(`document.querySelectorAll('.run-logs-btn:disabled').length === 2
-    && !!document.querySelector('.run-logs-btn[aria-busy="true"]')`, 'A pending Clear should lock both process controls');
+  await waitFor(`(() => {
+    const spinner = document.querySelector('.run-logs-btn[aria-busy="true"] [data-slot="spinner"]');
+    return document.querySelectorAll('.run-logs-btn:disabled').length === 2
+      && spinner && getComputedStyle(spinner).animationName === 'picket-spin';
+  })()`, 'A pending Clear must lock both process controls and use the shared spinner animation');
   assert.deepEqual(await evaluate('window.runLogsFixture.processControls'), [['clear_run_process_logs', 'dev']]);
   await evaluate(`window.runLogsFixture.completeClear(false)`);
   await waitFor(`!document.querySelector('.run-logs-btn').disabled

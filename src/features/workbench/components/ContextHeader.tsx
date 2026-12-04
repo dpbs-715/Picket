@@ -5,6 +5,7 @@ import { Icon, IconButton, RotatingChevron, handleDragRegionDoubleClick } from '
 import { Badge } from '../../../ui/shadcn/badge';
 import { Button } from '../../../ui/shadcn/button';
 import { AnimatedCollapsibleContent, Collapsible, CollapsibleTrigger } from '../../../ui/shadcn/collapsible';
+import { EmptyDescription } from '../../../ui/shadcn/empty';
 import { Popover } from '../../../ui/shadcn/popover';
 import { ToggleGroup, ToggleGroupItem } from '../../../ui/shadcn/toggle-group';
 import type { RepositoryMenuActions } from '../hooks/useRepositoryMenuActions';
@@ -104,7 +105,7 @@ export function ContextHeader(props: Props) {
             title={t.header.sessionHistory} className="history-menu" align="end"
             trigger={<IconButton icon="history" label={t.header.sessionHistory} className={pending ? 'has-pending' : ''} />}>
               <div className="menu-title">{t.header.sessionHistory} <span className="muted small">{t.header.byWorktree}</span></div>
-              {!state.worktrees.length && <p className="muted menu-note">{t.header.noSessionHistory}</p>}
+              {!state.worktrees.length && <EmptyDescription className="muted menu-note">{t.header.noSessionHistory}</EmptyDescription>}
               {state.worktrees.map((tree) => {
                 const message = orderedMessages(tree.messages)[0];
                 return <Button className="history-entry" key={tree.worktreeId} onClick={() => switchTree(tree.worktreeId, !!message && isActiveSession(tree))}>
@@ -162,7 +163,7 @@ export function ContextHeader(props: Props) {
                           </span>
                         ) : !worktree.detached && branch.name === worktree.branch && <Icon name="check" />}
                       </BranchMenuItem>
-                    )) : <p className="muted menu-note">{t.header.noLocalBranches}</p>}
+                    )) : <EmptyDescription className="muted menu-note">{t.header.noLocalBranches}</EmptyDescription>}
                   </div>
                 </AnimatedCollapsibleContent>
               </Collapsible>

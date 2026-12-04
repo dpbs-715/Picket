@@ -193,7 +193,7 @@ pnpm desktop dev
 基于 **Tauri 2（Rust）**、**React 19 + TypeScript** 与独立的 **Pi Core** 侧车进程构建。通用 React 控件使用 [shadcn/ui](https://ui.shadcn.com/)，沿用 Picket 的桌面主题：
 
 - `src/` — React 工作台界面、紧凑模式、状态栏弹窗、独立运行日志窗口与 `src/desktop/` 类型化 IPC 封装。
-- `src/ui/shadcn/` — 基于 shadcn/ui 的 Base UI 组件，包括选择器、标签页、菜单、对话框、进度条和空状态。按钮的操作提示可在悬停或键盘聚焦时显示。问答单选、供应商和 Run 图标选择支持方向键。
+- `src/ui/shadcn/` — 基于 shadcn/ui 的 Base UI 组件，包括选择器、标签页、菜单、对话框、进度条和空状态。Run 列表、AI 扫描结果和 Git Log 共用搜索控件。点击搜索框里的清除按钮后，焦点回到输入框。按钮的操作提示可在悬停或键盘聚焦时显示。问答单选、供应商和 Run 图标选择支持方向键。
 - `shared/` — 共享通信协议与 Rust 生成的 TypeScript 契约（`shared/generated/`，通过 `pnpm protocol:sync` 同步）。
 - `agent/` — 随包 Pi Core 侧车运行时、执行策略配置、工具循环护栏与内置 Git 技能。
 - `src-tauri/` — 原生 Rust 桌面协调层，负责 Git 读写、统一动作会话、本地 Run 进程组、窗口动效、状态栏托盘、凭据隔离与签名更新。

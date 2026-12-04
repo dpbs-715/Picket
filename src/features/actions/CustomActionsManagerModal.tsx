@@ -7,7 +7,7 @@ import { useI18n } from '../../i18n';
 import { Icon, IconButton, Overlay } from '../../ui/controls';
 import { Badge } from '../../ui/shadcn/badge';
 import { Button } from '../../ui/shadcn/button';
-import { Empty, EmptyMedia } from '../../ui/shadcn/empty';
+import { Empty, EmptyDescription, EmptyMedia } from '../../ui/shadcn/empty';
 
 interface Props {
   repositoryName: string;
@@ -84,7 +84,7 @@ export function CustomActionsManagerModal(props: Props) {
           {props.actions.length === 0 ? (
             <Empty className="model-empty">
               <EmptyMedia className="empty-badge"><Icon name="sparkles" /></EmptyMedia>
-              <p className="muted">{t.actions.emptyManagerHint}</p>
+              <EmptyDescription className="muted">{t.actions.emptyManagerHint}</EmptyDescription>
               <div className="row">
                 <Button className="secondary compact" onClick={() => props.onNewAction('manual')}>
                   <Icon name="plus" />

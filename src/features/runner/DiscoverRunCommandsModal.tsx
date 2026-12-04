@@ -10,12 +10,13 @@ import {
 } from '../../../shared/run-protocol';
 import { useI18n } from '../../i18n';
 import { Icon, IconButton, Overlay, RotatingChevron } from '../../ui/controls';
-import { Badge } from '../../ui/shadcn/badge';
+import { SearchInput } from '../../ui/searchInput';
 import { Alert } from '../../ui/shadcn/alert';
+import { Badge } from '../../ui/shadcn/badge';
 import { Button } from '../../ui/shadcn/button';
 import { Checkbox } from '../../ui/shadcn/checkbox';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../../ui/shadcn/collapsible';
-import { Empty } from '../../ui/shadcn/empty';
+import { Empty, EmptyDescription } from '../../ui/shadcn/empty';
 import { FieldLabel } from '../../ui/shadcn/field';
 import { Input } from '../../ui/shadcn/input';
 import { Progress } from '../../ui/shadcn/progress';
@@ -425,7 +426,7 @@ export function DiscoverRunCommandsModal(props: Props) {
         <div className="custom-action-shell-body scroll-area">
           {!props.hasModel ? (
             <Empty className="run-discover-empty">
-              <p className="muted small">{t.run.discoverNoModelNote}</p>
+              <EmptyDescription className="muted small">{t.run.discoverNoModelNote}</EmptyDescription>
               <div className="row">
                 <Button className="primary" onClick={props.onConfigureModel}>
                   <Icon name="settings" />
@@ -491,7 +492,7 @@ export function DiscoverRunCommandsModal(props: Props) {
               )}
               {hasScanned && rows.length === 0 && !error && (
                 <Empty className="run-discover-empty">
-                  <p className="muted small">{t.run.discoverEmptyResult}</p>
+                  <EmptyDescription className="muted small">{t.run.discoverEmptyResult}</EmptyDescription>
                   <Button className="secondary" onClick={props.onAddManual}>
                     <Icon name="plus" />
                     <span>{t.run.addManualButton}</span>
@@ -501,22 +502,14 @@ export function DiscoverRunCommandsModal(props: Props) {
               {rows.length > 0 && (
                 <div className="run-discover-list">
                   {rows.length >= DISCOVER_FILTER_THRESHOLD && (
-                    <div className="run-filter-bar run-discover-filter-bar">
-                      <Icon name="search" className="run-filter-icon" />
-                      <Input
-                        type="search"
-                        className="run-filter-input"
-                        data-run-discover-filter
-                        value={filterQuery}
-                        onChange={(e) => setFilterQuery(e.target.value)}
-                        placeholder={t.run.filterPlaceholder}
-                        aria-label={t.run.filterPlaceholder}
-                        spellCheck={false}
-                      />
-                      {filterQuery && (
-                        <IconButton icon="close" label={t.run.filterClearAction} className="run-filter-clear" onClick={() => setFilterQuery('')} />
-                      )}
-                    </div>
+                    <SearchInput
+                      data-run-discover-filter
+                      label={t.run.filterPlaceholder}
+                      clearLabel={t.run.filterClearAction}
+                      value={filterQuery}
+                      onValueChange={setFilterQuery}
+                      spellCheck={false}
+                    />
                   )}
 
                   {selectableRows.length > 1 && (
@@ -531,15 +524,15 @@ export function DiscoverRunCommandsModal(props: Props) {
                         />
                         <span>{t.run.discoverSelectAll}</span>
                       </FieldLabel>
-                      <span className="run-discover-group-count mono">
+                      <Badge className="run-discover-group-count mono">
                         {selectedRows.length}/{rows.length}
-                      </span>
+                      </Badge>
                     </div>
                   )}
 
                   {visibleRows.length === 0 ? (
                     <Empty className="run-discover-empty">
-                      <p className="muted small">{t.run.filterEmptyResult(filterQuery.trim())}</p>
+                      <EmptyDescription className="muted small">{t.run.filterEmptyResult(filterQuery.trim())}</EmptyDescription>
                     </Empty>
                   ) : hasGroups ? (
                     groupedVisible.map((bucket) => {
@@ -568,9 +561,9 @@ export function DiscoverRunCommandsModal(props: Props) {
                             <CollapsibleTrigger className="run-discover-group-toggle" data-discover-group-toggle={bucket.key}>
                               <RotatingChevron open={!collapsed} direction="right-down" />
                               <span className="run-discover-group-name truncate">{bucket.title}</span>
-                              <span className="run-discover-group-count mono">
+                              <Badge className="run-discover-group-count mono">
                                 {groupSelectedCount}/{allGroupRows.length}
-                              </span>
+                              </Badge>
                             </CollapsibleTrigger>
                           </div>
                           <CollapsibleContent className="run-discover-group-list">

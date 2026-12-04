@@ -88,6 +88,8 @@ export async function runRepositoryMenuChecks({ mount, checks, waitUntil }: Brow
       && getComputedStyle(button(menu.actions('my-order-service'))).backgroundColor === 'rgba(0, 0, 0, 0)',
     'The split hit targets must stay transparent across the selected and open-action row');
     assert(isPointerTarget(button(menu.openInFinder)), 'Repository actions must be keyboard reachable and visible above the switcher');
+    assert(document.querySelector('.repository-row-actions > [data-slot="dropdown-menu-separator"][role="separator"]'),
+      'Repository actions must separate removal from the other actions');
     await click(menu.openInFinder);
     assert(opened[0]?.target.worktreeId === 'fix-tree', 'Finder must use the currently displayed linked worktree');
     await openSwitcher();
@@ -98,7 +100,7 @@ export async function runRepositoryMenuChecks({ mount, checks, waitUntil }: Brow
     await chooseRemoval('picket-cli', 'cli');
     await waitUntil(() => Boolean(document.querySelector('.operation-notice [role="alert"]')?.textContent?.includes(running)), 'visible rejection for picket-cli');
     await openSwitcher();
-    assert(document.querySelector('.repository-menu-error[role="alert"]')?.textContent?.includes(running)
+    assert(document.querySelector('.repository-menu-error[data-slot="alert"][role="alert"]')?.textContent?.includes(running)
       && document.querySelector('.repository-menu-name[title="picket-cli"]'), 'A rejected removal must leave the repository in the list with the reason');
 
     removeBlocked = false;

@@ -10,7 +10,7 @@ import { Icon, IconButton, RotatingChevron } from '../../ui/controls';
 import { Button } from '../../ui/shadcn/button';
 import { Spinner } from '../../ui/shadcn/spinner';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../../ui/shadcn/collapsible';
-import { Empty, EmptyTitle } from '../../ui/shadcn/empty';
+import { Empty, EmptyDescription, EmptyTitle } from '../../ui/shadcn/empty';
 import { useResolvedTheme } from '../../ui/theme';
 import {
   isTrayRepoCleanIdle,
@@ -295,7 +295,7 @@ export function TrayPopover({
             {snapshot.repositories.length === 0 ? (
               <Empty className="tray-empty">
                 <EmptyTitle className="tray-empty-title">{trayText.emptyTitle}</EmptyTitle>
-                <p className="tray-empty-subtitle">{trayText.emptySubtitle}</p>
+                <EmptyDescription className="tray-empty-subtitle">{trayText.emptySubtitle}</EmptyDescription>
               </Empty>
             ) : (
               <div className="tray-repo-list">

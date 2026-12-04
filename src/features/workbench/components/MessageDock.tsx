@@ -4,6 +4,7 @@ import type { MessageTone, MessageUserResponse } from '../../../../shared/messag
 import { useI18n } from '../../../i18n';
 import { Icon, IconButton, type IconName } from '../../../ui/controls';
 import { MOTION_DURATION, MOTION_EASE, MotionPresence, m, useInstantMotion } from '../../../ui/motion';
+import { Badge } from '../../../ui/shadcn/badge';
 import { Button } from '../../../ui/shadcn/button';
 import { Spinner } from '../../../ui/shadcn/spinner';
 import { Input } from '../../../ui/shadcn/input';
@@ -229,7 +230,7 @@ export function MessageDock(props: Props) {
               <span className="status-dot" />
               <span className="message-status">{t.messageLabels[primary.kind]}</span>
               <span className="truncate">{displayTitle}{primary.scope ? ` · ${primary.scope}` : ''}</span>
-              {!!secondary.length && <span className="dynamic-count">+{secondary.length}</span>}
+              {!!secondary.length && <Badge className="dynamic-count">+{secondary.length}</Badge>}
               <Icon name="up" />
             </Button>
             {canDismiss && (

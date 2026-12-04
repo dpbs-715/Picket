@@ -357,8 +357,9 @@ export async function runTrayThemeTransitionsChecks(harness: BrowserCheckHarness
     });
     assert(currentDocTheme() === 'light', 'TrayPopover must apply light theme when snapshot.theme is light');
     assert(
-      document.querySelector('.tray-empty[data-slot="empty"] [data-slot="empty-title"]')?.textContent === 'No repositories opened yet',
-      'The tray must render the empty state with its title when no repositories are open',
+      document.querySelector('.tray-empty[data-slot="empty"] [data-slot="empty-title"]')?.textContent === 'No repositories opened yet'
+        && document.querySelector('.tray-empty [data-slot="empty-description"]')?.textContent === 'Open the main window to add a local Git repository.',
+      'The tray must render its empty title and description when no repositories are open',
     );
     await act(async () => {
       root.render(

@@ -1,0 +1,5 @@
+[data-slot='dropdown-menu-separator'] {
+  height: 1px;
+  margin: var(--dropdown-menu-separator-margin, 3px 4px);
+  background: var(--line);
+}
