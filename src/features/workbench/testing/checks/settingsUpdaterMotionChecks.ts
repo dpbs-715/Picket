@@ -271,8 +271,26 @@ export async function runSettingsUpdaterMotionChecks(harness: BrowserCheckHarnes
   assert(!text().includes(fakeRevealedSecret), 'Closing form must clear revealed key');
   assert(!JSON.stringify(persistedPayloads).includes(fakeRevealedSecret), 'Revealed API key must never enter persisted workbench payloads');
 
-  // Add second child model under Company Gateway: Model ID autofocus, Test Connection failure -> Save Anyway, preserves activeModelId:
   const addChildBtn = document.querySelector<HTMLButtonElement>('.provider-card[data-connection-id="conn-gw"] .provider-add-model')!;
+  const savedVisibility = Object.getOwnPropertyDescriptor(document, 'visibilityState');
+  const requestFrame = window.requestAnimationFrame;
+  try {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+    window.requestAnimationFrame = () => 0;
+    await clickElement(addChildBtn);
+    const modelId = document.querySelector('.model-form[data-form-mode="add-model"] [data-field="model-id"]');
+    assert(modelId && document.activeElement === modelId, 'Add Model must focus Model ID when the hidden WebView suspends animation frames');
+  } finally {
+    window.requestAnimationFrame = requestFrame;
+    if (savedVisibility) Object.defineProperty(document, 'visibilityState', savedVisibility);
+    else delete (document as { visibilityState?: unknown }).visibilityState;
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+  }
+  await click('Cancel');
+  await waitUntil(() => !document.querySelector('.model-form'), 'Hidden Add Model form closed');
+
+  // A visible workbench also focuses Model ID before testing and saving the model.
   await clickElement(addChildBtn);
   await tick();
   const childModelIdInput = document.querySelector<HTMLInputElement>('.model-form[data-form-mode="add-model"] [data-field="model-id"]')!;
@@ -329,7 +347,7 @@ export async function runSettingsUpdaterMotionChecks(harness: BrowserCheckHarnes
     'Saving rotated connection key must update connection keyHint in Settings',
   );
   await click('Close Settings');
-  checks.push('Provider key hints, authenticated full-key reveal & 4 auto-hide rules, child model creation, connection key rotation impact, and duplicate-name disambiguation');
+  checks.push('Provider key hints, authenticated key reveal & 4 auto-hide rules, child model autofocus with suspended frames and saving, key rotation, and duplicate-name disambiguation');
 
   // 19. In-app updater UI: disconnected honesty, indicator dot in Full & Compact without auto-expand, Settings update card, download progress/cancel, and blocker fallback:
   await mount(fixture('empty'));

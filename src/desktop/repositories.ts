@@ -65,6 +65,7 @@ function emitWorkbenchEvent(event: WorkbenchEvent) {
 export const desktopWorkbenchBackend: WorkbenchBackend = {
   ...disconnectedBackend,
   repositoryReadsAvailable: true,
+  setLiquidGlass: (enabled) => invokeDesktop<boolean>('set_liquid_glass', { enabled }),
   openGitHistoryWindow: openDesktopGitHistoryWindow,
   openRepositoryInFinder: (request) => invokeDesktop<void>('open_repository_in_finder', { request }),
   removeRepository: (request) => invokeDesktop<void>('remove_repository', { request }),

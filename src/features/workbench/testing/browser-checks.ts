@@ -3,6 +3,7 @@ import { runActionLinkChecks } from './checks/actionLinkChecks';
 import { runCompactModeChecks } from './checks/compactModeChecks';
 import { runCoreWorkbenchChecks } from './checks/coreWorkbenchChecks';
 import { runCustomActionsChecks } from './checks/customActionsChecks';
+import { runGlassOverlayChecks } from './checks/glassOverlayChecks';
 import { createBrowserCheckHarness } from './checks/harness';
 import { runLocalKeepChecks } from './checks/localKeepChecks';
 import { runMessageDockTransitionChecks } from './checks/messageDockTransitionChecks';
@@ -32,6 +33,7 @@ export async function verifyWorkbench(root: Root) {
     await runCustomActionsChecks(harness);
     await runSkillsAndSyncChecks(harness);
     await runTrayThemeTransitionsChecks(harness);
+    await runGlassOverlayChecks(harness);
     await runRunCommandsChecks(harness);
     await runRunCommandGroupChecks(harness);
     await runGitHistoryEntryChecks(harness);

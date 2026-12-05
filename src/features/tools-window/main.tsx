@@ -2,9 +2,9 @@ import { isTauri } from '@tauri-apps/api/core';
 import { StrictMode, useCallback, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { GitHistoryContext } from '../../../shared/git-history-protocol';
-import type { AppLocale } from '../../../shared/language-protocol';
 import type { RunProcessSnapshot } from '../../../shared/run-protocol';
-import { DEFAULT_APP_THEME, type AppTheme } from '../../../shared/theme-protocol';
+import { DEFAULT_APP_THEME } from '../../../shared/theme-protocol';
+import type { TrayStateSnapshot } from '../../../shared/tray-protocol';
 import {
   clearDesktopRunProcessLogs, getDesktopRunProcessLogs, listDesktopRunProcesses, openDesktopRunLocalUrl,
   stopDesktopRunCommand, subscribeDesktopRunLogBatch, subscribeDesktopRunState,
@@ -19,8 +19,10 @@ import { describeHistoryTabs, describeRunTabs, historyTabId, runTabId } from './
 import { ToolsWindow } from './ToolsWindow';
 
 function ToolsWindowApp() {
-  const [locale, setLocale] = useState<AppLocale>('en');
-  const [theme, setTheme] = useState<AppTheme>(DEFAULT_APP_THEME);
+  const [{ locale, theme, liquidGlass }, setAppearance] = useState<Pick<TrayStateSnapshot, 'locale' | 'theme' | 'liquidGlass'>>({
+    locale: 'en',
+    theme: DEFAULT_APP_THEME,
+  });
   const [processes, setProcesses] = useState<RunProcessSnapshot[]>([]);
   const [histories, setHistories] = useState<GitHistoryContext[]>([]);
   const [selectedId, selectTab] = useState<string | null>(null);
@@ -31,11 +33,13 @@ function ToolsWindowApp() {
     let mounted = true;
     let receivedLiveTray = false;
     let receivedLiveState = false;
+    const applyAppearance = ({ locale, theme, liquidGlass }: TrayStateSnapshot) => {
+      setAppearance({ locale, theme, liquidGlass });
+    };
     const unsubTray = subscribeTrayState((tray) => {
       if (!mounted) return;
       receivedLiveTray = true;
-      setLocale(tray.locale);
-      setTheme(tray.theme);
+      applyAppearance(tray);
     });
     const unsubState = subscribeDesktopRunState((snapshots) => {
       if (!mounted) return;
@@ -69,9 +73,7 @@ function ToolsWindowApp() {
     });
 
     void readTrayState().then((tray) => {
-      if (!mounted || receivedLiveTray) return;
-      setLocale(tray.locale);
-      setTheme(tray.theme);
+      if (mounted && !receivedLiveTray) applyAppearance(tray);
     }).catch(() => {});
     void listDesktopRunProcesses().then((snapshots) => {
       if (mounted && !receivedLiveState) setProcesses(snapshots);
@@ -91,7 +93,8 @@ function ToolsWindowApp() {
   const process = visibleProcesses.find((item) => runTabId(item.processId) === activeId);
 
   return (
-    <ToolsWindow locale={locale} theme={theme} tabs={tabs} activeId={activeId} onSelect={selectTab}
+    <ToolsWindow locale={locale} theme={theme} liquidGlass={liquidGlass === true}
+      tabs={tabs} activeId={activeId} onSelect={selectTab}
       onClose={(id, nextId) => {
         if (id.startsWith('history:')) setHistories((previous) => previous.filter(({ target }) => historyTabId(target.repositoryId) !== id));
         else setClosedRunTabs((previous) => new Set(previous).add(id));

@@ -436,6 +436,7 @@ fn tray_state_and_workbench_save_roundtrip_shared_golden_contracts() {
     assert_eq!(tray.protocol_version, 1);
     assert_eq!(tray.locale, LanguageKind::En);
     assert_eq!(tray.theme, ThemeKind::Dark);
+    assert_eq!(tray.liquid_glass, Some(true));
     assert!(tray.has_update);
     assert_eq!(tray.repositories.len(), 1);
     assert_eq!(

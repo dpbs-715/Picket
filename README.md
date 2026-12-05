@@ -105,7 +105,7 @@ Use **Custom Actions** for recurring Git tasks, or switch to **Run** to manage l
 - **Compact Mode.** Double-click the blank top bar or use the toolbar toggle to switch to the two-row view. Drag the top bar to move the window; its edges and corners cannot be dragged to resize it in Compact Mode. Pin it above other windows and use its drawers to switch branches, select files, or control services.
 - **Operation feedback**: Short receipts appear above the footer in Full Mode or in the existing status row in Compact Mode. Branch-switch warnings sit below the file list rather than covering it. Long errors can be expanded for details without opening the action session drawer.
 - **Menu bar controls.** Closing the main window leaves active tasks and local services running. The menu bar shows repository status and lets you open logs or stop services.
-- **Appearance and updates.** Switch between English and Simplified Chinese and choose System, Dark, or Light appearance. Find signed app updates in **Settings → About & Updates**.
+- **Appearance and updates.** Switch between English and Simplified Chinese and choose System, Dark, or Light appearance. On macOS 26 or later, turn on **Liquid Glass** in **Settings → General**. The workbench uses the same clear glass and soft background blur as the menu bar popover, from the toolbar through the file list to the bottom edge, in both Full and Compact Mode. Settings, model configuration, Custom Actions, and Run command pages share the glass background. Repository, model, and action pickers use a translucent frost with a soft rim, shared with Compact Mode drawers. The shared progress, question, and result sheet uses one continuous frosted surface. Inputs and destructive confirmations stay solid. The Run Logs and Git Log window follows the same switch, with a stronger tint behind the text. Reduce Transparency and Increase Contrast restore a solid canvas. Picket remembers the preference alongside the theme. The switch is off by default. Find signed app updates in **Settings → About & Updates**.
 
 <table>
   <tr>
@@ -134,7 +134,7 @@ Use **Custom Actions** for recurring Git tasks, or switch to **Run** to manage l
 
 ### Model Providers
 
-Configure each provider connection once (base URL &amp; API key), then fetch remote models or add child models on demand. Before deleting a connection, Picket shows how many child models will be removed and whether they include the active model.
+Configure each provider connection once (base URL &amp; API key), then fetch remote models or add child models on demand. The Add Model form opens with focus on Model ID. Before deleting a connection, Picket shows how many child models will be removed and whether they include the active model.
 
 | Provider | Default API Format | Notes |
 | --- | --- | --- |
@@ -194,6 +194,7 @@ Run `pnpm desktop build` to create `src-tauri/target/release/bundle/macos/Picket
 Built with **Tauri 2 (Rust)**, **React 19 + TypeScript**, and an isolated **Pi Core** sidecar process. Shared React controls use [shadcn/ui](https://ui.shadcn.com/) with Picket's desktop theme:
 
 - `src/` — React workbench UI, Compact Mode, menu bar Tray Popover, independent Run Logs window, and `src/desktop/` typed IPC layer.
+- `src/ui/theme/` — Shared desktop palette and glass recipes. The WebView and native window read the same canvas colors and tray radius from `shared/desktop-canvas.json`. Native appearance changes go through `src-tauri/src/window_motion/appearance.rs`; the tray and tools window read the resulting state.
 - `src/ui/shadcn/` — Shared controls adapted from shadcn/ui's Base UI components, including form pickers, tabs, menus, dialogs, progress bars, and empty states. The Run list, AI Scan results, and Git Log use the same search control. Its clear button returns focus to the input. Action hints appear on hover or keyboard focus. Single-choice questions, provider selection, and Run icon selection support arrow keys.
 - `shared/` — Shared IPC protocols and Rust-generated TypeScript contracts (`shared/generated/`, synced via `pnpm protocol:sync`).
 - `agent/` — Bundled Pi Core sidecar runtime, execution profiles, tool loop guards, and built-in Git skills.

@@ -2,6 +2,7 @@
   "protocolVersion": 1,
   "locale": "en",
   "theme": "dark",
+  "liquidGlass": true,
   "hasUpdate": true,
   "refreshing": false,
   "repositories": [

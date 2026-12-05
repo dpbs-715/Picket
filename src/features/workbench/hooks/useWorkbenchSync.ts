@@ -283,10 +283,9 @@ export function useWorkbenchSync({
     if (!hydrated || initialState || !windowController.isDesktopWindow) return;
     void syncTrayContext({
       locale: state.locale,
-      theme: state.theme,
       activeWorktreeId: state.activeWorktreeId,
     }).catch(() => {});
-  }, [hydrated, initialState, state.activeWorktreeId, state.locale, state.theme, windowController.isDesktopWindow]);
+  }, [hydrated, initialState, state.activeWorktreeId, state.locale, windowController.isDesktopWindow]);
 
   trayActionHandlerRef.current = (action) => {
     if (action.kind === 'openSettings') {

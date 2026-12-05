@@ -1,6 +1,9 @@
 // Injected only by the packaged smoke harness into its own tools window.
 (() => {
-  const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+  const frame = () => new Promise((resolve) => {
+    const timeout = setTimeout(() => { cancelAnimationFrame(frameId); resolve(); }, 100);
+    const frameId = requestAnimationFrame(() => { clearTimeout(timeout); resolve(); });
+  });
   const opacity = (node) => Number(getComputedStyle(node).opacity);
 
   async function waitFor(check, label, timeout = 4000) {
@@ -42,15 +45,38 @@
     }
   }
 
+  async function verifyAppearance() {
+    const state = await window.__TAURI_INTERNALS__.invoke('read_tray_state');
+    const enabled = state.liquidGlass === true;
+    const shell = await waitFor(() => {
+      const node = document.querySelector('.run-logs-shell');
+      return node && node.hasAttribute('data-liquid-glass') === enabled ? node : null;
+    }, 'The tools window did not receive its appearance');
+    const solidRequested = matchMedia('(prefers-reduced-transparency: reduce), (prefers-contrast: more)').matches;
+    const transparent = 'rgba(0, 0, 0, 0)';
+    const glassVisible = enabled && !solidRequested;
+    const canvases = [document.documentElement, document.body, shell.parentElement, shell, shell.querySelector('.run-logs-titlebar')];
+    const gradient = getComputedStyle(shell).backgroundImage;
+    if ((glassVisible ? !gradient.startsWith('linear-gradient(') : gradient !== 'none')
+      || !canvases.every((node) => (getComputedStyle(node).backgroundColor === transparent) === glassVisible)) {
+      throw new Error('The tools WKWebView canvas did not match its Liquid Glass setting');
+    }
+    if (glassVisible && getComputedStyle(shell.querySelector('.git-history-commits')).backgroundColor === transparent) {
+      throw new Error('Git Log must tint its reading pane over the glass');
+    }
+  }
+
   async function verify() {
+    await waitFor(() => document.visibilityState === 'visible', 'The tools WebView did not become visible');
     const commit = await waitFor(() => document.querySelector('.git-history-commit[aria-pressed="false"]'), 'Git Log did not load multiple fixture commits');
+    await verifyAppearance();
     await verifyFade(commit, '.git-history-detail-content');
     const currentBranch = document.querySelector('.git-history-branch-item[aria-pressed="true"]')?.title;
     const branch = [...document.querySelectorAll('.git-history-branch-group[data-open] .git-history-branch-item')]
       .find((button) => button.title !== currentBranch);
     if (!branch) throw new Error('Git Log did not load a second fixture branch');
     await verifyFade(branch, '.git-history-commit-list');
-    return { commitFadeVerified: true, branchFadeVerified: true };
+    return { commitFadeVerified: true, branchFadeVerified: true, toolsAppearanceVerified: true };
   }
 
   void verify().catch((error) => ({ error: String(error) })).then((payload) => {

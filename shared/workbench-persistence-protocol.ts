@@ -93,6 +93,7 @@ export function decodeWorkbenchRestoreReply(value: unknown): WorkbenchRestoreRep
   if (!record(value) || value.protocolVersion !== WORKBENCH_PERSISTENCE_PROTOCOL_VERSION
     || !(value.locale === undefined || value.locale === null || isAppLocale(value.locale))
     || !(value.theme === undefined || value.theme === null || isAppTheme(value.theme))
+    || !(value.liquidGlass === undefined || typeof value.liquidGlass === 'boolean')
     || !(value.actionApprovalMode === undefined || value.actionApprovalMode === null || isActionApprovalMode(value.actionApprovalMode))
     || !isGitEditorId(value.editor)
     || !(value.defaultCommitLanguage === undefined || value.defaultCommitLanguage === null || isAppLocale(value.defaultCommitLanguage))
@@ -229,6 +230,7 @@ export function decodeWorkbenchRestoreReply(value: unknown): WorkbenchRestoreRep
     protocolVersion: WORKBENCH_PERSISTENCE_PROTOCOL_VERSION,
     ...(isAppLocale(value.locale) ? { locale: value.locale } : {}),
     ...(isAppTheme(value.theme) ? { theme: value.theme } : {}),
+    ...(typeof value.liquidGlass === 'boolean' ? { liquidGlass: value.liquidGlass } : {}),
     ...(isActionApprovalMode(value.actionApprovalMode) ? { actionApprovalMode: value.actionApprovalMode } : {}),
     editor: value.editor,
     ...(isAppLocale(value.defaultCommitLanguage) ? { defaultCommitLanguage: value.defaultCommitLanguage } : {}),

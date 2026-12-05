@@ -7,13 +7,9 @@ use super::{
     state::{build_tray_tooltip, tray_needs_attention},
 };
 use crate::{
-    actions::CustomActionCoordinator,
-    i18n::LanguageKind,
-    repository::{RepositoryStore, types::ThemeKind},
-    runner::RunProcessManager,
-    tools_window::TOOLS_WINDOW_LABEL,
-    updater::UpdateManager,
-    window_motion,
+    actions::CustomActionCoordinator, i18n::LanguageKind, repository::RepositoryStore,
+    runner::RunProcessManager, tools_window::TOOLS_WINDOW_LABEL, updater::UpdateManager,
+    window_motion::appearance::AppearanceState,
 };
 use std::sync::atomic::Ordering;
 use tauri::{AppHandle, Emitter, Manager};
@@ -50,13 +46,14 @@ impl TrayCoordinator {
             .unwrap_or_default();
         let has_update = app.state::<UpdateManager>().has_update();
         let refreshing = self.refreshing.load(Ordering::SeqCst);
-        let (locale, theme, active_worktree_id) = self
+        let (locale, active_worktree_id) = self
             .state
             .lock()
-            .map(|g| (g.locale, g.theme, g.active_worktree_id.clone()))
-            .unwrap_or((LanguageKind::En, ThemeKind::System, None));
+            .map(|g| (g.locale, g.active_worktree_id.clone()))
+            .unwrap_or((LanguageKind::En, None));
+        let (theme, liquid_glass) = app.state::<AppearanceState>().preferences();
 
-        let snapshot = build_tray_state_snapshot(
+        let mut snapshot = build_tray_state_snapshot(
             &snapshots,
             &sessions,
             running_services,
@@ -66,6 +63,7 @@ impl TrayCoordinator {
             has_update,
             refreshing,
         );
+        snapshot.liquid_glass = liquid_glass;
         self.publish_snapshot_on_main(app, &snapshot);
         snapshot
     }
@@ -80,8 +78,9 @@ impl TrayCoordinator {
             let icon_changed = guard.badge_active != attention;
             let tooltip_changed = guard.last_tooltip != tooltip;
             let snapshot_changed = guard.snapshot != *snapshot;
-            let appearance_changed =
-                guard.snapshot.locale != snapshot.locale || guard.snapshot.theme != snapshot.theme;
+            let appearance_changed = guard.snapshot.locale != snapshot.locale
+                || guard.snapshot.theme != snapshot.theme
+                || guard.snapshot.liquid_glass != snapshot.liquid_glass;
             guard.snapshot = snapshot.clone();
             guard.badge_active = attention;
             guard.last_tooltip = tooltip.clone();
@@ -104,10 +103,9 @@ impl TrayCoordinator {
         }
 
         if snapshot_changed && let Some(popover) = app.get_webview_window(TRAY_POPOVER_LABEL) {
-            let _ = window_motion::apply_window_theme(&popover, snapshot.theme, false);
             let _ = popover.emit(TRAY_STATE_EVENT, snapshot);
-        } else if appearance_changed && let Some(tools) = app.get_webview_window(TOOLS_WINDOW_LABEL)
-        {
+        }
+        if appearance_changed && let Some(tools) = app.get_webview_window(TOOLS_WINDOW_LABEL) {
             let _ = tools.emit_to(TOOLS_WINDOW_LABEL, TRAY_STATE_EVENT, snapshot);
         }
     }
@@ -119,22 +117,18 @@ pub(super) async fn verify_refresh_queue(app: &AppHandle) -> Result<(), String> 
     let main_app = app.clone();
     app.run_on_main_thread(move || {
         let coordinator = main_app.state::<TrayCoordinator>();
-        let original = coordinator.current_theme();
+        let original = coordinator.current_locale();
         let published_theme = coordinator
             .state
             .lock()
             .ok()
-            .map(|state| state.snapshot.theme);
-        let latest = if original == ThemeKind::Dark {
-            ThemeKind::Light
+            .map(|state| state.snapshot.locale);
+        let latest = if original == LanguageKind::En {
+            LanguageKind::Zh
         } else {
-            ThemeKind::Dark
+            LanguageKind::En
         };
-        let intermediate = if latest == ThemeKind::Light {
-            ThemeKind::System
-        } else {
-            ThemeKind::Light
-        };
+        let intermediate = original;
         // The worker must be able to queue refreshes without waiting for this callback,
         // and its requests must not publish from the worker itself.
         let worker_app = main_app.clone();
@@ -142,8 +136,8 @@ pub(super) async fn verify_refresh_queue(app: &AppHandle) -> Result<(), String> 
         let (queued_tx, queued_rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             let coordinator = worker_app.state::<TrayCoordinator>();
-            coordinator.set_ui_context(&worker_app, None, Some(intermediate), None);
-            coordinator.set_ui_context(&worker_app, None, Some(latest), None);
+            coordinator.set_ui_context(&worker_app, Some(intermediate), None);
+            coordinator.set_ui_context(&worker_app, Some(latest), None);
             let check_app = worker_app.clone();
             let _ = worker_app.run_on_main_thread(move || {
                 let coordinator = check_app.state::<TrayCoordinator>();
@@ -151,8 +145,8 @@ pub(super) async fn verify_refresh_queue(app: &AppHandle) -> Result<(), String> 
                     .state
                     .lock()
                     .ok()
-                    .map(|state| state.snapshot.theme);
-                coordinator.set_ui_context(&check_app, None, Some(original), None);
+                    .map(|state| state.snapshot.locale);
+                coordinator.set_ui_context(&check_app, Some(original), None);
                 let result = if before_publish_rx.try_recv() != Ok((true, published_theme)) {
                     Err("Tray snapshot was published outside the main thread".to_owned())
                 } else if actual != Some(latest) {
@@ -171,7 +165,7 @@ pub(super) async fn verify_refresh_queue(app: &AppHandle) -> Result<(), String> 
             .state
             .lock()
             .ok()
-            .map(|state| state.snapshot.theme);
+            .map(|state| state.snapshot.locale);
         let _ = before_publish_tx.send((queued, before_publish));
     })
     .map_err(|e| e.to_string())?;

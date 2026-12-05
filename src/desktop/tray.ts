@@ -21,7 +21,6 @@ export async function syncTrayContext(context: TrayUiContextUpdate): Promise<voi
   await invokeDesktop('sync_tray_context', {
     context: {
       ...(context.locale ? { locale: context.locale } : {}),
-      ...(context.theme ? { theme: context.theme } : {}),
       ...(context.activeWorktreeId ? { activeWorktreeId: context.activeWorktreeId } : {}),
     },
   });

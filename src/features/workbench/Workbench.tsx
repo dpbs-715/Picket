@@ -41,7 +41,9 @@ import {
   type WorkbenchState,
 } from './state/workbench';
 import type { ActionOverlayItem, ModelOverlayState, RunOverlayState } from './types';
+import '../../ui/shadcn/shared/floating-glass.css';
 import './workbench.css';
+import './workbench-glass.css';
 
 interface Props {
   initialState?: WorkbenchState;
@@ -280,7 +282,8 @@ export function Workbench({
     (nextTheme: AppTheme) => windowController.setTheme?.(nextTheme) ?? Promise.resolve(),
     [windowController],
   );
-  useResolvedTheme(state.theme, syncNativeWindowTheme);
+  // Native startup already uses the saved theme. Do not replace it with the empty state's System default.
+  useResolvedTheme(state.theme, hydrated ? syncNativeWindowTheme : undefined);
 
   useLayoutEffect(() => {
     if (typeof document !== 'undefined') {
@@ -339,6 +342,7 @@ export function Workbench({
           ref={workbenchRef}
           className={`workbench ${windowMode.presentation.windowSizeMode === 'compact' ? 'workbench-compact' : ''}`}
           data-surface={windowMode.presentation.surface}
+          data-liquid-glass={state.liquidGlass === true ? 'window' : undefined}
           data-window-size={windowMode.presentation.windowSizeMode}
           data-window-transition={windowMode.pinBusy ? 'resizing' : 'idle'}
           data-window-transition-kind={windowMode.transitionKind}

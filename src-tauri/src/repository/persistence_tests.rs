@@ -3,6 +3,79 @@ use crate::{actions::types::ActionApprovalMode, i18n::LanguageKind};
 use std::os::unix::fs::PermissionsExt;
 
 #[tokio::test]
+async fn liquid_glass_migrates_from_tray_preference_and_survives_workbench_autosaves() {
+    use super::persistence::read_persisted_appearance;
+
+    let storage = tempfile::tempdir().unwrap();
+    let persistence = WorkbenchPersistence::default();
+    let store = RepositoryStore::default();
+    let prefers_glass = || read_persisted_appearance(storage.path()).1;
+    assert!(!prefers_glass());
+
+    persistence
+        .save_liquid_glass(storage.path(), true, LanguageKind::En)
+        .await
+        .unwrap();
+    assert!(prefers_glass());
+    let path = storage.path().join("workbench-state.json");
+    let mut saved: serde_json::Map<String, serde_json::Value> =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    let enabled = saved.remove("liquidGlass").unwrap();
+    assert_eq!(enabled, true);
+    saved.insert("trayLiquidGlass".into(), enabled);
+    std::fs::write(&path, serde_json::to_vec(&saved).unwrap()).unwrap();
+    assert!(prefers_glass());
+
+    let request =
+        serde_json::from_str(include_str!("../../../shared/fixtures/workbench-save.json")).unwrap();
+    persistence
+        .save(storage.path(), &store, request)
+        .await
+        .unwrap();
+    let migrated: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    assert_eq!(migrated["liquidGlass"], true);
+    assert!(migrated.get("trayLiquidGlass").is_none());
+    assert!(prefers_glass());
+
+    let restarted = WorkbenchPersistence::default();
+    restarted
+        .save_liquid_glass(storage.path(), false, LanguageKind::En)
+        .await
+        .unwrap();
+    assert!(!prefers_glass());
+    assert_eq!(
+        restarted
+            .restore(storage.path(), &store)
+            .await
+            .unwrap()
+            .locale,
+        LanguageKind::Zh
+    );
+}
+
+#[tokio::test]
+async fn liquid_glass_edit_rejects_a_corrupt_workbench_file_without_replacing_it() {
+    let storage = tempfile::tempdir().unwrap();
+    let path = storage.path().join("workbench-state.json");
+    let corrupt = b"{\"version\": 2, broken";
+    std::fs::write(&path, corrupt).unwrap();
+    assert!(
+        WorkbenchPersistence::default()
+            .save_liquid_glass(storage.path(), true, LanguageKind::En)
+            .await
+            .is_err()
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), corrupt);
+    assert!(
+        std::fs::read_dir(storage.path())
+            .unwrap()
+            .flatten()
+            .any(|entry| entry.file_name().to_string_lossy().ends_with(".bak"))
+    );
+}
+
+#[tokio::test]
 async fn persists_and_cold_restores_editor_repositories_and_per_worktree_prompts_without_tokens() {
     let fixture = Fixture::new().unwrap();
     let storage = tempfile::tempdir().unwrap();
@@ -131,7 +204,7 @@ async fn persists_and_cold_restores_editor_repositories_and_per_worktree_prompts
     assert_eq!(restored.theme, ThemeKind::Light);
     assert_eq!(restored.action_approval_mode, ActionApprovalMode::Ask);
     assert_eq!(
-        persistence::read_persisted_theme(storage.path()),
+        persistence::read_persisted_appearance(storage.path()).0,
         ThemeKind::Light
     );
     assert_eq!(restored.editor, EditorKind::Cursor);

@@ -345,6 +345,9 @@ pub struct WorkbenchRestoreReply {
     pub locale: LanguageKind,
     #[cfg_attr(test, ts(as = "Option<ThemeKind>", optional))]
     pub theme: ThemeKind,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub liquid_glass: Option<bool>,
     #[cfg_attr(test, ts(as = "Option<ActionApprovalMode>", optional))]
     pub action_approval_mode: ActionApprovalMode,
     pub editor: EditorKind,

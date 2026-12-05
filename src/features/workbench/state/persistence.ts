@@ -262,6 +262,7 @@ export function hydrateWorkbench(state: WorkbenchState, restored: WorkbenchResto
     ...state,
     locale,
     theme,
+    liquidGlass: state.liquidGlass ?? restored.liquidGlass,
     actionApprovalMode,
     editor: effectiveEditor,
     defaultCommitLanguage,

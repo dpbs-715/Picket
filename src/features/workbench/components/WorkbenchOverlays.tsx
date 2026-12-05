@@ -22,6 +22,7 @@ import { ModelEntryForm } from '../../settings/ModelEntryForm';
 import type { ModelConfiguration } from '../../settings/modelProviders';
 import { ProviderConnectionForm } from '../../settings/ProviderConnectionForm';
 import { SettingsPanel } from '../../settings/SettingsPanel';
+import { useLiquidGlass } from '../../settings/useLiquidGlass';
 import type { WorkbenchBackend } from '../commands';
 import {
   computeSyncCustomActionAcrossRepos,
@@ -143,6 +144,9 @@ export function WorkbenchOverlays({
   notify,
 }: Props) {
   const t = getMessages(state.locale);
+  const liquidGlass = useLiquidGlass(state.liquidGlass, backend.setLiquidGlass, (enabled) => {
+    dispatch({ type: 'liquidGlass', enabled });
+  });
   const modelOverlayOpen = modelOverlay.kind !== 'closed';
   const actionOverlayOpen = actionStack.length > 0;
   const runOverlayOpen = runOverlay.kind !== 'closed';
@@ -156,6 +160,7 @@ export function WorkbenchOverlays({
             overlayVariant={presentation.surface === 'standaloneSettings' ? 'standalone' : 'sheet'}
             locale={state.locale}
             theme={state.theme}
+            liquidGlass={liquidGlass}
             actionApprovalMode={state.actionApprovalMode}
             repositoryName={repository?.name}
             editor={activeEditor}

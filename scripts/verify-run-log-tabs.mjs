@@ -49,7 +49,7 @@ function installRunLogsFixture() {
           listeners.set(++nextListenerId, args);
           return nextListenerId;
         case 'plugin:event|unlisten': return;
-        case 'read_tray_state': return { locale: 'en', theme: 'dark' };
+        case 'read_tray_state': return { locale: 'en', theme: 'dark', liquidGlass: true };
         case 'list_run_processes': return processes;
         case 'get_tools_window_selection': return { kind: 'runLogs', processId: 'build' };
         case 'get_run_process_logs': return { lines: lines.get(args.request.processId) };
@@ -68,7 +68,7 @@ function installRunLogsFixture() {
     completeClear(accepted) { finishClear(accepted); },
     refreshProcesses() { emit('picket:run-state', processes.map((process) => ({ ...process, logLineCount: 2 }))); },
     openLogs(processId) { emit('picket:tools-window-select', { kind: 'runLogs', processId }); },
-    setAppearance(locale, theme) { emit('picket:tray-state', { locale, theme }); },
+    setAppearance(locale, theme, liquidGlass = true) { emit('picket:tray-state', { locale, theme, liquidGlass }); },
     appendOutput(processId, output) {
       const saved = lines.get(processId);
       const lastSeq = saved.at(-1)?.seq ?? 0;
@@ -113,7 +113,33 @@ export async function verifyRunLogTabs({ send, evaluate, navigate, capture }) {
     await send('Input.dispatchKeyEvent', { type: 'keyUp', key, code, windowsVirtualKeyCode: keyCode });
   };
   const activeTab = '[role="tab"][aria-selected="true"]';
+  const expectGlass = (enabled) => waitFor(`(() => {
+    const shell = document.querySelector('.run-logs-shell');
+    if (!shell || shell.hasAttribute('data-liquid-glass') !== ${enabled}) return false;
+    const solidRequested = matchMedia('(prefers-reduced-transparency: reduce), (prefers-contrast: more)').matches;
+    const visible = ${enabled} && !solidRequested;
+    const canvas = getComputedStyle(shell);
+    return visible
+      ? canvas.backgroundImage.startsWith('linear-gradient(')
+        && getComputedStyle(document.body).backgroundColor === 'rgba(0, 0, 0, 0)'
+        && getComputedStyle(document.querySelector('.run-logs-viewport')).backgroundColor.includes(' / 0.')
+      : canvas.backgroundImage === 'none' && getComputedStyle(document.body).backgroundColor !== 'rgba(0, 0, 0, 0)';
+  })()`, 'Run Logs must apply its saved glass preference and protect the reading pane');
   await expectLayout(3, '$ pnpm build:test');
+  await expectGlass(true);
+  assert(await evaluate(`(() => {
+    const root = document.documentElement.style;
+    const token = '--text-strong';
+    const saved = root.getPropertyValue(token);
+    const color = 'rgb(184, 204, 222)';
+    try {
+      root.setProperty(token, color);
+      return getComputedStyle(document.querySelector('.run-logs-command')).color === color;
+    } finally {
+      if (saved) root.setProperty(token, saved);
+      else root.removeProperty(token);
+    }
+  })()`), 'Run Logs must use the shared text token');
   assert.deepEqual(await evaluate(`[...document.querySelectorAll('.run-logs-tab-context')].map(node => node.textContent)`), [
     'Example Repository', 'Preview Workspace with a Long Repository Name',
   ], 'Only matching service names need a qualifier in the tab strip');
@@ -132,10 +158,14 @@ export async function verifyRunLogTabs({ send, evaluate, navigate, capture }) {
       && document.activeElement.matches('${activeTab}');
   })()`), 'Keyboard selection should reveal the last tab without losing focus');
 
-  await evaluate(`window.runLogsFixture.setAppearance('zh', 'light')`);
+  await evaluate(`window.runLogsFixture.setAppearance('zh', 'light', false)`);
   await waitFor(`document.documentElement.dataset.theme === 'light' && document.documentElement.lang === 'zh-CN'
     && document.querySelector('.run-logs-status.is-failed[data-slot="badge"]')?.textContent.includes('失败')`,
     'The Run Logs status badge must follow the light theme and Chinese labels');
+  await expectGlass(false);
+  await evaluate(`window.runLogsFixture.setAppearance('zh', 'light', true)`);
+  await expectGlass(true);
+  await expectLayout(3, '$ pnpm preview');
   const minOutputHeight = 180;
   const classicScrollbarHeight = 15;
   // Reproduce a space-reserving scrollbar without changing macOS settings.

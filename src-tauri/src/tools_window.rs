@@ -2,8 +2,13 @@
 //! are also retained for a WebView that has not yet registered its listener.
 
 use crate::{
-    error::AppError, repository::history::types::GitHistoryContext, tray::TrayCoordinator,
-    window_motion,
+    error::AppError,
+    repository::history::types::GitHistoryContext,
+    tray::TrayCoordinator,
+    window_motion::{
+        self,
+        appearance::{WindowChrome, initialize_window_material_on_main},
+    },
 };
 use serde::Serialize;
 use std::sync::Mutex;
@@ -75,8 +80,7 @@ fn ensure_on_main(app: &AppHandle) -> Result<WebviewWindow, AppError> {
     let window = builder
         .build()
         .map_err(|err| AppError::window(err.to_string()))?;
-    let theme = app.state::<TrayCoordinator>().current_theme();
-    let _ = window_motion::apply_window_theme(&window, theme, true);
+    initialize_window_material_on_main(&window, WindowChrome::Decorated);
     Ok(window)
 }
 

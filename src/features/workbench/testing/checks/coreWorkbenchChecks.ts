@@ -733,14 +733,23 @@ export async function runCoreWorkbenchChecks(harness: BrowserCheckHarness) {
   const branchRect = branch.getBoundingClientRect();
   assert(branchLabel.textContent === longBranch && branchRect.top >= nameRect.bottom
     && branchRect.left === nameRect.left && branchRect.width === nameRect.width
-    && name.scrollWidth > name.clientWidth && branchLabel.scrollWidth > branchLabel.clientWidth
-    && name.title === longRepository && branchLabel.title === longBranch,
+    && name.scrollWidth > name.clientWidth && branchLabel.scrollWidth > branchLabel.clientWidth,
     'Long repository and branch names should truncate independently in the aligned text column');
+  for (const [label, fullText] of [[name, longRepository], [branchLabel, longBranch]] as const) {
+    await act(async () => { label.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })); });
+    assert(label.title === fullText, 'Hovering a truncated label must show its full text');
+    await act(async () => { label.dispatchEvent(new MouseEvent('mouseout', { bubbles: true })); });
+    assert(!label.hasAttribute('title'), 'The tooltip must be cleared when leaving the label');
+  }
+  const shortBranch = [...document.querySelectorAll<HTMLElement>('.repository-menu-branch-label')]
+    .find((label) => label.textContent === 'main')!;
+  await act(async () => { shortBranch.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })); });
+  assert(!shortBranch.hasAttribute('title'), 'A visible short branch name must not show a duplicate tooltip');
   const changeDot = activeEntry.querySelector('.repository-menu-dirty');
   assert(changeDot && changeDot.getBoundingClientRect().left > nameRect.right,
     'Submodule changes on the displayed worktree should show a dot clear of the name');
-  const menuDot = (repository: string) => document.querySelector(`.repository-menu-name[title="${repository}"]`)!
-    .closest('button')!.querySelector('.repository-menu-dirty');
+  const menuDot = (repository: string) => [...document.querySelectorAll('.repository-menu-name')]
+    .find((label) => label.textContent === repository)!.closest('button')!.querySelector('.repository-menu-dirty');
   assert(menuDot('picket-cli'), 'Unchecked normal files should still show a dot alongside Local Keep changes');
   assert(!menuDot('ahead-only'), 'Unpushed commits alone should not show a dot');
   assert(!menuDot('kept-file-only'), 'A Local Keep file alone should not show a dot, even if checked');

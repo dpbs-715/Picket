@@ -92,6 +92,10 @@ pub struct TrayStateSnapshot {
     pub locale: LanguageKind,
     #[serde(default, deserialize_with = "deserialize_theme_or_default")]
     pub theme: ThemeKind,
+    // None indicates that the operating system doesn't support native Liquid Glass.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub liquid_glass: Option<bool>,
     pub has_update: bool,
     pub refreshing: bool,
     pub repositories: Vec<TrayRepositorySummary>,
@@ -106,6 +110,7 @@ impl Default for TrayStateSnapshot {
             protocol_version: 1,
             locale: LanguageKind::En,
             theme: ThemeKind::System,
+            liquid_glass: None,
             has_update: false,
             refreshing: false,
             repositories: Vec::new(),
@@ -121,9 +126,6 @@ pub struct TrayUiContextUpdate {
     #[serde(default)]
     #[cfg_attr(test, ts(optional))]
     pub locale: Option<LanguageKind>,
-    #[serde(default)]
-    #[cfg_attr(test, ts(optional))]
-    pub theme: Option<ThemeKind>,
     #[serde(default)]
     #[cfg_attr(test, ts(optional = nullable))]
     pub active_worktree_id: Option<String>,
@@ -334,6 +336,7 @@ pub fn build_tray_state_snapshot(
         protocol_version: 1,
         locale,
         theme,
+        liquid_glass: None,
         has_update,
         refreshing,
         repositories,

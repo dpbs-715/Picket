@@ -1,0 +1,15 @@
+/* Portalled controls opt in with the window, without restyling the tray popover. */
+:root:has([data-liquid-glass='window']) {
+  --picket-confirm-surface: var(--picket-glass-confirm-fill);
+}
+
+:root:has([data-liquid-glass='window']) :is(
+  [data-slot='floating-surface'], [data-slot='combobox-content'], [data-slot='select-content']
+) {
+  background: var(--picket-picker-surface);
+  backdrop-filter: var(--picket-picker-filter);
+  border-color: var(--picket-picker-rim);
+  border-block-start-color: var(--picket-picker-rim-highlight);
+  border-radius: var(--picket-picker-radius);
+  box-shadow: var(--picket-picker-shadow);
+}

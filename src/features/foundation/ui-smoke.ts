@@ -2,7 +2,11 @@ import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { version as PACKAGE_VERSION } from '../../../package.json';
 import { runGitProbe, runPiProbe } from '../../desktop/foundation';
+import { readTrayState } from '../../desktop/tray';
 import { desktopWindowController, setWindowPinned } from '../../desktop/window';
+
+const LIQUID_GLASS_SWITCH = '[data-setting-liquid-glass][role="switch"]';
+const SOLID_SURFACES_QUERY = '(prefers-reduced-transparency: reduce), (prefers-contrast: more)';
 
 function waitForUi(check: () => boolean, label = 'state', timeoutMs = 8000): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -64,6 +68,44 @@ async function assertNativeHeaderAlignment(compact: boolean) {
   }
 }
 
+function assertWorkbenchGlassCanvas(enabled: boolean) {
+  const workbench = document.querySelector<HTMLElement>('.workbench')!;
+  const surface = workbench.dataset.surface;
+  const overlay = workbench.querySelector('.overlay:not([inert])');
+  const chrome = surface === 'standaloneSettings' ? [overlay!]
+    : surface === 'compact' ? [workbench.querySelector('.compact-bar')!, workbench.querySelector('.compact-bottom')!]
+      : [workbench.querySelector('.context-header')!, workbench.querySelector('.action-footer')!, ...(overlay ? [overlay] : [])];
+  const solidRequested = matchMedia(SOLID_SURFACES_QUERY).matches;
+  const shouldShowGlass = enabled && !solidRequested;
+  const transparent = 'rgba(0, 0, 0, 0)';
+  const gradient = getComputedStyle(workbench).backgroundImage;
+  const backgrounds = [document.documentElement, workbench, ...chrome]
+    .map((element) => getComputedStyle(element).backgroundColor);
+  const matches = shouldShowGlass
+    ? gradient.startsWith('linear-gradient(') && backgrounds.every((color) => color === transparent)
+    : gradient === 'none' && backgrounds.every((color) => color !== transparent);
+  if (!matches || workbench.hasAttribute('data-liquid-glass') !== enabled) {
+    const theme = document.documentElement.dataset.theme;
+    throw new Error(`WKWebView ${surface} ${theme} canvas did not match Liquid Glass (enabled=${enabled}, solidRequested=${solidRequested}, gradient=${gradient}, backgrounds=${backgrounds.join(' / ')})`);
+  }
+  if (shouldShowGlass && overlay
+    && [...workbench.querySelectorAll('.workbench-content, .overlay[inert]')].some((layer) => getComputedStyle(layer).visibility !== 'hidden')) {
+    throw new Error(`A covered page is still visible behind ${overlay.querySelector('h1')?.textContent} in WKWebView`);
+  }
+}
+
+async function setGlassFromSettings(enabled: boolean) {
+  document.querySelector<HTMLElement>(LIQUID_GLASS_SWITCH)!.click();
+  await waitForUi(() => {
+    const toggle = document.querySelector(LIQUID_GLASS_SWITCH);
+    return toggle?.getAttribute('aria-checked') === String(enabled)
+      && toggle.getAttribute('aria-busy') === 'false'
+      && document.querySelector('.workbench')?.hasAttribute('data-liquid-glass') === enabled;
+  }, `main-liquid-glass-saved-${enabled}`);
+  await assertNativeHeaderAlignment(false);
+  assertWorkbenchGlassCanvas(enabled);
+}
+
 async function checkDefaultWorkbench() {
   await waitForUi(() => !!document.querySelector('.workbench'), 'default-workbench-mounted');
   const text = document.querySelector('.workbench')!.textContent ?? '';
@@ -94,6 +136,26 @@ async function checkDefaultWorkbench() {
     () => (document.querySelector('#settings-updates-section')?.textContent ?? '').includes(`v${PACKAGE_VERSION}`),
     'settings-updates-section-ready',
   );
+  const supportsGlass = (await readTrayState()).liquidGlass !== undefined;
+  if (supportsGlass) {
+    const chooseTheme = async (theme: 'dark' | 'light' | 'system') => {
+      const option = document.querySelector<HTMLButtonElement>(`[data-theme-option="${theme}"]`)!;
+      option.click();
+      await waitForUi(
+        () => option.getAttribute('aria-pressed') === 'true'
+          && (theme === 'system' || document.documentElement.dataset.theme === theme),
+        `native-appearance-${theme}`,
+      );
+    };
+    const toggle = () => document.querySelector<HTMLElement>(LIQUID_GLASS_SWITCH);
+    await chooseTheme('dark');
+    await waitForUi(() => toggle()?.getAttribute('aria-checked') === 'false', 'tray-glass-off-by-default');
+    for (const enabled of [true, false, true]) await setGlassFromSettings(enabled);
+    await chooseTheme('light');
+    assertWorkbenchGlassCanvas(true);
+    await chooseTheme('system');
+    if (!(await readTrayState()).liquidGlass) throw new Error('Tray did not receive the saved Liquid Glass setting');
+  }
   document.querySelector<HTMLButtonElement>('[data-settings-tab="models"]')!.click();
   await waitForUi(
     () => [...document.querySelectorAll<HTMLButtonElement>('button')].some((button) => button.textContent === 'Add First Provider'),
@@ -102,10 +164,26 @@ async function checkDefaultWorkbench() {
   [...document.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent === 'Add First Provider')!.click();
   await waitForUi(() => document.querySelectorAll('.overlay-heading h1').length === 2, 'default-provider-form-open');
   if (document.querySelectorAll('.overlay-heading h1')[1].getBoundingClientRect().left < 84) throw new Error('Provider form overlaps native window controls');
+  assertWorkbenchGlassCanvas(supportsGlass);
   document.querySelector<HTMLButtonElement>('button[data-overlay-back]')!.click();
   await waitForUi(() => document.querySelectorAll('.overlay-heading h1').length === 1, 'default-provider-form-closed');
   document.querySelector<HTMLButtonElement>('button[aria-label="Close Settings"]')!.click();
   await waitForUi(() => !document.querySelector('.overlay'), 'default-settings-closed');
+  if (supportsGlass) {
+    repositoryButton.click();
+    await waitForUi(() => !!document.querySelector('.repository-menu[data-open]'), 'native-project-picker-open');
+    const picker = document.querySelector('.repository-menu')!;
+    const style = getComputedStyle(picker);
+    const solid = matchMedia(SOLID_SURFACES_QUERY).matches;
+    const hasHighlight = style.borderBlockStartColor !== style.borderInlineStartColor;
+    if (style.borderRadius !== style.getPropertyValue('--picket-picker-radius').trim()
+      || (solid ? style.backgroundImage !== 'none' || hasHighlight || style.backdropFilter !== 'none'
+        : !style.backgroundImage.startsWith('linear-gradient(') || !hasHighlight || style.backdropFilter === 'none')) {
+      throw new Error(`Project picker did not render its glass surface in WKWebView (solid=${solid}, background=${style.backgroundImage}, blur=${style.backdropFilter})`);
+    }
+    picker.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    await waitForUi(() => !document.querySelector('.repository-menu[data-open]'), 'native-project-picker-closed');
+  }
   const wasPinned = await window.isAlwaysOnTop();
   const [initialOuterPos, initialOuterSize, pinScale] = await Promise.all([
     window.outerPosition(),
@@ -171,6 +249,7 @@ async function checkDefaultWorkbench() {
     }
 
     await assertNativeHeaderAlignment(true);
+    assertWorkbenchGlassCanvas(supportsGlass);
 
     // Drawers can still grow the native frame without unlocking manual resizing.
     const drawerHeight = 200;
@@ -215,6 +294,7 @@ async function checkDefaultWorkbench() {
           && !!document.querySelector('button[aria-label="Close Settings"]:not(:disabled)'),
         'compact-settings-expanded',
       );
+      assertWorkbenchGlassCanvas(supportsGlass);
       const [settingsPinned, expandedOuterPos, expandedOuterSize, settingsResizable] = await Promise.all([
         window.isAlwaysOnTop(),
         window.outerPosition(),
@@ -345,7 +425,7 @@ async function checkReadOnlyRepository() {
 
   // Verify macOS menu bar tray icon exists, synced the live repository snapshot, and hides/restores main cleanly:
   await new Promise((resolve) => setTimeout(resolve, 80));
-  const trayState = await invoke<{ repositories: { name: string; branch: string }[] }>('verify_tray_smoke');
+  const trayState = await invoke<Awaited<ReturnType<typeof readTrayState>>>('verify_tray_smoke');
   if (!trayState.repositories.some((repo) => repo.branch === 'feat/read-proof')) {
     throw new Error(`Tray state did not sync opened smoke repository: ${JSON.stringify(trayState)}`);
   }
@@ -622,6 +702,13 @@ async function checkCPushM4Operations(secret: string) {
 
   findButton('C-Push')!.click();
   await waitForUi(() => !!document.querySelector('.message-question [data-option-id="split"]:not(:disabled)'), 'm4-question-arrived', 15_000);
+  const questionSheet = document.querySelector('.d2-sheet.message-question')!;
+  const shouldShowGlass = !!questionSheet.closest('.workbench[data-liquid-glass]') && !matchMedia(SOLID_SURFACES_QUERY).matches;
+  const sheetAppearance = getComputedStyle(questionSheet);
+  if (shouldShowGlass ? !sheetAppearance.backgroundImage.startsWith('linear-gradient(') || sheetAppearance.backdropFilter === 'none'
+    : sheetAppearance.backgroundImage !== 'none' || sheetAppearance.backdropFilter !== 'none') {
+    throw new Error('The shared message sheet did not render its expected material in WKWebView');
+  }
   document.querySelector<HTMLButtonElement>('.message-question [data-option-id="split"]')!.click();
   await waitForUi(
     () => !!document.querySelector('.message-done')
@@ -657,6 +744,19 @@ async function checkCPushM4Operations(secret: string) {
   await invoke('verify_m5_conflict_smoke');
 }
 
+async function checkOpenWindowGlass() {
+  if ((await readTrayState()).liquidGlass === undefined) return;
+  document.querySelector<HTMLButtonElement>('button[aria-label="Settings"]')!.click();
+  await waitForUi(() => document.querySelector(LIQUID_GLASS_SWITCH)?.getAttribute('aria-checked') === 'true', 'open-windows-glass-setting');
+  // The tray and tools windows were both created earlier. Check their existing AppKit layers on each toggle.
+  for (const enabled of [false, true]) {
+    await setGlassFromSettings(enabled);
+    if ((await readTrayState()).liquidGlass !== enabled) throw new Error('Tray snapshot returned stale glass');
+  }
+  document.querySelector<HTMLButtonElement>('button[aria-label="Close Settings"]')!.click();
+  await waitForUi(() => !document.querySelector('.overlay'), 'open-windows-glass-settings-closed');
+}
+
 // Runs only when the native harness explicitly signals after WebView loading.
 export function registerUiSmoke() {
   const smokeGlobal = window as {
@@ -688,6 +788,7 @@ export function registerUiSmoke() {
       await new Promise((resolve) => setTimeout(resolve, 0));
       await waitForUi(() => !gitLog.disabled, 'git-log-opened');
       await invoke('verify_git_history_motion_smoke');
+      await checkOpenWindowGlass();
       // Leave both Pin and Compact Mode active before shutdown so Launch 2 verifies cold-process pinned compact window restoration:
       await waitForUi(
         () => !!document.querySelector('button[aria-label="Pin Window"]:not(:disabled)')
@@ -800,6 +901,16 @@ export function registerUiSmoke() {
       if (!editorGridText.includes('RustRover')
         || !editorGrid.querySelector<HTMLButtonElement>('button[aria-pressed="true"]')?.textContent?.includes('VS Code')) {
         throw new Error(`Cold restart did not restore saved editor or detected editors: ${editorGridText}`);
+      }
+      const restartedTray = await readTrayState();
+      if (restartedTray.liquidGlass !== undefined) {
+        assertWorkbenchGlassCanvas(true);
+        if (!restartedTray.liquidGlass) throw new Error('Cold restart did not restore tray Liquid Glass');
+        await waitForUi(
+          () => document.querySelector(LIQUID_GLASS_SWITCH)?.getAttribute('aria-checked') === 'true'
+            && !!document.querySelector('.workbench[data-liquid-glass]'),
+          'restart-liquid-glass-enabled',
+        );
       }
       findButton('Close Settings')!.click();
       await waitForUi(() => !document.querySelector('.overlay'), 'restart-settings-closed');

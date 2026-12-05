@@ -237,6 +237,9 @@ export function workbenchReducer(state: WorkbenchState, action: WorkbenchAction)
   if (action.type === 'theme') {
     return { ...state, theme: action.theme, settingsModified: true };
   }
+  if (action.type === 'liquidGlass') {
+    return { ...state, liquidGlass: action.enabled };
+  }
   if (action.type === 'actionApprovalMode') {
     return { ...state, actionApprovalMode: action.mode, settingsModified: true };
   }

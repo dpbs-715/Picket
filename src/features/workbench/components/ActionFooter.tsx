@@ -145,20 +145,20 @@ export function ActionFooter(props: Props) {
               )}
             </ButtonGroup>
               <DropdownMenuContent className="popover action-switcher-menu" aria-label={t.footer.switchActionTitle}>
-                <DropdownMenuItem aria-current={!props.activeAction || undefined} onClick={() => props.onSelectAction(null)}>
+                <DropdownMenuItem className="action-picker-choice" aria-current={!props.activeAction || undefined} onClick={() => props.onSelectAction(null)}>
                   <span className="model-menu-label">
                     <span className="model-menu-name truncate">{t.primaryActions.cPush}</span>
                     <span className="muted small truncate">{t.footer.defaultCPushSubtitle}</span>
                   </span>
-                  {!props.activeAction && <Icon name="check" className="success" />}
+                  {!props.activeAction && <Icon name="check" className="action-picker-check" />}
                 </DropdownMenuItem>
                 {props.customActions.map((item) => (
-                  <DropdownMenuItem key={item.id} aria-current={props.activeAction?.id === item.id || undefined} onClick={() => props.onSelectAction(item.id)}>
+                  <DropdownMenuItem key={item.id} className="action-picker-choice" aria-current={props.activeAction?.id === item.id || undefined} onClick={() => props.onSelectAction(item.id)}>
                     <span className="model-menu-label">
                       <span className="model-menu-name truncate">{item.label}</span>
                       <span className="muted small mono truncate">{item.prompt}</span>
                     </span>
-                    {props.activeAction?.id === item.id && <Icon name="check" className="success" />}
+                    {props.activeAction?.id === item.id && <Icon name="check" className="action-picker-check" />}
                   </DropdownMenuItem>
                 ))}
                 <DropdownMenuSeparator />

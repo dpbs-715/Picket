@@ -6,16 +6,20 @@ import type { AppLocale, CommitLanguage } from '../../../shared/language-protoco
 import { APP_THEMES, type AppTheme } from '../../../shared/theme-protocol';
 import type { UpdateStateSnapshot } from '../../../shared/update-protocol';
 import { LANGUAGE_OPTIONS, useI18n } from '../../i18n';
+import { Alert } from '../../ui/shadcn/alert';
 import { Badge } from '../../ui/shadcn/badge';
 import { EmptyDescription } from '../../ui/shadcn/empty';
+import { Switch } from '../../ui/shadcn/switch';
 import { ToggleGroup, ToggleGroupItem } from '../../ui/shadcn/toggle-group';
 import { HelpTip, Icon } from '../../ui/controls';
 import { editors, type EditorId } from '../workbench/state/workbench';
 import { UpdatesSection } from './UpdatesSection';
+import type { LiquidGlassSetting } from './useLiquidGlass';
 
 interface GeneralSectionProps {
   locale: AppLocale;
   theme: AppTheme;
+  liquidGlass: LiquidGlassSetting;
   actionApprovalMode: ActionApprovalMode;
   repositoryName?: string;
   editor: EditorId;
@@ -36,6 +40,7 @@ interface GeneralSectionProps {
 
 export function GeneralSection(props: GeneralSectionProps) {
   const { t } = useI18n();
+  const { liquidGlass } = props;
   const visibleEditors = props.installedEditors
     ? editors.filter((item) => props.installedEditors!.includes(item.id))
     : editors;
@@ -106,6 +111,25 @@ export function GeneralSection(props: GeneralSectionProps) {
             ))}
           </ToggleGroup>
         </div>
+
+        {liquidGlass.enabled !== undefined && (
+          <>
+            <div className="settings-row-item">
+              <span className="settings-row-label">{t.settings.liquidGlass}</span>
+              <Switch
+                checked={liquidGlass.enabled}
+                onCheckedChange={liquidGlass.setEnabled}
+                readOnly={liquidGlass.saving}
+                aria-label={t.settings.liquidGlass}
+                aria-busy={liquidGlass.saving}
+                data-setting-liquid-glass
+              />
+            </div>
+            {liquidGlass.saveFailed && (
+              <Alert render={<p />} className="form-result danger">{t.settings.liquidGlassSaveFailed}</Alert>
+            )}
+          </>
+        )}
 
         <div className="settings-row-item">
           <span className="settings-row-label">

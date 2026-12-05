@@ -218,6 +218,7 @@ export function TrayPopover({
           className="tray-card"
           aria-label={trayText.ariaLabel}
           data-tray-popover
+          data-liquid-glass={snapshot.liquidGlass === true ? '' : undefined}
         >
           <header className="tray-header">
             <div className="tray-brand">

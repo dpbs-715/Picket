@@ -96,6 +96,7 @@ export type WorkbenchCommandReply =
 
 export interface WorkbenchBackend {
   repositoryReadsAvailable?: boolean;
+  setLiquidGlass?(enabled: boolean): Promise<boolean>;
   execute(command: WorkbenchCommand): Promise<WorkbenchCommandReply>;
   openGitHistoryWindow?(request: OpenGitHistoryRequest): Promise<void>;
   openRepositoryInFinder?(request: OpenRepositoryInFinderRequest): Promise<void>;

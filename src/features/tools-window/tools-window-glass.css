@@ -1,0 +1,34 @@
+:root[data-picket-theme]:has(.run-logs-shell[data-liquid-glass]) {
+  --picket-picker-pigment: var(--picket-log-panel);
+  --picket-picker-rim: var(--logs-border);
+}
+
+/* Only the canvas draws the gradient. The reader adds a denser tint for log and graph contrast. */
+:root:has(.run-logs-shell[data-liquid-glass]),
+:root:has(.run-logs-shell[data-liquid-glass]) :is(body.run-logs-body, #run-logs-root) {
+  background-color: var(--tools-glass-base);
+}
+
+.run-logs-shell[data-liquid-glass] {
+  background: var(--tools-glass-tint) var(--tools-glass-base);
+}
+
+.run-logs-shell[data-liquid-glass] :is(.run-logs-titlebar, .run-logs-toolbar, .run-logs-footer, .git-history-toolbar) {
+  --logs-muted: var(--logs-text);
+}
+
+.run-logs-shell[data-liquid-glass] .run-logs-titlebar {
+  background-color: var(--tools-glass-titlebar);
+}
+
+.run-logs-shell[data-liquid-glass] :is(.run-logs-toolbar, .git-history-toolbar) {
+  background-color: var(--tools-glass-toolbar);
+}
+
+.run-logs-shell[data-liquid-glass] :is(.run-logs-viewport, .git-history-commits) {
+  background-color: var(--tools-glass-reader);
+}
+
+.run-logs-shell[data-liquid-glass] :is(.run-logs-footer, .git-history-branches, .git-history-details) {
+  background-color: var(--tools-glass-rail);
+}

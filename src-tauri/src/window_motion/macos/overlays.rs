@@ -123,7 +123,6 @@ pub fn prepare_tray_popover_window_on_main(
         };
         set_window_opaque(ns_window, false);
         set_window_clear_background(ns_window);
-        set_window_has_shadow(ns_window, true);
         set_window_level(ns_window, NS_TRAY_POPOVER_WINDOW_LEVEL);
         set_window_collection_behavior_raw(ns_window, OVERLAY_COLLECTION_BEHAVIOR);
         set_window_frame_instant(ns_window, frame);
@@ -152,7 +151,6 @@ pub fn show_tray_popover_on_main(
         };
         set_window_opaque(ns_window, false);
         set_window_clear_background(ns_window);
-        set_window_has_shadow(ns_window, true);
         set_window_level(ns_window, NS_TRAY_POPOVER_WINDOW_LEVEL);
         set_window_collection_behavior_raw(ns_window, OVERLAY_COLLECTION_BEHAVIOR);
         set_window_frame_instant(ns_window, frame);

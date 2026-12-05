@@ -85,11 +85,14 @@ fn align_window_buttons(window: &NSWindow) {
 pub(crate) async fn read_titlebar_button_centers(
     window: WebviewWindow,
 ) -> Result<Vec<f64>, String> {
+    use crate::window_motion::appearance::verify_live_glass_on_main;
+
     let (tx, rx) = tokio::sync::oneshot::channel();
     let main = window.clone();
     window
         .run_on_main_thread(move || {
             let result = autoreleasepool(|_| {
+                verify_live_glass_on_main(&main)?;
                 let window = unsafe { ns_window_ref(&main, "Main NSWindow is unavailable") }?;
                 let height = window.frame().size.height;
                 WINDOW_BUTTONS

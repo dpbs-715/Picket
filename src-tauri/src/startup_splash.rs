@@ -6,7 +6,7 @@
 //! restored window position before smoothly revealing the hydrated main window.
 use crate::{
     repository::{
-        persistence::{read_persisted_theme, read_persisted_window_preferences},
+        persistence::read_persisted_window_preferences,
         types::{PersistedWindowPreferences, WindowSize},
     },
     window_motion::{self, MonitorWorkArea},
@@ -221,8 +221,8 @@ impl StartupSplashCoordinator {
             return;
         };
 
-        let startup_theme = data_dir.map(read_persisted_theme).unwrap_or_default();
-        let resolved_theme = window_motion::apply_window_theme(&main_window, startup_theme, true);
+        let resolved_theme =
+            window_motion::appearance::initialize_main_appearance_on_main(&main_window);
 
         let persisted = data_dir.and_then(read_persisted_window_preferences);
         let (monitors, primary, primary_height) =
@@ -282,8 +282,6 @@ impl StartupSplashCoordinator {
             let _ = main_window.set_focus();
             return;
         };
-
-        let _ = window_motion::apply_window_theme(&splash_window, startup_theme, false);
 
         if window_motion::prepare_splash_window_on_main(
             &splash_window,

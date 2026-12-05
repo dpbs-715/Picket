@@ -222,7 +222,7 @@ pub async fn open_in_editor(
 
 #[tauri::command]
 pub async fn load_workbench_state(
-    #[cfg_attr(not(feature = "smoke-harness"), allow(unused_variables))] app: tauri::AppHandle,
+    app: tauri::AppHandle,
     store: State<'_, RepositoryStore>,
     launcher: State<'_, EditorLauncher>,
     persistence: State<'_, WorkbenchPersistence>,
@@ -272,6 +272,10 @@ pub async fn load_workbench_state(
         }
     }
     restored.installed_editors = Some(installed);
+    restored.liquid_glass = app
+        .state::<crate::window_motion::appearance::AppearanceState>()
+        .preferences()
+        .1;
 
     let catalog = models
         .restore_with_locale(&data_dir, restored.locale)
@@ -300,7 +304,6 @@ pub async fn load_workbench_state(
     app.state::<crate::tray::TrayCoordinator>().set_ui_context(
         &app,
         Some(restored.locale),
-        Some(restored.theme),
         Some(restored.active_worktree_id.clone()),
     );
     Ok(restored)
@@ -314,18 +317,13 @@ pub async fn save_workbench_state(
     request: WorkbenchSaveRequest,
 ) -> Result<(), AppError> {
     let locale = request.locale;
-    let theme = request.theme;
     let active_wt = request.active_worktree_id.clone();
     let data_dir = picket_data_dir().map_err(AppError::storage)?;
     persistence
         .save(&data_dir, &store, request)
         .await
         .map_err(AppError::storage)?;
-    app.state::<crate::tray::TrayCoordinator>().set_ui_context(
-        &app,
-        Some(locale),
-        Some(theme),
-        Some(active_wt),
-    );
+    app.state::<crate::tray::TrayCoordinator>()
+        .set_ui_context(&app, Some(locale), Some(active_wt));
     Ok(())
 }

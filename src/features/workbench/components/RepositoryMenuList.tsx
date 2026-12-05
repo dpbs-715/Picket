@@ -89,11 +89,11 @@ function RepositoryMenuItem({ state, repository, actions, onSwitch, onClose }: {
       >
         {isCurrent && <Icon name="check" className="repository-menu-current" strokeWidth={2} />}
         <span className="repository-menu-copy">
-          <span className="repository-menu-name truncate" title={repository.name}>{repository.name}</span>
+          <RepositoryMenuLabel className="repository-menu-name" text={repository.name} />
           {branch && (
             <span className="repository-menu-branch">
               <Icon name="branch" />
-              <span className="repository-menu-branch-label mono truncate" title={branch}>{branch}</span>
+              <RepositoryMenuLabel className="repository-menu-branch-label mono" text={branch} />
             </span>
           )}
         </span>
@@ -108,5 +108,19 @@ function RepositoryMenuItem({ state, repository, actions, onSwitch, onClose }: {
         onClose={onClose}
       />}
     </div>
+  );
+}
+
+function RepositoryMenuLabel({ className, text }: { className: string; text: string }) {
+  return (
+    <span
+      className={`${className} truncate`}
+      onMouseEnter={({ currentTarget }) => {
+        if (currentTarget.scrollWidth > currentTarget.clientWidth) currentTarget.title = text;
+      }}
+      onMouseLeave={({ currentTarget }) => currentTarget.removeAttribute('title')}
+    >
+      {text}
+    </span>
   );
 }

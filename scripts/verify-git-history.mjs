@@ -26,7 +26,7 @@ function installGitHistoryFixture({ selection, page, detail }) {
       switch (command) {
         case 'plugin:event|listen': listeners.set(++nextId, args); return nextId;
         case 'plugin:event|unlisten': return;
-        case 'read_tray_state': return { locale: 'en', theme: 'dark' };
+        case 'read_tray_state': return { locale: 'en', theme: 'dark', liquidGlass: true };
         case 'get_tools_window_selection': return selection;
         case 'list_run_processes': return [process];
         case 'get_run_process_logs': return { lines: [{ seq: 1, text: 'Orders API ready', stream: 'stdout', timestampMs: 1 }] };
@@ -58,7 +58,7 @@ function installGitHistoryFixture({ selection, page, detail }) {
       const target = { ...original.target, repositoryId, scopeVersion: 'v2' };
       emit('picket:tools-window-select', { kind: 'gitHistory', context: { ...original, repositoryName, target } });
     },
-    setAppearance(locale, theme) { emit('picket:tray-state', { locale, theme }); },
+    setAppearance(locale, theme) { emit('picket:tray-state', { locale, theme, liquidGlass: true }); },
     refreshProcesses() { emit('picket:run-state', [{ ...process, logLineCount: 2 }]); },
   };
 }
@@ -259,6 +259,13 @@ export async function verifyGitHistory({ send, evaluate, navigate, capture }) {
     trigger.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
   })()`);
   await waitFor(`document.querySelectorAll('[data-history-ref]').length === 4`, 'The narrow branch menu should open with the keyboard');
+  assert(await evaluate(`(() => {
+    const menu = document.querySelector('[data-slot="select-content"]');
+    const solid = matchMedia('(prefers-reduced-transparency: reduce), (prefers-contrast: more)').matches;
+    const style = getComputedStyle(menu);
+    return style.backdropFilter === style.getPropertyValue('--picket-picker-filter').trim()
+      && (solid ? style.backgroundImage === 'none' : style.backgroundImage.startsWith('linear-gradient('));
+  })()`), 'The tools window branch picker must apply the shared floating glass surface');
   assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('[data-history-ref]'), option => option.dataset.historyRef)`),
     ['@head', 'refs/heads/main', 'refs/heads/retry', 'refs/remotes/origin/main']);
   await evaluate(`(() => {

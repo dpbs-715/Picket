@@ -254,7 +254,7 @@ export function CompactActionsDrawer({
           <span className="model-menu-name truncate">{t.primaryActions.cPush}</span>
           <span className="muted small truncate">{t.footer.defaultCPushSubtitle}</span>
         </span>
-        {!activeAction && <Icon name="check" className="success" />}
+        {!activeAction && <Icon name="check" className="action-picker-check" />}
       </Button>
       {customActions.map((item) => (
         <Button
@@ -270,7 +270,7 @@ export function CompactActionsDrawer({
             <span className="model-menu-name truncate">{item.label}</span>
             <span className="muted small mono truncate">{item.prompt}</span>
           </span>
-          {activeAction?.id === item.id && <Icon name="check" className="success" />}
+          {activeAction?.id === item.id && <Icon name="check" className="action-picker-check" />}
         </Button>
       ))}
       <div className="menu-divider compact-actions-divider">

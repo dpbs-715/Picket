@@ -122,6 +122,13 @@ export function Overlay({
       const end = autofocusTarget.value.length;
       autofocusTarget.setSelectionRange(end, end);
     }
+    // Base UI queues initial focus on a rendering frame, which an occluded WebView can suspend.
+    if (panel && autofocusTarget && panel.ownerDocument.visibilityState === 'hidden') {
+      if (panel.isConnected && !panel.inert && !panel.contains(panel.ownerDocument.activeElement)) {
+        autofocusTarget.focus({ preventScroll: true });
+      }
+      return false;
+    }
     return autofocusTarget
       ?? panel?.querySelector<HTMLElement>('button:not([data-overlay-back]):not(:disabled)')
       ?? panel;

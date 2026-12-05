@@ -376,6 +376,7 @@ describe('Workbench cross-restart v2 persistence projection and hydration', () =
       protocolVersion: 2,
       locale: saved.locale,
       theme: saved.theme,
+      liquidGlass: true,
       editor: saved.editor,
       defaultCommitLanguage: saved.defaultCommitLanguage,
       repositorySettings: saved.repositorySettings,
@@ -387,7 +388,8 @@ describe('Workbench cross-restart v2 persistence projection and hydration', () =
       warning: null,
     });
     expect(decodedLight.theme).toBe('light');
-    expect(workbenchReducer(emptyWorkbench(), { type: 'workbenchHydrated', restored: decodedLight }).theme).toBe('light');
+    const restoredAppearance = workbenchReducer(emptyWorkbench(), { type: 'workbenchHydrated', restored: decodedLight });
+    expect(restoredAppearance).toMatchObject({ theme: 'light', liquidGlass: true });
 
     // Legacy v2 files without a theme field decode cleanly and hydrate to 'system':
     const decodedLegacy = decodeWorkbenchRestoreReply({
@@ -401,7 +403,10 @@ describe('Workbench cross-restart v2 persistence projection and hydration', () =
       warning: null,
     });
     expect(decodedLegacy.theme).toBeUndefined();
-    expect(workbenchReducer(emptyWorkbench(), { type: 'workbenchHydrated', restored: decodedLegacy }).theme).toBe('system');
+    const legacyAppearance = workbenchReducer(emptyWorkbench(), { type: 'workbenchHydrated', restored: decodedLegacy });
+    expect(legacyAppearance.theme).toBe('system');
+    expect(legacyAppearance.liquidGlass).toBeUndefined();
+    expect(() => decodeWorkbenchRestoreReply({ ...decodedLight, liquidGlass: 'true' })).toThrow(/protocol mismatch/i);
 
     // Invalid theme values are rejected by protocol decoder:
     expect(() => decodeWorkbenchRestoreReply({

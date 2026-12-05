@@ -7,6 +7,8 @@
 //! - Opening the popover or clicking Refresh refreshes all opened repositories concurrently in Rust
 //!   and updates both `tray-popover` and (if visible) the main window.
 
+#[cfg(all(target_os = "macos", feature = "smoke-harness"))]
+mod appearance;
 mod popover;
 mod refresh;
 pub mod state;
@@ -24,7 +26,7 @@ use crate::lifecycle::DesktopLifecycle;
 use crate::{
     i18n::LanguageKind,
     lifecycle::request_app_quit,
-    repository::{RepositoryStore, types::ThemeKind},
+    repository::RepositoryStore,
     tools_window::{self, TOOLS_WINDOW_LABEL},
     window_motion::{self, MonitorWorkArea},
 };
@@ -55,7 +57,6 @@ const TRAY_POPOVER_SHOWN_EVENT: &str = "picket:tray-popover-shown";
 struct TrayRuntimeState {
     snapshot: TrayStateSnapshot,
     locale: LanguageKind,
-    theme: ThemeKind,
     active_worktree_id: Option<String>,
     popover_height: f64,
     last_blur_hide: Option<Instant>,
@@ -69,7 +70,6 @@ impl Default for TrayRuntimeState {
         Self {
             snapshot: TrayStateSnapshot::default(),
             locale: LanguageKind::En,
-            theme: ThemeKind::System,
             active_worktree_id: None,
             popover_height: TRAY_POPOVER_DEFAULT_HEIGHT,
             last_blur_hide: None,
@@ -95,28 +95,16 @@ impl TrayCoordinator {
             .unwrap_or_default()
     }
 
-    pub(super) fn current_theme(&self) -> ThemeKind {
-        self.state
-            .lock()
-            .map(|guard| guard.theme)
-            .unwrap_or_default()
-    }
-
-    /// Updates lightweight UI context (`locale`, `theme`, `active_worktree_id`) and immediately
-    /// rebuilds and pushes the authoritative tray snapshot from Rust stores.
+    /// Updates navigation and language before scheduling a fresh tray snapshot.
     pub fn set_ui_context(
         &self,
         app: &AppHandle,
         locale: Option<LanguageKind>,
-        theme: Option<ThemeKind>,
         active_worktree_id: Option<Option<String>>,
     ) {
         if let Ok(mut guard) = self.state.lock() {
             if let Some(next_locale) = locale {
                 guard.locale = next_locale;
-            }
-            if let Some(next_theme) = theme {
-                guard.theme = next_theme;
             }
             if let Some(next_active) = active_worktree_id {
                 guard.active_worktree_id = next_active.filter(|s| !s.trim().is_empty());
@@ -356,12 +344,7 @@ pub fn sync_tray_context(
     coordinator: State<'_, TrayCoordinator>,
     context: TrayUiContextUpdate,
 ) -> Result<(), crate::error::AppError> {
-    coordinator.set_ui_context(
-        &app,
-        context.locale,
-        context.theme,
-        Some(context.active_worktree_id),
-    );
+    coordinator.set_ui_context(&app, context.locale, Some(context.active_worktree_id));
     Ok(())
 }
 
@@ -442,11 +425,17 @@ pub async fn verify_tray_smoke(app: AppHandle) -> Result<TrayStateSnapshot, Stri
     let snapshot = read_tray_state(app.clone())
         .await
         .map_err(|error| error.message)?;
+    #[cfg(target_os = "macos")]
+    let expected_glass = snapshot.liquid_glass;
     // Verify main window can hide to background tray and cleanly restore back to visible:
     let (tx, rx) = tokio::sync::oneshot::channel::<Result<(), String>>();
     let app_for_main = app.clone();
     app.run_on_main_thread(move || {
         let res = (|| -> Result<(), String> {
+            #[cfg(target_os = "macos")]
+            if let Some(enabled) = expected_glass {
+                appearance::verify_liquid_glass_on_main(&app_for_main, enabled)?;
+            }
             let coordinator = app_for_main.state::<TrayCoordinator>();
             let main = app_for_main
                 .get_webview_window("main")

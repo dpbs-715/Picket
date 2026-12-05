@@ -2,7 +2,10 @@
 //! per-repository settings, opened repositories, and per-worktree extra prompts, selections,
 //! tabs, and UI scope versions).
 //! Never stores API keys or Git write tokens; repository paths come only from Rust.
+mod appearance;
 mod removal;
+
+pub(crate) use appearance::read_persisted_appearance;
 
 use super::*;
 use crate::{
@@ -143,6 +146,8 @@ struct StoredWorkbenchFile {
     locale: LanguageKind,
     #[serde(default, deserialize_with = "deserialize_theme_or_default")]
     theme: ThemeKind,
+    #[serde(default, alias = "trayLiquidGlass")]
+    liquid_glass: bool,
     #[serde(default, deserialize_with = "deserialize_approval_mode_or_default")]
     action_approval_mode: ActionApprovalMode,
     editor: EditorKind,
@@ -158,6 +163,27 @@ struct StoredWorkbenchFile {
     empty_prompt: String,
     repositories: Vec<StoredRepository>,
     worktrees: Vec<PersistedWorktreeState>,
+}
+
+impl StoredWorkbenchFile {
+    fn empty(locale: LanguageKind) -> Self {
+        Self {
+            version: STORAGE_VERSION,
+            locale,
+            theme: ThemeKind::System,
+            liquid_glass: false,
+            action_approval_mode: ActionApprovalMode::Auto,
+            editor: EditorKind::Idea,
+            default_commit_language: LanguageKind::En,
+            repository_settings: Vec::new(),
+            window_preferences: None,
+            local_keep: Vec::new(),
+            active_worktree_id: None,
+            empty_prompt: String::new(),
+            repositories: Vec::new(),
+            worktrees: Vec::new(),
+        }
+    }
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -203,6 +229,7 @@ fn empty_restore_reply(warning: Option<String>) -> WorkbenchRestoreReply {
         protocol_version: STORAGE_VERSION,
         locale: LanguageKind::En,
         theme: ThemeKind::System,
+        liquid_glass: None,
         action_approval_mode: ActionApprovalMode::Auto,
         editor: EditorKind::Idea,
         default_commit_language: LanguageKind::En,
@@ -238,6 +265,7 @@ fn parse_workbench_bytes(bytes: &[u8]) -> Option<StoredWorkbenchFile> {
             version: STORAGE_VERSION,
             locale: v1.locale,
             theme: ThemeKind::System,
+            liquid_glass: false,
             action_approval_mode: ActionApprovalMode::Auto,
             editor: v1.editor,
             default_commit_language: v1.default_commit_language,
@@ -295,14 +323,6 @@ async fn read_existing_valid_async(path: PathBuf) -> Option<StoredWorkbenchFile>
 pub fn read_persisted_window_preferences(storage_dir: &Path) -> Option<PersistedWindowPreferences> {
     let stored = read_existing_valid(&storage_dir.join(STORAGE_FILE))?;
     stored.window_preferences
-}
-
-/// Fast, read-only lookup of the persisted UI theme preference for native window appearance
-/// configuration before the main window becomes visible.
-pub fn read_persisted_theme(storage_dir: &Path) -> ThemeKind {
-    read_existing_valid(&storage_dir.join(STORAGE_FILE))
-        .map(|stored| stored.theme)
-        .unwrap_or_default()
 }
 
 pub(crate) fn read_persisted_action_approval_mode(
@@ -491,6 +511,7 @@ impl WorkbenchPersistence {
             protocol_version: STORAGE_VERSION,
             locale: stored.locale,
             theme: stored.theme,
+            liquid_glass: None,
             action_approval_mode: stored.action_approval_mode,
             editor: stored.editor,
             default_commit_language: stored.default_commit_language,
@@ -611,6 +632,7 @@ impl WorkbenchPersistence {
         }
 
         let local_keep = merge_stored_local_keep(store, previous.as_ref(), locale)?;
+        let liquid_glass = previous.as_ref().is_some_and(|prev| prev.liquid_glass);
 
         let window_preferences = request.window_preferences.or_else(|| {
             previous
@@ -640,6 +662,7 @@ impl WorkbenchPersistence {
             version: STORAGE_VERSION,
             locale,
             theme: request.theme,
+            liquid_glass,
             action_approval_mode: request.action_approval_mode,
             editor: request.editor,
             default_commit_language: request.default_commit_language,
@@ -710,19 +733,9 @@ impl WorkbenchPersistence {
             prev
         } else {
             StoredWorkbenchFile {
-                version: STORAGE_VERSION,
-                locale,
-                theme: ThemeKind::System,
-                action_approval_mode: ActionApprovalMode::Auto,
-                editor: EditorKind::Idea,
-                default_commit_language: LanguageKind::En,
-                repository_settings: Vec::new(),
-                window_preferences: None,
                 local_keep,
-                active_worktree_id: None,
-                empty_prompt: String::new(),
                 repositories,
-                worktrees: Vec::new(),
+                ..StoredWorkbenchFile::empty(locale)
             }
         };
         write_workbench_file_async(storage_dir, &file_path, payload).await

@@ -1,0 +1,138 @@
+:root:has(.workbench[data-liquid-glass]) {
+  background: var(--workbench-glass-base);
+}
+
+/* Draw the tint once, below both the workbench and the active page. */
+.workbench[data-liquid-glass] {
+  background: var(--workbench-glass-tint) var(--workbench-glass-base);
+}
+
+.workbench[data-liquid-glass] :is(
+  .context-header, .action-footer, .prompt-box-wrap, .compact-bar, .compact-bottom, .d2-wrap, .overlay
+) {
+  background-color: var(--workbench-glass-base);
+}
+
+/* Keep covered pages mounted for Back and focus restoration without painting through glass. */
+.workbench[data-liquid-glass]:has(.overlay:not([inert])) > .workbench-content,
+.workbench[data-liquid-glass] .overlay[inert] {
+  visibility: var(--workbench-glass-back-layer);
+}
+
+.workbench[data-liquid-glass] .overlay .revealed-api-key {
+  background-color: var(--surface);
+}
+
+/* The sheet covers the context strip visually without unmounting its draft. */
+.workbench[data-liquid-glass] .action-context-strip[inert] {
+  visibility: var(--workbench-glass-back-layer);
+}
+
+.workbench[data-liquid-glass] .d2-sheet {
+  --text-slate: var(--text-body);
+  --text-slate-dim: var(--text-muted);
+  --muted: var(--text-muted);
+  background: var(--picket-message-sheet, var(--dock-sheet));
+  backdrop-filter: var(--picket-floating-filter);
+  box-shadow: var(--picket-picker-shadow);
+}
+
+.workbench[data-liquid-glass] .d2-sheet:not(.is-resizing) {
+  border-color: var(--picket-picker-rim);
+  border-block-start-color: var(--picket-picker-rim-highlight);
+}
+
+.workbench[data-liquid-glass] .d2-progress-pinned {
+  background-color: var(--picket-message-rail, var(--dock-progress-bg));
+}
+
+.workbench[data-liquid-glass] .d2-scroll:not(:empty) + .d2-bottom {
+  background-color: var(--picket-message-rail, var(--dock-bottom-bg));
+}
+
+.workbench[data-liquid-glass] .operation-notice {
+  background-color: color-mix(in srgb, var(--surface-float) var(--picket-floating-tint), transparent);
+  backdrop-filter: var(--picket-floating-filter);
+}
+
+.workbench[data-liquid-glass] :is(
+  .local-keep-section:not(.drop-zone-ready, .drop-zone-over),
+  .action-context-strip,
+  .message-collapsed-wrap,
+  .overlay-footer,
+  .compact-notice-details,
+  .run-service-card:not(:hover)
+) {
+  background-color: var(--workbench-glass-panel);
+}
+
+/* Compact pickers stay in flow so their height can still drive the native resize. */
+.workbench[data-liquid-glass] .compact-drawer:not(.compact-notice-details) {
+  margin-inline: 6px;
+  background: var(--picket-picker-surface);
+  backdrop-filter: var(--picket-picker-filter);
+  border: 1px solid var(--picket-picker-rim);
+  border-block-start-color: var(--picket-picker-rim-highlight);
+  border-radius: var(--picket-picker-radius);
+}
+
+/* Match the current project and action without changing the solid model menu. */
+.workbench[data-liquid-glass] .model-menu > button[aria-pressed='true'] {
+  background: var(--indigo-bg-11);
+}
+
+.workbench[data-liquid-glass] .model-menu > button[aria-pressed='true']:hover {
+  background: var(--indigo-bg-16);
+}
+
+.workbench[data-liquid-glass] .model-menu > button[aria-pressed='true'] > .icon {
+  color: var(--indigo-text);
+}
+
+.workbench[data-liquid-glass] :is(
+  [data-slot='floating-surface'], .compact-drawer:not(.compact-notice-details),
+  .context-header, .changes-panel, .run-services-panel, .action-context-strip,
+  .message-collapsed-wrap, .action-footer, .compact-bar, .overlay
+) {
+  --text-muted: var(--text-secondary);
+  --muted: var(--text-muted);
+}
+
+.workbench[data-liquid-glass] .changes-panel {
+  --text-slate: var(--text-muted);
+  --text-slate-dim: var(--text-muted);
+  --text-dim: var(--text-muted);
+  --text-fainter: var(--text-muted);
+}
+
+.workbench[data-liquid-glass] .context-header .status-idle {
+  color: var(--text-muted);
+}
+
+.workbench[data-liquid-glass] :is(.file-row, .compact-file-row) {
+  --green: color-mix(in srgb, var(--green-soft), var(--text-strong));
+  --red: color-mix(in srgb, var(--red-text) 72%, var(--text-strong));
+  --amber: color-mix(in srgb, var(--amber-text) 72%, var(--text-strong));
+}
+
+/* Tint individual controls rather than putting a solid bar behind them. */
+.workbench[data-liquid-glass] :is(
+  .main-view-switch, .model-button, .add-model-button, .prompt-footer-toggle, .compact-files-trigger,
+  .compact-status, .compact-notice-status, .compact-idea-run, .compact-idea-picker:where(.is-empty)
+) {
+  background-color: var(--workbench-glass-control);
+
+  &:is(button):hover:not(:disabled) {
+    background-color: color-mix(in srgb, var(--workbench-glass-control), var(--surface-elevated));
+  }
+}
+
+.workbench[data-liquid-glass] :is(
+  .model-button, .add-model-button, .compact-files-trigger, .compact-idea-run, .compact-idea-picker:where(.is-empty)
+) {
+  border-radius: 999px;
+}
+
+.workbench[data-liquid-glass] .prompt-footer-toggle:is(.is-open, .has-text) {
+  background-color: color-mix(in srgb, var(--workbench-glass-control) 86%, var(--indigo));
+}

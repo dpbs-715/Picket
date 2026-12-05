@@ -59,6 +59,8 @@ export async function runRepositoryMenuChecks({ mount, checks, waitUntil }: Brow
     assert(removeAttempts.length === before + 1 && removeAttempts[before] === id, 'Remove must immediately submit the selected repository ID exactly once');
     assert(!document.querySelector('[role="alertdialog"]'), 'Remove must not open a second confirmation');
   };
+  const hasRepository = (name: string) => [...document.querySelectorAll('.repository-menu-name')]
+    .some((label) => label.textContent === name);
   const completeRemoval = async (name: string, compact = false) => {
     await openSwitcher(compact);
     assert(button(menu.actions(name)).getAttribute('aria-busy') === 'true', 'The target row must show progress while removal is pending');
@@ -67,7 +69,7 @@ export async function runRepositoryMenuChecks({ mount, checks, waitUntil }: Brow
     assert(finish, 'Expected a pending removal');
     finishRemoval = undefined;
     await act(async () => { finish(); });
-    await waitUntil(() => !Array.from(document.querySelectorAll('.repository-menu-name')).some((element) => element.getAttribute('title') === name), 'removed repository leaves the list');
+    await waitUntil(() => !hasRepository(name), 'removed repository leaves the list');
   };
 
   const clipboardDescriptor = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
@@ -121,7 +123,7 @@ export async function runRepositoryMenuChecks({ mount, checks, waitUntil }: Brow
     await waitUntil(() => Boolean(document.querySelector('.operation-notice [role="alert"]')?.textContent?.includes(running)), 'visible rejection for picket-cli');
     await openSwitcher();
     assert(document.querySelector('.repository-menu-error[data-slot="alert"][role="alert"]')?.textContent?.includes(running)
-      && document.querySelector('.repository-menu-name[title="picket-cli"]'), 'A rejected removal must leave the repository in the list with the reason');
+      && hasRepository('picket-cli'), 'A rejected removal must leave the repository in the list with the reason');
 
     removeBlocked = false;
     await chooseRemoval('picket-cli', 'cli');
@@ -129,7 +131,7 @@ export async function runRepositoryMenuChecks({ mount, checks, waitUntil }: Brow
     assert(!document.querySelector('.repository-menu-error'), 'Retry should clear the previous error');
     assert(document.querySelector('.repository-button')?.textContent?.includes('my-order-service'), 'Removing another repository must not switch the current worktree');
     await openSwitcher();
-    assert(!document.querySelector('.repository-menu-name[title="picket-cli"]'), 'Removed repository should no longer be in the switcher');
+    assert(!hasRepository('picket-cli'), 'Removed repository should no longer be in the switcher');
 
     const compact = fixture('compact');
     compact.activeWorktreeId = 'fix-tree';

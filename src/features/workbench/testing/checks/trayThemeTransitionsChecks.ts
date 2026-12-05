@@ -1,15 +1,27 @@
 import { act, createElement } from 'react';
+import desktopCanvas from '../../../../../shared/desktop-canvas.json';
 import type { TrayMainWindowAction, TrayStateSnapshot } from '../../../../../shared/tray-protocol';
-import type { WorkbenchSaveRequest } from '../../../../../shared/workbench-persistence-protocol';
+import type { WorkbenchRestoreReply, WorkbenchSaveRequest } from '../../../../../shared/workbench-persistence-protocol';
 import type { WindowController } from '../../../../desktop/window';
 import { getMessages } from '../../../../i18n/messages';
 import '../../../splash/splash.css';
 import { WhaleSplashStage } from '../../../splash/WhaleSplashStage';
 import { TrayPopover } from '../../../tray/TrayPopover';
+import { Workbench } from '../../Workbench';
+import trayStyles from '../../../tray/tray.css?raw';
 import { disconnectedBackend } from '../../commands';
 import type { WorkbenchCommand } from '../../commands';
 import { fixture } from '../fixtures';
 import { assert, click, clickElement, createControlledWindow, text, tick, type, type BrowserCheckHarness } from './harness';
+
+const solidSurfacesRequested = () => matchMedia('(prefers-reduced-transparency: reduce), (prefers-contrast: more)').matches;
+const transparent = 'rgba(0, 0, 0, 0)';
+const darkCanvas = `rgb(${desktopCanvas.dark.join(', ')})`;
+const lightCanvas = `rgb(${desktopCanvas.light.join(', ')})`;
+const hasFullGlassGradient = ({ backgroundColor, backgroundImage }: CSSStyleDeclaration) =>
+  backgroundColor === transparent
+    && backgroundImage.startsWith('linear-gradient(')
+    && (backgroundImage.match(/ \/ 0\./g)?.length ?? 0) >= 3;
 
 export async function runTrayThemeTransitionsChecks(harness: BrowserCheckHarness) {
   const { root, checks, zh, zhLanguageLabel, setInstantMotion, waitUntil, mount } = harness;
@@ -249,10 +261,49 @@ export async function runTrayThemeTransitionsChecks(harness: BrowserCheckHarness
     checks.push('MessageDock pins progress strip beneath header, deduplicates matching description, and auto-scrolls command timeline independently');
   }
 
+  {
+    let finishRestore!: (value: WorkbenchRestoreReply) => void;
+    let finishInitialTheme!: (value: 'light') => void;
+    const restored = new Promise<WorkbenchRestoreReply>((resolve) => { finishRestore = resolve; });
+    const initialTheme = new Promise<'light'>((resolve) => { finishInitialTheme = resolve; });
+    const calls: string[] = [];
+    const controller: WindowController = {
+      ...createControlledWindow().controller,
+      async setTheme(theme) {
+        calls.push(theme);
+        return theme === 'light' ? initialTheme : 'dark';
+      },
+    };
+    await act(async () => root.render(createElement(Workbench, {
+      key: harness.nextKey(),
+      backend: { ...disconnectedBackend, loadWorkbenchState: () => restored },
+      windowController: controller,
+    })));
+    assert(document.querySelector('.workbench-hydrating') && calls.at(0) === undefined,
+      'Hydration must not send the temporary System theme to AppKit');
+    await act(async () => finishRestore({
+      protocolVersion: 2, theme: 'light', liquidGlass: true, editor: 'idea',
+      activeWorktreeId: null, emptyPrompt: '', worktrees: [], snapshots: [], warning: null,
+    }));
+    await waitUntil(() => calls[0] === 'light', 'Restored theme is the first native request');
+    await click('Settings');
+    await clickElement(document.querySelector<HTMLButtonElement>('[data-theme-option="dark"]')!);
+    await clickElement(document.querySelector<HTMLButtonElement>('[data-theme-option="system"]')!);
+    assert(calls.length === 1, 'Another native theme write must wait for the first one to complete');
+    await act(async () => finishInitialTheme('light'));
+    await waitUntil(() => calls.at(-1) === 'system' && document.documentElement.dataset.theme === 'dark',
+      'The newest native theme takes effect after the in-flight request');
+    assert(calls.join(',') === 'light,system', 'A superseded theme must not reach AppKit');
+    checks.push('Saved appearance survives startup and only the newest queued theme is applied after a slow native response');
+  }
+
   // Appearance theme selector (System / Dark / Light): live CSS tokens, native window sync, persistence, i18n labels, and TrayPopover sync:
   {
     const themeCalls: string[] = [];
     const savedThemePayloads: WorkbenchSaveRequest[] = [];
+    const glassChanges: boolean[] = [];
+    let finishGlassSave!: (enabled: boolean) => void;
+    const firstGlassSave = new Promise<boolean>((resolve) => { finishGlassSave = resolve; });
     const themeWinMock = createControlledWindow();
     const themeController: WindowController = {
       ...themeWinMock.controller,
@@ -263,9 +314,15 @@ export async function runTrayThemeTransitionsChecks(harness: BrowserCheckHarness
       },
     };
     await mount(
-      fixture('typing'),
+      { ...fixture('typing'), liquidGlass: false },
       {
         ...disconnectedBackend,
+        async setLiquidGlass(enabled) {
+          glassChanges.push(enabled);
+          if (glassChanges.length === 1) return firstGlassSave;
+          if (glassChanges.length === 2) throw new Error('Fixture save failure');
+          return enabled;
+        },
         async saveWorkbenchState(req) {
           savedThemePayloads.push(req);
         },
@@ -285,24 +342,75 @@ export async function runTrayThemeTransitionsChecks(harness: BrowserCheckHarness
         && (themeGroup().textContent ?? '').includes('Light'),
       `Settings General tab must render Theme segmented control defaulting to System (got: ${themeGroup()?.textContent})`,
     );
+    const glassToggle = () => document.querySelector<HTMLElement>('[data-setting-liquid-glass][role="switch"]')!;
+    const workbenchEl = document.querySelector<HTMLElement>('.workbench')!;
+    await waitUntil(() => glassToggle()?.getAttribute('aria-checked') === 'false', 'Liquid Glass defaults to off');
+    assert(!workbenchEl.hasAttribute('data-liquid-glass'), 'Workbench must start with the solid appearance');
+    assert(glassToggle().tabIndex === 0 && !!glassToggle().querySelector('[data-slot="switch-thumb"]'), 'Liquid Glass must use a focusable sliding switch');
+    const glassRow = glassToggle().closest<HTMLElement>('.settings-row-item')!;
+    await clickElement(glassRow.querySelector<HTMLElement>('.settings-row-label')!);
+    await clickElement(glassRow);
+    assert(glassChanges.at(0) === undefined && glassToggle().getAttribute('aria-checked') === 'false', 'Only the switch may change Liquid Glass');
+    await clickElement(glassToggle());
+    assert(
+      glassToggle().getAttribute('aria-checked') === 'true'
+        && glassToggle().getAttribute('aria-busy') === 'true'
+        && !glassRow.querySelector('[data-slot="spinner"]')
+        && !workbenchEl.hasAttribute('data-liquid-glass'),
+      'The switch must move immediately and apply the material only when the save succeeds',
+    );
+    await clickElement(glassToggle());
+    assert(
+      glassChanges.length === 1 && glassToggle().getAttribute('aria-busy') === 'true',
+      'Liquid Glass must allow one save at a time',
+    );
+    await act(async () => finishGlassSave(true));
+    assert(glassToggle().getAttribute('aria-checked') === 'true' && workbenchEl.hasAttribute('data-liquid-glass'), 'Workbench must apply the saved Liquid Glass setting');
+    const darkWorkbenchStyle = getComputedStyle(workbenchEl);
+    const darkWorkbenchBackground = darkWorkbenchStyle.backgroundImage;
+    assert(
+      solidSurfacesRequested()
+        ? darkWorkbenchBackground === 'none' && darkWorkbenchStyle.backgroundColor === darkCanvas
+        : hasFullGlassGradient(darkWorkbenchStyle),
+      'The dark workbench must tint the full glass canvas, with a clear lower edge',
+    );
+    await waitUntil(
+      () => getComputedStyle(glassToggle()).backgroundColor === 'rgb(244, 244, 245)',
+      'The checked switch must use the dark theme primary color',
+    );
 
     // Switch to Light mode -> light canvas & dark obsidian primary button + persisted theme: 'light':
     await clickElement(themeGroup().querySelector<HTMLButtonElement>('[data-theme-option="light"]')!);
     await tick();
-    const workbenchEl = document.querySelector<HTMLElement>('.workbench')!;
     const primaryBtnEl = document.querySelector<HTMLButtonElement>('.action-footer button.primary')!;
     await waitUntil(
-      () => getComputedStyle(primaryBtnEl).backgroundColor === 'rgb(24, 24, 27)',
-      () => `light-primary-bg=${getComputedStyle(primaryBtnEl).backgroundColor}`,
+      () => getComputedStyle(primaryBtnEl).backgroundColor === 'rgb(24, 24, 27)'
+        && getComputedStyle(glassToggle()).backgroundColor === 'rgb(24, 24, 27)',
+      () => `light-primary-bg=${getComputedStyle(primaryBtnEl).backgroundColor}, switch-bg=${getComputedStyle(glassToggle()).backgroundColor}`,
     );
     assert(
       currentDocTheme() === 'light'
         && document.documentElement.style.colorScheme === 'light'
-        && getComputedStyle(workbenchEl).backgroundColor === 'rgb(247, 248, 250)'
+        && getComputedStyle(document.querySelector('.overlay')!).backgroundColor
+          === (solidSurfacesRequested() ? lightCanvas : transparent)
         && getComputedStyle(primaryBtnEl).backgroundColor === 'rgb(24, 24, 27)'
         && themeCalls.includes('light')
+        && glassToggle().getAttribute('aria-checked') === 'true'
         && savedThemePayloads.some((req) => req.theme === 'light'),
       `Light theme must apply light canvas tokens, obsidian primary CTA, native setTheme, and persistence (dataTheme=${currentDocTheme()}, bg=${getComputedStyle(workbenchEl).backgroundColor}, primaryBg=${getComputedStyle(primaryBtnEl).backgroundColor})`,
+    );
+    const lightWorkbenchStyle = getComputedStyle(workbenchEl);
+    const footerBackground = getComputedStyle(workbenchEl.querySelector('.action-footer')!).backgroundColor;
+    assert(
+      solidSurfacesRequested()
+        ? lightWorkbenchStyle.backgroundImage === 'none' && footerBackground === lightCanvas
+        : hasFullGlassGradient(lightWorkbenchStyle)
+          && lightWorkbenchStyle.backgroundImage !== darkWorkbenchBackground
+          && getComputedStyle(document.documentElement).backgroundColor === transparent
+          && footerBackground === transparent
+          && getComputedStyle(workbenchEl.querySelector('.changes-panel')!).backgroundColor === transparent
+          && getComputedStyle(workbenchEl.querySelector('.model-button')!).backgroundColor !== transparent,
+      'The light workbench must show glass through the file list and footer while tinting individual controls',
     );
 
     // Switch UI language to Chinese and verify localized theme labels (外观主题 / 跟随系统 / 深色 / 浅色):
@@ -316,6 +424,21 @@ export async function runTrayThemeTransitionsChecks(harness: BrowserCheckHarness
         && (themeGroup().textContent ?? '').includes(zh.settings.themeOptions.light),
       `Chinese UI must localize theme options (got: ${themeGroup().textContent})`,
     );
+    assert(glassToggle().getAttribute('aria-label') === zh.settings.liquidGlass, 'Liquid Glass setting must localize');
+    await clickElement(glassToggle());
+    assert(
+      glassToggle().getAttribute('aria-checked') === 'true'
+        && (document.querySelector('.settings-content')?.textContent ?? '').includes(zh.settings.liquidGlassSaveFailed),
+      'Liquid Glass must preserve the saved setting after a failed change',
+    );
+    await clickElement(glassToggle());
+    assert(glassToggle().getAttribute('aria-checked') === 'false' && !workbenchEl.hasAttribute('data-liquid-glass'), 'Turning off Liquid Glass must restore the solid workbench');
+    assert(
+      getComputedStyle(workbenchEl.querySelector('.action-footer')!).backgroundColor === lightCanvas
+        && getComputedStyle(workbenchEl.querySelector('.overlay')!).backgroundColor === lightCanvas,
+      'Turning off glass restores the solid footer and Settings page',
+    );
+    checks.push('Liquid Glass tints the workbench and Settings in both themes and rolls back failed saves');
 
     // Switch to Dark mode -> dark canvas & light primary button:
     await clickElement(themeGroup().querySelector<HTMLButtonElement>('[data-theme-option="dark"]')!);
@@ -326,54 +449,93 @@ export async function runTrayThemeTransitionsChecks(harness: BrowserCheckHarness
     );
     assert(
       currentDocTheme() === 'dark'
-        && getComputedStyle(workbenchEl).backgroundColor === 'rgb(11, 13, 16)'
+        && getComputedStyle(workbenchEl).backgroundColor === darkCanvas
         && getComputedStyle(primaryBtnEl).backgroundColor === 'rgb(244, 244, 245)'
         && themeCalls.includes('dark'),
       `Dark theme must apply dark canvas tokens and bright primary CTA (bg=${getComputedStyle(workbenchEl).backgroundColor})`,
     );
 
-    // Switch back to System -> invokes setTheme('system') and resolves cleanly:
+    // Switch back to System -> one native sync, using the newly resolved appearance:
+    const callsBeforeSystem = themeCalls.length;
     await clickElement(themeGroup().querySelector<HTMLButtonElement>('[data-theme-option="system"]')!);
     await tick();
     assert(
       themeGroup().querySelector<HTMLButtonElement>('[data-theme-option="system"]')?.getAttribute('aria-pressed') === 'true'
-        && themeCalls.at(-1) === 'system'
+        && themeCalls.length === callsBeforeSystem + 1 && themeCalls.at(-1) === 'system'
         && currentDocTheme() === 'dark',
-      'Switching back to System theme must invoke native setTheme("system") and apply resolved appearance',
+      'Switching back to System must sync the native appearance once',
     );
 
-    // Verify TrayPopover applies theme snapshot cleanly:
-    await act(async () => {
-      root.render(
-        createElement(TrayPopover, {
-          snapshot: { protocolVersion: 1, locale: 'en', theme: 'light', hasUpdate: false, refreshing: false, repositories: [] },
+    const trayStyle = document.createElement('style');
+    trayStyle.textContent = trayStyles;
+    document.head.append(trayStyle);
+    async function renderTray(
+      theme: 'light' | 'dark',
+      liquidGlass: boolean,
+      repositories: TrayStateSnapshot['repositories'] = [],
+    ) {
+      await act(async () => {
+        root.render(createElement(TrayPopover, {
+          snapshot: { ...traySnapshot, locale: 'en', theme, liquidGlass, hasUpdate: false, repositories },
           onRefresh: () => {},
           onOpenSettings: () => {},
           onOpenMainWindow: () => {},
           onQuit: () => {},
           onDismiss: () => {},
-        }),
+        }));
+      });
+      const card = document.querySelector<HTMLElement>('[data-tray-popover]')!;
+      assert(currentDocTheme() === theme && card.hasAttribute('data-liquid-glass') === liquidGlass, 'Tray must apply both appearance settings');
+      const style = getComputedStyle(card);
+      assert(
+        style.borderTopWidth === (liquidGlass ? '0px' : '1px') && style.boxShadow === 'none',
+        'The tray must render a frame only when native Liquid Glass is off',
       );
-    });
-    assert(currentDocTheme() === 'light', 'TrayPopover must apply light theme when snapshot.theme is light');
-    assert(
-      document.querySelector('.tray-empty[data-slot="empty"] [data-slot="empty-title"]')?.textContent === 'No repositories opened yet'
-        && document.querySelector('.tray-empty [data-slot="empty-description"]')?.textContent === 'Open the main window to add a local Git repository.',
-      'The tray must render its empty title and description when no repositories are open',
-    );
-    await act(async () => {
-      root.render(
-        createElement(TrayPopover, {
-          snapshot: { protocolVersion: 1, locale: 'en', theme: 'dark', hasUpdate: false, refreshing: false, repositories: [] },
-          onRefresh: () => {},
-          onOpenSettings: () => {},
-          onOpenMainWindow: () => {},
-          onQuit: () => {},
-          onDismiss: () => {},
-        }),
+      return style;
+    }
+    const palette = document.documentElement.style;
+    const previousStrong = palette.getPropertyValue('--text-strong');
+    try {
+      const probeStrong = 'rgb(184, 204, 222)';
+      palette.setProperty('--text-strong', probeStrong);
+      await waitUntil(() => getComputedStyle(primaryBtnEl).backgroundColor === probeStrong, 'Dark workbench CTA reads the shared text token');
+      const lightGradient = (await renderTray('light', true)).backgroundImage;
+      assert(getComputedStyle(document.querySelector('.tray-title')!).color === probeStrong,
+        'The same shared text token must reach the tray title');
+      assert(
+        document.querySelector('.tray-empty[data-slot="empty"] [data-slot="empty-title"]')?.textContent === 'No repositories opened yet'
+          && document.querySelector('.tray-empty [data-slot="empty-description"]')?.textContent === 'Open the main window to add a local Git repository.',
+        'The tray must render its empty title and description when no repositories are open',
       );
-    });
-    assert(currentDocTheme() === 'dark', 'TrayPopover must apply dark theme when snapshot.theme is dark');
+      const darkGradient = (await renderTray('dark', true)).backgroundImage;
+      assert(
+        solidSurfacesRequested()
+          ? lightGradient === 'none' && darkGradient === 'none'
+          : lightGradient.startsWith('linear-gradient(') && darkGradient.startsWith('linear-gradient(') && lightGradient !== darkGradient,
+        'Tray Liquid Glass must apply a gradient that follows the theme and accessibility settings',
+      );
+      const repositories = traySnapshot.repositories.slice(0, 2);
+      for (const [theme, cleanColor, changedColor] of [
+        ['dark', 'rgb(167, 179, 197)', 'rgb(52, 211, 153)'],
+        ['light', 'rgb(148, 163, 184)', 'rgb(5, 150, 105)'],
+      ] as const) {
+        await renderTray(theme, true, repositories);
+        const cleanDot = document.querySelector('[data-tray-repo="r-clean-1"] .tray-status-dot');
+        const changedDot = document.querySelector('[data-tray-repo="r-dirty"] .tray-status-dot');
+        assert(
+          cleanDot && getComputedStyle(cleanDot).backgroundColor === cleanColor
+            && changedDot && getComputedStyle(changedDot).backgroundColor === changedColor,
+          `Tray status dots must use the ${theme} theme's clean and changed colors`,
+        );
+      }
+      const solid = await renderTray('dark', false);
+      assert(solid.backgroundImage === 'none' && solid.backgroundColor === 'rgb(20, 23, 29)', 'Turning off Liquid Glass must restore the solid tray surface');
+    } finally {
+      if (previousStrong) palette.setProperty('--text-strong', previousStrong);
+      else palette.removeProperty('--text-strong');
+      trayStyle.remove();
+    }
+    checks.push('The tray and workbench consume a shared palette and keep their glass profiles and status contrast');
 
     // Verify startup WhaleSplashStage adapts SVG gradient stops and CSS tokens across dark & light themes:
     const splashHost = document.createElement('div');
@@ -454,7 +616,7 @@ export async function runTrayThemeTransitionsChecks(harness: BrowserCheckHarness
     try {
       // Scenario A: Normal (expanded dock at 220px) -> Collapse to Compact (window shrinks to 86px) -> Expand back to Normal -> first pointerdown on grab handle:
       window.localStorage.setItem('picket.dockHeight', String(savedDockHeight));
-      const fullWithDock = fixture('question');
+      const fullWithDock = { ...fixture('question'), liquidGlass: true };
       fullWithDock.worktrees[0].dockExpanded = true;
       await mount(fullWithDock, disconnectedBackend, createAnimatedViewportWindow());
       await tick();
@@ -469,6 +631,18 @@ export async function runTrayThemeTransitionsChecks(harness: BrowserCheckHarness
       await waitUntil(
         () => Boolean(document.querySelector('.compact-bar')),
         'did not enter compact mode',
+      );
+      const compactWorkbench = document.querySelector('.workbench[data-liquid-glass]')!;
+      const compactStyle = getComputedStyle(compactWorkbench);
+      const compactFooter = compactWorkbench.querySelector('.compact-bottom')!;
+      const compactFooterBackground = getComputedStyle(compactFooter).backgroundColor;
+      assert(
+        solidSurfacesRequested()
+          ? compactStyle.backgroundImage === 'none' && compactFooterBackground === darkCanvas
+          : hasFullGlassGradient(compactStyle)
+            && compactFooterBackground === transparent
+            && getComputedStyle(compactFooter.querySelector('.compact-idea-picker.is-empty')!).backgroundColor !== transparent,
+        'The Compact action row must show glass without losing contrast behind the Run picker',
       );
 
       await click('Expand Workbench');

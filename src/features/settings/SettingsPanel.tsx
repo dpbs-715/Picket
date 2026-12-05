@@ -14,12 +14,14 @@ import { GeneralSection } from './GeneralSection';
 import type { ModelConfiguration, ProviderConnection } from './modelProviders';
 import { ModelsSection } from './ModelsSection';
 import { SkillsSection } from './SkillsSection';
+import type { LiquidGlassSetting } from './useLiquidGlass';
 
 export type SettingsTabId = 'general' | 'models' | 'skills';
 
 interface Props {
   locale: AppLocale;
   theme: AppTheme;
+  liquidGlass: LiquidGlassSetting;
   actionApprovalMode: ActionApprovalMode;
   repositoryName?: string;
   editor: EditorId;
@@ -136,6 +138,7 @@ export function SettingsPanel(props: Props) {
             <GeneralSection
               locale={props.locale}
               theme={props.theme}
+              liquidGlass={props.liquidGlass}
               actionApprovalMode={props.actionApprovalMode}
               repositoryName={props.repositoryName}
               editor={props.editor}

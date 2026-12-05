@@ -4,7 +4,7 @@ import { fixture } from '../fixtures';
 import { assert, clickElement, type BrowserCheckHarness } from './harness';
 
 export async function checkCancelExecution({ mount, waitUntil, checks }: BrowserCheckHarness) {
-  const state = fixture('typing');
+  const state = { ...fixture('typing'), liquidGlass: true };
   const action = { id: 'inspect', label: 'Inspect', prompt: 'Inspect the branch' };
   state.repositorySettings[state.worktrees[0].repositoryId] = {
     editor: 'idea', commitLanguage: 'en', activeActionId: action.id, customActions: [action],

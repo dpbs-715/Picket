@@ -102,6 +102,7 @@ fn main() {
     let builder = builder
         .manage(ModelSmokeState::default())
         .manage(repository::smoke::SmokeState::default())
+        .manage(commands::smoke::git_history_motion::ToolsSmokePage::default())
         .manage(DesktopLifecycle::with_flags(
             std::env::args().any(|arg| arg == "--foundation-ui-smoke"),
             std::env::args().any(|arg| arg == "--foundation-restart-smoke"),
@@ -114,6 +115,9 @@ fn main() {
     let builder = builder.setup(|app| {
         let ui_smoke = app.state::<DesktopLifecycle>().is_ui_smoke();
         let data_dir = picket_data_dir().ok();
+        app.manage(window_motion::appearance::AppearanceState::restore(
+            data_dir.as_deref(),
+        ));
         app.state::<startup_splash::StartupSplashCoordinator>()
             .setup_startup(app.handle(), ui_smoke, data_dir.as_deref());
         app.state::<tray::TrayCoordinator>()
@@ -129,7 +133,8 @@ fn main() {
                 startup_splash::run_splash_jump,
                 startup_splash::complete_splash,
                 window_motion::set_window_pinned,
-                window_motion::set_window_theme,
+                window_motion::appearance::set_window_theme,
+                window_motion::appearance::set_liquid_glass,
                 window_motion::animate_window_frame,
                 tray::read_tray_state,
                 tray::sync_tray_context,
@@ -222,10 +227,13 @@ fn main() {
             commands::smoke::git_history_motion::verify_git_history_motion_smoke,
         ])
         .on_page_load(|window, payload| {
-            if window.label() == "main"
-                && payload.event() == tauri::webview::PageLoadEvent::Finished
-                && window.state::<DesktopLifecycle>().start_ui_smoke()
-            {
+            if payload.event() != tauri::webview::PageLoadEvent::Finished || payload.url().scheme() == "about" {
+                return;
+            }
+            if window.label() == tools_window::TOOLS_WINDOW_LABEL && payload.url().path().ends_with("/run-logs.html") {
+                window.state::<commands::smoke::git_history_motion::ToolsSmokePage>().ready();
+            }
+            if window.label() == "main" && window.state::<DesktopLifecycle>().start_ui_smoke() {
                 let event_name = if window.state::<DesktopLifecycle>().restart_smoke {
                     "picket:foundation-restart-smoke"
                 } else {

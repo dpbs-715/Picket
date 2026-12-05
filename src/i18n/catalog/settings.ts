@@ -24,6 +24,8 @@ export interface SettingsMessages {
     commitLanguageTip(hasRepository: boolean): string;
     appLanguage: string;
     appTheme: string;
+    liquidGlass: string;
+    liquidGlassSaveFailed: string;
     themeOptions: {
       system: string;
       dark: string;
@@ -205,6 +207,8 @@ export const settingsEn: SettingsMessages = {
       `Commit message language for ${hasRepository ? 'this project' : 'new projects'}.`,
     appLanguage: 'Language',
     appTheme: 'Theme',
+    liquidGlass: 'Liquid Glass',
+    liquidGlassSaveFailed: 'Could not save the Liquid Glass setting. Try again.',
     themeOptions: {
       system: 'System',
       dark: 'Dark',
@@ -393,6 +397,8 @@ export const settingsZh: SettingsMessages = {
       `${hasRepository ? '当前项目' : '新项目'}的提交说明语言。`,
     appLanguage: '界面语言',
     appTheme: '外观主题',
+    liquidGlass: '液态玻璃',
+    liquidGlassSaveFailed: '无法保存液态玻璃设置，请重试。',
     themeOptions: {
       system: '跟随系统',
       dark: '深色',

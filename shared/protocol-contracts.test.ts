@@ -91,6 +91,7 @@ describe('Cross-language TS <-> Rust protocol golden contracts', () => {
   it('validates golden TrayStateSnapshot fixture shape', () => {
     const tray = readFixture('tray-state.json') as TrayStateSnapshot;
     expect(tray.protocolVersion).toBe(1);
+    expect(tray.liquidGlass).toBe(true);
     expect(tray.hasUpdate).toBe(true);
     expect(tray.repositories[0]).toMatchObject({
       repositoryId: 'repo-orders',

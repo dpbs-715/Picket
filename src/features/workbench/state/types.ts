@@ -125,6 +125,7 @@ export interface WorkbenchState {
   activeModelId: string | null;
   locale: AppLocale;
   theme: AppTheme;
+  liquidGlass?: boolean;
   actionApprovalMode: ActionApprovalMode;
   editor: EditorId;
   defaultCommitLanguage: CommitLanguage;
@@ -235,6 +236,7 @@ export type WorkbenchAction =
   | { type: 'reply'; worktreeId: string; messageId: string; text: string }
   | { type: 'locale'; locale: AppLocale }
   | { type: 'theme'; theme: AppTheme }
+  | { type: 'liquidGlass'; enabled: boolean }
   | { type: 'actionApprovalMode'; mode: ActionApprovalMode }
   | { type: 'editor'; editor: EditorId; repositoryId?: string | null }
   | { type: 'commitLanguage'; commitLanguage: CommitLanguage; repositoryId?: string | null }

@@ -1,22 +1,21 @@
 :root {
-  font-family: Inter, -apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif;
-  color-scheme: dark;
+  font-family: var(--picket-ui-font);
   font-synthesis: none;
   -webkit-font-smoothing: antialiased;
-  --logs-bg: #0b0d10;
-  --logs-chrome: #171a21;
-  --logs-surface: #12151b;
-  --logs-hover: rgb(255 255 255 / 6%);
-  --logs-active: rgb(255 255 255 / 7%);
-  --logs-border: rgb(255 255 255 / 9%);
-  --logs-scrollbar: rgb(255 255 255 / 18%);
-  --logs-text-strong: #f4f4f5;
-  --logs-text: #e4e4e7;
-  --logs-muted: #a1a1aa;
-  --logs-green: #34d399;
-  --logs-red: #f87171;
-  --logs-amber: #fbbf24;
-  --logs-indigo: #a5b4fc;
+  --logs-bg: var(--picket-log-canvas);
+  --logs-chrome: var(--picket-log-chrome);
+  --logs-surface: var(--picket-log-panel);
+  --logs-hover: var(--fill-6);
+  --logs-active: var(--line);
+  --logs-border: var(--line-card);
+  --logs-scrollbar: rgb(var(--picket-neutral-ink) / 18%);
+  --logs-text-strong: var(--text-strong);
+  --logs-text: var(--text);
+  --logs-muted: var(--picket-reader-muted);
+  --logs-green: var(--picket-reader-success);
+  --logs-red: var(--picket-reader-error);
+  --logs-amber: var(--picket-reader-warning);
+  --logs-indigo: var(--picket-reader-accent);
   --logs-stderr: #fca5a5;
   --logs-system: #93c5fd;
   --logs-mono: 'JetBrains Mono', 'SF Mono', Menlo, Monaco, Consolas, monospace;
@@ -24,22 +23,11 @@
 }
 
 :root[data-theme='light'] {
-  color-scheme: light;
-  --logs-bg: #ffffff;
-  --logs-chrome: #eef1f6;
-  --logs-surface: #f7f8fa;
-  --logs-hover: rgb(15 23 42 / 5%);
-  --logs-active: rgb(15 23 42 / 6%);
-  --logs-border: rgb(15 23 42 / 11%);
-  --logs-scrollbar: rgb(15 23 42 / 22%);
-  --logs-text-strong: #111827;
-  --logs-text: #1f2937;
-  --logs-muted: #596578;
-  --logs-green: #047857;
-  --logs-red: #b91c1c;
-  --logs-amber: #92400e;
-  --logs-indigo: #4f46e5;
-  --logs-stderr: #b91c1c;
+  --logs-hover: var(--line-faint);
+  --logs-active: rgb(var(--picket-neutral-ink) / 6%);
+  --logs-border: rgb(var(--picket-neutral-ink) / 11%);
+  --logs-scrollbar: var(--line-active-strong);
+  --logs-stderr: var(--red-text);
   --logs-system: #1d4ed8;
 }
 

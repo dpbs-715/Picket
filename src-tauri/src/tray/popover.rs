@@ -1,8 +1,10 @@
 //! Menu bar icon assets, anchor coordinate conversion, popover positioning/clamping,
 //! Dock activation-policy toggling, and borderless popover WebView construction.
 
-use super::TrayCoordinator;
-use crate::window_motion::{self, MonitorWorkArea};
+use crate::window_motion::{
+    self, MonitorWorkArea,
+    appearance::{WindowChrome, initialize_window_material_on_main},
+};
 use tauri::{AppHandle, Manager, Position, Rect, Size, image::Image};
 
 pub const TRAY_ID: &str = "picket-status-tray";
@@ -162,7 +164,6 @@ pub(super) fn ensure_tray_popover_window_on_main(
     .build()
     .ok()?;
     let _ = window_motion::prepare_tray_popover_window_on_main(&built, TRAY_POPOVER_WIDTH, height);
-    let initial_theme = app.state::<TrayCoordinator>().current_theme();
-    let _ = window_motion::apply_window_theme(&built, initial_theme, false);
+    initialize_window_material_on_main(&built, WindowChrome::TrayPopover);
     Some(built)
 }

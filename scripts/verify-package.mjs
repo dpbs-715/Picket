@@ -196,7 +196,9 @@ try {
       cwd: temporary, env: { PATH: '/usr/bin:/bin:/usr/sbin:/sbin', HOME: home, TMPDIR: temporary },
       encoding: 'utf8', timeout: 90_000,
     });
-    if (result.error) throw result.error;
+    if (result.error) {
+      throw new Error(`${result.error.message}\n${result.stderr ?? ''}\n${result.stdout ?? ''}`, { cause: result.error });
+    }
     if (result.status !== 0) throw new Error(result.stderr ? `${result.stderr}\n${result.stdout}` : `Application exited with ${result.status}: ${result.stdout}`);
     return result;
   };
@@ -245,8 +247,8 @@ try {
       throw new Error('M5 remote push, Agent conflict merge, or disjoint dirty-worktree preservation did not pass');
     }
     const gitLogMotion = events.find((event) => event.type === 'uiSmokeGitLogMotionProof');
-    if (!gitLogMotion?.commitFadeVerified || !gitLogMotion.branchFadeVerified) {
-      throw new Error('The native Git Log window did not verify both fade transitions');
+    if (!gitLogMotion?.commitFadeVerified || !gitLogMotion.branchFadeVerified || !gitLogMotion.toolsAppearanceVerified) {
+      throw new Error('The native tools window did not verify its appearance and both Git Log fade transitions');
     }
     if (children.length !== 2) throw new Error('WebView IPC / close-window verification did not pass');
     for (const child of children) assertGone(child.pid);
@@ -288,6 +290,7 @@ try {
       cPushSplitAndSessionVerified: true,
       m5RemotePushAndConflictMergeVerified: true,
       nativeGitLogMotionVerified: true,
+      toolsWindowAppearanceVerified: true,
       coldProcessRestartAndLeakScanVerified: true,
       webviewIpcVerified: true,
       windowClosedDuringStream: true,
