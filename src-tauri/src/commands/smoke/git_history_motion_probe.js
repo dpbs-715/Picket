@@ -55,11 +55,15 @@
     const solidRequested = matchMedia('(prefers-reduced-transparency: reduce), (prefers-contrast: more)').matches;
     const transparent = 'rgba(0, 0, 0, 0)';
     const glassVisible = enabled && !solidRequested;
-    const canvases = [document.documentElement, document.body, shell.parentElement, shell, shell.querySelector('.run-logs-titlebar')];
-    const gradient = getComputedStyle(shell).backgroundImage;
+    const canvasColors = [document.documentElement, document.body, shell.parentElement, shell.querySelector('.run-logs-titlebar')]
+      .map((node) => getComputedStyle(node).backgroundColor);
+    const { backgroundColor: shellColor, backgroundImage: gradient } = getComputedStyle(shell);
+    // Without glass, the shell sits over the solid document canvas.
+    const shellShouldBeTransparent = !enabled || glassVisible;
     if ((glassVisible ? !gradient.startsWith('linear-gradient(') : gradient !== 'none')
-      || !canvases.every((node) => (getComputedStyle(node).backgroundColor === transparent) === glassVisible)) {
-      throw new Error('The tools WKWebView canvas did not match its Liquid Glass setting');
+      || !canvasColors.every((color) => (color === transparent) === glassVisible)
+      || (shellColor === transparent) !== shellShouldBeTransparent) {
+      throw new Error(`The tools WKWebView canvas did not match its Liquid Glass setting: ${JSON.stringify({ enabled, solidRequested, canvasColors, shellColor, gradient })}`);
     }
     if (glassVisible && getComputedStyle(shell.querySelector('.git-history-commits')).backgroundColor === transparent) {
       throw new Error('Git Log must tint its reading pane over the glass');
