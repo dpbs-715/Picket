@@ -636,13 +636,16 @@ export async function runTrayThemeTransitionsChecks(harness: BrowserCheckHarness
       const compactStyle = getComputedStyle(compactWorkbench);
       const compactFooter = compactWorkbench.querySelector('.compact-bottom')!;
       const compactFooterBackground = getComputedStyle(compactFooter).backgroundColor;
+      const compactTheme = document.documentElement.dataset.theme;
+      const solidCanvas = compactTheme === 'light' ? lightCanvas : darkCanvas;
+      const solidRequested = solidSurfacesRequested();
       assert(
-        solidSurfacesRequested()
-          ? compactStyle.backgroundImage === 'none' && compactFooterBackground === darkCanvas
+        solidRequested
+          ? compactStyle.backgroundImage === 'none' && compactFooterBackground === solidCanvas
           : hasFullGlassGradient(compactStyle)
             && compactFooterBackground === transparent
             && getComputedStyle(compactFooter.querySelector('.compact-idea-picker.is-empty')!).backgroundColor !== transparent,
-        'The Compact action row must show glass without losing contrast behind the Run picker',
+        `The Compact action row must match the ${compactTheme} appearance (solid=${solidRequested}, footer=${compactFooterBackground})`,
       );
 
       await click('Expand Workbench');
