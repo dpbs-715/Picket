@@ -1087,7 +1087,21 @@ label:is(.d2-opt-btn, .option-card) { cursor: pointer; }
 .compact-remote-button.warning { color: var(--amber); }
 .compact-remote-button.muted { color: var(--muted); }
 .compact-notice-status { flex: 1; min-width: 0; display: flex; align-items: center; gap: 4px; }
-.compact-notice-summary, .compact-notice-trigger { display: flex; align-items: center; justify-content: flex-start; gap: 6px; min-width: 0; height: 28px; padding: 0 4px 0 0; color: var(--text-secondary); font-size: 11px; text-align: left; }
+.compact-notice-summary, .compact-notice-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 6px;
+  min-width: 0;
+  height: 24px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 999px;
+  color: var(--text-secondary);
+  font-size: 11px;
+  text-align: left;
+}
+.compact-notice-trigger { height: 28px; background-color: var(--fill-4); }
 .compact-notice-status .operation-notice-icon { margin-top: 0; }
 .compact-notice-status .operation-notice-action { flex-shrink: 0; }
 .compact-drawer { max-height: 184px; padding: 4px; border-bottom: 1px solid var(--line); background: var(--surface); display: flex; flex-direction: column; flex-shrink: 0; }

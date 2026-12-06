@@ -446,13 +446,17 @@ export async function runRunCommandsChecks(harness: BrowserCheckHarness) {
     'Clicking a group header must collapse its idle services',
   );
 
-  // 3. Compact mode: borderless IDEA quick-run controls in Row 2 open CompactRunDrawer & support 1-click start:
-  const compactState = fixture('compact');
+  // Compact Run: start a service and keep its receipt beside the footer controls, with or without a drawer.
+  const compactState = { ...fixture('compact'), theme: 'dark' as const, liquidGlass: true };
   const repoId = compactState.worktrees[0].repositoryId;
+  const longRunLabel = 'Development server for the internal dashboard and all background workers';
   compactState.repositorySettings[repoId] = {
     editor: 'idea',
     commitLanguage: 'en',
-    runCommands: [{ id: 'run-c1', label: 'Desktop Dev', command: 'pnpm desktop dev --no-watch' }],
+    runCommands: [
+      { id: 'run-c1', label: 'Desktop Dev', command: 'pnpm desktop dev --no-watch' },
+      { id: 'run-c2', label: longRunLabel, command: 'pnpm dev' },
+    ],
   };
   const winMock = createControlledWindow();
   await mount(compactState, runBackend, winMock.controller);
@@ -460,6 +464,33 @@ export async function runRunCommandsChecks(harness: BrowserCheckHarness) {
   assert(!!compactRunTrigger, 'Compact mode must expose IDEA quick-run picker trigger');
   await clickElement(compactRunTrigger);
   assert(!!document.querySelector('.compact-run-drawer') && text().includes('Desktop Dev'), 'Compact Run drawer should render repository run commands');
+  await clickElement(compactRunTrigger);
+  const actions = document.querySelector<HTMLElement>('.compact-bottom-right')!;
+  const rightEdge = actions.getBoundingClientRect().right;
+  await clickElement(actions.querySelector<HTMLElement>('.compact-idea-act.run-start-icon')!);
+  const notice = document.querySelector<HTMLElement>('.compact-notice-status')!;
+  const summary = notice?.querySelector<HTMLElement>('.compact-notice-summary');
+  assert(summary?.querySelector('[role="status"]')?.textContent === 'Started Desktop Dev.', 'Quick Run should show a compact success receipt');
+  const transparent = 'rgba(0, 0, 0, 0)';
+  assert(getComputedStyle(notice).backgroundColor === transparent
+    && getComputedStyle(summary).backgroundColor !== transparent
+    && getComputedStyle(summary).borderRadius !== '0px'
+    && summary.getBoundingClientRect().width < notice.getBoundingClientRect().width,
+  'On glass, a short receipt needs its own rounded tint without filling the whole status column');
+
+  await clickElement(document.querySelector<HTMLElement>('.compact-repo-button')!);
+  assert(document.querySelector('.compact-projects-drawer') && summary.isConnected,
+    'Opening the project drawer must keep the receipt in the footer');
+  await clickElement(compactRunTrigger);
+  await clickElement(document.querySelector<HTMLElement>('.compact-run-drawer .run-start-icon')!);
+  const receiptText = summary.querySelector<HTMLElement>('[role="status"]')!;
+  assert(receiptText.textContent === `Started ${longRunLabel}.`
+    && receiptText.scrollWidth > receiptText.clientWidth
+    && getComputedStyle(receiptText).textOverflow === 'ellipsis'
+    && summary.title === receiptText.textContent
+    && summary.getBoundingClientRect().right < actions.getBoundingClientRect().left
+    && actions.getBoundingClientRect().right === rightEdge,
+  'A long receipt must truncate in the status column without shifting or covering the footer actions');
 
   // 3. Menu Bar Tray Popover: Running Services section with direct Stop & Open Logs actions:
   const trayEvents: string[] = [];

@@ -620,7 +620,7 @@ export async function runCompactModeChecks(harness: BrowserCheckHarness) {
   try {
     const compactBranchError = 'Cannot switch branch while uncommitted changes conflict with target branch.';
     const noticeWin = createControlledWindow({ x: 180, y: 120 }, { width: 400, height: 86 });
-    const noticeCompact = fixture('compact');
+    const noticeCompact = { ...fixture('compact'), theme: 'light' as const, liquidGlass: true };
     noticeCompact.worktrees[0].branchToken = 'branch-token-notice';
     noticeCompact.repositories[0].branches = [
       ...noticeCompact.repositories[0].branches,
@@ -699,16 +699,23 @@ export async function runCompactModeChecks(harness: BrowserCheckHarness) {
       .find((item) => item.textContent?.includes('feat/branch-1'))!;
     await clickElement(failingBranchBtn);
     await tick();
+    const warning = compactBottomEl().querySelector<HTMLElement>('.compact-notice-status.operation-notice-warning');
+    const detailsTrigger = warning?.querySelector<HTMLButtonElement>('.compact-notice-trigger');
     assert(
       Boolean(document.querySelector('.compact-branches-drawer'))
-        && compactBottomEl().querySelector('.operation-notice-warning .compact-notice-trigger')?.textContent?.includes('Branch switch did not complete')
+        && detailsTrigger?.textContent?.includes('Branch switch did not complete')
         && !document.querySelector('.compact-notice-details')
         && compactBarEl().scrollHeight <= 280
         && noticeWin.getSize().height >= Math.ceil(compactBarEl().scrollHeight)
         && compactBottomEl().getBoundingClientRect().bottom <= noticeWin.getSize().height + 1,
       'A blocked branch switch should retain the branch drawer and show a short warning in the existing status row',
     );
-    await click('Branch switch did not complete');
+    assert(warning && detailsTrigger
+      && getComputedStyle(warning).backgroundColor === 'rgba(0, 0, 0, 0)'
+      && getComputedStyle(detailsTrigger).backgroundColor !== 'rgba(0, 0, 0, 0)'
+      && getComputedStyle(detailsTrigger).borderRadius !== '0px',
+    'The compact warning tint should belong to the rounded details button, not its whole column');
+    await clickElement(detailsTrigger);
     const details = document.querySelector('.compact-notice-details');
     assert(
       details?.textContent?.includes(compactBranchError)

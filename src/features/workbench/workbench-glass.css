@@ -115,10 +115,12 @@
   --amber: color-mix(in srgb, var(--amber-text) 72%, var(--text-strong));
 }
 
-/* Tint individual controls rather than putting a solid bar behind them. */
+/* Tint individual controls and notices rather than their layout rows. */
 .workbench[data-liquid-glass] :is(
   .main-view-switch, .model-button, .add-model-button, .prompt-footer-toggle, .compact-files-trigger,
-  .compact-status, .compact-notice-status, .compact-idea-run, .compact-idea-picker:where(.is-empty)
+  .compact-status, .compact-notice-summary, .compact-notice-trigger,
+  :where(.compact-notice-status) > .operation-notice-action,
+  .compact-idea-run, .compact-idea-picker:where(.is-empty)
 ) {
   background-color: var(--workbench-glass-control);
 
