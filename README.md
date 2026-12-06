@@ -5,7 +5,7 @@
 <h1 align="center">Picket</h1>
 
 <p align="center">
-  <strong>A macOS Git agent and local service runner for your IDE workflow.</strong>
+  <strong>A standalone macOS app for managing Git repositories, committing and pushing code, and running local services.</strong>
 </p>
 
 <p align="center">
@@ -42,7 +42,7 @@ Use **Custom Actions** for recurring Git tasks, or switch to **Run** to manage l
 | **Git** | Split commits with **C-Push**, keep local files out by default, and manage branches and worktrees |
 | **Actions** | Code review, reusable **Custom Actions**, and built-in Git skills |
 | **Local services** | Discover project commands, start and stop services, and follow logs |
-| **macOS** | Floating **Compact Mode**, menu bar controls, and diffs in your IDE |
+| **macOS** | Floating **Compact Mode**, window pinning, and menu bar controls |
 
 ---
 
@@ -146,7 +146,7 @@ Configure each provider connection once (base URL &amp; API key), then fetch rem
 
 ### External IDEs
 
-Auto-detected on macOS with per-repository preference: **IntelliJ IDEA**, **RustRover**, **WebStorm**, **Visual Studio Code**, and **Cursor**.
+You can open diffs and jump to code from review findings in an external IDE. Picket detects installed editors and lets you choose a preferred one for each repository. Supported editors include **IntelliJ IDEA**, **RustRover**, **WebStorm**, **Visual Studio Code**, and **Cursor**.
 
 ---
 

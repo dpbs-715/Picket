@@ -5,7 +5,7 @@
 <h1 align="center">Picket</h1>
 
 <p align="center">
-  <strong>在 IDE 旁边提交代码、运行本地服务的 macOS 工具。</strong>
+  <strong>一款独立的 macOS 应用，用于管理 Git 仓库、提交和推送代码，以及运行本地服务。</strong>
 </p>
 
 <p align="center">
@@ -42,7 +42,7 @@
 | **Git** | 通过 **C-Push** 拆分提交、保留仅本机使用的文件、管理分支和工作树 |
 | **操作** | 代码审查、可复用的 **自定义按钮**、内置 Git 技能 |
 | **本地服务** | 扫描项目命令、启停服务、追踪实时日志 |
-| **macOS** | 悬浮 **紧凑模式**、状态栏控制、IDE 差异查看 |
+| **macOS** | 悬浮 **紧凑模式**、窗口置顶、状态栏控制 |
 
 ---
 
@@ -146,7 +146,7 @@
 
 ### 外部 IDE
 
-macOS 下自动识别并支持按仓库独立指定首选编辑器：**IntelliJ IDEA**、**RustRover**、**WebStorm**、**Visual Studio Code**、**Cursor**。
+查看差异或跳转到审查意见对应的代码时，可以打开外部 IDE。Picket 会自动识别已安装的 **IntelliJ IDEA**、**RustRover**、**WebStorm**、**Visual Studio Code** 和 **Cursor**，并支持为每个仓库选择首选编辑器。
 
 ---
 
