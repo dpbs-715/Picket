@@ -1,5 +1,8 @@
 import type {
+  PersistedBranchUsage,
   PersistedRepositorySettings,
+  PersistedRepositoryUsage,
+  PersistedRunCommandUsage,
   PersistedWindowPreferences,
   PersistedWorktreeState,
   WindowPosition,
@@ -30,6 +33,11 @@ import { decodeSavedModelConfiguration, decodeSavedProviderConnection } from './
 
 export const WORKBENCH_PERSISTENCE_PROTOCOL_VERSION = 2;
 
+export const NAVIGATION_USAGE_LIMITS = {
+  maxBranchesPerRepository: 128,
+  maxCount: 0xffff_ffff,
+} as const;
+
 export const WINDOW_DIMENSIONS = {
   defaultFullWidth: 400,
   defaultFullHeight: 700,
@@ -44,7 +52,10 @@ export const WINDOW_DIMENSIONS = {
 } as const;
 
 export type {
+  PersistedBranchUsage,
   PersistedRepositorySettings,
+  PersistedRepositoryUsage,
+  PersistedRunCommandUsage,
   PersistedWindowPreferences,
   PersistedWorktreeState,
   WindowPosition,
@@ -84,6 +95,43 @@ function decodeWindowPosition(value: unknown, fail: () => never): WindowPosition
     return fail();
   }
   return { x: value.x, y: value.y };
+}
+
+function isUsageCount(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= NAVIGATION_USAGE_LIMITS.maxCount;
+}
+
+function decodeRunCommandUsage(value: unknown, fail: () => never): PersistedRunCommandUsage[] {
+  if (!Array.isArray(value) || value.length > RUN_COMMAND_LIMITS.maxPerRepo) return fail();
+  const ids = new Set<string>();
+  return value.map((entry) => {
+    if (!record(entry) || typeof entry.commandId !== 'string' || !entry.commandId || ids.has(entry.commandId)
+      || !isUsageCount(entry.starts) || entry.starts === 0) return fail();
+    ids.add(entry.commandId);
+    return { commandId: entry.commandId, starts: entry.starts };
+  });
+}
+
+function decodeNavigationUsage(value: unknown, fail: () => never): PersistedRepositoryUsage[] {
+  if (!Array.isArray(value)) return fail();
+  const repositoryIds = new Set<string>();
+  return value.map((entry) => {
+    if (!record(entry) || typeof entry.repositoryId !== 'string' || !entry.repositoryId
+      || repositoryIds.has(entry.repositoryId) || !isUsageCount(entry.visits)
+      || !Array.isArray(entry.branches) || entry.branches.length > NAVIGATION_USAGE_LIMITS.maxBranchesPerRepository) {
+      return fail();
+    }
+    repositoryIds.add(entry.repositoryId);
+    const names = new Set<string>();
+    const branches = entry.branches.map((branch) => {
+      if (!record(branch) || typeof branch.name !== 'string' || !branch.name || names.has(branch.name)
+        || !isUsageCount(branch.visits) || branch.visits === 0) return fail();
+      names.add(branch.name);
+      return { name: branch.name, visits: branch.visits };
+    });
+    const runCommands = entry.runCommands === undefined ? undefined : decodeRunCommandUsage(entry.runCommands, fail);
+    return { repositoryId: entry.repositoryId, visits: entry.visits, branches, ...(runCommands?.length ? { runCommands } : {}) };
+  });
 }
 
 export function decodeWorkbenchRestoreReply(value: unknown): WorkbenchRestoreReply {
@@ -226,8 +274,10 @@ export function decodeWorkbenchRestoreReply(value: unknown): WorkbenchRestoreRep
       ...(compactPosition ? { compactPosition } : {}),
     };
   })();
+  const navigationUsage = value.navigationUsage === undefined ? undefined : decodeNavigationUsage(value.navigationUsage, fail);
   return {
     protocolVersion: WORKBENCH_PERSISTENCE_PROTOCOL_VERSION,
+    ...(navigationUsage?.length ? { navigationUsage } : {}),
     ...(isAppLocale(value.locale) ? { locale: value.locale } : {}),
     ...(isAppTheme(value.theme) ? { theme: value.theme } : {}),
     ...(typeof value.liquidGlass === 'boolean' ? { liquidGlass: value.liquidGlass } : {}),

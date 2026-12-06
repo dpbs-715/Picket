@@ -1,10 +1,12 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import type { GitBranchAction } from '../../../../shared/git-branch-protocol';
 import type { GitRemoteBranch } from '../../../../shared/git-read-protocol';
+import type { PersistedBranchUsage } from '../../../../shared/workbench-persistence-protocol';
 import { useI18n } from '../../../i18n';
 import { Icon } from '../../../ui/controls';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../../../ui/shadcn/collapsible';
 import { EmptyDescription } from '../../../ui/shadcn/empty';
+import { compareBranchUsage } from '../state/navigationUsage';
 import type { Repository, Worktree } from '../state/workbench';
 import { BranchMenuItem } from './BranchMenuItem';
 import { buildRemoteBranchTree, containsLocalBranch, type RemoteBranchTreeNodes } from './remoteBranchGroups';
@@ -13,6 +15,7 @@ const EMPTY_BRANCHES: readonly GitRemoteBranch[] = [];
 
 interface Props {
   repository?: Repository;
+  branchUsage?: readonly PersistedBranchUsage[];
   worktree: Worktree;
   repoWorktrees: readonly Worktree[];
   branchDisabled: boolean;
@@ -20,10 +23,12 @@ interface Props {
   onSubmitBranch(kind: GitBranchAction, branch: string): Promise<boolean>;
 }
 
-export function RemoteBranchTree({ repository, worktree, repoWorktrees, branchDisabled, onSwitchWorktree, onSubmitBranch }: Props) {
+export function RemoteBranchTree({ repository, branchUsage, worktree, repoWorktrees, branchDisabled, onSwitchWorktree, onSubmitBranch }: Props) {
   const { t } = useI18n();
   const remoteBranches = repository?.remoteBranches ?? EMPTY_BRANCHES;
-  const roots = useMemo(() => buildRemoteBranchTree(remoteBranches), [remoteBranches]);
+  const roots = useMemo(() => buildRemoteBranchTree(
+    remoteBranches, branchUsage?.length ? compareBranchUsage(branchUsage) : undefined,
+  ), [remoteBranches, branchUsage]);
   const localBranches = useMemo(() => new Map(repository?.branches.map((branch) => [branch.name, branch])), [repository?.branches]);
   const currentBranch = worktree.detached ? undefined : worktree.branch;
 

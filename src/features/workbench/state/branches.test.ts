@@ -37,6 +37,19 @@ describe('Branch switching merged with local prompts and view state', () => {
     expect(source(state).selectedIds).toEqual(previous.selectedIds);
     expect(source(state).scopeVersion).not.toBe(previous.scopeVersion);
     expect(state.repositoryBranches).toEqual({});
+    expect(state.navigationUsage).toEqual([
+      { repositoryId: 'orders', visits: 1, branches: [{ name: 'feat/existing', visits: 1 }] },
+    ]);
+  });
+
+  it('records a remote checkout under the confirmed local branch name', () => {
+    const state = started(initial());
+    const result = reply(state);
+    result.action = 'checkoutRemoteBranch';
+    result.snapshot.worktrees[0].branch = 'feat/reconcile';
+    const finished = finish(state, result);
+    expect(finished.navigationUsage[0].branches).toEqual([{ name: 'feat/reconcile', visits: 1 }]);
+    expect(finish(finished, result)).toBe(finished);
   });
 
   it('jumps to occupied worktree without migrating source worktree prompt or selection', () => {
@@ -49,8 +62,10 @@ describe('Branch switching merged with local prompts and view state', () => {
   it('updates only source repository when worktree is switched mid-flight without stealing active view', () => {
     let state = started(initial()); const result = reply(state);
     state = workbenchReducer(state, { type: 'switch', worktreeId: 'fix-tree' });
+    const usage = state.navigationUsage;
     state = finish(state, result);
     expect(state.activeWorktreeId).toBe('fix-tree'); expect(source(state).branch).toBe('feat/existing');
+    expect(state.navigationUsage).toBe(usage);
   });
 
   it('keeps latest selection changed while branch switch is in flight', () => {
@@ -63,6 +78,7 @@ describe('Branch switching merged with local prompts and view state', () => {
     let state = started(initial()); const before = source(state);
     state = workbenchReducer(state, { type: 'repositoryBranchFailed', repositoryId: 'orders', requestId: 'branch' });
     expect(source(state)).toEqual(before); expect(state.repositoryBranches).toEqual({});
+    expect(state.navigationUsage[0].branches).toEqual([]);
   });
 
   it('rejects stale requestId and older readSequence snapshots', () => {
@@ -73,6 +89,7 @@ describe('Branch switching merged with local prompts and view state', () => {
     const newer = repositoryReply('new-read', 3); newer.snapshot!.worktrees[0].branch = 'feat/newer';
     state = workbenchReducer(state, { type: 'repositoryReadFinished', key: 'orders', reply: newer });
     state = finish(state, old); expect(source(state).branch).toBe('feat/newer');
+    expect(state.navigationUsage[0].branches).toEqual([]);
   });
 
   it('honors newer openRepository navigation revision over earlier branch switch', () => {

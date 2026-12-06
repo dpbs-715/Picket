@@ -1,5 +1,6 @@
 import { WINDOW_DIMENSIONS } from '../../../../shared/workbench-persistence-protocol';
 import { getMessages } from '../../../i18n/messages';
+import { recordWorktreeVisit } from './navigationUsage';
 import { isCustomActionWorkbenchAction, reduceCustomAction } from './reducerCustomActions';
 import { isRunCommandWorkbenchAction, reduceRunCommands } from './reducerRunCommands';
 import { receiveEvent, updateWorktreeSelection } from './reducerEvents';
@@ -386,9 +387,10 @@ export function workbenchReducer(state: WorkbenchState, action: WorkbenchAction)
     return { ...state, connections, models, activeModelId };
   }
   if (action.type === 'switch') {
-    if (!state.worktrees.some((worktree) => worktree.worktreeId === action.worktreeId)) return state;
+    const destination = state.worktrees.find((worktree) => worktree.worktreeId === action.worktreeId);
+    if (!destination) return state;
     return {
-      ...state,
+      ...recordWorktreeVisit(state, destination),
       activeWorktreeId: action.worktreeId,
       navigationRevision: state.navigationRevision + 1,
       worktrees: state.worktrees.map((worktree) => worktree.worktreeId === action.worktreeId && action.expand

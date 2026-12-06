@@ -25,20 +25,25 @@ function getFolder(nodes: RemoteBranchTreeNodes, label: string): RemoteBranchFol
   return folder;
 }
 
-function sortSiblings(nodes: RemoteBranchTreeNodes): void {
+type CompareBranchUsage = (left: string, right: string) => number;
+
+function sortSiblings(nodes: RemoteBranchTreeNodes, compareUsage?: CompareBranchUsage): void {
   const ordered = Array.from(nodes).sort(([leftKey, left], [rightKey, right]) => {
     if (left.kind !== right.kind) return left.kind === 'folder' ? -1 : 1;
-    return compareBranchLabels(left.label, right.label)
+    const usageOrder = left.kind === 'branch' && right.kind === 'branch'
+      ? compareUsage?.(left.branch.localName, right.branch.localName) ?? 0
+      : 0;
+    return usageOrder || compareBranchLabels(left.label, right.label)
       || (leftKey < rightKey ? -1 : leftKey > rightKey ? 1 : 0);
   });
   nodes.clear();
   for (const [key, node] of ordered) {
-    if (node.kind === 'folder') sortSiblings(node.children);
+    if (node.kind === 'folder') sortSiblings(node.children, compareUsage);
     nodes.set(key, node);
   }
 }
 
-export function buildRemoteBranchTree(branches: readonly GitRemoteBranch[]): RemoteBranchTreeNodes {
+export function buildRemoteBranchTree(branches: readonly GitRemoteBranch[], compareUsage?: CompareBranchUsage): RemoteBranchTreeNodes {
   const roots: RemoteBranchTreeNodes = new Map();
   for (const branch of branches) {
     // Git already resolved the remote name, which can itself contain a slash.
@@ -49,7 +54,7 @@ export function buildRemoteBranchTree(branches: readonly GitRemoteBranch[]): Rem
     }
     folder.children.set(`branch:${branch.name}`, { kind: 'branch', label: segments[segments.length - 1], branch });
   }
-  sortSiblings(roots);
+  sortSiblings(roots, compareUsage);
   return roots;
 }
 

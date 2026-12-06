@@ -2,6 +2,7 @@ import type { GitBranchReply } from '../../../../shared/git-branch-protocol';
 import { isValidRepoRelativePath } from '../../../../shared/git-read-protocol';
 import type { GitLocalKeepReply, GitReadReply, GitRepositorySnapshot, GitWorktree } from '../../../../shared/git-read-protocol';
 import { getMessages } from '../../../i18n/messages';
+import { recordBranchVisit, recordRepositoryVisit } from './navigationUsage';
 import {
   computeNormalUnselectedIds,
   effectiveCommitLanguageFor,
@@ -267,8 +268,18 @@ export function finishRepositoryBranch(state: WorkbenchState, repositoryId: stri
   if (!request || request.requestId !== reply.requestId) return state;
   const repositoryBranches = { ...state.repositoryBranches }; delete repositoryBranches[repositoryId];
   const next = { ...state, repositoryBranches };
-  if (!reply.snapshot) return next;
-  return mergeSnapshot(next, reply.snapshot, request.navigationRevision === state.navigationRevision);
+  const { snapshot } = reply;
+  if (!snapshot || snapshot.repository.id !== repositoryId) return next;
+  const focus = request.navigationRevision === state.navigationRevision;
+  const merged = mergeSnapshot(next, snapshot, focus);
+  const lastRead = state.repositories.find((repo) => repo.id === repositoryId)?.readSequence;
+  if (!focus || (lastRead ?? -1) >= snapshot.readSequence) return merged;
+  const destination = merged.worktrees.find((tree) => tree.worktreeId === snapshot.activeWorktreeId && tree.repositoryId === repositoryId);
+  const previous = state.worktrees.find((tree) => tree.worktreeId === state.activeWorktreeId);
+  if (!destination || (previous?.worktreeId === destination.worktreeId && previous.branch === destination.branch && !previous.detached)) {
+    return merged;
+  }
+  return recordBranchVisit(merged, destination);
 }
 
 export function finishRepositoryRead(state: WorkbenchState, key: string, reply: GitReadReply): WorkbenchState {
@@ -277,5 +288,11 @@ export function finishRepositoryRead(state: WorkbenchState, key: string, reply: 
   const repositoryReads = { ...state.repositoryReads }; delete repositoryReads[key];
   const next = { ...state, repositoryReads };
   if (!reply.snapshot) return next;
-  return mergeSnapshot(next, reply.snapshot, key === 'open' && request.navigationRevision === state.navigationRevision);
+  const focus = key === 'open' && request.navigationRevision === state.navigationRevision;
+  const merged = mergeSnapshot(next, reply.snapshot, focus);
+  const repositoryId = reply.snapshot.repository.id;
+  const opened = focus && merged.worktrees.some((tree) =>
+    tree.worktreeId === merged.activeWorktreeId && tree.repositoryId === repositoryId && !tree.readError,
+  );
+  return opened ? recordRepositoryVisit(merged, repositoryId) : merged;
 }

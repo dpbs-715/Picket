@@ -4,6 +4,7 @@ import type { ActionSessionSnapshot } from "./ActionSessionSnapshot";
 import type { EditorKind } from "./EditorKind";
 import type { LanguageKind } from "./LanguageKind";
 import type { PersistedRepositorySettings } from "./PersistedRepositorySettings";
+import type { PersistedRepositoryUsage } from "./PersistedRepositoryUsage";
 import type { PersistedWindowPreferences } from "./PersistedWindowPreferences";
 import type { PersistedWorktreeState } from "./PersistedWorktreeState";
 import type { RepositorySnapshot } from "./RepositorySnapshot";
@@ -11,4 +12,4 @@ import type { SavedModelConfiguration } from "./SavedModelConfiguration";
 import type { SavedProviderConnection } from "./SavedProviderConnection";
 import type { ThemeKind } from "./ThemeKind";
 
-export type WorkbenchRestoreReply = { protocolVersion: 2, locale?: LanguageKind, theme?: ThemeKind, liquidGlass?: boolean, actionApprovalMode?: ActionApprovalMode, editor: EditorKind, defaultCommitLanguage?: LanguageKind, repositorySettings?: Array<PersistedRepositorySettings>, windowPreferences?: PersistedWindowPreferences, installedEditors?: Array<EditorKind>, activeWorktreeId: string | null, emptyPrompt: string, worktrees: Array<PersistedWorktreeState>, snapshots: Array<RepositorySnapshot>, connections?: Array<SavedProviderConnection>, models?: Array<SavedModelConfiguration>, activeModelId?: string | null, actionSessions?: Array<ActionSessionSnapshot>, warning: string | null, };
+export type WorkbenchRestoreReply = { protocolVersion: 2, locale?: LanguageKind, theme?: ThemeKind, liquidGlass?: boolean, actionApprovalMode?: ActionApprovalMode, editor: EditorKind, defaultCommitLanguage?: LanguageKind, repositorySettings?: Array<PersistedRepositorySettings>, windowPreferences?: PersistedWindowPreferences, installedEditors?: Array<EditorKind>, navigationUsage?: Array<PersistedRepositoryUsage>, activeWorktreeId: string | null, emptyPrompt: string, worktrees: Array<PersistedWorktreeState>, snapshots: Array<RepositorySnapshot>, connections?: Array<SavedProviderConnection>, models?: Array<SavedModelConfiguration>, activeModelId?: string | null, actionSessions?: Array<ActionSessionSnapshot>, warning: string | null, };

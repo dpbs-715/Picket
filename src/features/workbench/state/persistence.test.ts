@@ -124,6 +124,32 @@ describe('Workbench cross-restart v2 persistence projection and hydration', () =
     expect(effectiveCommitLanguageFor(coldRestored, 'cli')).toBe('en');
   });
 
+  it('saves and restores navigation usage without counting startup as a visit', () => {
+    const before = emptyWorkbench();
+    const snapshot = repositorySnapshot();
+    const usage = [{
+      repositoryId: 'orders', visits: 6, branches: [{ name: 'fix/npe', visits: 4 }],
+      runCommands: [{ commandId: 'run-dev', starts: 3 }],
+    }];
+    const originalKeys = resolvePersistenceKeys(before, null);
+    const keys = resolvePersistenceKeys({ ...before, navigationUsage: usage }, originalKeys);
+    expect(keys.persistenceKey).not.toBe(originalKeys.persistenceKey);
+    const saved = serializeWorkbenchPersistence({ ...before, navigationUsage: usage }, 1);
+    const hydrated = workbenchReducer(before, {
+      type: 'workbenchHydrated',
+      restored: decodeWorkbenchRestoreReply({
+        protocolVersion: 2, editor: 'idea', navigationUsage: saved.navigationUsage,
+        repositorySettings: [{
+          repositoryId: 'orders', editor: 'idea', commitLanguage: 'en',
+          runCommands: [{ id: 'run-dev', label: 'Web Dev', command: 'pnpm dev' }],
+        }],
+        snapshots: [snapshot], activeWorktreeId: 'fix-tree', emptyPrompt: '', worktrees: [], warning: null,
+      }),
+    });
+    expect(hydrated.activeWorktreeId).toBe('fix-tree');
+    expect(hydrated.navigationUsage).toEqual(usage);
+  });
+
   it('does not overwrite settings or prompts changed by the user before async hydration arrives', () => {
     let state = emptyWorkbench();
     state = workbenchReducer(state, { type: 'locale', locale: 'zh' });

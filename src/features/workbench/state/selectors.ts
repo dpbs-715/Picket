@@ -103,6 +103,7 @@ export function emptyWorkbench(): WorkbenchState {
     defaultCommitLanguage: DEFAULT_COMMIT_LANGUAGE,
     repositorySettings: {},
     windowPrefs: defaultWindowPreferences(),
+    navigationUsage: [],
     navigationRevision: 0,
     repositoryReads: {},
     repositoryBranches: {},

@@ -156,6 +156,8 @@ export async function runRepositoryAndWorkflowChecks(harness: BrowserCheckHarnes
   const branchReceipt = () => document.querySelector('.operation-notice-success:not([inert]) .operation-notice-text')?.textContent;
   assert(branchReceipt() === 'Switched to feat/invoice.', 'Local branch receipt should only announce the destination');
   await act(async () => { document.querySelector<HTMLButtonElement>('.branch-anchor > button')!.click(); });
+  assert(document.querySelector('.branch-menu [data-branch-group="local"] .branch-menu-name')?.textContent === 'feat/invoice',
+    'Full branch menu must rank the confirmed destination ahead of unused branches');
   await act(async () => {
     [...document.querySelectorAll<HTMLButtonElement>('.branch-menu .branch-group-toggle')].find((btn) => btn.textContent?.includes('Remote Branches'))!.click();
   });
@@ -172,6 +174,8 @@ export async function runRepositoryAndWorkflowChecks(harness: BrowserCheckHarnes
   await harness.waitUntil(() => !document.querySelector('.branch-menu') && !!document.querySelector('.branch-anchor > button')?.textContent?.includes('feat/reconcile'), 'Remote branch checkout should update the branch and close the menu');
   assert(branchReceipt() === 'Checked out feat/reconcile (tracking mirror/feat/reconcile).', 'Remote branch receipt should announce only the checkout and tracking branch');
   await act(async () => { document.querySelector<HTMLButtonElement>('.branch-anchor > button')!.click(); });
+  assert(document.querySelector('.branch-menu [data-branch-group="local"] .branch-menu-name')?.textContent === 'feat/reconcile',
+    'Full branch menu must break equal usage counts in favor of the newest checkout');
   await act(async () => {
     [...document.querySelectorAll<HTMLButtonElement>('[data-branch-group="local"] button')].find((btn) => btn.textContent?.includes('fix/npe'))!.click();
   });
@@ -307,6 +311,8 @@ export async function runRepositoryAndWorkflowChecks(harness: BrowserCheckHarnes
   assert(isolatedAiCalls.at(-1)?.kind === 'startAction' && isolatedAiCalls.at(-1)?.commitLanguage === 'en', 'cli C-Push should send commitLanguage: en');
 
   await click('picket-cli');
+  assert(document.querySelector('.repository-menu .repository-menu-name')?.textContent === 'picket-cli',
+    'Full project picker must move a visited repository ahead of unused repositories');
   await clickElement([...document.querySelectorAll<HTMLButtonElement>('.repository-menu button')].find((b) => b.textContent?.includes('my-order-service'))!);
   assert((document.querySelector('.file-hover')?.textContent ?? '').includes('RustRover Staged Diff'), 'Switching back to orders must retain RustRover');
   await click('C-Push');

@@ -1,8 +1,9 @@
 //! Local workbench persistence (UI locale, editor preference, default commit language,
 //! per-repository settings, opened repositories, and per-worktree extra prompts, selections,
-//! tabs, and UI scope versions).
+//! tabs, UI scope versions, and menu usage counts).
 //! Never stores API keys or Git write tokens; repository paths come only from Rust.
 mod appearance;
+mod navigation_usage;
 mod removal;
 
 pub(crate) use appearance::read_persisted_appearance;
@@ -13,6 +14,7 @@ use crate::{
     i18n::{self, LanguageKind, deserialize_language_or_default},
     storage,
 };
+use navigation_usage::sanitize_navigation_usage;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -159,6 +161,8 @@ struct StoredWorkbenchFile {
     window_preferences: Option<PersistedWindowPreferences>,
     #[serde(default)]
     local_keep: Vec<StoredLocalKeep>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    navigation_usage: Vec<PersistedRepositoryUsage>,
     active_worktree_id: Option<String>,
     empty_prompt: String,
     repositories: Vec<StoredRepository>,
@@ -178,6 +182,7 @@ impl StoredWorkbenchFile {
             repository_settings: Vec::new(),
             window_preferences: None,
             local_keep: Vec::new(),
+            navigation_usage: Vec::new(),
             active_worktree_id: None,
             empty_prompt: String::new(),
             repositories: Vec::new(),
@@ -236,6 +241,7 @@ fn empty_restore_reply(warning: Option<String>) -> WorkbenchRestoreReply {
         repository_settings: Vec::new(),
         window_preferences: None,
         installed_editors: None,
+        navigation_usage: Vec::new(),
         active_worktree_id: None,
         empty_prompt: String::new(),
         worktrees: Vec::new(),
@@ -272,6 +278,7 @@ fn parse_workbench_bytes(bytes: &[u8]) -> Option<StoredWorkbenchFile> {
             repository_settings: v1.repository_settings,
             window_preferences: None,
             local_keep: v1.local_keep,
+            navigation_usage: Vec::new(),
             active_worktree_id: v1.active_worktree_id,
             // Discard legacy v1 commit message drafts silently upon upgrading to v2:
             empty_prompt: String::new(),
@@ -429,7 +436,7 @@ enum WorkbenchDiskRead {
     Missing,
     Unreadable,
     Incompatible,
-    Loaded(StoredWorkbenchFile),
+    Loaded(Box<StoredWorkbenchFile>),
 }
 
 impl WorkbenchPersistence {
@@ -450,7 +457,7 @@ impl WorkbenchPersistence {
                 Err(_) => return Ok(WorkbenchDiskRead::Unreadable),
             };
             match parse_workbench_bytes(&bytes) {
-                Some(stored) => Ok(WorkbenchDiskRead::Loaded(stored)),
+                Some(stored) => Ok(WorkbenchDiskRead::Loaded(Box::new(stored))),
                 None => {
                     storage::backup_corrupt_copy(&read_path, &bytes);
                     Ok(WorkbenchDiskRead::Incompatible)
@@ -470,7 +477,7 @@ impl WorkbenchPersistence {
                     i18n::repository::persistence_incompatible_warning(LanguageKind::En).into(),
                 )));
             }
-            WorkbenchDiskRead::Loaded(stored) => stored,
+            WorkbenchDiskRead::Loaded(stored) => *stored,
         };
 
         let raw_local_keep: Vec<(String, Vec<String>)> = stored
@@ -507,6 +514,11 @@ impl WorkbenchPersistence {
         let warning = (skipped_count > 0).then(|| {
             i18n::repository::persistence_unavailable_repos_warning(stored.locale, skipped_count)
         });
+        let navigation_usage = sanitize_navigation_usage(
+            stored.navigation_usage,
+            &stored.repositories,
+            &repository_settings,
+        );
         Ok(WorkbenchRestoreReply {
             protocol_version: STORAGE_VERSION,
             locale: stored.locale,
@@ -518,6 +530,7 @@ impl WorkbenchPersistence {
             repository_settings,
             window_preferences: stored.window_preferences,
             installed_editors: None,
+            navigation_usage,
             active_worktree_id: stored.active_worktree_id,
             empty_prompt: stored.empty_prompt,
             worktrees: stored.worktrees,
@@ -658,6 +671,11 @@ impl WorkbenchPersistence {
             }
         }
 
+        let navigation_usage = sanitize_navigation_usage(
+            request.navigation_usage,
+            &repositories,
+            &repository_settings,
+        );
         let payload = StoredWorkbenchFile {
             version: STORAGE_VERSION,
             locale,
@@ -669,6 +687,7 @@ impl WorkbenchPersistence {
             repository_settings,
             window_preferences,
             local_keep,
+            navigation_usage,
             active_worktree_id: request.active_worktree_id,
             empty_prompt: request.empty_prompt,
             repositories,

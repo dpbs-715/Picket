@@ -56,6 +56,9 @@ impl WorkbenchPersistence {
             stored
                 .repositories
                 .retain(|repo| repo.repository_id != removed_id);
+            stored
+                .navigation_usage
+                .retain(|entry| entry.repository_id != removed_id);
             if stored.active_worktree_id.as_ref().is_some_and(|id| {
                 worktree_ids.contains(id)
                     || stored

@@ -21,6 +21,7 @@ export interface PersistenceKeySnapshot {
   defaultCommitLanguage: WorkbenchState['defaultCommitLanguage'];
   repositorySettings: WorkbenchState['repositorySettings'];
   windowPrefs: WorkbenchState['windowPrefs'];
+  navigationUsage: WorkbenchState['navigationUsage'];
   activeWorktreeId: WorkbenchState['activeWorktreeId'];
   emptyPrompt: WorkbenchState['emptyPrompt'];
   worktreeSlices: Array<{
@@ -54,6 +55,7 @@ export function resolvePersistenceKeys(
     && previous.defaultCommitLanguage === state.defaultCommitLanguage
     && previous.repositorySettings === state.repositorySettings
     && previous.windowPrefs === state.windowPrefs
+    && previous.navigationUsage === state.navigationUsage
     && previous.activeWorktreeId === state.activeWorktreeId
     && previous.emptyPrompt === state.emptyPrompt
     && previous.worktreeSlices.length === state.worktrees.length
@@ -104,6 +106,7 @@ export function resolvePersistenceKeys(
     defaultCommitLanguage: state.defaultCommitLanguage,
     repositorySettings: state.repositorySettings,
     windowPrefs: state.windowPrefs,
+    navigationUsage: state.navigationUsage,
     activeWorktreeId: state.activeWorktreeId,
     emptyPrompt: state.emptyPrompt,
     worktreeSlices: state.worktrees.map((tree) => ({
@@ -147,6 +150,7 @@ export function serializeWorkbenchPersistence(state: WorkbenchState, revision: n
       ...(cfg.runSharedEnv?.length ? { runSharedEnv: cfg.runSharedEnv.map((e) => ({ ...e })) } : {}),
     })),
     windowPreferences,
+    ...(state.navigationUsage.length ? { navigationUsage: state.navigationUsage } : {}),
     activeWorktreeId: state.activeWorktreeId,
     emptyPrompt: state.emptyPrompt,
     worktrees: state.worktrees.map((tree) => ({
@@ -267,6 +271,7 @@ export function hydrateWorkbench(state: WorkbenchState, restored: WorkbenchResto
     editor: effectiveEditor,
     defaultCommitLanguage,
     repositorySettings,
+    navigationUsage: restored.navigationUsage ?? state.navigationUsage,
     windowPrefs: state.settingsModified ? state.windowPrefs : restoredWindowPrefs,
     ...(installedEditors !== undefined ? { installedEditors } : {}),
     emptyPrompt: userEditedEmpty ? state.emptyPrompt : restored.emptyPrompt,

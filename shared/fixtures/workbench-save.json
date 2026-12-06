@@ -18,7 +18,8 @@
           "prompt": "Run dcr on selected changes."
         }
       ],
-      "activeActionId": "act-dcr"
+      "activeActionId": "act-dcr",
+      "runCommands": [{ "id": "run-dev", "label": "Web Dev", "command": "pnpm dev" }]
     }
   ],
   "windowPreferences": {
@@ -28,6 +29,17 @@
     "fullSize": { "width": 400, "height": 700 },
     "fullPosition": { "x": 120, "y": 80 }
   },
+  "navigationUsage": [
+    {
+      "repositoryId": "repo-orders",
+      "visits": 8,
+      "branches": [
+        { "name": "feat/invoice", "visits": 3 },
+        { "name": "main", "visits": 5 }
+      ],
+      "runCommands": [{ "commandId": "run-dev", "starts": 4 }]
+    }
+  ],
   "activeWorktreeId": "wt-orders-main",
   "emptyPrompt": "",
   "worktrees": [

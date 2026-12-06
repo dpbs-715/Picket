@@ -306,6 +306,31 @@ pub struct PersistedWorktreeState {
     #[cfg_attr(test, ts(optional))]
     pub tab: Option<WorkbenchTab>,
 }
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct PersistedBranchUsage {
+    pub name: String,
+    pub visits: u32,
+}
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct PersistedRunCommandUsage {
+    pub command_id: String,
+    pub starts: u32,
+}
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct PersistedRepositoryUsage {
+    pub repository_id: String,
+    pub visits: u32,
+    pub branches: Vec<PersistedBranchUsage>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(test, ts(as = "Option<Vec<PersistedRunCommandUsage>>", optional))]
+    pub run_commands: Vec<PersistedRunCommandUsage>,
+}
 #[derive(Clone, Debug, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -331,6 +356,9 @@ pub struct WorkbenchSaveRequest {
     #[serde(default)]
     #[cfg_attr(test, ts(optional))]
     pub window_preferences: Option<PersistedWindowPreferences>,
+    #[serde(default)]
+    #[cfg_attr(test, ts(as = "Option<Vec<PersistedRepositoryUsage>>", optional))]
+    pub navigation_usage: Vec<PersistedRepositoryUsage>,
     pub active_worktree_id: Option<String>,
     pub empty_prompt: String,
     pub worktrees: Vec<PersistedWorktreeState>,
@@ -361,6 +389,9 @@ pub struct WorkbenchRestoreReply {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub installed_editors: Option<Vec<EditorKind>>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(test, ts(as = "Option<Vec<PersistedRepositoryUsage>>", optional))]
+    pub navigation_usage: Vec<PersistedRepositoryUsage>,
     pub active_worktree_id: Option<String>,
     pub empty_prompt: String,
     pub worktrees: Vec<PersistedWorktreeState>,

@@ -255,6 +255,8 @@ export async function runCompactModeChecks(harness: BrowserCheckHarness) {
   // Switch back to my-order-service:
   await clickElement(document.querySelector<HTMLButtonElement>('.compact-repo-button')!);
   await tick();
+  assert(document.querySelector('.compact-projects-drawer .repository-menu-name')?.textContent === 'picket-cli',
+    'Compact project picker must move a visited repository ahead of unused repositories');
   const ordersProjectBtn = [...document.querySelectorAll<HTMLButtonElement>('.compact-projects-drawer .repository-menu-item')]
     .find((item) => item.textContent?.includes('my-order-service'))!;
   await clickElement(ordersProjectBtn);
@@ -304,6 +306,8 @@ export async function runCompactModeChecks(harness: BrowserCheckHarness) {
   // Switch back to feat/pay via Compact Branches Drawer:
   await clickElement(document.querySelector<HTMLButtonElement>('.compact-branch-button')!);
   await tick();
+  assert(document.querySelector('.compact-branches-drawer [data-branch-group="local"] .branch-menu-name')?.textContent === 'fix/npe',
+    'Compact branch drawer must move a recently visited branch ahead of unused branches');
   const payBranchItem = [...document.querySelectorAll<HTMLButtonElement>('.compact-branches-drawer [data-branch-group="local"] .branch-item')]
     .find((item) => item.textContent?.includes('feat/pay'))!;
   await clickElement(payBranchItem);

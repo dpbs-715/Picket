@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useReducer, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import type { AppTheme } from '../../../shared/theme-protocol';
 import { desktopWindowController, type WindowController } from '../../desktop/window';
@@ -26,6 +26,7 @@ import { useSettingsServices } from './hooks/useSettingsServices';
 import { useWindowMode } from './hooks/useWindowMode';
 import { useWorkbenchCommands } from './hooks/useWorkbenchCommands';
 import { useWorkbenchSync } from './hooks/useWorkbenchSync';
+import { compareRunCommandsByUsage } from './state/navigationUsage';
 import {
   activeCustomActionFor,
   customActionsFor,
@@ -135,6 +136,8 @@ export function Workbench({
   const activeRepoCustomActions = customActionsFor(state, worktree?.repositoryId);
   const activeCustomAction = activeCustomActionFor(state, worktree?.repositoryId);
   const activeRepoRunCommands = runCommandsFor(state, worktree?.repositoryId);
+  const runCommandUsage = state.navigationUsage.find((entry) => entry.repositoryId === worktree?.repositoryId)?.runCommands;
+  const compareRunCommandUsage = useMemo(() => compareRunCommandsByUsage(runCommandUsage), [runCommandUsage]);
   const activeRepoRunSharedEnv = runSharedEnvFor(state, worktree?.repositoryId);
   const otherRepositories = repository
     ? state.repositories
@@ -216,6 +219,7 @@ export function Workbench({
     state,
     worktree,
     notify,
+    dispatch,
   });
 
   useWorkbenchSync({
@@ -364,6 +368,7 @@ export function Workbench({
                 customActions={activeRepoCustomActions}
                 activeAction={activeCustomAction}
                 runCommands={activeRepoRunCommands}
+                compareRunCommandUsage={compareRunCommandUsage}
                 runProcesses={runner.processes}
                 runBusyIds={runner.busyIds}
                 activeRunCount={runner.activeCountForWorktree}
@@ -448,6 +453,7 @@ export function Workbench({
                   <RunServicesPanel
                     worktreeId={worktree.worktreeId}
                     commands={activeRepoRunCommands}
+                    compareCommandUsage={compareRunCommandUsage}
                     processes={runner.processes}
                     busyIds={runner.busyIds}
                     sharedEnvCount={activeRepoRunSharedEnv.length}

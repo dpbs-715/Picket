@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest';
+import { compareBranchUsage } from '../state/navigationUsage';
 import { buildRemoteBranchTree, containsLocalBranch, type RemoteBranchTreeNodes } from './remoteBranchGroups';
 
 type TreeLabels = [string, string | TreeLabels][];
@@ -48,4 +49,23 @@ it('sorts remote roots and each level by name, with folders first and numeric su
   ];
   expect(labels(buildRemoteBranchTree(branches))).toEqual(expected);
   expect(labels(buildRemoteBranchTree(branches.toReversed()))).toEqual(expected);
+});
+
+it('ranks sibling branches using their local names without moving remote roots or folders', () => {
+  const branches = [
+    ['origin', 'develop'], ['origin', 'main'], ['origin', 'alpha/one'],
+    ['origin', 'release/v1'], ['origin', 'release/v2'], ['origin', 'release/v3'], ['mirror', 'main'],
+  ].map(([remote, localName]) => ({ name: `${remote}/${localName}`, remote, localName }));
+  const compare = compareBranchUsage([
+    { name: 'release/v3', visits: 1 }, { name: 'release/v2', visits: 3 }, { name: 'main', visits: 7 },
+  ]);
+  expect(labels(buildRemoteBranchTree(branches, compare))).toEqual([
+    ['mirror', [['main', 'mirror/main']]],
+    ['origin', [
+      ['alpha', [['one', 'origin/alpha/one']]],
+      ['release', [['v2', 'origin/release/v2'], ['v3', 'origin/release/v3'], ['v1', 'origin/release/v1']]],
+      ['main', 'origin/main'],
+      ['develop', 'origin/develop'],
+    ]],
+  ]);
 });

@@ -82,9 +82,12 @@ export type { OpenRepositoryInFinderRequest } from './OpenRepositoryInFinderRequ
 export type { OpenRequest } from './OpenRequest';
 export type { OpenRunLocalUrlRequest } from './OpenRunLocalUrlRequest';
 export type { OpenRunLogsWindowRequest } from './OpenRunLogsWindowRequest';
+export type { PersistedBranchUsage } from './PersistedBranchUsage';
 export type { PersistedCustomAction } from './PersistedCustomAction';
 export type { PersistedRepositorySettings } from './PersistedRepositorySettings';
+export type { PersistedRepositoryUsage } from './PersistedRepositoryUsage';
 export type { PersistedRunCommand } from './PersistedRunCommand';
+export type { PersistedRunCommandUsage } from './PersistedRunCommandUsage';
 export type { PersistedWindowPreferences } from './PersistedWindowPreferences';
 export type { PersistedWorktreeState } from './PersistedWorktreeState';
 export type { ProviderKind } from './ProviderKind';

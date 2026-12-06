@@ -90,6 +90,7 @@ async fn persists_and_cold_restores_editor_repositories_and_per_worktree_prompts
     assert_eq!(initial.editor, EditorKind::Idea);
     assert_eq!(initial.default_commit_language, LanguageKind::En);
     assert!(initial.repository_settings.is_empty());
+    assert!(initial.navigation_usage.is_empty());
     assert!(initial.snapshots.is_empty());
     assert!(initial.worktrees.is_empty());
     assert!(initial.warning.is_none());
@@ -97,6 +98,21 @@ async fn persists_and_cold_restores_editor_repositories_and_per_worktree_prompts
     let opened = store.open(&fixture.root).await.unwrap();
     let main_wt = &opened.worktrees[0];
     let linked_wt = &opened.worktrees[1];
+    let navigation_usage = vec![PersistedRepositoryUsage {
+        repository_id: opened.repository.id.clone(),
+        visits: 4,
+        branches: vec![
+            PersistedBranchUsage {
+                name: linked_wt.branch.clone(),
+                visits: 2,
+            },
+            PersistedBranchUsage {
+                name: main_wt.branch.clone(),
+                visits: 5,
+            },
+        ],
+        run_commands: vec![],
+    }];
 
     persistence
         .save(
@@ -130,6 +146,7 @@ async fn persists_and_cold_restores_editor_repositories_and_per_worktree_prompts
                     full_position: Some(WindowPosition { x: 120, y: 80 }),
                     compact_position: Some(WindowPosition { x: 120, y: 80 }),
                 }),
+                navigation_usage: navigation_usage.clone(),
                 active_worktree_id: Some(linked_wt.worktree_id.clone()),
                 empty_prompt: "empty extra instruction".into(),
                 worktrees: vec![
@@ -171,6 +188,7 @@ async fn persists_and_cold_restores_editor_repositories_and_per_worktree_prompts
                 default_commit_language: LanguageKind::En,
                 repository_settings: vec![],
                 window_preferences: None,
+                navigation_usage: vec![],
                 active_worktree_id: None,
                 empty_prompt: "stale".into(),
                 worktrees: vec![],
@@ -203,6 +221,7 @@ async fn persists_and_cold_restores_editor_repositories_and_per_worktree_prompts
     assert_eq!(restored.locale, LanguageKind::Zh);
     assert_eq!(restored.theme, ThemeKind::Light);
     assert_eq!(restored.action_approval_mode, ActionApprovalMode::Ask);
+    assert_eq!(restored.navigation_usage, navigation_usage);
     assert_eq!(
         persistence::read_persisted_appearance(storage.path()).0,
         ThemeKind::Light
@@ -279,6 +298,7 @@ async fn preserves_unavailable_repository_prompts_upgrades_v1_discarding_legacy_
                     run_shared_env: vec![],
                 }],
                 window_preferences: None,
+                navigation_usage: vec![],
                 active_worktree_id: Some(wt_id.clone()),
                 empty_prompt: String::new(),
                 worktrees: vec![PersistedWorktreeState {
@@ -334,6 +354,7 @@ async fn preserves_unavailable_repository_prompts_upgrades_v1_discarding_legacy_
                 default_commit_language: LanguageKind::En,
                 repository_settings: vec![],
                 window_preferences: None,
+                navigation_usage: vec![],
                 active_worktree_id: None,
                 empty_prompt: "new empty instruction".into(),
                 worktrees: vec![],
@@ -402,6 +423,7 @@ async fn preserves_unavailable_repository_prompts_upgrades_v1_discarding_legacy_
                         },
                     ],
                     window_preferences: None,
+                    navigation_usage: vec![],
                     active_worktree_id: None,
                     empty_prompt: String::new(),
                     worktrees: vec![],
@@ -425,6 +447,7 @@ async fn preserves_unavailable_repository_prompts_upgrades_v1_discarding_legacy_
                     editor: EditorKind::Idea,
                     default_commit_language: LanguageKind::En,
                     repository_settings: vec![],
+                    navigation_usage: vec![],
                     window_preferences: Some(PersistedWindowPreferences {
                         pinned: true,
                         compact_mode: false,
@@ -808,6 +831,21 @@ async fn persists_custom_actions_cold_restores_and_invalidates_stale_write_trust
                     }],
                 }],
                 window_preferences: None,
+                navigation_usage: vec![PersistedRepositoryUsage {
+                    repository_id: opened.repository.id.clone(),
+                    visits: 0,
+                    branches: vec![],
+                    run_commands: vec![
+                        PersistedRunCommandUsage {
+                            command_id: "removed-command".into(),
+                            starts: 3,
+                        },
+                        PersistedRunCommandUsage {
+                            command_id: "run-dev".into(),
+                            starts: 5,
+                        },
+                    ],
+                }],
                 active_worktree_id: Some(opened.active_worktree_id.clone()),
                 empty_prompt: String::new(),
                 worktrees: vec![],
@@ -831,6 +869,13 @@ async fn persists_custom_actions_cold_restores_and_invalidates_stale_write_trust
     assert_eq!(repo_cfg.custom_actions[1].trusted_prompt_hash, None);
     assert_eq!(repo_cfg.run_commands.len(), 1);
     assert_eq!(repo_cfg.run_commands[0].group.as_deref(), Some("Desktop"));
+    assert_eq!(
+        restored.navigation_usage[0].run_commands,
+        vec![PersistedRunCommandUsage {
+            command_id: "run-dev".into(),
+            starts: 5,
+        }]
+    );
     assert_eq!(repo_cfg.run_shared_env.len(), 1);
     assert_eq!(repo_cfg.run_shared_env[0].key, "JAVA_HOME");
 }

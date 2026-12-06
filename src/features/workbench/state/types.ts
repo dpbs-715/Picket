@@ -17,6 +17,7 @@ import type { RunCommandConfig, RunEnvEntry } from '../../../../shared/run-proto
 import type { AppTheme } from '../../../../shared/theme-protocol';
 import type { MessageUserCard, MessageUserRequest } from '../../../../shared/message-user-protocol';
 import type {
+  PersistedRepositoryUsage,
   PersistedWindowPreferences,
   WindowPosition,
   WindowSize,
@@ -133,6 +134,7 @@ export interface WorkbenchState {
   windowPrefs: PersistedWindowPreferences;
   installedEditors?: EditorId[];
   settingsModified?: boolean;
+  navigationUsage: PersistedRepositoryUsage[];
   navigationRevision: number;
   repositoryBranches: Record<string, { requestId: string; navigationRevision: number }>;
   repositoryReads: Record<string, { requestId: string; navigationRevision: number }>;
@@ -213,6 +215,7 @@ export type WorkbenchAction =
   | { type: 'resetCustomActionWriteTrust'; repositoryId: string; actionId: string }
   | { type: 'saveRunCommand'; repositoryId: string; command: RunCommandConfig }
   | { type: 'addRunCommands'; repositoryId: string; commands: RunCommandConfig[] }
+  | { type: 'runCommandStarted'; target: Target; commandId: string }
   | { type: 'deleteRunCommand'; repositoryId: string; commandId: string }
   | { type: 'setRunSharedEnv'; repositoryId: string; env: RunEnvEntry[] }
   | { type: 'repositoryBranchStarted'; repositoryId: string; requestId: string }

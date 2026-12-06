@@ -5,6 +5,7 @@ import {
   type RunCommandConfig,
   type RunEnvEntry,
 } from '../../../../shared/run-protocol';
+import { forgetRunCommandUsage, recordRunCommandStart } from './navigationUsage';
 import {
   effectiveCommitLanguageFor,
   effectiveEditorFor,
@@ -14,7 +15,7 @@ import type { WorkbenchAction, WorkbenchState } from './types';
 
 export type RunCommandWorkbenchAction = Extract<
   WorkbenchAction,
-  { type: 'saveRunCommand' | 'addRunCommands' | 'deleteRunCommand' | 'setRunSharedEnv' }
+  { type: 'saveRunCommand' | 'addRunCommands' | 'runCommandStarted' | 'deleteRunCommand' | 'setRunSharedEnv' }
 >;
 
 export function isRunCommandWorkbenchAction(
@@ -23,6 +24,7 @@ export function isRunCommandWorkbenchAction(
   return (
     action.type === 'saveRunCommand'
     || action.type === 'addRunCommands'
+    || action.type === 'runCommandStarted'
     || action.type === 'deleteRunCommand'
     || action.type === 'setRunSharedEnv'
   );
@@ -58,6 +60,15 @@ export function reduceRunCommands(
   state: WorkbenchState,
   action: RunCommandWorkbenchAction,
 ): WorkbenchState {
+  if (action.type === 'runCommandStarted') {
+    const { repositoryId, worktreeId, sessionId } = action.target;
+    if (!state.worktrees.some((tree) =>
+      tree.repositoryId === repositoryId && tree.worktreeId === worktreeId && tree.sessionId === sessionId,
+    ) || !state.repositorySettings[repositoryId]?.runCommands?.some((cmd) => cmd.id === action.commandId)) {
+      return state;
+    }
+    return recordRunCommandStart(state, repositoryId, action.commandId);
+  }
   const existing = state.repositorySettings[action.repositoryId]?.runCommands ?? [];
   const existingSharedEnv = state.repositorySettings[action.repositoryId]?.runSharedEnv ?? [];
 
@@ -108,5 +119,7 @@ export function reduceRunCommands(
   }
   const next = existing.filter((item) => item.id !== action.commandId);
   if (next.length === existing.length) return state;
-  return withUpdatedRunSettings(state, action.repositoryId, next, existingSharedEnv);
+  return withUpdatedRunSettings(
+    forgetRunCommandUsage(state, action.repositoryId, action.commandId), action.repositoryId, next, existingSharedEnv,
+  );
 }

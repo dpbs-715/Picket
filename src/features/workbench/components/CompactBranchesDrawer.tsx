@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import type { GitBranchAction } from '../../../../shared/git-branch-protocol';
 import { useI18n } from '../../../i18n';
 import { Icon, RotatingChevron } from '../../../ui/controls';
@@ -5,6 +6,7 @@ import { MOTION_DURATION, MOTION_EASE, m, useInstantMotion } from '../../../ui/m
 import { Button } from '../../../ui/shadcn/button';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../../../ui/shadcn/collapsible';
 import { EmptyDescription } from '../../../ui/shadcn/empty';
+import { sortLocalBranchesByUsage } from '../state/navigationUsage';
 import { isProtected, type Repository, type WorkbenchState, type Worktree } from '../state/workbench';
 import { BranchMenuItem } from './BranchMenuItem';
 import { RemoteBranchTree } from './RemoteBranchTree';
@@ -38,6 +40,8 @@ export function CompactBranchesDrawer({
 }: CompactBranchesDrawerProps) {
   const { t } = useI18n();
   const instantMotion = useInstantMotion();
+  const branchUsage = state.navigationUsage.find((entry) => entry.repositoryId === repository?.id)?.branches;
+  const localBranches = useMemo(() => sortLocalBranchesByUsage(repository?.branches, branchUsage), [repository?.branches, branchUsage]);
   const remoteBranches = repository?.remoteBranches ?? [];
 
   return (
@@ -53,10 +57,10 @@ export function CompactBranchesDrawer({
       <Collapsible className="branch-group-section" open={expandedSections.local} onOpenChange={() => onToggleSection('local')}>
         <CollapsibleTrigger className="branch-group-toggle">
           <span className="row"><RotatingChevron open={expandedSections.local} /><span>{t.header.localBranches}</span></span>
-          <span className="branch-group-count muted small">{repository?.branches.length ?? 0}</span>
+          <span className="branch-group-count muted small">{localBranches.length}</span>
         </CollapsibleTrigger>
         <CollapsibleContent className="branch-group-list" data-branch-group="local">
-            {repository?.branches.length ? repository.branches.map((branch) => (
+            {localBranches.length ? localBranches.map((branch) => (
               <BranchMenuItem
                 key={branch.name}
                 label={branch.name}
@@ -93,6 +97,7 @@ export function CompactBranchesDrawer({
         <CollapsibleContent>
           <RemoteBranchTree
             repository={repository}
+            branchUsage={branchUsage}
             worktree={worktree}
             repoWorktrees={repoWorktrees}
             branchDisabled={branchDisabled}

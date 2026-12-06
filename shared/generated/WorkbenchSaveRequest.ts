@@ -3,8 +3,9 @@ import type { ActionApprovalMode } from "./ActionApprovalMode";
 import type { EditorKind } from "./EditorKind";
 import type { LanguageKind } from "./LanguageKind";
 import type { PersistedRepositorySettings } from "./PersistedRepositorySettings";
+import type { PersistedRepositoryUsage } from "./PersistedRepositoryUsage";
 import type { PersistedWindowPreferences } from "./PersistedWindowPreferences";
 import type { PersistedWorktreeState } from "./PersistedWorktreeState";
 import type { ThemeKind } from "./ThemeKind";
 
-export type WorkbenchSaveRequest = { revision: number, locale?: LanguageKind, theme?: ThemeKind, actionApprovalMode?: ActionApprovalMode, editor: EditorKind, defaultCommitLanguage?: LanguageKind, repositorySettings?: Array<PersistedRepositorySettings>, windowPreferences?: PersistedWindowPreferences, activeWorktreeId: string | null, emptyPrompt: string, worktrees: Array<PersistedWorktreeState>, };
+export type WorkbenchSaveRequest = { revision: number, locale?: LanguageKind, theme?: ThemeKind, actionApprovalMode?: ActionApprovalMode, editor: EditorKind, defaultCommitLanguage?: LanguageKind, repositorySettings?: Array<PersistedRepositorySettings>, windowPreferences?: PersistedWindowPreferences, navigationUsage?: Array<PersistedRepositoryUsage>, activeWorktreeId: string | null, emptyPrompt: string, worktrees: Array<PersistedWorktreeState>, };

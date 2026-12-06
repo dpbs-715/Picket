@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import type { GitBranchAction } from '../../../../shared/git-branch-protocol';
 import { useI18n } from '../../../i18n';
 import { Icon, IconButton, RotatingChevron, handleDragRegionDoubleClick } from '../../../ui/controls';
@@ -9,6 +9,7 @@ import { EmptyDescription } from '../../../ui/shadcn/empty';
 import { Popover } from '../../../ui/shadcn/popover';
 import { ToggleGroup, ToggleGroupItem } from '../../../ui/shadcn/toggle-group';
 import type { RepositoryMenuActions } from '../hooks/useRepositoryMenuActions';
+import { sortLocalBranchesByUsage } from '../state/navigationUsage';
 import { describeRemoteStatus } from '../state/remoteStatus';
 import { isActiveSession, isProtected, orderedMessages } from '../state/workbench';
 import type { Repository, WorkbenchState, Worktree } from '../state/workbench';
@@ -58,6 +59,8 @@ export function ContextHeader(props: Props) {
   const remoteStatus = worktree ? describeRemoteStatus(worktree, locale) : undefined;
   const trackedRemote = remoteStatus?.tracked;
   const repoWorktrees = state.worktrees.filter((tree) => tree.repositoryId === repository?.id);
+  const branchUsage = state.navigationUsage.find((entry) => entry.repositoryId === repository?.id)?.branches;
+  const localBranches = useMemo(() => sortLocalBranchesByUsage(repository?.branches, branchUsage), [repository?.branches, branchUsage]);
   const remoteBranches = repository?.remoteBranches ?? [];
   const pending = state.worktrees.some(isActiveSession);
   const branchDisabled = props.branchBusy || !!worktree?.readError || repoWorktrees.some(isActiveSession);
@@ -147,11 +150,11 @@ export function ContextHeader(props: Props) {
               <Collapsible className="branch-group-section" open={expandedSections.local} onOpenChange={(open) => setSectionOpen('local', open)}>
                 <CollapsibleTrigger className="branch-group-toggle">
                   <span className="row"><RotatingChevron open={expandedSections.local} /><span>{t.header.localBranches}</span></span>
-                  <span className="branch-group-count muted small">{repository?.branches.length ?? 0}</span>
+                  <span className="branch-group-count muted small">{localBranches.length}</span>
                 </CollapsibleTrigger>
                 <AnimatedCollapsibleContent>
                   <div className="branch-group-list" data-branch-group="local">
-                    {repository?.branches.length ? repository.branches.map((branch) => (
+                    {localBranches.length ? localBranches.map((branch) => (
                       <BranchMenuItem
                         key={branch.name}
                         label={branch.name}
@@ -181,6 +184,7 @@ export function ContextHeader(props: Props) {
                 <AnimatedCollapsibleContent>
                   <RemoteBranchTree
                     repository={repository}
+                    branchUsage={branchUsage}
                     worktree={worktree}
                     repoWorktrees={repoWorktrees}
                     branchDisabled={branchDisabled}

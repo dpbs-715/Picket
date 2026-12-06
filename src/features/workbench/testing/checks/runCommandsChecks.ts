@@ -86,6 +86,9 @@ export async function runRunCommandsChecks(harness: BrowserCheckHarness) {
       notifyRunState?.(liveProcesses);
       return snap;
     },
+    async restartRunCommand(request) {
+      return runBackend.startRunCommand!(request);
+    },
     async stopRunCommand(request) {
       stoppedProcesses.push(request.processId);
       const prev = liveProcesses.find((p) => p.processId === request.processId)!;
@@ -151,7 +154,8 @@ export async function runRunCommandsChecks(harness: BrowserCheckHarness) {
   await clickElement(document.querySelector<HTMLButtonElement>('.run-log-pill')!);
   assert(openedLogs.length === 1 && openedLogs[0].length > 0, 'Clicking Logs pill must invoke openRunLogsWindow with processId');
 
-  // Start second service so 2 services run simultaneously -> Stop All appears and stops both:
+  // Restart Desktop Dev, then launch Web Dev more recently but with fewer starts.
+  await clickElement(document.querySelector<HTMLButtonElement>('.run-restart-icon')!);
   await clickElement(document.querySelector<HTMLButtonElement>('.run-start-icon')!);
   await tick();
   const stopAllBtn = button('Stop All');
@@ -159,6 +163,8 @@ export async function runRunCommandsChecks(harness: BrowserCheckHarness) {
   await clickElement(stopAllBtn);
   await tick();
   assert(stoppedProcesses.length === 2, `Stop All must stop both running services (got ${stoppedProcesses.length})`);
+  assert(document.querySelector('.run-services-list .run-service-name')?.textContent?.trim() === 'Desktop Dev',
+    'Successful restarts must count so a frequently started command outranks a more recent one');
   assert(document.querySelector('.run-inline-status.is-exited[data-slot="badge"]')?.textContent === 'Exited (0)',
     'Stopped services with logs must keep their exit code in the status badge');
   const telemetryStrip = document.querySelector<HTMLElement>('.run-telemetry-strip');
@@ -252,13 +258,16 @@ export async function runRunCommandsChecks(harness: BrowserCheckHarness) {
   startingState.repositorySettings[startRepoId] = {
     editor: 'idea',
     commitLanguage: 'en',
-    runCommands: [{ id: 'run-slow-start', label: 'Slow Start API', command: 'sleep 60' }],
+    runCommands: [
+      { id: 'run-unused', label: 'Unused', command: 'pnpm unused' },
+      { id: 'run-slow-start', label: 'Slow Start API', command: 'sleep 60' },
+    ],
   };
   await mount(startingState, pendingStartBackend);
   await clickElement(document.querySelector<HTMLButtonElement>('[data-main-view="run"]')!);
   // Click Start without awaiting the blocked IPC; emit puts the card into `starting` immediately:
   await act(async () => {
-    document.querySelector<HTMLButtonElement>('.run-start-icon')!.click();
+    document.querySelector<HTMLButtonElement>('[data-run-card="run-slow-start"] .run-start-icon')!.click();
   });
   await tick();
   const stopWhileStartingBtn = document.querySelector<HTMLButtonElement>('.run-stop-icon');
@@ -270,8 +279,9 @@ export async function runRunCommandsChecks(harness: BrowserCheckHarness) {
   await clickElement(stopWhileStartingBtn!);
   await tick();
   assert(
-    startingCancelRequested && !text().includes('Started Slow Start API.'),
-    'Cancelling during starting must invoke stopRunCommand and must not show a bogus Started notice',
+    startingCancelRequested && !text().includes('Started Slow Start API.')
+      && document.querySelector('.run-services-list .run-service-card')?.getAttribute('data-run-card') === 'run-unused',
+    'Cancelling during startup must neither announce nor count a successful start',
   );
 
   // Switch back to Git view cleanly:
@@ -445,6 +455,14 @@ export async function runRunCommandsChecks(harness: BrowserCheckHarness) {
     document.querySelector('[data-run-group="Spring Boot"] .run-group-body') === null,
     'Clicking a group header must collapse its idle services',
   );
+  await act(async () => {
+    multiLiveProcesses = multiLiveProcesses.map((proc) => ({ ...proc, status: 'exited', pid: undefined }));
+    notifyMultiState?.(multiLiveProcesses);
+  });
+  await clickElement(document.querySelector<HTMLButtonElement>('[data-run-group-toggle="Spring Boot"]')!);
+  assert(document.querySelector('[data-run-group]')?.getAttribute('data-run-group') === 'Maven'
+    && document.querySelector('[data-run-group="Spring Boot"] .run-service-name')?.textContent?.trim() === 'BusinessServerApplication',
+    'Run should rank commands inside their group without changing the order of the groups');
 
   // Compact Run: start a service and keep its receipt beside the footer controls, with or without a drawer.
   const compactState = { ...fixture('compact'), theme: 'dark' as const, liquidGlass: true };
@@ -458,12 +476,16 @@ export async function runRunCommandsChecks(harness: BrowserCheckHarness) {
       { id: 'run-c2', label: longRunLabel, command: 'pnpm dev' },
     ],
   };
+  compactState.navigationUsage = [{
+    repositoryId: repoId, visits: 0, branches: [], runCommands: [{ commandId: 'run-c2', starts: 3 }],
+  }];
   const winMock = createControlledWindow();
   await mount(compactState, runBackend, winMock.controller);
   const compactRunTrigger = document.querySelector<HTMLButtonElement>('[data-compact-run-trigger]');
   assert(!!compactRunTrigger, 'Compact mode must expose IDEA quick-run picker trigger');
   await clickElement(compactRunTrigger);
-  assert(!!document.querySelector('.compact-run-drawer') && text().includes('Desktop Dev'), 'Compact Run drawer should render repository run commands');
+  assert(document.querySelector('.compact-run-drawer .run-command-label')?.textContent === longRunLabel,
+    'Compact Run drawer should put the most-used command first');
   await clickElement(compactRunTrigger);
   const actions = document.querySelector<HTMLElement>('.compact-bottom-right')!;
   const rightEdge = actions.getBoundingClientRect().right;

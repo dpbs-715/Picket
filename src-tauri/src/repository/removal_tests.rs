@@ -63,6 +63,12 @@ async fn removing_an_open_repo_preserves_git_and_settings_and_never_restores_its
             run_shared_env: vec![],
         }],
         window_preferences: None,
+        navigation_usage: vec![PersistedRepositoryUsage {
+            repository_id: repository_id.clone(),
+            visits: 4,
+            branches: vec![],
+            run_commands: vec![],
+        }],
         active_worktree_id: (revision == 1).then(|| target.worktree_id.clone()),
         empty_prompt: String::new(),
         worktrees: vec![],
@@ -118,6 +124,7 @@ async fn removing_an_open_repo_preserves_git_and_settings_and_never_restores_its
         .await
         .unwrap();
     assert!(restored.active_worktree_id.is_none());
+    assert!(restored.navigation_usage.is_empty());
     assert_eq!(restored.snapshots.len(), 1);
     assert_eq!(restored.snapshots[0].repository.id, other.repository.id);
 
@@ -132,6 +139,7 @@ async fn removing_an_open_repo_preserves_git_and_settings_and_never_restores_its
         .unwrap();
     assert_eq!(restored.snapshots.len(), 1);
     assert_eq!(restored.repository_settings[0].run_commands[0].id, "serve");
+    assert!(restored.navigation_usage.is_empty());
     assert_eq!(fs::read(&index).unwrap(), original_index);
     assert_eq!(fs::read(&head).unwrap(), original_head);
     assert!(Path::new(&linked.path).is_dir());

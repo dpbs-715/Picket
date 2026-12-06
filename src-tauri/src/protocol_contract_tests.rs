@@ -457,4 +457,14 @@ fn tray_state_and_workbench_save_roundtrip_shared_golden_contracts() {
     assert_eq!(save_req.repository_settings.len(), 1);
     assert_eq!(save_req.repository_settings[0].custom_actions.len(), 1);
     assert_eq!(save_req.worktrees.len(), 1);
+    assert_eq!(save_req.navigation_usage[0].repository_id, "repo-orders");
+    assert_eq!(save_req.navigation_usage[0].visits, 8);
+    assert_eq!(
+        save_req.navigation_usage[0].branches[0].name,
+        "feat/invoice"
+    );
+    assert_eq!(save_req.navigation_usage[0].branches[1].visits, 5);
+    let run_usage = &save_req.navigation_usage[0].run_commands[0];
+    assert_eq!(run_usage.command_id, "run-dev");
+    assert_eq!(run_usage.starts, 4);
 }

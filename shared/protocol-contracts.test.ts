@@ -61,6 +61,7 @@ describe('Cross-language TS <-> Rust protocol golden contracts', () => {
       defaultCommitLanguage: saveRaw.defaultCommitLanguage,
       repositorySettings: saveRaw.repositorySettings,
       windowPreferences: saveRaw.windowPreferences,
+      navigationUsage: saveRaw.navigationUsage,
       installedEditors: ['idea', 'rustrover'],
       activeWorktreeId: saveRaw.activeWorktreeId,
       emptyPrompt: saveRaw.emptyPrompt,
@@ -72,6 +73,14 @@ describe('Cross-language TS <-> Rust protocol golden contracts', () => {
     expect(restored.locale).toBe('zh');
     expect(restored.actionSessions).toHaveLength(2);
     expect(restored.snapshots).toHaveLength(1);
+    expect(restored.navigationUsage).toEqual(saveRaw.navigationUsage);
+    expect(() => decodeWorkbenchRestoreReply({
+      ...restored, navigationUsage: [{ repositoryId: 'repo-orders', visits: -1, branches: [] }],
+    })).toThrow();
+    expect(() => decodeWorkbenchRestoreReply({
+      ...restored,
+      navigationUsage: [{ repositoryId: 'repo-orders', visits: 0, branches: [], runCommands: [{ commandId: 'run-dev', starts: 0 }] }],
+    })).toThrow();
   });
 
   it('decodes the Git history scope, merge graph, and immutable diff metadata', () => {

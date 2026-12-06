@@ -17,6 +17,7 @@ export function removeRepositoryFromWorkbench(state: WorkbenchState, repositoryI
     worktrees,
     repositoryReads,
     repositoryBranches,
+    navigationUsage: state.navigationUsage.filter((entry) => entry.repositoryId !== repositoryId),
     activeWorktreeId: wasActive
       ? worktrees.find((tree) => tree.repositoryId === repositories[0]?.id)?.worktreeId ?? null
       : state.activeWorktreeId,

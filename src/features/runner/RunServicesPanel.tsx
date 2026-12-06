@@ -21,6 +21,7 @@ const UNGROUPED_KEY = '__ungrouped__';
 interface Props {
   worktreeId: string;
   commands: RunCommandConfig[];
+  compareCommandUsage?(a: RunCommandConfig, b: RunCommandConfig): number;
   processes: RunProcessSnapshot[];
   busyIds: string[];
   sharedEnvCount: number;
@@ -120,14 +121,18 @@ export function RunServicesPanel(props: Props) {
     });
   }, [props.commands, normalizedQuery]);
 
+  const orderedCommands = useMemo(
+    () => props.compareCommandUsage ? filteredCommands.toSorted(props.compareCommandUsage) : filteredCommands,
+    [filteredCommands, props.compareCommandUsage],
+  );
   const activeCommands = useMemo(
-    () => filteredCommands.filter((cmd) => isRunProcessActive(processByCommandId.get(cmd.id)?.status)),
-    [filteredCommands, processByCommandId],
+    () => orderedCommands.filter((cmd) => isRunProcessActive(processByCommandId.get(cmd.id)?.status)),
+    [orderedCommands, processByCommandId],
   );
 
   const idleCommands = useMemo(
-    () => filteredCommands.filter((cmd) => !isRunProcessActive(processByCommandId.get(cmd.id)?.status)),
-    [filteredCommands, processByCommandId],
+    () => orderedCommands.filter((cmd) => !isRunProcessActive(processByCommandId.get(cmd.id)?.status)),
+    [orderedCommands, processByCommandId],
   );
 
   const groupedBuckets = useMemo<CommandGroupBucket[]>(() => {
@@ -154,6 +159,7 @@ export function RunServicesPanel(props: Props) {
     let ungrouped: CommandGroupBucket | undefined;
     for (const bucket of buckets.values()) {
       if (bucket.idleCommands.length === 0) continue;
+      if (props.compareCommandUsage) bucket.idleCommands.sort(props.compareCommandUsage);
       if (bucket.key === UNGROUPED_KEY) {
         ungrouped = bucket;
       } else {
@@ -162,7 +168,7 @@ export function RunServicesPanel(props: Props) {
     }
     if (ungrouped) named.push(ungrouped);
     return named;
-  }, [filteredCommands, hasAnyGroup, processByCommandId, t.run.ungroupedSectionTitle]);
+  }, [filteredCommands, hasAnyGroup, processByCommandId, props.compareCommandUsage, t.run.ungroupedSectionTitle]);
 
   function toggleGroup(groupKey: string) {
     setCollapsedGroups((prev) => ({ ...prev, [groupKey]: !prev[groupKey] }));
@@ -497,7 +503,7 @@ export function RunServicesPanel(props: Props) {
       ) : !useStructuredLayout ? (
         <div className="run-services-list scroll-area">
           {orphanedActiveProcesses.map((proc) => renderOrphanedProcessCard(proc))}
-          {filteredCommands.map((cmd) => renderServiceCard(cmd, false))}
+          {orderedCommands.map((cmd) => renderServiceCard(cmd, false))}
         </div>
       ) : (
         <div className="run-services-list scroll-area">

@@ -6,11 +6,12 @@ import { Alert } from '../../../ui/shadcn/alert';
 import { Button } from '../../../ui/shadcn/button';
 import { EmptyDescription } from '../../../ui/shadcn/empty';
 import type { RepositoryMenuActions } from '../hooks/useRepositoryMenuActions';
+import { sortRepositoriesByUsage } from '../state/navigationUsage';
 import type { Repository, WorkbenchState } from '../state/workbench';
 import { RepositoryRowActions } from './RepositoryRowActions';
 import './repository-menu.css';
 
-type RepositoryMenuState = Pick<WorkbenchState, 'activeWorktreeId' | 'repositories' | 'worktrees'>;
+type RepositoryMenuState = Pick<WorkbenchState, 'activeWorktreeId' | 'navigationUsage' | 'repositories' | 'worktrees'>;
 
 export function RepositoryMenuList({ state, actions, opening, onSwitch, onClose, onOpenRepository }: {
   state: RepositoryMenuState;
@@ -21,7 +22,8 @@ export function RepositoryMenuList({ state, actions, opening, onSwitch, onClose,
   onOpenRepository(): void;
 }) {
   const { t } = useI18n();
-  const hasRepositories = state.repositories.length > 0;
+  const repositories = sortRepositoriesByUsage(state.repositories, state.navigationUsage);
+  const hasRepositories = repositories.length > 0;
   useEffect(() => {
     if (hasRepositories) void requestTrayRefresh().catch(() => {});
   }, [hasRepositories]);
@@ -31,7 +33,7 @@ export function RepositoryMenuList({ state, actions, opening, onSwitch, onClose,
   return (
     <>
       <div className="repository-menu-list scroll-area">
-        {state.repositories.map((repository) => (
+        {repositories.map((repository) => (
           <RepositoryMenuItem
             key={repository.id}
             state={state}

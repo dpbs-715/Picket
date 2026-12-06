@@ -48,6 +48,7 @@ describe('Real repository snapshot merged with local prompt state', () => {
     const state = open();
     expect(state.activeWorktreeId).toBe('pay-tree'); expect(state.repositories[0].name).toBe('real-contract-fixture');
     expect(state.repositorySettings.orders).toEqual({ editor: 'idea', commitLanguage: 'en' });
+    expect(state.navigationUsage).toEqual([{ repositoryId: 'orders', visits: 1, branches: [] }]);
     expect(active(state).selectedIds).toEqual(['order', 'pay', 'retry', 'release', 'lock']);
     expect(active(state).unselectedIds).toEqual([]);
     expect(active(state).files[0].range).toEqual({ kind: 'partial', added: 28, removed: 4 });
@@ -65,6 +66,7 @@ describe('Real repository snapshot merged with local prompt state', () => {
     state = workbenchReducer(state, { type: 'repositoryReadStarted', key: 'open', requestId: 'cancel' });
     state = workbenchReducer(state, { type: 'repositoryReadFinished', key: 'open', reply: { protocolVersion: 1, requestId: 'cancel', snapshot: null } });
     expect(active(state)).toEqual(before);
+    expect(state.navigationUsage[0].visits).toBe(1);
     state = workbenchReducer(state, { type: 'repositoryReadStarted', key: 'open', requestId: 'fail' });
     state = workbenchReducer(state, { type: 'repositoryReadFailed', key: 'open', requestId: 'fail' });
     expect(active(state)).toEqual(before);
@@ -120,6 +122,7 @@ describe('Real repository snapshot merged with local prompt state', () => {
     state = workbenchReducer(state, { type: 'repositoryReadFinished', key: 'open', reply: repositoryReply('open-late', 2) });
     expect(state.activeWorktreeId).toBe('fix-tree');
     state = refresh(state, () => {}, 'refresh', 3); expect(state.activeWorktreeId).toBe('fix-tree');
+    expect(state.navigationUsage).toEqual([{ repositoryId: 'orders', visits: 1, branches: [{ name: 'fix/npe', visits: 1 }] }]);
   });
 
   it('rejects superseded requestId and older readSequence', () => {

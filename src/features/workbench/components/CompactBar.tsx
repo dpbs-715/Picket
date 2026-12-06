@@ -54,6 +54,7 @@ interface Props {
   customActions: CustomActionConfig[];
   activeAction?: CustomActionConfig;
   runCommands?: RunCommandConfig[];
+  compareRunCommandUsage?(a: RunCommandConfig, b: RunCommandConfig): number;
   runProcesses?: RunProcessSnapshot[];
   runBusyIds?: string[];
   activeRunCount?: number;
@@ -390,7 +391,7 @@ export function CompactBar(props: Props) {
       {effectiveDrawer === 'run' && worktree && (
         <CompactRunDrawer
           worktreeId={worktree.worktreeId}
-          commands={props.runCommands ?? []}
+          commands={(props.compareRunCommandUsage ? props.runCommands?.toSorted(props.compareRunCommandUsage) : props.runCommands) ?? []}
           processes={props.runProcesses ?? []}
           busyIds={props.runBusyIds ?? []}
           selectedCommandId={selectedRunId}
