@@ -108,11 +108,6 @@
   border-radius: 999px;
 }
 
-.workbench[data-liquid-glass] .operation-notice {
-  background-color: color-mix(in srgb, var(--surface-float) var(--picket-floating-tint), transparent);
-  backdrop-filter: var(--picket-floating-filter);
-}
-
 .workbench[data-liquid-glass] :is(
   .message-collapsed-wrap,
   .overlay-footer,

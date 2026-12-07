@@ -1,19 +1,19 @@
-import { useIsPresent } from 'motion/react';
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { useI18n } from '../../../i18n';
 import { Icon, IconButton } from '../../../ui/controls';
 import { MOTION_DURATION, MOTION_EASE, MotionPresence, m, useInstantMotion } from '../../../ui/motion';
 import { Button } from '../../../ui/shadcn/button';
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../../../ui/shadcn/collapsible';
+import { Popover } from '../../../ui/shadcn/popover';
 import type { NoticeItem } from '../types';
+import './operation-notice.css';
 
 export function isPersistentNotice(notice: NoticeItem) {
-  return notice.tone !== 'success' && notice.tone !== 'info';
+  return notice.showModelSettings || (notice.tone !== 'success' && notice.tone !== 'info');
 }
 
 export function noticeIcon(notice: NoticeItem) {
   if (notice.tone === 'success') return 'check';
-  return isPersistentNotice(notice) ? 'alert' : 'help';
+  return isPersistentNotice(notice) ? 'alert' : 'info';
 }
 
 interface NoticeActions {
@@ -22,89 +22,93 @@ interface NoticeActions {
   onDismiss: () => void;
 }
 
-function NoticeCard({ notice, ...actions }: NoticeActions & { notice: NoticeItem }) {
+function FooterReceipt({ notice, onPauseChange }: Pick<NoticeActions, 'onPauseChange'> & { notice: NoticeItem }) {
   const { t } = useI18n();
   const instant = useInstantMotion();
-  const isPresent = useIsPresent();
-  const textRef = useRef<HTMLDivElement>(null);
-  const [expanded, setExpanded] = useState(false);
-  const [hasMore, setHasMore] = useState(false);
-  const persistent = isPersistentNotice(notice);
-  const tone = notice.tone ?? 'error';
-
-  useLayoutEffect(() => {
-    const text = textRef.current;
-    if (!text || !persistent || expanded) return;
-    const measure = () => setHasMore(text.scrollHeight > text.clientHeight + 1);
-    measure();
-    if (typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(measure);
-    observer.observe(text);
-    return () => observer.disconnect();
-  }, [expanded, notice.text, persistent]);
-
+  const shortLabel = notice.shortLabel ?? (notice.tone === 'success' ? t.messageLabels.done : t.workbench.infoReceipt);
   return (
     <m.div
-      className={`operation-notice operation-notice-${tone}`}
-      data-notice-tone={tone}
-      inert={!isPresent}
-      initial={instant ? false : { opacity: 0, y: 4 }}
-      animate={{ opacity: 1, y: 0 }}
-      exit={instant ? undefined : { opacity: 0 }}
+      className="footer-receipt"
+      data-notice-tone={notice.tone}
+      title={notice.text}
+      aria-hidden="true"
+      initial={instant ? false : { opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
       transition={instant ? { duration: 0 } : { duration: MOTION_DURATION.fast, ease: MOTION_EASE }}
-      onMouseEnter={() => actions.onPauseChange(true)}
-      onMouseLeave={() => actions.onPauseChange(false)}
+      onMouseEnter={() => onPauseChange(true)}
+      onMouseLeave={() => onPauseChange(false)}
     >
       <Icon name={noticeIcon(notice)} className="operation-notice-icon" />
-      <Collapsible className="operation-notice-copy" open={expanded} onOpenChange={setExpanded}>
-        <div role={persistent ? 'alert' : 'status'}>
-          {notice.title && <div className="operation-notice-title">{notice.title}</div>}
-          {!expanded && (
-            <div ref={textRef} className="operation-notice-text" title={persistent ? undefined : notice.text}>
-              {notice.text}
-            </div>
-          )}
-          {persistent && (
-            <CollapsibleContent className="operation-notice-details" tabIndex={0}>
-              {notice.text}
-            </CollapsibleContent>
-          )}
-        </div>
-        {(hasMore || notice.showModelSettings) && (
-          <div className="operation-notice-actions">
-            {hasMore && (
-              <CollapsibleTrigger render={<Button className="operation-notice-action" />}>
-                {expanded ? t.workbench.hideNoticeDetails : t.workbench.showNoticeDetails}
-              </CollapsibleTrigger>
-            )}
-            {notice.showModelSettings && (
-              <Button className="operation-notice-action" onClick={actions.onOpenModelSettings}>
-                {t.workbench.openModelSettingsAction}
-              </Button>
-            )}
-          </div>
-        )}
-      </Collapsible>
-      {persistent && <IconButton icon="close" label={t.common.dismissNotice} onClick={actions.onDismiss} />}
+      <span className="footer-receipt-full truncate">{notice.text}</span>
+      <span className="footer-receipt-short truncate">{shortLabel}</span>
     </m.div>
   );
 }
 
-export function OperationNoticeBar({
-  viewKey,
-  notice,
-  placement = 'floating',
-  ...actions
-}: NoticeActions & {
-  viewKey: string;
-  notice: NoticeItem | undefined;
-  placement?: 'floating' | 'in-flow';
-}) {
+function FooterNoticeSummary({ notice, onOpenModelSettings, onDismiss }: Pick<NoticeActions, 'onOpenModelSettings' | 'onDismiss'> & { notice: NoticeItem }) {
+  const { t } = useI18n();
+  const [open, setOpen] = useState(false);
+  const tone = notice.tone ?? 'error';
+  const label = notice.title ?? (tone === 'warning' ? t.workbench.warningReceipt
+    : tone === 'error' ? t.workbench.errorReceipt : t.workbench.infoReceipt);
+
+  function openSettings() {
+    setOpen(false);
+    onOpenModelSettings();
+  }
+
   return (
-    <div className={`operation-notice-layer is-${placement}`}>
-      <MotionPresence key={viewKey} initial={false}>
-        {notice?.text && <NoticeCard key={`${notice.seq ?? 0}:${notice.text}`} notice={notice} {...actions} />}
+    <div className="footer-notice-summary" data-notice-tone={tone}>
+      <Popover
+        open={open}
+        onOpenChange={setOpen}
+        side="top"
+        title={label}
+        className="footer-notice-details"
+        trigger={(
+          <Button className="footer-notice-trigger" aria-label={`${t.workbench.showNoticeDetails}: ${label}`} title={label}>
+            <Icon name={noticeIcon(notice)} className="operation-notice-icon" />
+            <span className="truncate">{label}</span>
+            <Icon name={open ? 'down' : 'up'} className="footer-notice-chevron" />
+          </Button>
+        )}
+      >
+        <header className="footer-notice-heading" data-notice-tone={tone}>
+          <Icon name={noticeIcon(notice)} className="operation-notice-icon" />
+          <h2>{label}</h2>
+          <IconButton icon="close" label={t.workbench.hideNoticeDetails} onClick={() => setOpen(false)} />
+        </header>
+        <div className="footer-notice-text scroll-area" tabIndex={0}>{notice.text}</div>
+        <div className="footer-notice-actions">
+          <Button className="secondary compact" onClick={onDismiss}>{t.common.dismissNotice}</Button>
+        </div>
+      </Popover>
+      {notice.showModelSettings && (
+        <Button className="footer-notice-cta" title={t.workbench.openModelSettingsAction} onClick={openSettings}>
+          <span className="truncate">{t.workbench.openModelSettingsAction}</span>
+        </Button>
+      )}
+    </div>
+  );
+}
+
+export function OperationNoticeBar({ notice, ...actions }: NoticeActions & { notice: NoticeItem | undefined }) {
+  const current = notice?.text ? notice : undefined;
+  const persistent = !!current && isPersistentNotice(current);
+  return (
+    <div className="footer-notice-slot">
+      <span className="footer-notice-announcement" role={persistent && (current?.tone ?? 'error') === 'error' ? 'alert' : 'status'}>
+        {persistent ? current?.title ?? current?.text.split('\n')[0] : current?.text}
+      </span>
+      <MotionPresence initial={false}>
+        {current && !persistent && (
+          <FooterReceipt key={current.seq ?? current.text} notice={current} onPauseChange={actions.onPauseChange} />
+        )}
       </MotionPresence>
+      {current && persistent && (
+        <FooterNoticeSummary key={current.seq ?? current.text} notice={current} {...actions} />
+      )}
     </div>
   );
 }

@@ -284,8 +284,11 @@ export async function runCompactModeChecks(harness: BrowserCheckHarness) {
       && document.querySelector('.compact-branches-drawer .remote-branch-leaf[title="upstream/feat/reconcile"] .mono')?.textContent === 'reconcile',
     'Compact Branches Drawer must share the remote tree and reveal the current branch prefix',
   );
-  const fixBranchItem = [...document.querySelectorAll<HTMLButtonElement>('.compact-branches-drawer [data-branch-group="local"] .branch-item')]
-    .find((item) => item.textContent?.includes('fix/npe'))!;
+  const localBranchItems = [...document.querySelectorAll<HTMLButtonElement>('.compact-branches-drawer [data-branch-group="local"] .branch-item')];
+  assert(localBranchItems.length > 1 && localBranchItems.slice(1).every((item, index) =>
+    item.getBoundingClientRect().top - localBranchItems[index].getBoundingClientRect().bottom >= 1.5),
+  'Compact branch rows must leave the same space between adjacent highlights');
+  const fixBranchItem = localBranchItems.find((item) => item.textContent?.includes('fix/npe'))!;
   const upstreamFolder = document.querySelector('.compact-branches-drawer .remote-branch-folder[title="upstream"]')!;
   assert(
     ['.branch-menu-kind-icon', '.branch-menu-name'].every((selector) => {

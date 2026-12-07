@@ -151,12 +151,13 @@ export function applyCommandReply(
     dispatch({ type: 'repositoryBranchFinished', repositoryId: command.target.repositoryId, reply });
     const landedBranch = reply.snapshot.worktrees.find((tree) => tree.worktreeId === reply.snapshot.activeWorktreeId)?.branch ?? command.branch;
     const currentMessages = getMessages(latestState.current.locale).workbench;
+    const checkedOutRemote = command.kind === 'checkoutRemoteBranch' && landedBranch !== command.branch;
     notify(
-      command.kind === 'checkoutRemoteBranch' && landedBranch !== command.branch
+      checkedOutRemote
         ? currentMessages.remoteBranchCheckedOut(landedBranch, command.branch)
         : currentMessages.branchSwitched(landedBranch),
       reply.snapshot.activeWorktreeId,
-      { tone: 'success' },
+      { tone: 'success', shortLabel: checkedOutRemote ? currentMessages.branchCheckoutReceipt : currentMessages.branchSwitchReceipt },
     );
     return true;
   }
@@ -229,7 +230,6 @@ export function applyCommandError(
     notify(message, targetKey, {
       tone: 'warning',
       title: getMessages(latestState.current.locale).workbench.branchSwitchIncomplete,
-      placement: 'in-flow',
     });
     return;
   }

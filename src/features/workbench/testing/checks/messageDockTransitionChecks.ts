@@ -6,7 +6,7 @@ import { disconnectedBackend } from '../../commands';
 import type { WorkbenchEvent } from '../../state/workbench';
 import { fixture } from '../fixtures';
 import { repositorySnapshot } from '../repository-fixture';
-import { assert, click, type BrowserCheckHarness } from './harness';
+import { assert, click, clickElement, type, type BrowserCheckHarness } from './harness';
 
 export async function runMessageDockTransitionChecks(harness: BrowserCheckHarness) {
   const { checks, setInstantMotion } = harness;
@@ -15,9 +15,54 @@ export async function runMessageDockTransitionChecks(harness: BrowserCheckHarnes
     await checkCPushCompletion(harness, 'zh');
     await checkCPushCompletion(harness, 'en');
     checks.push('Animated C-Push progress and completion keep one summary row, a stable clean-state title, and a stable footer in English and Chinese');
+    await checkNoticesKeepDockStill(harness);
+    checks.push('Transient receipts and persistent errors keep the open message sheet, footer actions, and reply focus in place');
   } finally {
     setInstantMotion(true);
   }
+}
+
+async function checkNoticesKeepDockStill({ mount, waitUntil }: BrowserCheckHarness) {
+  const state = { ...fixture('question'), liquidGlass: true, theme: 'dark' as const };
+  state.models[0].name = 'A model with a name too long for the footer';
+  state.worktrees[0].messages[0].files = [{ id: 'release', label: 'RELEASE_NOTES.md' }];
+  let failOpen = false;
+  await mount(state, {
+    ...disconnectedBackend,
+    async execute(command) {
+      if (command.kind !== 'openFile') return disconnectedBackend.execute(command);
+      if (failOpen) throw new Error('The editor could not open this file.');
+      return {
+        protocolVersion: 1, kind: 'openFile', requestId: command.requestId, target: command.target,
+        editor: 'idea', action: 'open', filePath: '/test-only/a-very-long-release-notes-file-name.md',
+      };
+    },
+  });
+  const replyInput = document.querySelector<HTMLInputElement>('.d2-composer input')!;
+  const fileLink = document.querySelector<HTMLButtonElement>('.d2-sheet .d2-pill')!;
+  type(replyInput, 'Keep this draft');
+  replyInput.focus();
+  replyInput.setSelectionRange(0, 4);
+  const readLayout = () => {
+    const sheet = document.querySelector('.d2-sheet')!.getBoundingClientRect();
+    const footer = document.querySelector('.action-footer')!.getBoundingClientRect();
+    return [sheet.top, sheet.bottom, footer.height, document.querySelector('.footer-right')!.getBoundingClientRect().left];
+  };
+  const initial = readLayout();
+  const unchanged = () => readLayout().every((value, i) => Math.abs(value - initial[i]) <= 0.5)
+    && document.activeElement === replyInput && replyInput.value === 'Keep this draft'
+    && replyInput.selectionStart === 0 && replyInput.selectionEnd === 4;
+  await clickElement(fileLink);
+  assert(document.querySelector('.action-footer .footer-receipt[data-notice-tone="success"]') && unchanged(),
+    'A receipt must arrive without shifting the open sheet or interrupting a reply');
+  await waitUntil(() => !document.querySelector('.footer-receipt'), 'footer receipt automatically fades out', 5500);
+  assert(unchanged(), 'Removing the receipt must not change the layout or reply selection');
+
+  failOpen = true;
+  await clickElement(fileLink);
+  assert(document.querySelector('.action-footer .footer-notice-summary[data-notice-tone="error"]')
+    && !document.querySelector('.footer-notice-details') && unchanged(),
+  'A new persistent error must also leave the open sheet and its input in place');
 }
 
 async function checkCPushCompletion(harness: BrowserCheckHarness, locale: AppLocale) {

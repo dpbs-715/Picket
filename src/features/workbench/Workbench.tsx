@@ -324,12 +324,9 @@ export function Workbench({
     return <div className="workbench-hydrating" aria-busy="true" />;
   }
 
-  const noticePlacement = hasExpandedDock || activeNotice?.placement === 'in-flow' ? 'in-flow' : 'floating';
   const operationNotice = (
     <OperationNoticeBar
-      viewKey={viewKey}
       notice={activeNotice}
-      placement={noticePlacement}
       onPauseChange={setNoticePaused}
       onOpenModelSettings={() => windowMode.openSettingsFromWorkbench(true)}
       onDismiss={() => {
@@ -498,7 +495,6 @@ export function Workbench({
                   className={`lower-workspace ${hasExpandedDock ? 'is-dock-expanded' : ''}`}
                   aria-label={t.workbench.lowerWorkspaceLabel}
                 >
-                  {noticePlacement === 'floating' && operationNotice}
                   <ActionContextStrip
                     worktree={worktree}
                     viewKey={viewKey}
@@ -544,9 +540,9 @@ export function Workbench({
                     />
                   )}
                 </section>
-                {noticePlacement === 'in-flow' && operationNotice}
                 <ActionFooter
                   key={`footer:${viewKey}`}
+                  notice={operationNotice}
                   worktree={worktree}
                   connections={state.connections}
                   models={state.models}

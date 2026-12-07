@@ -656,50 +656,36 @@ export async function runSettingsUpdaterMotionChecks(harness: BrowserCheckHarnes
   });
   const promptEditor = document.querySelector<HTMLTextAreaElement>('.prompt-textarea')!;
   promptEditor.focus();
-  const changesBeforeToast = document.querySelector('.changes-panel')!.getBoundingClientRect();
+  const changesBefore = document.querySelector('.changes-panel')!.getBoundingClientRect();
   await click('C-Push');
-  const toastEl = document.querySelector<HTMLElement>('.operation-notice');
-  const toastLayer = document.querySelector<HTMLElement>('.operation-notice-layer');
-  const changesAfterToast = document.querySelector('.changes-panel')!.getBoundingClientRect();
-  const toastRect = toastEl?.getBoundingClientRect();
-  const lowerRect = document.querySelector('.lower-workspace')!.getBoundingClientRect();
+  const summary = document.querySelector<HTMLElement>('.action-footer .footer-notice-summary');
+  const changesAfter = document.querySelector('.changes-panel')!.getBoundingClientRect();
   assert(
-    toastEl?.dataset.noticeTone === 'error'
-      && toastLayer && getComputedStyle(toastLayer).position === 'absolute'
-      && toastRect && toastRect.width <= 301 && Math.abs(lowerRect.top - toastRect.bottom - 8) <= 1
-      && Math.abs(changesBeforeToast.top - changesAfterToast.top) <= 0.5
-      && Math.abs(changesBeforeToast.height - changesAfterToast.height) <= 0.5
+    summary?.dataset.noticeTone === 'error'
+      && !document.querySelector('.footer-notice-details')
+      && Math.abs(changesBefore.top - changesAfter.top) <= 0.5
+      && Math.abs(changesBefore.height - changesAfter.height) <= 0.5
       && document.activeElement === promptEditor,
-    'A bottom notice must stay above the prompt without moving the file list or stealing input focus',
+    'A long error must show a collapsed footer summary without moving the file list or stealing input focus',
   );
-  const errorBody = toastEl.querySelector<HTMLElement>('.operation-notice-text')!;
-  assert(errorBody.scrollHeight > errorBody.clientHeight, 'Long errors should start with a two-line preview');
-  await click('View details');
-  const hideDetails = button('Hide details');
-  const errorDetails = document.getElementById(hideDetails.getAttribute('aria-controls') ?? '');
+  const detailsTrigger = button('View details: Operation failed');
+  detailsTrigger.focus();
+  await clickElement(detailsTrigger);
+  const errorDetails = document.querySelector<HTMLElement>('.footer-notice-text')!;
   assert(
-    hideDetails.getAttribute('aria-expanded') === 'true' && !!errorDetails
-      && errorDetails.textContent === fullNoticeText && getComputedStyle(errorDetails).overflowY === 'auto',
-    'Details must show the unchanged error in a scrollable panel controlled by the trigger',
+    detailsTrigger.getAttribute('aria-expanded') === 'true' && !!errorDetails
+      && errorDetails.textContent === fullNoticeText && errorDetails.scrollHeight > errorDetails.clientHeight
+      && errorDetails.closest('.footer-notice-details')!.getBoundingClientRect().bottom <= detailsTrigger.getBoundingClientRect().top + 1,
+    'The error should open above the trigger with all of its text in a scrollable panel',
   );
-  await click('Hide details');
-  assert(
-    !toastEl.querySelector('.operation-notice-details[data-open]')
-      && toastEl.querySelector('.operation-notice-text')?.textContent === fullNoticeText
-      && button('Model Settings'),
-    'Collapsing details must restore the preview and preserve the direct model settings action',
-  );
-
-  await click(fixture('typing').repositories[0].name);
-  const repoMenuEl = document.querySelector<HTMLElement>('.repository-menu');
-  const headerEl = document.querySelector<HTMLElement>('.context-header')!;
-  assert(
-    repoMenuEl && Number(getComputedStyle(toastLayer).zIndex) < Number(getComputedStyle(headerEl).zIndex),
-    'The repository menu must still open above the notice layer',
-  );
-  await act(async () => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
+  errorDetails.focus();
+  await pressKey(errorDetails, 'Escape');
+  await waitUntil(() => !document.querySelector('.footer-notice-details') && document.activeElement === detailsTrigger,
+    'Escape closes details and restores focus to the footer summary');
+  assert(button('Model Settings'), 'Closing details must not remove the direct model settings action');
+  await clickElement(detailsTrigger);
   await click('Dismiss notice');
-  assert(!document.querySelector('.operation-notice'), 'Clicking Dismiss notice must clear the floating Toast');
+  assert(!document.querySelector('.footer-notice-summary'), 'Dismissing the notice must clear its footer summary');
 
   // Done message dismissal via inline × (collapsed) and header × (expanded) also persists read state via backend:
   const dismissedDoneIds: string[] = [];
@@ -844,7 +830,7 @@ export async function runSettingsUpdaterMotionChecks(harness: BrowserCheckHarnes
       && submitted.response.answers.find((item) => item.questionId === 'checks')?.selectedLabels.length === 2,
     `message_user Submit did not forward structured answers and dontAskAgain: ${JSON.stringify(submitted)}`,
   );
-  checks.push('Bottom operation notice placement, non-interrupting details, MessageDock dismissal, and multi-question message_user flow');
+  checks.push('Footer warnings and errors, scrollable details, direct actions, MessageDock dismissal, and multi-question message_user flow');
 
   // Model ID preset auto-fill (Kimi 1M/256K presets) without overwriting manual user edits:
   {

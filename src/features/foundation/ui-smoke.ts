@@ -18,7 +18,7 @@ function waitForUi(check: () => boolean, label = 'state', timeoutMs = 8000): Pro
     };
     const timeout = setTimeout(() => {
       cleanup();
-      reject(new Error(`Workbench UI did not reach the expected state (${label}): ${document.querySelector('.operation-notice')?.textContent ?? ''}`));
+      reject(new Error(`Workbench UI did not reach the expected state (${label}): ${document.querySelector('.footer-notice-announcement')?.textContent ?? ''}`));
     }, timeoutMs);
     const observer = new MutationObserver(checkUi);
     const cleanup = () => {
@@ -405,11 +405,11 @@ async function checkReadOnlyRepository() {
   const partRow = fileCheckbox('part.txt')!.closest<HTMLElement>('.file-row')!;
   partRow.querySelector<HTMLButtonElement>('.file-open')!.click();
   await waitForUi(() => partRow.classList.contains('is-selected'), 'part-row-selected-on-single-click');
-  if ((document.querySelector('.operation-notice')?.textContent ?? '').includes('Opened staged diff in IDEA: part.txt')) {
+  if ((document.querySelector('.footer-notice-announcement')?.textContent ?? '').includes('Opened staged diff in IDEA: part.txt')) {
     throw new Error('Single-clicking file row must select row without opening external IDE');
   }
   partRow.querySelector<HTMLButtonElement>('.file-diff-link')!.click();
-  await waitForUi(() => (document.querySelector('.operation-notice')?.textContent ?? '').includes('Opened staged diff in IDEA: part.txt'), 'ide-staged-diff-notice');
+  await waitForUi(() => (document.querySelector('.footer-notice-announcement')?.textContent ?? '').includes('Opened staged diff in IDEA: part.txt'), 'ide-staged-diff-notice');
 
   // Verify fixed-bottom Local Keep and end-to-end pointer drag into/out of Local Keep in real WKWebView:
   const lockRowBefore = document.querySelector<HTMLElement>('.normal-changes-zone .file-row[data-file-path="pnpm-lock.yaml"]')!;

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import type { CustomActionConfig } from '../../../../shared/custom-action-protocol';
 import { useI18n } from '../../../i18n';
 import { Icon, RotatingChevron } from '../../../ui/controls';
@@ -25,6 +25,7 @@ interface Props {
   promptPanelId: string;
   hasPromptText: boolean;
   hasPromptAbove?: boolean;
+  notice?: ReactNode;
   onTogglePrompt(): void;
   onConfigureModel(): void;
   onManageModels(): void;
@@ -64,7 +65,7 @@ export function ActionFooter(props: Props) {
       <div className="menu-anchor model-anchor">
         {!model ? (
           <Button className="add-model-button" onClick={props.onConfigureModel}>
-            <Icon name="plus" />{t.footer.addModel}
+            <Icon name="plus" /><span className="truncate">{t.footer.addModel}</span>
           </Button>
         ) : (
           <Popover open={menuOpen} onOpenChange={setMenuOpen} side="top" title={t.footer.selectModelTitle} className="model-menu"
@@ -109,6 +110,7 @@ export function ActionFooter(props: Props) {
           </Popover>
         )}
       </div>
+      {props.notice}
       <div className="footer-right">
         <Button
           className={`prompt-footer-toggle ${props.promptOpen ? 'is-open' : ''} ${props.hasPromptText ? 'has-text' : ''}`}

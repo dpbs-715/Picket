@@ -206,6 +206,11 @@ export interface WorkbenchMessages {
     pullRebaseFailed: string;
     showNoticeDetails: string;
     hideNoticeDetails: string;
+    infoReceipt: string;
+    warningReceipt: string;
+    errorReceipt: string;
+    branchSwitchReceipt: string;
+    branchCheckoutReceipt: string;
     openFileMismatchError: string;
     openedInEditor(shortName: string, action: GitOpenFileAction, fileName: string, line?: number): string;
     branchMismatchError: string;
@@ -436,6 +441,11 @@ export const workbenchEn: WorkbenchMessages = {
     pullRebaseFailed: 'Pull & rebase failed',
     showNoticeDetails: 'View details',
     hideNoticeDetails: 'Hide details',
+    infoReceipt: 'Notice',
+    warningReceipt: 'Warning',
+    errorReceipt: 'Operation failed',
+    branchSwitchReceipt: 'Switched',
+    branchCheckoutReceipt: 'Checked out',
     openFileMismatchError: 'Desktop did not return a matching editor launch result.',
     openedInEditor: (shortName, action, fileName, line) => {
       if (action === 'goto') return `Jumped to ${fileName}:${line} in ${shortName}`;
@@ -672,6 +682,11 @@ export const workbenchZh: WorkbenchMessages = {
     pullRebaseFailed: '拉取并变基失败',
     showNoticeDetails: '查看详情',
     hideNoticeDetails: '收起详情',
+    infoReceipt: '提示',
+    warningReceipt: '警告',
+    errorReceipt: '操作失败',
+    branchSwitchReceipt: '已切换',
+    branchCheckoutReceipt: '已检出',
     openFileMismatchError: '桌面层未返回匹配的编辑器联动结果。',
     openedInEditor: (shortName, action, fileName, line) => {
       const detail = action === 'goto' ? `定位到 ${fileName}:${line}`

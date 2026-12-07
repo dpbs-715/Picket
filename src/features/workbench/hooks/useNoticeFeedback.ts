@@ -11,18 +11,18 @@ export function useNoticeFeedback(viewKey: string) {
   }, [activeNotice]);
 
   function notify(text: string, key = viewKey, options: NotifyOptions = false) {
-    const { showModelSettings, showWhileBusy, tone = 'error', title, placement } =
+    const { showModelSettings, showWhileBusy, tone = 'error', title, shortLabel } =
       typeof options === 'boolean' ? { showModelSettings: options } : options;
     noticeSeqRef.current += 1;
     const seq = noticeSeqRef.current;
     setFeedback((previous) => ({
       ...previous,
-      [key]: text ? { text, tone, seq, title, showModelSettings, showWhileBusy, placement } : { text: '' },
+      [key]: text ? { text, tone, seq, title, shortLabel, showModelSettings, showWhileBusy } : { text: '' },
     }));
   }
 
   useEffect(() => {
-    if (!activeNotice?.text || activeNotice === pausedNotice) return;
+    if (!activeNotice?.text || activeNotice === pausedNotice || activeNotice.showModelSettings) return;
     if (activeNotice.tone !== 'success' && activeNotice.tone !== 'info') return;
     const noticeKey = viewKey;
     const noticeSeq = activeNotice.seq;

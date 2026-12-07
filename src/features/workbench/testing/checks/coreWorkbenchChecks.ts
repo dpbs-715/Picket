@@ -340,8 +340,9 @@ export async function runCoreWorkbenchChecks(harness: BrowserCheckHarness) {
     },
   });
   await click('C-Push');
-  const noticeModelBtn = [...document.querySelectorAll<HTMLButtonElement>('.operation-notice button')].find((b) => b.textContent?.trim() === 'Model Settings');
-  assert(!!noticeModelBtn && text().includes('402/429'), 'Quota/auth model error in notice must show 1-step Model Settings button');
+  const noticeModelBtn = document.querySelector<HTMLButtonElement>('.footer-notice-cta');
+  assert(noticeModelBtn?.textContent?.trim() === 'Model Settings' && text().includes('402/429')
+    && !document.querySelector('.footer-notice-details'), 'Quota/auth errors must offer direct Model Settings without opening any details');
   await clickElement(noticeModelBtn!);
   assert(!!document.querySelector('#settings-models-section'), 'Clicking Model Settings from notice must open Settings at Models section');
   await click('Close Settings');
@@ -349,6 +350,7 @@ export async function runCoreWorkbenchChecks(harness: BrowserCheckHarness) {
 
   // 7. Single branch trigger, IDEA-style collapsible Local/Remote branch groups, and protected branch direct C-Push:
   const single = fixture('single');
+  single.repositories[1].branches.push({ name: 'topic/neighbor' });
   single.repositories[1].remoteBranches!.push(
     { name: 'origin/103-shan-dao-bug-xiu-gai-very-long-branch-name', remote: 'origin', localName: '103-shan-dao-bug-xiu-gai-very-long-branch-name' },
     { name: 'origin/release/archive/v0', remote: 'origin', localName: 'release/archive/v0' },
@@ -382,6 +384,10 @@ export async function runCoreWorkbenchChecks(harness: BrowserCheckHarness) {
   const main = siblings.at(-1)!;
   assert(siblings[0] === release && main.title === 'origin/main', 'Sibling folders should sort before branch names');
   const localMain = document.querySelector<HTMLButtonElement>('[data-branch-group="local"] .branch-item[title="main"]')!;
+  const localNeighbor = document.querySelector<HTMLButtonElement>('[data-branch-group="local"] .branch-item[title="topic/neighbor"]')!;
+  assert(localMain.getAttribute('aria-pressed') === 'true'
+    && localNeighbor.getBoundingClientRect().top - localMain.getBoundingClientRect().bottom >= 1.5,
+  'A branch row must not touch the selected row when its hover background appears');
   const leftOf = (row: HTMLButtonElement, selector: string) => row.querySelector(selector)!.getBoundingClientRect().left;
   const rowColumnsAlign = (left: HTMLButtonElement, right: HTMLButtonElement) => (
     ['.branch-menu-kind-icon', '.branch-menu-name'].every((selector) => Math.abs(leftOf(left, selector) - leftOf(right, selector)) < 1)
@@ -404,8 +410,9 @@ export async function runCoreWorkbenchChecks(harness: BrowserCheckHarness) {
     archivedBranch?.title === 'origin/release/archive/v0' && archivedBranch.querySelector('.mono')?.textContent === 'v0'
       && Number.parseFloat(getComputedStyle(archivedBranch).paddingInlineStart) > Number.parseFloat(getComputedStyle(archive).paddingInlineStart)
       && branchMenuRect.left >= 0 && branchMenuRect.right <= innerWidth
-      && remoteItems.every((item) => item.getBoundingClientRect().height <= 32),
-    'Expanded remote branches should use nested indentation and short labels without losing full names or overflowing',
+      && remoteItems.every((item) => item.getBoundingClientRect().height <= 32)
+      && remoteItems.slice(1).every((item, index) => item.getBoundingClientRect().top - remoteItems[index].getBoundingClientRect().bottom >= 1.5),
+    'Expanded remote branches should keep nested indentation, short labels, and space between highlights',
   );
   await clickElement(origin);
   assert(!remoteTree.querySelector('.remote-branch-leaf'), 'Collapsing a remote should hide all its branch rows');

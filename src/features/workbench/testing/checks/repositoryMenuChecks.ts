@@ -120,7 +120,7 @@ export async function runRepositoryMenuChecks({ mount, checks, waitUntil }: Brow
     }
     await openSwitcher();
     await chooseRemoval('picket-cli', 'cli');
-    await waitUntil(() => Boolean(document.querySelector('.operation-notice [role="alert"]')?.textContent?.includes(running)), 'visible rejection for picket-cli');
+    await waitUntil(() => Boolean(document.querySelector('.footer-notice-announcement[role="status"]')?.textContent?.includes(running)), 'rejection announced for picket-cli');
     await openSwitcher();
     assert(document.querySelector('.repository-menu-error[data-slot="alert"][role="alert"]')?.textContent?.includes(running)
       && hasRepository('picket-cli'), 'A rejected removal must leave the repository in the list with the reason');

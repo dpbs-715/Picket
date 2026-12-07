@@ -121,7 +121,7 @@ export async function runRepositoryAndWorkflowChecks(harness: BrowserCheckHarnes
   await click('Open Local Repository…');
   await act(async () => { window.dispatchEvent(new Event('focus')); });
   assert(
-    (document.querySelector('.operation-notice')?.textContent ?? '').includes('not a Git repository')
+    (document.querySelector('.footer-notice-announcement')?.textContent ?? '').includes('not a Git repository')
       && text().includes('real-contract-fixture'),
     'Window focus auto-refresh must not wipe non-Git directory error notice',
   );
@@ -153,7 +153,7 @@ export async function runRepositoryAndWorkflowChecks(harness: BrowserCheckHarnes
   await act(async () => { branchResponse.finish!({ protocolVersion: 1, kind: 'branch', requestId: branchResponse.command!.requestId, target: branchResponse.command!.target, action: 'switchBranch', outcome: 'completed', snapshot: branchSnapshot }); });
   await harness.waitUntil(() => !document.querySelector('.branch-menu') && !!document.querySelector('.branch-anchor > button')?.textContent?.includes('feat/invoice'), 'Branch switch should apply the Git snapshot and close the menu');
   assert(promptArea.value === 'Newer instruction typed while waiting for Git' && checkboxState(document.querySelector('[aria-label="Select src/api/pay.ts"]')) === 'false', 'Branch switch reply overwrote newer prompt or selection');
-  const branchReceipt = () => document.querySelector('.operation-notice-success:not([inert]) .operation-notice-text')?.textContent;
+  const branchReceipt = () => document.querySelector('.footer-notice-announcement')?.textContent;
   assert(branchReceipt() === 'Switched to feat/invoice.', 'Local branch receipt should only announce the destination');
   await act(async () => { document.querySelector<HTMLButtonElement>('.branch-anchor > button')!.click(); });
   assert(document.querySelector('.branch-menu [data-branch-group="local"] .branch-menu-name')?.textContent === 'feat/invoice',
@@ -214,16 +214,18 @@ export async function runRepositoryAndWorkflowChecks(harness: BrowserCheckHarnes
   await clickElement(document.querySelector<HTMLButtonElement>('.branch-anchor > button')!);
   await clickElement([...document.querySelectorAll<HTMLButtonElement>('[data-branch-group="local"] button')]
     .find((btn) => btn.textContent?.includes('feat/invoice'))!);
-  const branchWarning = document.querySelector<HTMLElement>('.operation-notice-layer.is-in-flow .operation-notice-warning');
+  const branchWarning = document.querySelector<HTMLButtonElement>('.action-footer [data-notice-tone="warning"] .footer-notice-trigger');
   const keptFile = document.querySelector<HTMLElement>('.local-keep-section [data-file-path=".env.dev"]');
-  assert(branchWarning?.textContent?.includes('Branch switch did not complete')
-    && branchWarning.textContent.includes('.env.dev'), 'A blocked switch must name the affected file in a warning');
-  assert(keptFile && branchWarning && keptFile.getBoundingClientRect().bottom <= branchWarning.getBoundingClientRect().top,
+  assert(branchWarning && branchWarning.textContent?.includes('Branch switch did not complete') && !document.querySelector('.footer-notice-details'),
+    'A blocked switch must leave a collapsed warning in the footer');
+  assert(keptFile && keptFile.getBoundingClientRect().bottom <= branchWarning.getBoundingClientRect().top,
     'The branch warning must not cover the Local Keep file row');
   assert(document.querySelector('.branch-anchor > button')?.textContent?.includes('feat/pay'), 'A blocked switch must not change the displayed branch');
+  await clickElement(branchWarning);
+  assert(document.querySelector('.footer-notice-text')?.textContent?.includes('.env.dev'), 'The details must name the file that blocked the switch');
   await click('Dismiss notice');
-  assert(!document.querySelector('.operation-notice-warning'), 'Branch warning should be dismissible');
-  checks.push('Blocked branch switch shows a dismissible warning below the Local Keep rows');
+  assert(!document.querySelector('.footer-notice-trigger'), 'Branch warning should be dismissible');
+  checks.push('Blocked branch switch shows a dismissible footer warning with on-demand details');
 
   // 14. Per-project Editor & Commit Message Language isolation (`orders` vs `cli`) + C-Push forwarding:
   const isolatedOpenCalls: Extract<WorkbenchCommand, { kind: 'openFile' }>[] = [];
@@ -804,13 +806,10 @@ export async function runRepositoryAndWorkflowChecks(harness: BrowserCheckHarnes
     'A short remote branch name should share the label row and use the same font size as the pull action',
   );
   await click('Pull & Rebase');
-  const failedPullNotice = document.querySelector('.operation-notice');
-  assert(
-    failedPullNotice?.textContent?.includes('Pull & rebase failed')
-      && failedPullNotice.textContent.includes('Cannot connect to remote mirror.')
-      && !document.querySelector('.message-expanded'),
-    'A non-conflict pull failure should preserve the reason in the bottom notice, not open the session dock',
-  );
+  assert(!document.querySelector('.message-expanded, .footer-notice-details'), 'A non-conflict pull failure must not open the dock or details');
+  await click('View details: Pull & rebase failed');
+  assert(document.querySelector('.footer-notice-text')?.textContent?.includes('Cannot connect to remote mirror.'),
+    'The pull failure details must preserve the reason');
   await click('Dismiss notice');
   pullFails = false;
   await click('Sync Status');
