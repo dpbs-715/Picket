@@ -78,6 +78,33 @@ export async function runRepositoryMenuChecks({ mount, checks, waitUntil }: Brow
     value: { async writeText(path: string) { copied.push(path); } },
   });
   try {
+    for (const mode of ['typing', 'compact'] as const) {
+      const state = fixture(mode);
+      for (let index = 0; index < 8; index += 1) {
+        state.repositories.push({ id: `scroll-${index}`, name: `Repository ${index}`, branches: [], remoteBranches: [] });
+      }
+      await mount(state, backend, createControlledWindow().controller);
+      await openSwitcher(mode === 'compact');
+      const list = document.querySelector<HTMLElement>('.repository-menu-list');
+      assert(list && list.scrollHeight > list.clientHeight, 'The fixture must overflow the repository list');
+      assert(getComputedStyle(list).scrollbarWidth === 'thin', 'The repository list must use the shared thin scrollbar style');
+      const switcher = list.parentElement!;
+      const switcherEdge = switcher.getBoundingClientRect().right - parseFloat(getComputedStyle(switcher).borderRightWidth);
+      const listBounds = list.getBoundingClientRect();
+      assert(Math.abs(listBounds.right - switcherEdge) <= 1, 'The scrollbar must reach the inside right edge of the switcher');
+      const rowActionInset = 18;
+      const actionEdge = listBounds.left + list.clientWidth - rowActionInset;
+      const triggers = list.querySelectorAll<HTMLButtonElement>('.repository-row-more');
+      for (const [trigger, scrollTop] of [[triggers[0], 0], [triggers[triggers.length - 1], list.scrollHeight]] as const) {
+        list.scrollTop = scrollTop;
+        const { right, top, bottom } = trigger.getBoundingClientRect();
+        const hit = document.elementFromPoint(right - 1, (top + bottom) / 2);
+        assert(Math.abs(right - actionEdge) <= 1 && trigger.contains(hit),
+          'Row actions must sit near the right edge and remain clickable beside the expanded scrollbar');
+      }
+    }
+    checks.push('Repository scrollbars reach the right edge and leave row actions clear in Full and Compact Mode');
+
     const state = fixture();
     state.activeWorktreeId = 'fix-tree';
     await mount(state, backend, createControlledWindow().controller);

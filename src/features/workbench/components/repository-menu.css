@@ -1,6 +1,8 @@
-.repository-menu,
-.compact-projects-drawer {
+.popover.repository-menu,
+.compact-drawer.compact-projects-drawer {
   --repository-menu-leading-column: 12px;
+  --repository-menu-end-padding: 4px;
+  padding-inline-end: var(--repository-menu-end-padding);
 }
 
 .popover.repository-menu {
@@ -12,6 +14,9 @@
   display: flex;
   flex-direction: column;
   gap: 4px;
+  /* Extend the scrollbar to the menu edge while keeping the rows inset. */
+  margin-inline-end: calc(-1 * var(--repository-menu-end-padding));
+  padding-inline-end: var(--repository-menu-end-padding);
 }
 
 .repository-menu-row {
@@ -85,7 +90,8 @@
   flex: 0 0 28px;
   width: 28px;
   height: 28px;
-  margin-inline-end: 3px;
+  /* Include the list padding in the clearance for the expanded macOS scrollbar. */
+  margin-inline-end: calc(18px - var(--repository-menu-end-padding));
   color: var(--muted);
 }
 
