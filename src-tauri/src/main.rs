@@ -115,9 +115,14 @@ fn main() {
     let builder = builder.setup(|app| {
         let ui_smoke = app.state::<DesktopLifecycle>().is_ui_smoke();
         let data_dir = picket_data_dir().ok();
-        app.manage(window_motion::appearance::AppearanceState::restore(
-            data_dir.as_deref(),
-        ));
+        let appearance = window_motion::appearance::AppearanceState::restore(data_dir.as_deref());
+        #[cfg(feature = "smoke-harness")]
+        let appearance = if ui_smoke {
+            appearance.for_ui_smoke(std::env::args().any(|arg| arg == "--smoke-liquid-glass"))
+        } else {
+            appearance
+        };
+        app.manage(appearance);
         app.state::<startup_splash::StartupSplashCoordinator>()
             .setup_startup(app.handle(), ui_smoke, data_dir.as_deref());
         app.state::<tray::TrayCoordinator>()

@@ -5,6 +5,9 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const runUi = process.argv.includes('--ui');
+const checkLiquidGlass = process.argv.includes('--liquid-glass');
+if (checkLiquidGlass && !runUi) throw new Error('--liquid-glass requires --ui');
 const expectedPiCoreVersion = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).dependencies['@earendil-works/pi-agent-core'];
 // macOS /var is a symlink to /private/var. Tauri intentionally rejects a
 // symlinked starting-binary path, so resolve it rather than disabling that guard.
@@ -64,6 +67,8 @@ function verifyReleaseBundleNoSmokeBackdoors(bundleDir, distDir) {
     '--foundation-smoke',
     '--foundation-ui-smoke',
     '--foundation-restart-smoke',
+    '--smoke-liquid-glass',
+    'uiSmokeAppearance',
     'set_smoke_local_auth',
     'verify_model_m3_smoke',
     'verify_cpush_m4_smoke',
@@ -214,12 +219,18 @@ try {
     throw new Error('Packaged Git scope proof failed');
   }
   let ui;
-  if (process.argv.includes('--ui')) {
-    const uiRun = launch('--foundation-ui-smoke', '--keep-smoke-repo-once');
+  if (runUi) {
+    const appearanceFlags = checkLiquidGlass ? ['--smoke-liquid-glass'] : [];
+    const uiRun = launch('--foundation-ui-smoke', '--keep-smoke-repo-once', ...appearanceFlags);
     const events = uiRun.stdout.trim().split('\n').filter(Boolean).map((line) => JSON.parse(line));
     const exit = events.find((event) => event.type === 'uiSmokeExit');
     if (exit?.status !== 'passed') {
       throw new Error(`UI smoke failed: ${uiRun.stderr || JSON.stringify(events)}`);
+    }
+    const appearance = events.find((event) => event.type === 'uiSmokeAppearance');
+    const expectedGlass = checkLiquidGlass && appearance?.supportsLiquidGlass ? true : null;
+    if (appearance?.liquidGlass !== expectedGlass) {
+      throw new Error(`UI smoke started with the wrong window appearance: ${JSON.stringify(appearance)}`);
     }
     const children = events.filter((event) => event.type === 'uiSmokeChild');
     const branches = events.find((event) => event.type === 'uiSmokeBranchProof');
@@ -256,10 +267,14 @@ try {
     verifyAppDataSecurity(join(home, '.picket'));
 
     // Launch 2: Brand-new OS process against the same HOME verifying real cross-process cold restart:
-    const restartRun = launch('--foundation-restart-smoke');
+    const restartRun = launch('--foundation-restart-smoke', ...appearanceFlags);
     const restartEvents = restartRun.stdout.trim().split('\n').filter(Boolean).map((line) => JSON.parse(line));
     const restartExit = restartEvents.find((event) => event.type === 'uiSmokeExit');
     const restartProof = restartEvents.find((event) => event.type === 'uiSmokeRestartProof');
+    const restartAppearance = restartEvents.find((event) => event.type === 'uiSmokeAppearance');
+    if (restartAppearance?.liquidGlass !== (expectedGlass ? false : null)) {
+      throw new Error(`Cold restart did not keep the chosen smoke appearance: ${JSON.stringify(restartAppearance)}`);
+    }
     if (restartExit?.status !== 'passed'
       || !restartProof?.coldProcessRepositoryHydrated
       || !restartProof.coldProcessModelCatalogHydrated
@@ -269,6 +284,7 @@ try {
     }
 
     ui = {
+      appearanceMode: expectedGlass ? 'liquidGlass' : 'solid',
       workbenchEmptyStateVerified: true,
       nativeTitlebarOverlayVerified: true,
       nativeTitlebarControlsAligned: true,

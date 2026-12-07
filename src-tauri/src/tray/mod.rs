@@ -426,16 +426,14 @@ pub async fn verify_tray_smoke(app: AppHandle) -> Result<TrayStateSnapshot, Stri
         .await
         .map_err(|error| error.message)?;
     #[cfg(target_os = "macos")]
-    let expected_glass = snapshot.liquid_glass;
+    let expected_glass = snapshot.liquid_glass == Some(true);
     // Verify main window can hide to background tray and cleanly restore back to visible:
     let (tx, rx) = tokio::sync::oneshot::channel::<Result<(), String>>();
     let app_for_main = app.clone();
     app.run_on_main_thread(move || {
         let res = (|| -> Result<(), String> {
             #[cfg(target_os = "macos")]
-            if let Some(enabled) = expected_glass {
-                appearance::verify_liquid_glass_on_main(&app_for_main, enabled)?;
-            }
+            appearance::verify_liquid_glass_on_main(&app_for_main, expected_glass)?;
             let coordinator = app_for_main.state::<TrayCoordinator>();
             let main = app_for_main
                 .get_webview_window("main")

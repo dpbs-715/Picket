@@ -57,10 +57,11 @@ pnpm desktop fmt          # Format Rust
 pnpm check                # Protocol sync check, TypeScript, Node, Rust fmt/clippy/tests
 pnpm ui:verify            # Isolated headless Chrome UI checks (CHROME_PATH override)
 pnpm desktop build        # Build the macOS .app
-pnpm package:verify --ui   # Verify the bundle and run isolated native smoke tests
+pnpm package:verify --ui                # Isolated native smoke tests with solid surfaces
+pnpm package:verify --ui --liquid-glass # Opt into native Liquid Glass checks on supported macOS
 ```
 
-- For UI, state, Rust, or protocol changes, run `pnpm check` and the relevant regression tests, including `pnpm ui:verify` for UI interactions. Also build and verify the app for changes to packaging, process lifecycle, bundled runtimes, or dependencies. Native UI verification needs a desktop session. `scripts/desktop.mjs` adds `~/.cargo/bin` to `PATH`; do not change the user's shell profile.
+- For UI, state, Rust, or protocol changes, run `pnpm check` and the relevant regression tests, including `pnpm ui:verify` for UI interactions. Also build and verify the app for changes to packaging, process lifecycle, bundled runtimes, or dependencies. Native UI verification needs a desktop session. Use `--ui --liquid-glass` when changing the native Liquid Glass appearance. `scripts/desktop.mjs` adds `~/.cargo/bin` to `PATH`; do not change the user's shell profile.
 - Run Git tests against disposable repositories and local bare remotes, never against Picket's working checkout or user repositories. Preserve scope, idempotency, cancellation, and child cleanup coverage; do not weaken checks to make a failure pass.
 - Keep smoke probes behind `--features smoke-harness` and `VITE_PICKET_SMOKE=1` and out of release bundles. Do not run commands that invoke `sidecar:prepare` in parallel. Report what passed and what was not run; distinguish browser fixtures, local scripted providers, and live model verification.
 

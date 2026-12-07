@@ -62,12 +62,11 @@ pub async fn verify_git_history_motion_smoke(app: AppHandle) -> Result<(), Strin
     app.run_on_main_thread(move || {
         let native_proof = (|| -> Result<(), String> {
             #[cfg(target_os = "macos")]
-            if let Some(enabled) = app_on_main
-                .state::<window_motion::appearance::AppearanceState>()
-                .preferences()
-                .1
             {
-                use window_motion::appearance::{WindowChrome, verify_window_material_on_main};
+                use window_motion::appearance::{
+                    AppearanceState, WindowChrome, verify_window_material_on_main,
+                };
+                let enabled = app_on_main.state::<AppearanceState>().preferences().1 == Some(true);
                 verify_window_material_on_main(&window, WindowChrome::Decorated, enabled)?;
             }
             Ok(())

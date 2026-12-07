@@ -50,6 +50,24 @@ impl AppearanceState {
         }
     }
 
+    #[cfg(feature = "smoke-harness")]
+    pub(crate) fn for_ui_smoke(mut self, check_liquid_glass: bool) -> Self {
+        let current = self.current.get_mut().expect("appearance state poisoned");
+        let supports_liquid_glass = current.liquid_glass.is_some();
+        if !check_liquid_glass {
+            current.liquid_glass = None;
+        }
+        println!(
+            "{}",
+            serde_json::json!({
+                "type": "uiSmokeAppearance",
+                "supportsLiquidGlass": supports_liquid_glass,
+                "liquidGlass": current.liquid_glass
+            })
+        );
+        self
+    }
+
     fn snapshot(&self) -> Appearance {
         *self.current.lock().expect("appearance state poisoned")
     }
@@ -301,11 +319,10 @@ pub async fn set_liquid_glass(
 #[cfg(all(target_os = "macos", feature = "smoke-harness"))]
 pub(crate) fn verify_live_glass_on_main(main: &WebviewWindow) -> Result<(), String> {
     let app = main.app_handle();
-    if let Some(enabled) = app.state::<AppearanceState>().preferences().1 {
-        for (window, profile) in live_windows_on_main(app, main.clone()) {
-            if let Some(window) = window {
-                verify_window_material_on_main(&window, profile, enabled)?;
-            }
+    let enabled = app.state::<AppearanceState>().preferences().1 == Some(true);
+    for (window, profile) in live_windows_on_main(app, main.clone()) {
+        if let Some(window) = window {
+            verify_window_material_on_main(&window, profile, enabled)?;
         }
     }
     Ok(())
