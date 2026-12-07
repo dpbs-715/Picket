@@ -118,9 +118,8 @@ export function workbenchReducer(state: WorkbenchState, action: WorkbenchAction)
           id: `progress-${action.runId}`,
           kind: 'progress',
           title: isCPush ? t.cPushInitialTitle : action.actionLabel,
-          description: t.cPushInitialDescription,
+          description: isCPush ? t.cPushInitialDescription : t.actionPreparing,
           ...(isCPush ? { scope: t.cPushInitialScope(action.frozenFileIds.length) } : {}),
-          progress: { completed: 1, total: 3, label: t.cPushInitialProgressLabel },
         };
         return {
           ...tree,

@@ -228,7 +228,7 @@ export function fixture(scenario: Scenario = 'typing'): WorkbenchState {
         title: 'Analyzing and splitting selected changes',
         description: 'Scope frozen; unselected lockfile and unstaged drafts remain untouched.',
         scope: '4 files · staged only +28 -4',
-        progress: { completed: 1, total: 4, label: 'Read scope -> Plan -> Commit -> Push' },
+        progress: { completed: 0, total: 0, label: 'Read scope -> Plan -> Commit -> Push' },
       }];
       break;
     case 'question':

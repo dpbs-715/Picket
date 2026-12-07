@@ -417,7 +417,7 @@ describe('Compact Mode and Pin state transitions, status summaries, and non-auto
         kind: 'progress' as const,
         title: 'Writing commit 2/3',
         description: 'feat: split',
-        progress: { completed: 2, total: 5, label: 'Write commit 2/3 \u00b7 Verify scope & Git hooks' },
+        progress: { completed: 1, total: 3, label: 'Write commit 2/3 \u00b7 Verify scope & Git hooks' },
       }],
     };
     expect(compactStatusSummary(stepTree, true, 'en')).toEqual({

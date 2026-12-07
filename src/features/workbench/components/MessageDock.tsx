@@ -79,6 +79,7 @@ export function MessageDock(props: Props) {
   const { t } = useI18n();
   const instant = useInstantMotion();
   const [primary, ...secondary] = orderedMessages(props.worktree.messages);
+  const progress = primary?.progress;
   const text = primary ? (props.worktree.replies[primary.id] ?? '') : '';
   const questionnaire = primary?.questionnaire;
   const questions = questionnaire?.questions ?? [];
@@ -304,23 +305,19 @@ export function MessageDock(props: Props) {
                 </div>
               </header>
 
-              {primary.progress && (
+              {progress && (
                 <div className="d2-progress-pinned message-progress">
                   <div className="d2-progress-head">
-                    <p className="d2-progress-label truncate" title={primary.progress.label}>
-                      {primary.progress.label}
+                    <p className="d2-progress-label truncate" title={progress.label}>
+                      {progress.label}
                     </p>
-                    {timeline.length >= 2 && (
-                      <span className="d2-progress-step mono">
-                        {timeline.filter((step) => step.state === 'done').length}/{timeline.length}
-                      </span>
+                    {progress.total > 0 && (
+                      <span className="d2-progress-step mono">{progress.completed}/{progress.total}</span>
                     )}
                   </div>
-                  <Progress
-                    aria-label={t.dock.taskProgressLabel}
-                    max={primary.progress.total > 0 ? primary.progress.total : 1}
-                    value={primary.progress.completed}
-                  />
+                  {progress.total > 0 && (
+                    <Progress aria-label={t.dock.taskProgressLabel} max={progress.total} value={progress.completed} />
+                  )}
                 </div>
               )}
 

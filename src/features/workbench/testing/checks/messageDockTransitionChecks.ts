@@ -43,6 +43,49 @@ async function checkCPushCompletion(harness: BrowserCheckHarness, locale: AppLoc
     },
   });
   await click(t.primaryActions.cPush);
+  const progressBar = () => document.querySelector('.message-expanded [role="progressbar"]');
+  assert(
+    !!document.querySelector('.message-expanded .d2-header [data-slot="spinner"]') && !progressBar(),
+    'C-Push must show that it is starting without filling a bar before it has measured progress',
+  );
+  const running: ActionSessionSnapshot = {
+    runId, repositoryId: tree.repositoryId, worktreeId: tree.worktreeId, sessionId: tree.sessionId,
+    profile: 'cpush', actionId: 'builtin:cpush', actionLabel: 'C-Push',
+    frozenScopeVersion: tree.scopeVersion, modelId: 'test-claude',
+    frozenFileIds: tree.selectedIds, committedFileIds: [], skippedFileIds: [],
+    status: 'running', summary: '', canRetryRemaining: false,
+    timeline: [], qaLog: [], links: [], commits: [], message: null,
+  };
+  const publishStep = (label: string, total: number) => act(async () => {
+    receiveEvent!({
+      type: 'actionProgress',
+      progress: {
+        protocolVersion: 2,
+        session: {
+          ...running,
+          timeline: [{ state: 'done', label: 'Read scope' }, { state: 'active', label }],
+          message: {
+            id: `progress-${runId}`, kind: 'progress', title: 'C-Push', description: label,
+            progress: { label, completed: 0, total },
+          },
+        },
+      },
+    });
+  });
+  await publishStep('Planning split commits', 0);
+  assert(
+    document.querySelector('.d2-progress-label')?.textContent === 'Planning split commits'
+      && !progressBar() && !document.querySelector('.d2-progress-step'),
+    'An unmeasured stage must keep its pinned label without a bar or a timeline-based fraction',
+  );
+  await publishStep('Writing commit 1/1', 1);
+  assert(
+    progressBar()?.getAttribute('aria-valuenow') === '0'
+      && progressBar()?.getAttribute('aria-valuemax') === '1',
+    'The bar must start at zero verified commits once the plan has an exact number of commits',
+  );
+  await publishStep('Pushing to remote', 0);
+  assert(!progressBar(), 'Pushing must show the current stage instead of resetting the commit count');
   await click(t.dock.collapseMessage);
   const footer = document.querySelector('.action-footer')!;
   const summary = document.querySelector('.message-collapsed-wrap')!;
@@ -60,11 +103,7 @@ async function checkCPushCompletion(harness: BrowserCheckHarness, locale: AppLoc
   pushedSnapshot.worktrees[0].files = [];
   pushedSnapshot.worktrees[0].remote = { kind: 'tracked', branch: 'mirror/feat/pay', ahead: 0, behind: 0, localOnly: false };
   const pushing: ActionSessionSnapshot = {
-    runId, repositoryId: tree.repositoryId, worktreeId: tree.worktreeId, sessionId: tree.sessionId,
-    profile: 'cpush', actionId: 'builtin:cpush', actionLabel: 'C-Push',
-    frozenScopeVersion: tree.scopeVersion, modelId: 'test-claude',
-    frozenFileIds: tree.selectedIds, committedFileIds: tree.selectedIds, skippedFileIds: [],
-    status: 'running', summary: '', canRetryRemaining: false, timeline: [], qaLog: [], links: [],
+    ...running, committedFileIds: tree.selectedIds,
     commits: [{ oid: 'a19e7c2000', shortOid: 'a19e7c2', title: 'fix: update orders', branch: tree.branch, fileIds: tree.selectedIds }],
     message: { id: `progress-push-${runId}`, kind: 'progress', title: 'Pushing to remote', description: 'Uploading local commits.' },
   };

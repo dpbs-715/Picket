@@ -1071,8 +1071,8 @@ impl CustomActionCoordinator {
                 card: None,
                 questionnaire: None,
                 progress: Some(WorkflowMessageProgress {
-                    completed: (step_idx + 1) as u32,
-                    total: (total + 2) as u32,
+                    completed: step_idx as u32,
+                    total: total as u32,
                     label: i18n::cpush::cpush_progress_step_label(locale, step_idx + 1, total),
                 }),
             });

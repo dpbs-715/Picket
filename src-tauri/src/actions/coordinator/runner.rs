@@ -119,11 +119,7 @@ async fn dispatch_action_tool(
                 links: None,
                 card: preserved_card,
                 questionnaire: None,
-                progress: Some(WorkflowMessageProgress {
-                    completed: 2,
-                    total: 3,
-                    label: status_label.clone(),
-                }),
+                progress: Some(WorkflowMessageProgress::stage(status_label.clone())),
             }),
             None,
         );
@@ -518,11 +514,9 @@ impl CustomActionCoordinator {
                 links: None,
                 card: None,
                 questionnaire: None,
-                progress: Some(WorkflowMessageProgress {
-                    completed: 1,
-                    total: 4,
-                    label: i18n::cpush::cpush_progress_planning_steps(locale).into(),
-                }),
+                progress: Some(WorkflowMessageProgress::stage(
+                    i18n::cpush::cpush_progress_planning_steps(locale),
+                )),
             };
             (tl, msg)
         } else {
@@ -542,11 +536,9 @@ impl CustomActionCoordinator {
                 links: None,
                 card: None,
                 questionnaire: None,
-                progress: Some(WorkflowMessageProgress {
-                    completed: 1,
-                    total: 3,
-                    label: i18n::actions::action_started_label(locale).into(),
-                }),
+                progress: Some(WorkflowMessageProgress::stage(
+                    i18n::actions::action_started_label(locale),
+                )),
             };
             (tl, msg)
         };

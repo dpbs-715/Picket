@@ -439,11 +439,9 @@ impl CustomActionCoordinator {
             links: (!session.links.is_empty()).then_some(session.links.clone()),
             card: None,
             questionnaire: None,
-            progress: Some(WorkflowMessageProgress {
-                completed: 3,
-                total: 4,
-                label: i18n::cpush::cpush_progress_pushing_steps(locale).into(),
-            }),
+            progress: Some(WorkflowMessageProgress::stage(
+                i18n::cpush::cpush_progress_pushing_steps(locale),
+            )),
         });
         self.save_session_in_memory(session)?;
         let _ = self.persist_session(storage_dir, session).await;

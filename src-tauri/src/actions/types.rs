@@ -195,6 +195,7 @@ pub struct WorkflowMessageCommitSummary {
     pub title: String,
 }
 
+/// The current stage. A zero total carries a label only, not a measured fraction.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -202,6 +203,16 @@ pub struct WorkflowMessageProgress {
     pub completed: u32,
     pub total: u32,
     pub label: String,
+}
+
+impl WorkflowMessageProgress {
+    pub(crate) fn stage(label: impl Into<String>) -> Self {
+        Self {
+            completed: 0,
+            total: 0,
+            label: label.into(),
+        }
+    }
 }
 
 /// Unified UI message model shared across all built-in and custom action workflows.

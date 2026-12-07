@@ -65,7 +65,10 @@ describe('Workbench static rendering', () => {
   });
 
   it('renders distinct structures for running, question, rich-card, done, zero-model, and recovery states', () => {
-    expect(render('running')).toContain('Task progress');
+    const planning = render('running');
+    expect(planning).toContain('Analyzing and splitting selected changes');
+    expect(planning).toContain('d2-progress-label');
+    expect(planning).not.toContain('role="progressbar"');
     expect(render('question')).toContain('Commit separately &amp; push together');
     expect(render('typing')).toContain('prompt-textarea');
     expect(render('typing')).not.toContain('plan-group-textarea');

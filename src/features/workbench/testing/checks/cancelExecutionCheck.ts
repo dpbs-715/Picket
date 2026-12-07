@@ -37,6 +37,11 @@ export async function checkCancelExecution({ mount, waitUntil, checks }: Browser
   await clickElement(document.querySelector<HTMLButtonElement>('.action-split-main')!);
   const cancel = document.querySelector<HTMLButtonElement>('.message-expanded .d2-centered-btn');
   assert(activeId && cancel && !cancel.disabled, 'A running action must offer Cancel');
+  assert(
+    document.querySelector('.d2-fallback-desc')?.textContent === 'Preparing action…'
+      && !document.querySelector('.message-expanded [role="progressbar"]'),
+    'Preparing a Custom Action must show a status instead of guessed progress',
+  );
   await clickElement(cancel);
   assert(cancellations[0] === activeId && !cancel.disabled, 'Cancel must reach the running request despite workbench busy state and allow retry after rejection');
   await act(async () => { cancel.click(); cancel.click(); });

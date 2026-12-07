@@ -220,7 +220,7 @@ export interface WorkbenchMessages {
     cPushInitialTitle: string;
     cPushInitialDescription: string;
     cPushInitialScope(count: number): string;
-    cPushInitialProgressLabel: string;
+    actionPreparing: string;
     cPushTimelineFrozen(count: number): string;
     cPushTimelinePlanning: string;
   };
@@ -457,7 +457,7 @@ export const workbenchEn: WorkbenchMessages = {
     cPushInitialTitle: 'Analyzing and splitting selected changes…',
     cPushInitialDescription: 'Authorized scope frozen; unselected files and unstaged drafts stay untouched.',
     cPushInitialScope: (count) => `${count} selected file${count === 1 ? '' : 's'}`,
-    cPushInitialProgressLabel: 'Read scope → Plan split → Commit',
+    actionPreparing: 'Preparing action…',
     cPushTimelineFrozen: (count) => `Froze scope for ${count} selected file${count === 1 ? '' : 's'}`,
     cPushTimelinePlanning: 'Analyzing change ownership and planning split commits…',
   },
@@ -694,7 +694,7 @@ export const workbenchZh: WorkbenchMessages = {
     cPushInitialTitle: '正在分析并拆分已选改动…',
     cPushInitialDescription: '已固定本次授权范围；未选文件与未暂存草稿保留在原处。',
     cPushInitialScope: (count) => `${count} 个已选文件`,
-    cPushInitialProgressLabel: '读取范围 → 规划拆分 → 写入提交',
+    actionPreparing: '正在准备执行…',
     cPushTimelineFrozen: (count) => `已固定 ${count} 个已选文件范围`,
     cPushTimelinePlanning: '正在分析改动归属并规划拆分提交…',
   },

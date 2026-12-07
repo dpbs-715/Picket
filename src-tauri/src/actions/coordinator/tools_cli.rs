@@ -260,11 +260,7 @@ pub(super) async fn handle_install_platform_cli(
                 links: None,
                 card: None,
                 questionnaire: None,
-                progress: Some(WorkflowMessageProgress {
-                    completed: 2,
-                    total: 3,
-                    label: line,
-                }),
+                progress: Some(WorkflowMessageProgress::stage(line)),
             }),
             None,
         );
@@ -334,11 +330,7 @@ pub(super) async fn handle_message_user(
         } else {
             req.context.as_ref().and_then(|c| c.scope.clone())
         };
-        let progress = (!is_cpush).then(|| WorkflowMessageProgress {
-            completed: 2,
-            total: 3,
-            label: card.title.clone(),
-        });
+        let progress = (!is_cpush).then(|| WorkflowMessageProgress::stage(card.title.clone()));
         (ctx.emit)(
             "running",
             None,
@@ -554,11 +546,9 @@ pub(super) async fn handle_message_user(
                         links: None,
                         card: None,
                         questionnaire: None,
-                        progress: Some(WorkflowMessageProgress {
-                            completed: 2,
-                            total: 4,
-                            label: i18n::cpush::cpush_progress_replanning_steps(ctx.locale).into(),
-                        }),
+                        progress: Some(WorkflowMessageProgress::stage(
+                            i18n::cpush::cpush_progress_replanning_steps(ctx.locale),
+                        )),
                     }),
                     None,
                 );
@@ -583,11 +573,7 @@ pub(super) async fn handle_message_user(
                         links: None,
                         card: preserved_card,
                         questionnaire: None,
-                        progress: Some(WorkflowMessageProgress {
-                            completed: 2,
-                            total: 3,
-                            label: resuming_label,
-                        }),
+                        progress: Some(WorkflowMessageProgress::stage(resuming_label)),
                     }),
                     None,
                 );

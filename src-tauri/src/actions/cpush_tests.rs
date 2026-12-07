@@ -23,7 +23,7 @@ use std::{
     fs,
     os::unix::fs::PermissionsExt,
     sync::{
-        Arc,
+        Arc, Mutex,
         atomic::{AtomicUsize, Ordering},
     },
 };
@@ -333,6 +333,8 @@ async fn splits_commits_reconfirms_out_of_scope_recovers_from_step2_hook_failure
     let coord_cb = coordinator.clone();
     let q_round = Arc::new(AtomicUsize::new(0));
     let q_cb = Arc::clone(&q_round);
+    let progress_samples = Arc::new(Mutex::new(Vec::new()));
+    let progress_cb = Arc::clone(&progress_samples);
     let start_req = cpush_req(
         "cpush-split-1",
         target.clone(),
@@ -350,6 +352,17 @@ async fn splits_commits_reconfirms_out_of_scope_recovers_from_step2_hook_failure
             &repo_store,
             &start_req,
             move |ev| {
+                if let Some(progress) = ev
+                    .session
+                    .message
+                    .as_ref()
+                    .and_then(|message| message.progress.as_ref())
+                {
+                    progress_cb
+                        .lock()
+                        .unwrap()
+                        .push((progress.completed, progress.total));
+                }
                 if ev.session.status == ActionSessionStatus::NeedsDecision
                     && let Some(call_id) = ev.session.pending_call_id.clone()
                 {
@@ -382,6 +395,24 @@ async fn splits_commits_reconfirms_out_of_scope_recovers_from_step2_hook_failure
         .await
         .unwrap();
 
+    {
+        let progress = progress_samples.lock().unwrap();
+        assert_eq!(
+            progress.first(),
+            Some(&(0, 0)),
+            "planning has no measured progress"
+        );
+        let counted: Vec<_> = progress
+            .iter()
+            .copied()
+            .filter(|&(_, total)| total > 0)
+            .collect();
+        assert_eq!(
+            counted,
+            [(0, 2), (1, 2)],
+            "only commits already written count toward the fixed commit plan"
+        );
+    }
     assert_eq!(q_round.load(Ordering::SeqCst), 2);
     assert_eq!(paused.session.status, ActionSessionStatus::NeedsDecision);
     assert!(paused.session.can_retry_remaining);

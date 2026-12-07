@@ -240,7 +240,7 @@ export async function runTrayThemeTransitionsChecks(harness: BrowserCheckHarness
         && !fallbackDesc
         && !!pinnedProgress.querySelector('[role="progressbar"][aria-label="Task progress"][aria-valuenow="3"][aria-valuemax="5"]')
         && (pinnedProgress.textContent ?? '').includes('Run glab label')
-        && (pinnedProgress.textContent ?? '').includes('17/18')
+        && pinnedProgress.querySelector('.d2-progress-step')?.textContent === '3/5'
         && pinnedProgress.getBoundingClientRect().top >= headerEl.getBoundingClientRect().bottom - 1
         && scrollArea.getBoundingClientRect().top >= pinnedProgress.getBoundingClientRect().bottom - 1,
       'Progress bar must stay pinned directly beneath MessageDock header without duplicating identical description text',
