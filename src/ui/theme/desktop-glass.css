@@ -33,13 +33,12 @@
   --workbench-glass-back-layer: hidden;
   --workbench-glass-panel: color-mix(in srgb, var(--surface-elevated) 50%, transparent);
   --workbench-glass-control: color-mix(in srgb, var(--surface-elevated) 82%, transparent);
-  /* Spread the fade over the whole window and keep enough tint under the footer to read it. */
+  --workbench-glass-top: color-mix(in srgb, var(--surface-subtle) var(--picket-glass-heading-tint), transparent);
+  --workbench-glass-middle: color-mix(in srgb, var(--surface) 88%, transparent);
+  --workbench-glass-bottom: color-mix(in srgb, var(--surface-elevated) 80%, transparent);
+  /* Spread the gentle fade across the window instead of revealing more desktop at the footer. */
   --workbench-glass-tint: linear-gradient(
-    to bottom,
-    color-mix(in srgb, var(--surface-subtle) var(--picket-glass-heading-tint), transparent),
-    color-mix(in srgb, var(--surface-elevated) 88%, transparent) 26%,
-    color-mix(in srgb, var(--surface-elevated) 82%, transparent) 66%,
-    color-mix(in srgb, var(--surface-elevated) 72%, transparent)
+    to bottom, var(--workbench-glass-top), var(--workbench-glass-middle) 45%, var(--workbench-glass-bottom)
   );
 
   --tools-glass-base: transparent;
@@ -71,6 +70,11 @@
   --picket-picker-light-rim: color-mix(in srgb, var(--picket-picker-rim) 55%, transparent);
   --picket-picker-shadow: 0 7px 18px rgb(var(--picket-neutral-ink) / 16%);
   --picket-message-shadow: 0 3px 12px rgb(var(--picket-neutral-ink) / 12%);
+  --workbench-glass-top: color-mix(in srgb, var(--surface) 98%, transparent);
+  --workbench-glass-middle: color-mix(in srgb, var(--surface) 94%, transparent);
+  --workbench-glass-bottom: color-mix(
+    in srgb, color-mix(in srgb, var(--surface) 70%, var(--surface-subtle)) 90%, transparent
+  );
 }
 
 /* Opt out only when the WebView reports a preference. Unknown media features

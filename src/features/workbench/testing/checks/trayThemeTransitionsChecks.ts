@@ -23,8 +23,9 @@ const hasFullGlassGradient = ({ backgroundColor, backgroundImage }: CSSStyleDecl
   return backgroundColor === transparent
     && backgroundImage.startsWith('linear-gradient(')
     && opacities.length >= 3
-    && opacities.at(-1)! >= 0.65
-    && opacities.slice(1).every((opacity, i) => opacity <= opacities[i] && opacities[i] - opacity <= 0.15);
+    && opacities.at(-1)! >= 0.75
+    && opacities[0] - opacities.at(-1)! <= 0.2
+    && opacities.slice(1).every((opacity, i) => opacity < opacities[i] && opacities[i] - opacity <= 0.1);
 };
 
 export async function runTrayThemeTransitionsChecks(harness: BrowserCheckHarness) {
@@ -376,7 +377,7 @@ export async function runTrayThemeTransitionsChecks(harness: BrowserCheckHarness
       solidSurfacesRequested()
         ? darkWorkbenchBackground === 'none' && darkWorkbenchStyle.backgroundColor === darkCanvas
         : hasFullGlassGradient(darkWorkbenchStyle),
-      'The dark workbench must fade smoothly and retain enough tint under the footer',
+      'The dark workbench must keep a gentle fade and enough tint under the footer',
     );
     await waitUntil(
       () => getComputedStyle(glassToggle()).backgroundColor === 'rgb(244, 244, 245)',
