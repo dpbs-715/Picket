@@ -17,26 +17,33 @@ import { runSkillsAndSyncChecks } from './checks/skillsAndSyncChecks';
 import { runSubmitCleanupChecks } from './checks/submitCleanupChecks';
 import { runTrayThemeTransitionsChecks } from './checks/trayThemeTransitionsChecks';
 
-export async function verifyWorkbench(root: Root) {
+const checkGroups = [
+  runActionLinkChecks,
+  runSubmitCleanupChecks,
+  runMessageDockTransitionChecks,
+  runCoreWorkbenchChecks,
+  runRepositoryAndWorkflowChecks,
+  runRepositoryMenuChecks,
+  runLocalKeepChecks,
+  runCompactModeChecks,
+  runSettingsUpdaterMotionChecks,
+  runCustomActionsChecks,
+  runSkillsAndSyncChecks,
+  runTrayThemeTransitionsChecks,
+  runGlassOverlayChecks,
+  runRunCommandsChecks,
+  runRunCommandGroupChecks,
+  runGitHistoryEntryChecks,
+];
+
+export async function verifyWorkbench(root: Root, onGroupStart: (name: string) => void) {
   const harness = createBrowserCheckHarness(root);
   harness.setInstantMotion(true);
   try {
-    await runActionLinkChecks(harness);
-    await runSubmitCleanupChecks(harness);
-    await runMessageDockTransitionChecks(harness);
-    await runCoreWorkbenchChecks(harness);
-    await runRepositoryAndWorkflowChecks(harness);
-    await runRepositoryMenuChecks(harness);
-    await runLocalKeepChecks(harness);
-    await runCompactModeChecks(harness);
-    await runSettingsUpdaterMotionChecks(harness);
-    await runCustomActionsChecks(harness);
-    await runSkillsAndSyncChecks(harness);
-    await runTrayThemeTransitionsChecks(harness);
-    await runGlassOverlayChecks(harness);
-    await runRunCommandsChecks(harness);
-    await runRunCommandGroupChecks(harness);
-    await runGitHistoryEntryChecks(harness);
+    for (const check of checkGroups) {
+      onGroupStart(check.name);
+      await check(harness);
+    }
 
     return {
       environment: 'Chrome headless · development fixtures only (not real Git or live model acceptance)',

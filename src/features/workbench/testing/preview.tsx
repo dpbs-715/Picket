@@ -9,11 +9,16 @@ const scenario = parameters.get('scenario');
 const rootElement = document.getElementById('root')!;
 const root = createRoot(rootElement);
 if (parameters.has('verify')) {
-  void import('./browser-checks').then(({ verifyWorkbench }) => verifyWorkbench(root)).then((checks) => {
-    const output = document.createElement('pre'); output.dataset.workbenchResult = 'passed'; output.textContent = JSON.stringify(checks); document.body.append(output);
-  }).catch((error: unknown) => {
-    const output = document.createElement('pre'); output.dataset.workbenchResult = 'failed'; output.textContent = String(error); document.body.append(output);
-  });
+  const showResult = (status: 'passed' | 'failed', text: string) => {
+    const output = document.createElement('pre');
+    output.dataset.workbenchResult = status;
+    output.textContent = text;
+    document.body.append(output);
+  };
+  void import('./browser-checks')
+    .then(({ verifyWorkbench }) => verifyWorkbench(root, (name) => { rootElement.dataset.workbenchCheck = name; }))
+    .then((report) => showResult('passed', JSON.stringify(report)))
+    .catch((error: unknown) => showResult('failed', error instanceof Error ? (error.stack ?? error.message) : String(error)));
 } else if (scenario === 'foundation') {
   void import('../../foundation/Foundation').then(({ Foundation }) => root.render(<Foundation />));
 } else if (scenario === 'splash') {

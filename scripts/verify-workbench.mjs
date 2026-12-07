@@ -13,7 +13,39 @@ const chromePath = process.env.CHROME_PATH ?? '/Applications/Google Chrome.app/C
 if (!existsSync(chromePath)) throw new Error('Local Chrome is required. Set CHROME_PATH to specify the binary; this check never installs a browser.');
 const temporary = mkdtempSync(join(tmpdir(), 'picket-workbench-'));
 const origin = 'http://127.0.0.1:1421';
+const CDP_COMMAND_TIMEOUT_MS = 30_000;
+const WORKBENCH_GROUP_TIMEOUT_MS = 30_000;
+const WORKBENCH_SUITE_TIMEOUT_MS = 120_000;
 const pause = () => new Promise((resolve) => setTimeout(resolve, 100));
+
+async function waitForWorkbenchResult(evaluate) {
+  // The page runs many independent checks. Do not hold one CDP request open for all of them.
+  const started = performance.now();
+  let groupStarted = started;
+  let activeGroup = 'loading browser checks';
+  while (true) {
+    const { group, result } = await evaluate(`(() => {
+      const output = document.querySelector('[data-workbench-result]');
+      return {
+        group: document.getElementById('root')?.dataset.workbenchCheck,
+        result: output ? { status: output.dataset.workbenchResult, text: output.textContent } : null,
+      };
+    })()`, `workbench checks: ${activeGroup}`);
+    const now = performance.now();
+    if (group && group !== activeGroup) {
+      activeGroup = group;
+      groupStarted = now;
+    }
+    if (result) return { ...result, group: activeGroup };
+    if (now - groupStarted >= WORKBENCH_GROUP_TIMEOUT_MS) {
+      throw new Error(`Workbench UI check stalled at ${activeGroup} after ${WORKBENCH_GROUP_TIMEOUT_MS / 1000}s without progress`);
+    }
+    if (now - started >= WORKBENCH_SUITE_TIMEOUT_MS) {
+      throw new Error(`Workbench UI checks exceeded ${WORKBENCH_SUITE_TIMEOUT_MS / 1000}s (last group: ${activeGroup})`);
+    }
+    await pause();
+  }
+}
 const server = spawn(process.execPath, [join(root, 'node_modules/vite/bin/vite.js'), '--host', '127.0.0.1', '--port', '1421', '--strictPort'], { cwd: root, stdio: ['ignore', 'pipe', 'pipe'] });
 let serverOutput = '';
 server.stdout.on('data', (chunk) => { serverOutput += chunk; });
@@ -69,13 +101,16 @@ try {
       if (request) { pending.delete(message.id); clearTimeout(request.timeout); message.error ? request.reject(new Error(JSON.stringify(message.error))) : request.resolve(message.result); }
     } else if (events.has(message.method)) { events.get(message.method)(); events.delete(message.method); }
   });
-  const send = (method, params = {}) => new Promise((resolve, reject) => {
+  const send = (method, params = {}, label) => new Promise((resolve, reject) => {
     const id = ++sequence;
-    const timeout = setTimeout(() => { pending.delete(id); reject(new Error(`Chrome CDP command timed out: ${method}`)); }, 30_000);
+    const timeout = setTimeout(() => {
+      pending.delete(id);
+      reject(new Error(`Chrome CDP command timed out: ${method}${label ? ` (${label})` : ''}`));
+    }, CDP_COMMAND_TIMEOUT_MS);
     pending.set(id, { resolve, reject, timeout }); socket.send(JSON.stringify({ id, method, params }));
   });
-  const evaluate = async (expression) => {
-    const result = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+  const evaluate = async (expression, label) => {
+    const result = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }, label);
     if (result.exceptionDetails) throw new Error(result.exceptionDetails.exception?.description ?? result.exceptionDetails.text);
     return result.result.value;
   };
@@ -94,13 +129,13 @@ try {
   });
   await send('Emulation.setDeviceMetricsOverride', { width: 400, height: 700, deviceScaleFactor: 1, mobile: false });
   await navigate('verify=1');
-  const result = await evaluate(`new Promise(resolve => {
-    const inspect = () => { const result = document.querySelector('[data-workbench-result]'); if (result) { resolve({ status: result.dataset.workbenchResult, text: result.textContent }); return true; } };
-    if (!inspect()) { const observer = new MutationObserver(() => { if (inspect()) observer.disconnect(); }); observer.observe(document.body, { childList: true, subtree: true }); }
-  })`);
+  const result = await waitForWorkbenchResult(evaluate).catch((error) => {
+    if (browserErrors.length) throw new Error(`${error.message}\nBrowser console errors:\n${browserErrors.join('\n')}`, { cause: error });
+    throw error;
+  });
   if (result.status !== 'passed') {
     const errSuffix = browserErrors.length ? `\nBrowser console errors:\n${browserErrors.join('\n')}` : '';
-    throw new Error(`${result.text}${errSuffix}`);
+    throw new Error(`Workbench UI check failed at ${result.group}: ${result.text}${errSuffix}`);
   }
   if (browserErrors.length) throw new Error(`Browser console errors:\n${browserErrors.join('\n')}`);
   console.log(result.text);
