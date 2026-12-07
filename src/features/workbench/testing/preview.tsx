@@ -21,6 +21,7 @@ if (parameters.has('verify')) {
 } else {
   const selected: Scenario = scenarios.includes(scenario as Scenario) ? scenario as Scenario : 'question';
   const initial = fixture(selected);
+  if (parameters.has('liquid-glass')) initial.liquidGlass = true;
   if (parameters.get('compact') === '1') {
     initial.windowPrefs = { ...initial.windowPrefs, pinned: true, compactMode: true };
   }

@@ -861,8 +861,12 @@ label:is(.d2-opt-btn, .option-card) { cursor: pointer; }
 .custom-action-item-prompt { margin: 0; width: 100%; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.4; }
 .resume-button-group { background: var(--amber-bg); }
 .resume-button-group > .primary { background: transparent; color: var(--amber); }
-.resume-button-group.resume-running { background: var(--indigo-bg-14); }
-.resume-button-group.resume-running > .primary { color: var(--indigo); }
+.resume-button-group.resume-running {
+  --primary-bg-hover: var(--indigo-bg-11);
+  --primary-fg: var(--indigo-text);
+  background: var(--indigo-bg-14);
+}
+.resume-button-group.resume-running > .primary { color: var(--primary-fg); }
 .resume-button-group.resume-conflict, .resume-button-group.resume-pushFailed { background: var(--red-bg-selected); }
 .resume-button-group.resume-conflict > .primary, .resume-button-group.resume-pushFailed > .primary { color: var(--red); }
 .section-heading { display: flex; justify-content: space-between; align-items: center; gap: 8px; }

@@ -196,6 +196,6 @@
   border-color: var(--indigo-border-28);
 }
 
-.workbench[data-liquid-glass] .resume-button-group.resume-running > .primary {
-  color: var(--indigo-text-bright);
+.workbench[data-liquid-glass] .resume-button-group.resume-running {
+  --primary-fg: var(--indigo-text-bright);
 }
