@@ -39,12 +39,12 @@ pub(crate) struct AppearanceState {
 
 impl AppearanceState {
     pub(crate) fn restore(data_dir: Option<&Path>) -> Self {
-        let (theme, glass) = data_dir.map(read_persisted_appearance).unwrap_or_default();
+        let (theme, saved_glass) = data_dir.map(read_persisted_appearance).unwrap_or_default();
         Self {
             current: Mutex::new(Appearance {
                 theme,
                 resolved: requested_theme(theme).unwrap_or(Theme::Dark),
-                liquid_glass: supports_liquid_glass().then_some(glass),
+                liquid_glass: resolve_liquid_glass(supports_liquid_glass(), saved_glass),
             }),
             glass_write: tokio::sync::Mutex::new(()),
         }
@@ -58,6 +58,10 @@ impl AppearanceState {
         let current = self.snapshot();
         (current.theme, current.liquid_glass)
     }
+}
+
+fn resolve_liquid_glass(supported: bool, saved: Option<bool>) -> Option<bool> {
+    supported.then_some(saved.unwrap_or(true))
 }
 
 fn supports_liquid_glass() -> bool {
@@ -242,12 +246,11 @@ async fn persist_glass_change(
     persistence: &WorkbenchPersistence,
     storage_dir: &Path,
     locale: LanguageKind,
-    previous: bool,
     enabled: bool,
     apply: impl Future<Output = Result<(), AppError>>,
 ) -> Result<(), AppError> {
-    persistence
-        .save_liquid_glass(storage_dir, enabled, locale)
+    let previous = persistence
+        .save_liquid_glass(storage_dir, Some(enabled), locale)
         .await
         .map_err(AppError::storage)?;
     if let Err(error) = apply.await {
@@ -277,16 +280,15 @@ pub async fn set_liquid_glass(
     }
     // Serialize preference edits through native application, without holding the storage lock over AppKit work.
     let _change = appearance.glass_write.lock().await;
-    let Some(previous) = appearance.snapshot().liquid_glass else {
+    if appearance.snapshot().liquid_glass.is_none() {
         return Ok(false);
-    };
+    }
     let data_dir = picket_data_dir().map_err(AppError::storage)?;
     let locale = app.state::<TrayCoordinator>().current_locale();
     persist_glass_change(
         &persistence,
         &data_dir,
         locale,
-        previous,
         enabled,
         update_on_main(&app, move |app| {
             update_liquid_glass_on_main(app, window, enabled)

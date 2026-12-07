@@ -128,6 +128,10 @@ async function checkDefaultWorkbench() {
     || repositoryButton.getBoundingClientRect().left < 78 || !firstRow.hasAttribute('data-tauri-drag-region')) {
     throw new Error('Native titlebar is not overlaid or the repository overlaps window controls');
   }
+  const initialGlass = (await readTrayState()).liquidGlass;
+  const supportsGlass = initialGlass !== undefined;
+  if (initialGlass === false) throw new Error('Liquid Glass should be on by default for a fresh profile on supported macOS');
+  assertWorkbenchGlassCanvas(supportsGlass);
   await assertNativeHeaderAlignment(false, { checkHorizontalResize: true });
   document.querySelector<HTMLButtonElement>('button[aria-label="Settings"]')!.click();
   await waitForUi(() => !!document.querySelector('.overlay-heading h1'), 'default-settings-open');
@@ -136,7 +140,6 @@ async function checkDefaultWorkbench() {
     () => (document.querySelector('#settings-updates-section')?.textContent ?? '').includes(`v${PACKAGE_VERSION}`),
     'settings-updates-section-ready',
   );
-  const supportsGlass = (await readTrayState()).liquidGlass !== undefined;
   if (supportsGlass) {
     const chooseTheme = async (theme: 'dark' | 'light' | 'system') => {
       const option = document.querySelector<HTMLButtonElement>(`[data-theme-option="${theme}"]`)!;
@@ -147,14 +150,19 @@ async function checkDefaultWorkbench() {
         `native-appearance-${theme}`,
       );
     };
-    const toggle = () => document.querySelector<HTMLElement>(LIQUID_GLASS_SWITCH);
+    await waitForUi(
+      () => document.querySelector(LIQUID_GLASS_SWITCH)?.getAttribute('aria-checked') === 'true',
+      'liquid-glass-on-by-default',
+    );
     await chooseTheme('dark');
-    await waitForUi(() => toggle()?.getAttribute('aria-checked') === 'false', 'tray-glass-off-by-default');
-    for (const enabled of [true, false, true]) await setGlassFromSettings(enabled);
+    assertWorkbenchGlassCanvas(true);
+    for (const enabled of [false, true]) await setGlassFromSettings(enabled);
     await chooseTheme('light');
     assertWorkbenchGlassCanvas(true);
     await chooseTheme('system');
     if (!(await readTrayState()).liquidGlass) throw new Error('Tray did not receive the saved Liquid Glass setting');
+  } else if (document.querySelector(LIQUID_GLASS_SWITCH)) {
+    throw new Error('Liquid Glass switch must be hidden when the native material is unavailable');
   }
   document.querySelector<HTMLButtonElement>('[data-settings-tab="models"]')!.click();
   await waitForUi(
@@ -748,8 +756,8 @@ async function checkOpenWindowGlass() {
   if ((await readTrayState()).liquidGlass === undefined) return;
   document.querySelector<HTMLButtonElement>('button[aria-label="Settings"]')!.click();
   await waitForUi(() => document.querySelector(LIQUID_GLASS_SWITCH)?.getAttribute('aria-checked') === 'true', 'open-windows-glass-setting');
-  // The tray and tools windows were both created earlier. Check their existing AppKit layers on each toggle.
-  for (const enabled of [false, true]) {
+  // Check the existing AppKit layers on each toggle, then leave glass off to verify the opt-out after restart.
+  for (const enabled of [false, true, false]) {
     await setGlassFromSettings(enabled);
     if ((await readTrayState()).liquidGlass !== enabled) throw new Error('Tray snapshot returned stale glass');
   }
@@ -904,13 +912,13 @@ export function registerUiSmoke() {
       }
       const restartedTray = await readTrayState();
       if (restartedTray.liquidGlass !== undefined) {
-        assertWorkbenchGlassCanvas(true);
-        if (!restartedTray.liquidGlass) throw new Error('Cold restart did not restore tray Liquid Glass');
+        if (restartedTray.liquidGlass) throw new Error('Cold restart must preserve a saved Liquid Glass opt-out');
         await waitForUi(
-          () => document.querySelector(LIQUID_GLASS_SWITCH)?.getAttribute('aria-checked') === 'true'
-            && !!document.querySelector('.workbench[data-liquid-glass]'),
-          'restart-liquid-glass-enabled',
+          () => document.querySelector(LIQUID_GLASS_SWITCH)?.getAttribute('aria-checked') === 'false'
+            && !document.querySelector('.workbench[data-liquid-glass]'),
+          'restart-liquid-glass-disabled',
         );
+        assertWorkbenchGlassCanvas(false);
       }
       findButton('Close Settings')!.click();
       await waitForUi(() => !document.querySelector('.overlay'), 'restart-settings-closed');

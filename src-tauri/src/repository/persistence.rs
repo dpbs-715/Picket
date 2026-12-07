@@ -148,8 +148,12 @@ struct StoredWorkbenchFile {
     locale: LanguageKind,
     #[serde(default, deserialize_with = "deserialize_theme_or_default")]
     theme: ThemeKind,
-    #[serde(default, alias = "trayLiquidGlass")]
-    liquid_glass: bool,
+    #[serde(
+        default,
+        alias = "trayLiquidGlass",
+        skip_serializing_if = "Option::is_none"
+    )]
+    liquid_glass: Option<bool>,
     #[serde(default, deserialize_with = "deserialize_approval_mode_or_default")]
     action_approval_mode: ActionApprovalMode,
     editor: EditorKind,
@@ -175,7 +179,7 @@ impl StoredWorkbenchFile {
             version: STORAGE_VERSION,
             locale,
             theme: ThemeKind::System,
-            liquid_glass: false,
+            liquid_glass: None,
             action_approval_mode: ActionApprovalMode::Auto,
             editor: EditorKind::Idea,
             default_commit_language: LanguageKind::En,
@@ -271,7 +275,7 @@ fn parse_workbench_bytes(bytes: &[u8]) -> Option<StoredWorkbenchFile> {
             version: STORAGE_VERSION,
             locale: v1.locale,
             theme: ThemeKind::System,
-            liquid_glass: false,
+            liquid_glass: None,
             action_approval_mode: ActionApprovalMode::Auto,
             editor: v1.editor,
             default_commit_language: v1.default_commit_language,
@@ -645,7 +649,7 @@ impl WorkbenchPersistence {
         }
 
         let local_keep = merge_stored_local_keep(store, previous.as_ref(), locale)?;
-        let liquid_glass = previous.as_ref().is_some_and(|prev| prev.liquid_glass);
+        let liquid_glass = previous.as_ref().and_then(|prev| prev.liquid_glass);
 
         let window_preferences = request.window_preferences.or_else(|| {
             previous

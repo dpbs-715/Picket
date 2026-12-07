@@ -344,8 +344,8 @@ export async function runTrayThemeTransitionsChecks(harness: BrowserCheckHarness
     );
     const glassToggle = () => document.querySelector<HTMLElement>('[data-setting-liquid-glass][role="switch"]')!;
     const workbenchEl = document.querySelector<HTMLElement>('.workbench')!;
-    await waitUntil(() => glassToggle()?.getAttribute('aria-checked') === 'false', 'Liquid Glass defaults to off');
-    assert(!workbenchEl.hasAttribute('data-liquid-glass'), 'Workbench must start with the solid appearance');
+    await waitUntil(() => glassToggle()?.getAttribute('aria-checked') === 'false', 'Liquid Glass honors the saved Off setting');
+    assert(!workbenchEl.hasAttribute('data-liquid-glass'), 'An explicit Liquid Glass opt-out must keep the workbench solid');
     assert(glassToggle().tabIndex === 0 && !!glassToggle().querySelector('[data-slot="switch-thumb"]'), 'Liquid Glass must use a focusable sliding switch');
     const glassRow = glassToggle().closest<HTMLElement>('.settings-row-item')!;
     await clickElement(glassRow.querySelector<HTMLElement>('.settings-row-label')!);

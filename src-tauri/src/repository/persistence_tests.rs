@@ -3,20 +3,40 @@ use crate::{actions::types::ActionApprovalMode, i18n::LanguageKind};
 use std::os::unix::fs::PermissionsExt;
 
 #[tokio::test]
+async fn workbench_autosave_leaves_the_liquid_glass_preference_unset() {
+    let storage = tempfile::tempdir().unwrap();
+    let request =
+        serde_json::from_str(include_str!("../../../shared/fixtures/workbench-save.json")).unwrap();
+    WorkbenchPersistence::default()
+        .save(storage.path(), &RepositoryStore::default(), request)
+        .await
+        .unwrap();
+    let saved: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(storage.path().join("workbench-state.json")).unwrap(),
+    )
+    .unwrap();
+    assert!(saved.get("liquidGlass").is_none());
+    assert_eq!(
+        persistence::read_persisted_appearance(storage.path()).1,
+        None
+    );
+}
+
+#[tokio::test]
 async fn liquid_glass_migrates_from_tray_preference_and_survives_workbench_autosaves() {
     use super::persistence::read_persisted_appearance;
 
     let storage = tempfile::tempdir().unwrap();
     let persistence = WorkbenchPersistence::default();
     let store = RepositoryStore::default();
-    let prefers_glass = || read_persisted_appearance(storage.path()).1;
-    assert!(!prefers_glass());
+    let saved_glass = || read_persisted_appearance(storage.path()).1;
+    assert_eq!(saved_glass(), None);
 
     persistence
-        .save_liquid_glass(storage.path(), true, LanguageKind::En)
+        .save_liquid_glass(storage.path(), Some(true), LanguageKind::En)
         .await
         .unwrap();
-    assert!(prefers_glass());
+    assert_eq!(saved_glass(), Some(true));
     let path = storage.path().join("workbench-state.json");
     let mut saved: serde_json::Map<String, serde_json::Value> =
         serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
@@ -24,26 +44,30 @@ async fn liquid_glass_migrates_from_tray_preference_and_survives_workbench_autos
     assert_eq!(enabled, true);
     saved.insert("trayLiquidGlass".into(), enabled);
     std::fs::write(&path, serde_json::to_vec(&saved).unwrap()).unwrap();
-    assert!(prefers_glass());
+    assert_eq!(saved_glass(), Some(true));
 
-    let request =
+    let request: WorkbenchSaveRequest =
         serde_json::from_str(include_str!("../../../shared/fixtures/workbench-save.json")).unwrap();
     persistence
-        .save(storage.path(), &store, request)
+        .save(storage.path(), &store, request.clone())
         .await
         .unwrap();
     let migrated: serde_json::Value =
         serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
     assert_eq!(migrated["liquidGlass"], true);
     assert!(migrated.get("trayLiquidGlass").is_none());
-    assert!(prefers_glass());
+    assert_eq!(saved_glass(), Some(true));
 
     let restarted = WorkbenchPersistence::default();
     restarted
-        .save_liquid_glass(storage.path(), false, LanguageKind::En)
+        .save_liquid_glass(storage.path(), Some(false), LanguageKind::En)
         .await
         .unwrap();
-    assert!(!prefers_glass());
+    restarted
+        .save(storage.path(), &store, request)
+        .await
+        .unwrap();
+    assert_eq!(saved_glass(), Some(false));
     assert_eq!(
         restarted
             .restore(storage.path(), &store)
@@ -62,7 +86,7 @@ async fn liquid_glass_edit_rejects_a_corrupt_workbench_file_without_replacing_it
     std::fs::write(&path, corrupt).unwrap();
     assert!(
         WorkbenchPersistence::default()
-            .save_liquid_glass(storage.path(), true, LanguageKind::En)
+            .save_liquid_glass(storage.path(), Some(true), LanguageKind::En)
             .await
             .is_err()
     );
