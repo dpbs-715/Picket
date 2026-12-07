@@ -74,7 +74,7 @@ function installRunLogsFixture() {
       const lastSeq = saved.at(-1)?.seq ?? 0;
       const batch = output.map((text, index) => ({ seq: lastSeq + index + 1, stream: 'stdout', text, timestampMs: 2 }));
       saved.push(...batch);
-      emit('picket:run-log-batch', { processId, generation: 1, lines: batch });
+      emit('picket:run-log-batch', { processId, generation: 1, lines: batch, logLineCount: Math.min(saved.length, 2000) });
     },
   };
 }
@@ -254,17 +254,32 @@ export async function verifyRunLogTabs({ send, evaluate, navigate, capture }) {
   await waitFor(`document.documentElement.lang === 'zh-CN'
     && !!document.querySelector('.run-logs-follow-state:not(:empty)')
     && document.querySelector('.run-logs-follow-state').textContent !== 'Following latest'
-    && !!document.querySelector('.run-logs-line.stream-stderr')`, 'Localized footer and stream colors did not render');
+    && !!document.querySelector('.run-logs-block.stream-stderr')`, 'Localized footer and stream colors did not render');
   await capture?.('run-logs-dark.png');
   await evaluate(`document.querySelector('.run-logs-url-chip').click()`);
   assert.deepEqual(await evaluate('window.runLogsFixture.openedUrls'), [{ url: 'http://127.0.0.1:5173/', locale: 'zh' }]);
 
   await evaluate(`window.runLogsFixture.setAppearance('en', 'dark');
-    window.runLogsFixture.appendOutput('dev', Array.from({ length: 2000 }, (_, index) => 'Live output ' + index))`);
+    for (let batch = 0; batch < 80; batch += 1) {
+      window.runLogsFixture.appendOutput('dev', Array.from({ length: 32 }, (_, index) => 'Live output ' + (batch * 32 + index)));
+    }`);
   const outputAtBottom = `(() => { const log = document.querySelector('[role="log"]');
     return Math.abs(log.scrollHeight - log.clientHeight - log.scrollTop) <= 1; })()`;
-  await waitFor(`document.querySelector('.run-logs-footer').textContent.includes('2,000 lines shown') && ${outputAtBottom}`,
-    'Live logs should follow the tail with the displayed line limit');
+  await waitFor(`document.querySelector('.run-logs-footer').textContent.includes('2,000 lines shown') && ${outputAtBottom}
+    && document.querySelector('[role="log"]').textContent.endsWith('Live output 2559')`,
+    'A burst of live logs should follow the retained tail without losing the last batch');
+  assert(await evaluate(`(() => {
+    const log = document.querySelector('[role="log"]');
+    const blocks = log.querySelectorAll('.run-logs-block');
+    if (blocks.length > 64 || !blocks[0]?.textContent.startsWith('Live output 560\\n')) return false;
+    const tail = blocks[blocks.length - 1].firstChild;
+    const range = document.createRange();
+    range.setStart(tail, tail.textContent.lastIndexOf('Live output 2559'));
+    range.setEnd(tail, tail.length);
+    const text = range.getBoundingClientRect();
+    const viewport = log.getBoundingClientRect();
+    return text.width > 0 && text.top >= viewport.top && text.bottom <= viewport.bottom;
+  })()`), 'Thousands of lines should use a small number of text blocks with the last line visible');
   await evaluate(`document.querySelector('[role="log"]').scrollTop = 0`);
   await waitFor(`!!document.querySelector('.run-logs-follow-button')`, 'Scrolling up should reveal Jump to latest');
   await evaluate(`window.runLogsFixture.appendOutput('dev', ['Output while paused'])`);
@@ -292,7 +307,8 @@ export async function verifyRunLogTabs({ send, evaluate, navigate, capture }) {
   await evaluate(`window.runLogsFixture.completeClear(false)`);
   await waitFor(`!document.querySelector('.run-logs-btn').disabled
     && document.querySelector('[role="log"]').textContent.includes('Long tail output')`, 'A rejected Clear should keep the output and allow retry');
-  await evaluate(`document.querySelector('.run-logs-btn').click();
+  await evaluate(`window.runLogsFixture.appendOutput('dev', ['Buffered before Clear']);
+    document.querySelector('.run-logs-btn').click();
     window.runLogsFixture.appendOutput('dev', ['Output after Clear was clicked']); window.runLogsFixture.completeClear(true)`);
   await waitFor(`document.querySelector('.run-logs-footer').textContent.includes('1 line shown')
     && document.querySelector('[role="log"]').textContent === 'Output after Clear was clicked'`, 'Clear should keep live lines that arrived after the click');

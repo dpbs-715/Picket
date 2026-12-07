@@ -1,8 +1,12 @@
 //! Low-level Unix process-group signaling / liveness checks and bounded, UTF-8-lossy
 //! line reading for managed Run commands and shell environment probes.
 
+use super::types::{MAX_LOG_LINE_BYTES, RunLogStream, strip_ansi_codes};
 use std::future::Future;
-use tokio::io::{AsyncBufReadExt, AsyncRead, BufReader};
+use tokio::{
+    io::{AsyncBufReadExt, AsyncRead, BufReader},
+    sync::mpsc,
+};
 
 const LOG_READER_BUF_CAPACITY: usize = 8 * 1024;
 const TRUNCATED_LINE_SUFFIX: &str = " … [truncated]";
@@ -158,6 +162,35 @@ pub(super) fn cap_log_text(text: String, max_bytes: usize) -> String {
     out.push_str(&text[..end]);
     out.push_str(TRUNCATED_LINE_SUFFIX);
     out
+}
+
+/// Keep a blank separator after visible output, not a row for every redraw from a
+/// terminal progress reporter. Do this before the pipe data reaches the queue.
+pub(super) async fn forward_run_output(
+    reader: impl AsyncRead + Unpin,
+    stream: RunLogStream,
+    output: mpsc::Sender<(RunLogStream, String)>,
+) {
+    let mut previous_blank = true;
+    read_bounded_lossy_lines(reader, MAX_LOG_LINE_BYTES, |line| {
+        let text = if line.bytes().any(|byte| matches!(byte, 0x1b | b'\r')) {
+            strip_ansi_codes(&line)
+        } else {
+            line
+        };
+        let blank = text.trim().is_empty();
+        let forward = !blank || !previous_blank;
+        previous_blank = blank;
+        let output = &output;
+        async move {
+            !forward
+                || output
+                    .send((stream, if blank { String::new() } else { text }))
+                    .await
+                    .is_ok()
+        }
+    })
+    .await;
 }
 
 /// Reads `\n`-delimited lines from an arbitrary byte stream with strict O(1) memory bounds

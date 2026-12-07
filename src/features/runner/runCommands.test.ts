@@ -309,7 +309,7 @@ describe('run-protocol and workbench run commands state', () => {
       { seq: 5, stream: 'stdout', text: 'live-5', timestampMs: 5 },
     ]);
     const afterClear = applyClearToBucket(withLine5, 1, 4);
-    expect(afterClear.clearedSeq).toBe(4);
+    expect(afterClear.discardedSeq).toBe(4);
     expect(afterClear.lines.map((l) => l.seq)).toEqual([5]);
 
     // Restart onto generation 2 resets bucket even when seq restarts at 1:
@@ -317,7 +317,7 @@ describe('run-protocol and workbench run commands state', () => {
       { seq: 1, stream: 'stdout', text: 'gen2-1', timestampMs: 10 },
     ]);
     expect(gen2?.generation).toBe(2);
-    expect(gen2?.clearedSeq).toBe(0);
+    expect(gen2?.discardedSeq).toBe(0);
     expect(gen2?.lines.map((l) => l.text)).toEqual(['gen2-1']);
 
     // Stale generation-1 batch is ignored once generation 2 is active:
@@ -326,5 +326,15 @@ describe('run-protocol and workbench run commands state', () => {
     ]);
     expect(ignoredStale).toBe(gen2);
     expect(applyClearToBucket(gen2, 1, 5)).toBe(gen2);
+  });
+
+  it('uses the native retained tail without restoring evicted lines from a delayed read', () => {
+    const line = (seq: number) => ({ seq, stream: 'stdout' as const, text: `Output ${seq}`, timestampMs: seq });
+    const history = [line(1), line(2), line(3)];
+    const initial = mergeLoadedLogBucket(undefined, 1, history);
+    // Long new lines used up the native byte limit, leaving only seq 4 and 5.
+    const tail = applyLogBatchToBucket(initial, 1, [line(4), line(5)], 2);
+    expect(tail?.lines.map((l) => l.seq)).toEqual([4, 5]);
+    expect(mergeLoadedLogBucket(tail, 1, history).lines.map((l) => l.seq)).toEqual([4, 5]);
   });
 });

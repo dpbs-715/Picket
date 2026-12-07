@@ -6,7 +6,7 @@
 use super::process_io::{SIGKILL, SIGTERM};
 use super::{
     process_io::{
-        cap_log_text, is_process_group_alive, read_bounded_lossy_lines, signal_pid_direct,
+        cap_log_text, forward_run_output, is_process_group_alive, signal_pid_direct,
         signal_process_group, terminate_process_group_hard,
     },
     types::{
@@ -89,8 +89,12 @@ struct ManagedProcess {
 }
 
 impl ManagedProcess {
-    fn push_log(&mut self, stream: RunLogStream, raw_text: &str) -> RunLogLine {
-        let text = cap_log_text(strip_ansi_codes(raw_text), MAX_LOG_LINE_BYTES);
+    fn push_system_log(&mut self, text: &str) -> RunLogLine {
+        self.push_log(RunLogStream::System, strip_ansi_codes(text))
+    }
+
+    fn push_log(&mut self, stream: RunLogStream, text: String) -> RunLogLine {
+        let text = cap_log_text(text, MAX_LOG_LINE_BYTES);
         for url in extract_local_urls(&text) {
             if self.snapshot.detected_urls.len() < MAX_DETECTED_URLS
                 && !self.snapshot.detected_urls.contains(&url)
@@ -593,7 +597,7 @@ impl RunProcessManager {
                     entry.snapshot.status = RunProcessStatus::Failed;
                     entry.snapshot.ended_at_ms = Some(now_epoch_ms());
                     entry.snapshot.error_message = Some(err_msg.clone());
-                    entry.push_log(RunLogStream::System, &err_msg);
+                    entry.push_system_log(&err_msg);
                     entry.exit_notify.notify_waiters();
                     entry.done_notify.notify_waiters();
                 }
@@ -622,19 +626,15 @@ impl RunProcessManager {
                     entry.pgid = pid;
                     entry.snapshot.pid = pid;
                     entry.snapshot.status = RunProcessStatus::Running;
-                    let start_line = entry.push_log(
-                        RunLogStream::System,
-                        &i18n::runner::system_started_line(
-                            locale,
-                            &clean.command,
-                            &display_cwd,
-                            &shell_display,
-                        ),
-                    );
+                    let start_line = entry.push_system_log(&i18n::runner::system_started_line(
+                        locale,
+                        &clean.command,
+                        &display_cwd,
+                        &shell_display,
+                    ));
                     let mut initial_lines = vec![start_line];
                     if !user_env.loaded_from_login_shell {
-                        let warn_line = entry.push_log(
-                            RunLogStream::System,
+                        let warn_line = entry.push_system_log(
                             &i18n::runner::user_env_fallback_warning(locale, &shell_display),
                         );
                         initial_lines.push(warn_line);
@@ -676,24 +676,10 @@ impl RunProcessManager {
         // Channel for streaming stdout/stderr lines into a single throttled flusher task:
         let (tx, mut rx) = mpsc::channel::<(RunLogStream, String)>(256);
         if let Some(out) = stdout {
-            let tx_out = tx.clone();
-            tokio::spawn(async move {
-                read_bounded_lossy_lines(out, MAX_LOG_LINE_BYTES, |line| {
-                    let tx_out = tx_out.clone();
-                    async move { tx_out.send((RunLogStream::Stdout, line)).await.is_ok() }
-                })
-                .await;
-            });
+            tokio::spawn(forward_run_output(out, RunLogStream::Stdout, tx.clone()));
         }
         if let Some(err) = stderr {
-            let tx_err = tx.clone();
-            tokio::spawn(async move {
-                read_bounded_lossy_lines(err, MAX_LOG_LINE_BYTES, |line| {
-                    let tx_err = tx_err.clone();
-                    async move { tx_err.send((RunLogStream::Stderr, line)).await.is_ok() }
-                })
-                .await;
-            });
+            tokio::spawn(forward_run_output(err, RunLogStream::Stderr, tx.clone()));
         }
         drop(tx);
 
@@ -839,10 +825,8 @@ impl RunProcessManager {
                 if let Some(msg) = failed_msg {
                     entry.snapshot.error_message = Some(msg);
                 }
-                let exit_line = entry.push_log(
-                    RunLogStream::System,
-                    &i18n::runner::system_exited_line(locale, exit_code, signal),
-                );
+                let exit_line = entry
+                    .push_system_log(&i18n::runner::system_exited_line(locale, exit_code, signal));
                 entry.done_notify.notify_waiters();
                 RunLogBatchEvent {
                     process_id: wait_pid.clone(),
@@ -886,10 +870,8 @@ impl RunProcessManager {
             entry.snapshot.pid = None;
             entry.snapshot.status = RunProcessStatus::Exited;
             entry.snapshot.ended_at_ms = Some(now_epoch_ms());
-            let cancel_line = entry.push_log(
-                RunLogStream::System,
-                i18n::runner::system_startup_cancelled_line(locale),
-            );
+            let cancel_line =
+                entry.push_system_log(i18n::runner::system_startup_cancelled_line(locale));
             entry.exit_notify.notify_waiters();
             entry.done_notify.notify_waiters();
             let batch = RunLogBatchEvent {
@@ -940,10 +922,8 @@ impl RunProcessManager {
                 .get_mut(process_id)
                 .filter(|e| e.generation == generation)
                 .map(|entry| {
-                    let line = entry.push_log(
-                        RunLogStream::System,
-                        i18n::runner::system_force_killed_line(locale),
-                    );
+                    let line =
+                        entry.push_system_log(i18n::runner::system_force_killed_line(locale));
                     RunLogBatchEvent {
                         process_id: process_id.to_owned(),
                         generation,
@@ -993,14 +973,11 @@ impl RunProcessManager {
             if let Some(msg) = entry.reaped_error.clone() {
                 entry.snapshot.error_message = Some(msg);
             }
-            let exit_line = entry.push_log(
-                RunLogStream::System,
-                &i18n::runner::system_exited_line(
-                    locale,
-                    entry.reaped_exit_code,
-                    entry.reaped_signal,
-                ),
-            );
+            let exit_line = entry.push_system_log(&i18n::runner::system_exited_line(
+                locale,
+                entry.reaped_exit_code,
+                entry.reaped_signal,
+            ));
             entry.exit_notify.notify_waiters();
             entry.done_notify.notify_waiters();
             RunLogBatchEvent {
@@ -1042,7 +1019,7 @@ impl RunProcessManager {
             let prev_last_line = entry.snapshot.last_log_line.clone();
             let mut lines = Vec::with_capacity(pending.len());
             for (stream, text) in pending.drain(..) {
-                lines.push(entry.push_log(stream, &text));
+                lines.push(entry.push_log(stream, text));
             }
             let urls_changed = entry.snapshot.detected_urls.len() != prev_url_count;
             let preview_changed = entry.snapshot.last_log_line != prev_last_line
@@ -1119,14 +1096,11 @@ impl RunProcessManager {
                 entry.stop_in_progress = true;
                 let _ = entry.cancel_tx.send(true);
                 entry.snapshot.status = RunProcessStatus::Stopping;
-                let stop_line = entry.push_log(
-                    RunLogStream::System,
-                    if was_starting {
-                        i18n::runner::system_cancelling_startup_line(locale)
-                    } else {
-                        i18n::runner::system_stopping_line(locale)
-                    },
-                );
+                let stop_line = entry.push_system_log(if was_starting {
+                    i18n::runner::system_cancelling_startup_line(locale)
+                } else {
+                    i18n::runner::system_stopping_line(locale)
+                });
                 let stopping_batch = RunLogBatchEvent {
                     process_id: process_id.to_owned(),
                     generation: entry.generation,

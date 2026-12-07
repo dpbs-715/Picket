@@ -399,16 +399,16 @@ button:disabled {
   -webkit-user-select: text;
 }
 
-.run-logs-line {
+.run-logs-block {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 
-.run-logs-line.stream-stderr {
+.run-logs-block.stream-stderr {
   color: var(--logs-stderr);
 }
 
-.run-logs-line.stream-system {
+.run-logs-block.stream-system {
   color: var(--logs-system);
 }
 

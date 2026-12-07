@@ -725,6 +725,69 @@ async fn tolerates_invalid_utf8_and_caps_overlong_log_lines_without_aborting_str
     );
 }
 
+#[tokio::test]
+async fn non_tty_progress_blank_lines_do_not_evict_build_output() {
+    let work = tempfile::tempdir().unwrap();
+    let manager = RunProcessManager::default();
+    manager.user_env_cache().set_for_test(test_user_env()).await;
+    let command = PersistedRunCommand {
+        id: "cmd-blank-progress".into(),
+        label: "Non-interactive build".into(),
+        command: concat!(
+            "printf 'Build started\\n'; printf 'Preparing modules\\n' >&2; ",
+            "awk 'BEGIN { for (i = 0; i < 2700; i++) print \"\" }'; ",
+            "awk 'BEGIN { for (i = 0; i < 2700; i++) printf \"\\033[2K\\r\\n\" }' >&2; ",
+            "printf '  Built module\\n'"
+        )
+        .into(),
+        cwd: None,
+        group: None,
+        icon: None,
+        env: vec![],
+    };
+    let process = manager
+        .start_command(
+            make_ctx(work.path()),
+            command,
+            vec![],
+            LanguageKind::En,
+            None,
+        )
+        .await
+        .unwrap();
+    let reply = tokio::time::timeout(Duration::from_secs(3), async {
+        loop {
+            let reply = manager.get_logs(&process.process_id);
+            if reply
+                .process
+                .as_ref()
+                .is_some_and(|p| p.status == RunProcessStatus::Exited)
+            {
+                break reply;
+            }
+            sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("the test build should finish");
+    assert!(reply.lines.iter().any(|line| line.text == "Build started"));
+    assert!(
+        reply
+            .lines
+            .iter()
+            .any(|line| line.text == "Preparing modules" && line.stream == RunLogStream::Stderr)
+    );
+    assert!(reply.lines.iter().any(|line| line.text == "  Built module"));
+    assert!(
+        reply
+            .lines
+            .iter()
+            .filter(|line| line.text.is_empty())
+            .count()
+            <= 2
+    );
+}
+
 #[test]
 fn scans_project_manifests_scripts_and_monorepo_apps_while_skipping_secrets_and_symlinks() {
     let temp = tempfile::tempdir().unwrap();
