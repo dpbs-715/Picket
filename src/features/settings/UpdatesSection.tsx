@@ -34,9 +34,11 @@ export function UpdatesSection({
   const downloaded = updateState.downloadedBytes ?? 0;
   const total = updateState.totalBytes ?? 0;
   const downloadPercent = total > 0 ? Math.min(100, Math.round((downloaded / total) * 100)) : null;
-  const downloadText = downloadPercent === null
-    ? t.settings.updates.downloadingUnknown(formatMegabytes(downloaded))
-    : t.settings.updates.downloading(downloadPercent, formatMegabytes(downloaded), formatMegabytes(total));
+  const downloadText = downloadPercent !== null
+    ? t.settings.updates.downloading(downloadPercent, formatMegabytes(downloaded), formatMegabytes(total))
+    : downloaded > 0
+      ? t.settings.updates.downloadingUnknown(formatMegabytes(downloaded))
+      : t.settings.updates.preparingDownload;
 
   return (
     <div id="settings-updates-section" className="settings-updates-block" data-update-phase={updateState.phase}>
@@ -117,15 +119,20 @@ export function UpdatesSection({
           {updateState.phase === 'downloading' && (
             <div className="update-card" role="status">
               <div className="row update-progress-row">
-                <span className="small">{downloadText}</span>
+                <span className="row small">
+                  {downloadPercent === null && <Spinner icon="refresh" />}
+                  {downloadText}
+                </span>
                 {onCancelUpdate && (
                   <Button className="compact" onClick={onCancelUpdate}>
                     {t.common.cancel}
                   </Button>
                 )}
               </div>
-              <Progress value={downloadPercent} aria-label={t.settings.updates.downloadProgressLabel}
-                aria-valuetext={downloadText} />
+              {downloadPercent !== null && (
+                <Progress value={downloadPercent} aria-label={t.settings.updates.downloadProgressLabel}
+                  aria-valuetext={downloadText} />
+              )}
             </div>
           )}
 

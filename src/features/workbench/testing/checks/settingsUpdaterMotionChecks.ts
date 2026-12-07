@@ -398,7 +398,7 @@ export async function runSettingsUpdaterMotionChecks(harness: BrowserCheckHarnes
         currentMockUpdate = {
           ...currentMockUpdate,
           phase: 'downloading',
-          downloadedBytes: 24 * 1024 * 1024,
+          downloadedBytes: 0,
           canInstall: false,
         };
         return currentMockUpdate;
@@ -455,31 +455,47 @@ export async function runSettingsUpdaterMotionChecks(harness: BrowserCheckHarnes
       && !!button('Download on GitHub'),
     'Opening Settings from Compact Mode must display available update details and install/download actions',
   );
-  await click('Update & Restart');
-  await tick();
-  const downloadProgress = document.querySelector('[role="progressbar"][aria-label="Download progress"]');
-  assert(
-    downloadProgress && downloadProgress.hasAttribute('data-indeterminate') && !downloadProgress.hasAttribute('aria-valuenow')
-      && text().includes('Downloading… 24.0 MB'),
-    'An unknown update size must show downloaded bytes without reporting a percentage',
-  );
-  await act(async () => {
-    currentMockUpdate = { ...currentMockUpdate, totalBytes: 48 * 1024 * 1024 };
+  const downloadProgress = () => document.querySelector('#settings-updates-section [role="progressbar"]');
+  const publishDownload = (downloadedBytes: number, totalBytes?: number) => act(async () => {
+    currentMockUpdate = { ...currentMockUpdate, downloadedBytes, totalBytes };
     updateSub.receive?.(currentMockUpdate);
   });
+  await click('Update & Restart');
+  await tick();
+  assert(
+    text().includes('Preparing download…')
+      && !!document.querySelector('.update-progress-row [data-slot="spinner"]')
+      && !downloadProgress()
+      && !button('Cancel').disabled,
+    'Before any download data arrives, show a cancellable preparation message with no filled progress bar',
+  );
+  const packageBytes = 48 * 1024 * 1024;
+  await publishDownload(64 * 1024, packageBytes);
+  assert(
+    downloadProgress()?.getAttribute('aria-label') === 'Download progress'
+      && downloadProgress()?.getAttribute('aria-valuenow') === '0'
+      && !document.querySelector('.update-progress-row [data-slot="spinner"]'),
+    'The first measured download percentage should appear without a jump from placeholder progress',
+  );
+  await publishDownload(packageBytes / 2, packageBytes);
   assert(
     text().includes('50%')
-      && downloadProgress.getAttribute('aria-valuenow') === '50'
-      && !!button('Cancel'),
+      && downloadProgress()?.getAttribute('aria-valuenow') === '50'
+      && !button('Cancel').disabled,
     'A known update size must set the progress value and keep the Cancel button available',
   );
   await click('Cancel');
   await tick();
+  assert(cancelledDownloadCount === 1 && !!button('Update & Restart'), 'Cancelling update download must restore available state cleanly');
+
+  await click('Update & Restart');
+  await publishDownload(packageBytes / 2);
   assert(
-    cancelledDownloadCount === 1
-      && !!button('Update & Restart'),
-    'Cancelling update download must restore available state cleanly',
+    text().includes('Downloading… 24.0 MB') && !downloadProgress(),
+    'A download with an unknown total size must show received bytes without a percentage bar',
   );
+  await click('Cancel');
+  await tick();
   await click('Download on GitHub');
   assert(openedReleaseCount === 1, 'Download on GitHub button must invoke openReleasePage');
 
@@ -502,7 +518,7 @@ export async function runSettingsUpdaterMotionChecks(harness: BrowserCheckHarnes
   await click('Close Settings');
   await tick();
   assert(!!document.querySelector('.compact-bar'), 'Closing Settings opened from Compact Mode after inspecting updates must return to Compact Mode');
-  checks.push('In-app updater UI: disconnected boundary, unobtrusive Settings badge dot, progress/cancel, blocker fallback, and compact return');
+  checks.push('In-app updater UI: preparation without fake progress, known and unknown download sizes, cancel, Settings badge, blocker fallback, and compact return');
 
   // 31. Real DOM motion system: sliding Settings tab indicator, overlay sheet/drill exit animations, popover/collapse/rotating chevrons, dock expand/collapse, and zero-flash compact Settings with animations enabled:
   setInstantMotion(false);
