@@ -59,8 +59,9 @@ pub async fn read_main_window_visible_on_all_spaces(
 #[cfg(all(target_os = "macos", feature = "smoke-harness"))]
 pub(crate) async fn read_titlebar_button_centers(
     window: tauri::WebviewWindow,
+    check_horizontal_resize: bool,
 ) -> Result<Vec<f64>, String> {
-    platform::read_titlebar_button_centers(window).await
+    platform::read_titlebar_button_centers(window, check_horizontal_resize).await
 }
 
 fn apply_main_window_resize_policy(

@@ -50,8 +50,8 @@ function findExtraUntrackedCheckbox(): HTMLElement | undefined {
     });
 }
 
-async function assertNativeHeaderAlignment(compact: boolean) {
-  const nativeCenters = await invoke<number[]>('read_smoke_titlebar_button_centers');
+async function assertNativeHeaderAlignment(compact: boolean, options?: { checkHorizontalResize: boolean }) {
+  const nativeCenters = await invoke<number[]>('read_smoke_titlebar_button_centers', options);
   const repository = document.querySelector(compact ? '.compact-repo-button' : '.repository-button');
   const tools = document.querySelectorAll(compact ? '.compact-tools .icon-button' : '.header-tools .icon-button');
   if (!repository || nativeCenters.length !== 3 || tools.length !== (compact ? 3 : 4)) {
@@ -128,7 +128,7 @@ async function checkDefaultWorkbench() {
     || repositoryButton.getBoundingClientRect().left < 78 || !firstRow.hasAttribute('data-tauri-drag-region')) {
     throw new Error('Native titlebar is not overlaid or the repository overlaps window controls');
   }
-  await assertNativeHeaderAlignment(false);
+  await assertNativeHeaderAlignment(false, { checkHorizontalResize: true });
   document.querySelector<HTMLButtonElement>('button[aria-label="Settings"]')!.click();
   await waitForUi(() => !!document.querySelector('.overlay-heading h1'), 'default-settings-open');
   if (document.querySelector('.overlay-heading h1')!.getBoundingClientRect().left < 84) throw new Error('Settings overlaps native window controls');

@@ -459,7 +459,10 @@ pub async fn read_smoke_window_spaces_state(app: tauri::AppHandle) -> Result<boo
 }
 
 #[tauri::command]
-pub async fn read_smoke_titlebar_button_centers(app: tauri::AppHandle) -> Result<Vec<f64>, String> {
+pub async fn read_smoke_titlebar_button_centers(
+    app: tauri::AppHandle,
+    check_horizontal_resize: Option<bool>,
+) -> Result<Vec<f64>, String> {
     if !app.state::<DesktopLifecycle>().ui_smoke {
         return Err("Not running UI smoke mode".into());
     }
@@ -468,10 +471,17 @@ pub async fn read_smoke_titlebar_button_centers(app: tauri::AppHandle) -> Result
         let window = app
             .get_webview_window("main")
             .ok_or("Missing main window")?;
-        window_motion::read_titlebar_button_centers(window).await
+        window_motion::read_titlebar_button_centers(
+            window,
+            check_horizontal_resize.unwrap_or(false),
+        )
+        .await
     }
     #[cfg(not(target_os = "macos"))]
-    Err("Native window button measurement is macOS-only".into())
+    {
+        let _ = check_horizontal_resize;
+        Err("Native window button measurement is macOS-only".into())
+    }
 }
 
 #[tauri::command]

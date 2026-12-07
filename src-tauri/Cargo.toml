@@ -53,7 +53,10 @@ objc2-foundation = { version = "0.3", default-features = false, features = [
   "NSArray",
   "NSError",
   "NSGeometry",
+  "NSNotification",
+  "NSOperation",
   "NSString",
+  "block2",
   "std",
 ] }
 objc2-quartz-core = { version = "0.3", default-features = false, features = [

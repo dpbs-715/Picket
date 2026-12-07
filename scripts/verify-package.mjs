@@ -272,6 +272,7 @@ try {
       workbenchEmptyStateVerified: true,
       nativeTitlebarOverlayVerified: true,
       nativeTitlebarControlsAligned: true,
+      nativeTitlebarHorizontalResizeVerified: true,
       overlayHeadingClearanceVerified: true,
       windowPinVerified: true,
       realRepositoryReadVerified: true,
