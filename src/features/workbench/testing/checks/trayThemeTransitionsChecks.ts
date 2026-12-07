@@ -18,10 +18,14 @@ const solidSurfacesRequested = () => matchMedia('(prefers-reduced-transparency: 
 const transparent = 'rgba(0, 0, 0, 0)';
 const darkCanvas = `rgb(${desktopCanvas.dark.join(', ')})`;
 const lightCanvas = `rgb(${desktopCanvas.light.join(', ')})`;
-const hasFullGlassGradient = ({ backgroundColor, backgroundImage }: CSSStyleDeclaration) =>
-  backgroundColor === transparent
+const hasFullGlassGradient = ({ backgroundColor, backgroundImage }: CSSStyleDeclaration) => {
+  const opacities = [...backgroundImage.matchAll(/ \/ (0\.\d+)\)/g)].map(([, opacity]) => Number(opacity));
+  return backgroundColor === transparent
     && backgroundImage.startsWith('linear-gradient(')
-    && (backgroundImage.match(/ \/ 0\./g)?.length ?? 0) >= 3;
+    && opacities.length >= 3
+    && opacities.at(-1)! >= 0.65
+    && opacities.slice(1).every((opacity, i) => opacity <= opacities[i] && opacities[i] - opacity <= 0.15);
+};
 
 export async function runTrayThemeTransitionsChecks(harness: BrowserCheckHarness) {
   const { root, checks, zh, zhLanguageLabel, setInstantMotion, waitUntil, mount } = harness;
@@ -372,7 +376,7 @@ export async function runTrayThemeTransitionsChecks(harness: BrowserCheckHarness
       solidSurfacesRequested()
         ? darkWorkbenchBackground === 'none' && darkWorkbenchStyle.backgroundColor === darkCanvas
         : hasFullGlassGradient(darkWorkbenchStyle),
-      'The dark workbench must tint the full glass canvas, with a clear lower edge',
+      'The dark workbench must fade smoothly and retain enough tint under the footer',
     );
     await waitUntil(
       () => getComputedStyle(glassToggle()).backgroundColor === 'rgb(244, 244, 245)',

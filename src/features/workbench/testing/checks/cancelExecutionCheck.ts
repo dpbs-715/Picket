@@ -35,8 +35,13 @@ export async function checkCancelExecution({ mount, waitUntil, checks }: Browser
     },
   });
   await clickElement(document.querySelector<HTMLButtonElement>('.action-split-main')!);
-  const cancel = document.querySelector<HTMLButtonElement>('.message-expanded .d2-centered-btn');
+  const cancel = document.querySelector<HTMLButtonElement>('.message-expanded .d2-cancel-btn');
   assert(activeId && cancel && !cancel.disabled, 'A running action must offer Cancel');
+  const buttonBounds = cancel.getBoundingClientRect();
+  const trayBounds = cancel.closest('.d2-bottom')!.getBoundingClientRect();
+  assert(buttonBounds.height >= 28 && buttonBounds.width < trayBounds.width / 2
+    && buttonBounds.right < trayBounds.right && trayBounds.right - buttonBounds.right <= 16,
+  'The glass sheet must give Cancel a compact trailing spot without shrinking its hit area');
   assert(
     document.querySelector('.d2-fallback-desc')?.textContent === 'Preparing action…'
       && !document.querySelector('.message-expanded [role="progressbar"]'),
@@ -47,6 +52,6 @@ export async function checkCancelExecution({ mount, waitUntil, checks }: Browser
   await act(async () => { cancel.click(); cancel.click(); });
   assert(cancellations.length === 2 && cancellations[1] === activeId && cancel.disabled && cancel.getAttribute('aria-busy') === 'true', 'Accepted cancellation must remain pending and ignore duplicate clicks until settlement');
   await act(async () => { finish(); });
-  await waitUntil(() => !document.querySelector('.message-expanded .d2-centered-btn'), 'cancelled-action-settled');
+  await waitUntil(() => !document.querySelector('.message-expanded .d2-cancel-btn'), 'cancelled-action-settled');
   checks.push('MessageDock Cancel reaches the active run while busy, permits retry on rejection, and ignores duplicate clicks until settlement');
 }

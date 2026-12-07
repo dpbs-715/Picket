@@ -399,7 +399,7 @@ export function MessageDock(props: Props) {
 
                       {isCancellableProgress && (
                         <Button
-                          className={`d2-action-btn d2-centered-btn ${pendingAction?.kind === 'cancelAction' ? 'is-loading' : ''}`}
+                          className={`d2-action-btn d2-centered-btn d2-cancel-btn ${pendingAction?.kind === 'cancelAction' ? 'is-loading' : ''}`}
                           aria-busy={pendingAction?.kind === 'cancelAction' || undefined}
                           disabled={cancelLocked}
                           onClick={() => void dispatchDockAction(

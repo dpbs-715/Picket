@@ -8,7 +8,8 @@
 }
 
 .workbench[data-liquid-glass] :is(
-  .context-header, .action-footer, .prompt-box-wrap, .compact-bar, .compact-bottom, .d2-wrap, .overlay
+  .context-header, .action-footer, .prompt-box-wrap, .compact-bar, .compact-bottom, .d2-wrap, .overlay,
+  .action-context-strip, .local-keep-section:not(.drop-zone-ready, .drop-zone-over)
 ) {
   background-color: var(--workbench-glass-base);
 }
@@ -23,9 +24,44 @@
   background-color: var(--surface);
 }
 
+/* Keep the lower rows on the window glass. Tint the command itself, not the whole row. */
+.workbench[data-liquid-glass] .local-keep-section:not(.drop-zone-ready, .drop-zone-over, .is-resizing) {
+  border-block-start-color: var(--line-faint);
+}
+
+.workbench[data-liquid-glass] .local-keep-count {
+  border-radius: 999px;
+}
+
+.workbench[data-liquid-glass] :is(.action-context-bar, .action-context-drawer) {
+  border-block-start-color: transparent;
+  padding-inline: 8px;
+}
+
+.workbench[data-liquid-glass] .action-context-drawer {
+  background-color: transparent;
+}
+
+.workbench[data-liquid-glass] .action-context-pill {
+  flex: 0 1 auto;
+  margin-inline-start: 0;
+  padding-inline: 9px;
+  border-radius: 999px;
+  border-color: var(--line-subtle);
+}
+
+.workbench[data-liquid-glass] .action-context-summary {
+  flex: 0 1 auto;
+}
+
 /* The sheet covers the context strip visually without unmounting its draft. */
 .workbench[data-liquid-glass] .action-context-strip[inert] {
   visibility: var(--workbench-glass-back-layer);
+}
+
+.workbench[data-liquid-glass] .d2-wrap {
+  padding-inline: 8px;
+  padding-block-end: 6px;
 }
 
 .workbench[data-liquid-glass] .d2-sheet {
@@ -34,7 +70,10 @@
   --muted: var(--text-muted);
   background: var(--picket-message-sheet, var(--dock-sheet));
   backdrop-filter: var(--picket-floating-filter);
-  box-shadow: var(--picket-picker-shadow);
+  border-radius: var(--picket-picker-radius);
+  border-block-end-width: 1px;
+  border-block-end-style: solid;
+  box-shadow: var(--picket-message-shadow);
 }
 
 .workbench[data-liquid-glass] .d2-sheet:not(.is-resizing) {
@@ -42,12 +81,31 @@
   border-block-start-color: var(--picket-picker-rim-highlight);
 }
 
+.workbench[data-liquid-glass] .d2-header {
+  border-block-end-color: var(--line-faint);
+}
+
 .workbench[data-liquid-glass] .d2-progress-pinned {
   background-color: var(--picket-message-rail, var(--dock-progress-bg));
+  border-block-end-color: transparent;
+  padding-block: 8px 4px;
 }
 
 .workbench[data-liquid-glass] .d2-scroll:not(:empty) + .d2-bottom {
   background-color: var(--picket-message-rail, var(--dock-bottom-bg));
+  border-block-start-color: var(--line-faint);
+}
+
+.workbench[data-liquid-glass] .d2-bottom:has(> .d2-cancel-btn) {
+  padding-block: 4px 8px;
+}
+
+.workbench[data-liquid-glass] .d2-cancel-btn {
+  align-self: flex-end;
+  inline-size: auto;
+  min-inline-size: 92px;
+  padding-inline: 12px;
+  border-radius: 999px;
 }
 
 .workbench[data-liquid-glass] .operation-notice {
@@ -56,8 +114,6 @@
 }
 
 .workbench[data-liquid-glass] :is(
-  .local-keep-section:not(.drop-zone-ready, .drop-zone-over),
-  .action-context-strip,
   .message-collapsed-wrap,
   .overlay-footer,
   .compact-notice-details,
@@ -118,7 +174,7 @@
 /* Tint individual controls and notices rather than their layout rows. */
 .workbench[data-liquid-glass] :is(
   .main-view-switch, .model-button, .add-model-button, .prompt-footer-toggle, .compact-files-trigger,
-  .compact-status, .compact-notice-summary, .compact-notice-trigger,
+  .action-context-pill:where(:not(.is-open)), .compact-status, .compact-notice-summary, .compact-notice-trigger,
   :where(.compact-notice-status) > .operation-notice-action,
   .compact-idea-run, .compact-idea-picker:where(.is-empty)
 ) {
@@ -135,6 +191,16 @@
   border-radius: 999px;
 }
 
-.workbench[data-liquid-glass] .prompt-footer-toggle:is(.is-open, .has-text) {
+.workbench[data-liquid-glass] :is(
+  .prompt-footer-toggle:is(.is-open, .has-text), .action-context-pill.is-open, .resume-button-group.resume-running
+) {
   background-color: color-mix(in srgb, var(--workbench-glass-control) 86%, var(--indigo));
+}
+
+.workbench[data-liquid-glass] .action-context-pill.is-open {
+  border-color: var(--indigo-border-28);
+}
+
+.workbench[data-liquid-glass] .resume-button-group.resume-running > .primary {
+  color: var(--indigo-text-bright);
 }

@@ -6,6 +6,7 @@ import { assert, click, clickElement, createControlledWindow, openSettingsTab, p
 
 export async function runGlassOverlayChecks({ checks, mount, setInstantMotion, waitUntil }: BrowserCheckHarness) {
   const t = getMessages('en');
+  const transparent = 'rgba(0, 0, 0, 0)';
   const solidRequested = matchMedia('(prefers-reduced-transparency: reduce), (prefers-contrast: more)').matches;
   const activePage = () => document.querySelector<HTMLElement>('.overlay:not([inert])');
   const expectPage = async (title: string, solidBackground: string) => {
@@ -106,17 +107,46 @@ export async function runGlassOverlayChecks({ checks, mount, setInstantMotion, w
     await click(t.run.addManualButton);
     expectSolidField(await expectPage(t.run.modalNewTitle, dark), 'textarea');
 
+    const withAction = { ...fixture('typing'), liquidGlass: true, theme: 'dark' as const };
+    const [tree] = withAction.worktrees;
+    tree.files = tree.files.map((file, index) => index === 0 ? { ...file, localKeep: true } : file);
+    const review = { id: 'review', label: 'Review', prompt: 'Check the changes' };
+    withAction.repositorySettings[tree.repositoryId] = {
+      ...withAction.repositorySettings[tree.repositoryId], customActions: [review], activeActionId: review.id,
+    };
+    await mount(withAction);
+    const keep = document.querySelector<HTMLElement>('.local-keep-section')!;
+    const context = document.querySelector<HTMLElement>('.action-context-strip')!;
+    const instruction = context.querySelector<HTMLButtonElement>('.action-context-pill')!;
+    const rowColor = solidRequested ? dark : transparent;
+    assert(
+      getComputedStyle(keep).backgroundColor === rowColor
+        && getComputedStyle(context).backgroundColor === rowColor
+        && getComputedStyle(instruction).backgroundColor !== transparent
+        && instruction.getBoundingClientRect().width < context.getBoundingClientRect().width - 20,
+      'Local Keep and the action row must share the workbench glass, with tint only behind the action control',
+    );
+    await clickElement(keep.querySelector<HTMLButtonElement>('.local-keep-header')!);
+    await waitUntil(() => !!keep.querySelector('.local-keep-row'), 'glass Local Keep expands');
+    await clickElement(instruction);
+    await waitUntil(() => context.querySelector('.custom-action-prompt-preview')?.textContent === review.prompt, 'glass action instructions expand');
+    assert(getComputedStyle(context.querySelector('.action-context-drawer')!).backgroundColor === transparent,
+      'Expanding the action instructions must not add another full-width band');
+
     const expectMessageSheet = (railSelector: string) => {
       const sheet = document.querySelector('.d2-sheet')!;
       const style = getComputedStyle(sheet);
       const rail = getComputedStyle(sheet.querySelector(railSelector)!).backgroundColor;
-      const railAlpha = Number(rail.match(/ \/ ([\d.]+)\)$/)?.[1]);
+      const bounds = sheet.getBoundingClientRect();
+      const wrap = sheet.parentElement!.getBoundingClientRect();
       assert(style.backdropFilter === style.getPropertyValue('--picket-floating-filter').trim()
         && (solidRequested
           ? style.backgroundImage === 'none' && style.borderBlockStartColor === style.borderInlineStartColor
           : style.backgroundImage.startsWith('linear-gradient(') && style.borderBlockStartColor !== style.borderInlineStartColor
-            && railAlpha > 0 && railAlpha <= 0.3),
-      'The message dock must use one glass sheet with unobtrusive rails or its solid fallback');
+            && rail === transparent)
+        && style.borderRadius === style.getPropertyValue('--picket-picker-radius').trim()
+        && bounds.left > wrap.left && bounds.right < wrap.right && bounds.bottom < wrap.bottom,
+      'The message dock must draw one inset, fully rounded sheet without separate glass bars');
       const strip = document.querySelector<HTMLElement>('.action-context-strip')!;
       assert(strip.inert && getComputedStyle(strip).visibility === (solidRequested ? 'visible' : 'hidden'),
         'The expanded sheet must not show the inactive prompt through the glass');
@@ -157,7 +187,7 @@ export async function runGlassOverlayChecks({ checks, mount, setInstantMotion, w
       && !document.querySelector('.workbench-content, .compact-bar')
       && (solidRequested || getComputedStyle(document.querySelector('.workbench')!).backgroundImage.startsWith('linear-gradient(')),
       'Settings opened from Compact Mode must reveal the same glass without mounting the workbench');
-    checks.push('Glass pages and overlays: matching Full and Compact pickers, continuous message sheets in both themes, solid inputs and confirmations, and no content show-through');
+    checks.push('Glass pages and overlays: integrated Local Keep and action rows, one rounded message sheet in both themes, matching pickers, solid inputs, and no content show-through');
   } finally {
     setInstantMotion(true);
   }

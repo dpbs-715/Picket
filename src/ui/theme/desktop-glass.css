@@ -21,24 +21,25 @@
 
   /* A continuous sheet for progress, questions, and results. */
   --picket-message-sheet: linear-gradient(
-    to bottom,
-    color-mix(in srgb, var(--picket-picker-upper-pigment) 86%, transparent),
-    color-mix(in srgb, var(--surface-elevated) 78%, transparent) min(104px, 40%),
-    color-mix(in srgb, var(--surface-elevated) 68%, transparent)
+    155deg,
+    color-mix(in srgb, var(--picket-picker-upper-pigment) 82%, transparent),
+    color-mix(in srgb, var(--surface-elevated) 76%, transparent)
   );
-  --picket-message-rail: color-mix(in srgb, var(--surface-subtle) 22%, transparent);
+  --picket-message-rail: transparent;
+  --picket-message-shadow: 0 3px 12px rgb(0 0 0 / 24%);
   --picket-glass-confirm-fill: color-mix(in srgb, var(--surface-elevated) 93%, var(--red));
 
   --workbench-glass-base: transparent;
   --workbench-glass-back-layer: hidden;
   --workbench-glass-panel: color-mix(in srgb, var(--surface-elevated) 50%, transparent);
   --workbench-glass-control: color-mix(in srgb, var(--surface-elevated) 82%, transparent);
+  /* Spread the fade over the whole window and keep enough tint under the footer to read it. */
   --workbench-glass-tint: linear-gradient(
     to bottom,
     color-mix(in srgb, var(--surface-subtle) var(--picket-glass-heading-tint), transparent),
-    color-mix(in srgb, var(--surface-elevated) 84%, transparent) min(108px, 40%),
-    color-mix(in srgb, var(--surface-elevated) 74%, transparent) calc(100% - clamp(44px, 14%, 82px)),
-    color-mix(in srgb, var(--surface-elevated) 12%, transparent)
+    color-mix(in srgb, var(--surface-elevated) 88%, transparent) 26%,
+    color-mix(in srgb, var(--surface-elevated) 82%, transparent) 66%,
+    color-mix(in srgb, var(--surface-elevated) 72%, transparent)
   );
 
   --tools-glass-base: transparent;
@@ -69,6 +70,7 @@
 :root[data-picket-theme][data-theme='light'] {
   --picket-picker-light-rim: color-mix(in srgb, var(--picket-picker-rim) 55%, transparent);
   --picket-picker-shadow: 0 7px 18px rgb(var(--picket-neutral-ink) / 16%);
+  --picket-message-shadow: 0 3px 12px rgb(var(--picket-neutral-ink) / 12%);
 }
 
 /* Opt out only when the WebView reports a preference. Unknown media features
