@@ -376,10 +376,10 @@ p { font-size: 11.5px; line-height: 1.65; }
 .changes-panel.is-peek { flex: 0 0 116px; height: 116px; border-bottom: 1px solid var(--line); }
 .changes-panel.is-hidden { flex: 0 0 0; height: 0; min-height: 0; border-bottom-width: 0; opacity: 0; pointer-events: none; }
 .changes-panel * { -webkit-user-drag: none; }
-.changes-heading { display: flex; align-items: center; justify-content: space-between; gap: 6px; height: 32px; padding: 0 12px; flex-shrink: 0; font-size: 11px; }
+.changes-heading { display: flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; flex-shrink: 0; font-size: 11px; }
 .changes-summary { display: flex; align-items: center; gap: 8px; flex: 1; }
 .changes-heading .icon-button { height: 22px; width: 22px; padding: 4px; color: var(--muted); }
-.changes-heading .row { gap: 4px; flex-shrink: 0; }
+.changes-heading .row { margin-inline-start: auto; gap: 4px; flex-shrink: 0; }
 .changes-list { flex: 1; min-height: 0; display: flex; flex-direction: column; padding-bottom: 4px; }
 .normal-changes-zone { flex: 1 0 auto; transition: background-color 120ms ease, box-shadow 120ms ease; }
 .normal-changes-zone.drop-zone-ready { box-shadow: inset 0 0 0 1px var(--indigo-border-24); }

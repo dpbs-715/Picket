@@ -135,6 +135,14 @@ describe('Workbench selection, per-project settings, zero-model guidance, and lo
     expect(groupFiles(tree.files, getMessages('zh').changes.rootDirectory).find((group) => group.directory === getMessages('zh').changes.rootDirectory)?.files.map((file) => file.id)).toEqual(['release', 'lock']);
   });
 
+  it('omits the clean-worktree scope summary without hiding submodule changes or read errors', () => {
+    const tree = fixture('clean').worktrees[0];
+    const t = getMessages().changes;
+    expect(scopeSummary(tree)).toBeUndefined();
+    expect(scopeSummary({ ...tree, submoduleChanges: ['vendor/example'] })).toBe(t.submoduleChangesTitle);
+    expect(scopeSummary({ ...tree, readError: 'Read failed' })).toBe(t.statusUnavailable);
+  });
+
   it('preserves per-worktree prompt, selection, and replies across switches', () => {
     let state = fixture();
     state = apply(state, { type: 'prompt', worktreeId: 'pay-tree', text: 'own instruction' });

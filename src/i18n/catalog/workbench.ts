@@ -61,7 +61,6 @@ export interface WorkbenchMessages {
     selectAll: string;
     deselectAll: string;
     statusUnavailable: string;
-    noChanges: string;
     noneSelected: string;
     selectedSummary(selected: number, total: number, hasPartial: boolean, conflicts: number): string;
     switchToTreeView: string;
@@ -292,7 +291,6 @@ export const workbenchEn: WorkbenchMessages = {
     selectAll: 'Select all changes',
     deselectAll: 'Deselect all changes',
     statusUnavailable: 'Status unavailable',
-    noChanges: 'No changes',
     noneSelected: 'No changes selected',
     selectedSummary: (selected, total, hasPartial, conflicts) => {
       const base = `${selected}/${total} selected${hasPartial ? ' · partial staged' : ''}`;
@@ -534,7 +532,6 @@ export const workbenchZh: WorkbenchMessages = {
     selectAll: '全选变更',
     deselectAll: '取消全选变更',
     statusUnavailable: '状态不可用',
-    noChanges: '无变更',
     noneSelected: '未选择变更',
     selectedSummary: (selected, total, hasPartial, conflicts) => {
       const base = `已选 ${selected}/${total} 项${hasPartial ? ' · 含部分暂存' : ''}`;

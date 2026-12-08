@@ -299,10 +299,11 @@ export function selectedFiles(worktree: Worktree): Change[] {
   return worktree.files.filter((file) => worktree.selectedIds.includes(file.id));
 }
 
-export function scopeSummary(worktree?: Worktree, locale: AppLocale = DEFAULT_APP_LOCALE): string {
+export function scopeSummary(worktree?: Worktree, locale: AppLocale = DEFAULT_APP_LOCALE): string | undefined {
+  if (!worktree) return undefined;
   const t = getMessages(locale).changes;
-  if (worktree?.readError) return t.statusUnavailable;
-  if (!worktree?.files.length) return worktree?.submoduleChanges?.length ? t.submoduleChangesTitle : t.noChanges;
+  if (worktree.readError) return t.statusUnavailable;
+  if (!worktree.files.length) return worktree.submoduleChanges?.length ? t.submoduleChangesTitle : undefined;
   const selected = selectedFiles(worktree);
   const normalCount = normalChanges(worktree).length;
   const selectedKeptCount = selectedLocalKeepChanges(worktree).length;

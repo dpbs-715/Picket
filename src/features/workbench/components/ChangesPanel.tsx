@@ -91,6 +91,7 @@ export function ChangesPanel(props: Props) {
   const [localKeepExpanded, setLocalKeepExpanded] = useState(false);
 
   const worktree = props.worktree;
+  const summary = scopeSummary(worktree, locale);
   const pendingPush = worktree && !worktree.files.length ? pendingPushText(worktree, locale) : undefined;
   const hasChanges = !!worktree && !worktree.readError && worktree.files.length > 0;
   const normal = useMemo(() => (worktree ? normalChanges(worktree) : []), [worktree]);
@@ -358,18 +359,20 @@ export function ChangesPanel(props: Props) {
           className="changes-heading"
           data-drop-zone="normal-changes"
         >
-          <div className="changes-summary min-width-zero">
-            {hasChanges && (
-              <TriStateCheckbox
-                checked={allSelected}
-                indeterminate={partiallySelected}
-                disabled={selectAllDisabled}
-                label={shouldDeselectOnToggle ? t.changes.deselectAll : t.changes.selectAll}
-                onChange={props.onSelectAll}
-              />
-            )}
-            <span className="muted truncate">{scopeSummary(worktree, locale)}</span>
-          </div>
+          {summary && (
+            <div className="changes-summary min-width-zero">
+              {hasChanges && (
+                <TriStateCheckbox
+                  checked={allSelected}
+                  indeterminate={partiallySelected}
+                  disabled={selectAllDisabled}
+                  label={shouldDeselectOnToggle ? t.changes.deselectAll : t.changes.selectAll}
+                  onChange={props.onSelectAll}
+                />
+              )}
+              <span className="muted truncate">{summary}</span>
+            </div>
+          )}
           <div className="row">
             {hasChanges && (
               <IconButton
