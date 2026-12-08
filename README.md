@@ -74,8 +74,8 @@ Use **Custom Actions** for recurring Git tasks, or switch to **Run** to manage l
       <sub><strong>Light Theme &amp; Custom Actions</strong> · Directory tree view &amp; Split Button switcher</sub>
     </td>
     <td align="center" width="50%">
-      <img src="assets/screenshots/en/workbench-run.png" alt="Picket Local Run Services tab showing Running Now pin bar, Spring Boot and Vite services, port chips, collapsible groups, Shared Env, and AI Scan" width="360" /><br />
-      <sub><strong>Local Run Services</strong> · Running Now pin bar, clickable ports, groups &amp; AI Scan</sub>
+      <img src="assets/screenshots/en/workbench-run.png" alt="Picket Local Run Services tab showing Running Now pin bar, Spring Boot and Vite services, port chips, collapsible groups, Shared Env, and command discovery" width="360" /><br />
+      <sub><strong>Local Run Services</strong> · Running Now pin bar, clickable ports, groups &amp; command discovery</sub>
     </td>
   </tr>
 </table>
@@ -84,7 +84,7 @@ Use **Custom Actions** for recurring Git tasks, or switch to **Run** to manage l
 
 - **Git and Run views.** Start and stop development servers, APIs, and scripts without a model. The Run view shows the latest log line and clickable local ports. When deleting a command with running services, confirm **Stop & Delete** to stop them before deleting the command.
 - **Frequently used commands.** Run commands in Full and Compact Mode are ranked by successful starts and restarts. Ties favor the most recently started command. Groups keep their order and **Running Now** stays pinned where shown. Usage is saved per repository on your Mac across restarts.
-- **AI Project Scan.** Discover commands in single- and multi-module projects such as npm/pnpm workspaces, Maven, Gradle, Cargo, and Go. Use collapsible groups and filters to find commands, or add them manually. When adding or editing a command, choose an existing group or type a new name. You can also leave the group blank.
+- **Scan with Picket.** Discover run commands in single- and multi-module projects such as npm/pnpm workspaces, Maven, Gradle, Cargo, and Go. Without a configured model, the scan dialog offers **Configure Model** or manual entry. Use collapsible groups and filters to find commands. When adding or editing a command, choose an existing group, type a new name, or leave the group blank.
 - **Shell environment and cleanup.** Services inherit your login shell environment and support shared variables and per-command overrides. Stopping a service or quitting Picket cleans up its child processes.
 - **Run Logs window.** The separate window also hosts Git Log tabs. Service tabs put names first, with command details, local URLs, and Clear and Stop controls in the selected tab. At the minimum window size, the toolbar uses less space and long URLs scroll horizontally, leaving room for output. Repeated blank progress updates collapse so they do not crowd out useful output. The viewer keeps up to 2,000 recent lines per process, subject to a size limit. Scroll up to read earlier output without following new lines, then use **Jump to latest** in the footer to resume. Closing a log tab keeps the service running.
 
@@ -197,7 +197,7 @@ Built with **Tauri 2 (Rust)**, **React 19 + TypeScript**, and an isolated **Pi C
 
 - `src/` — React workbench UI, Compact Mode, menu bar Tray Popover, independent Run Logs window, and `src/desktop/` typed IPC layer.
 - `src/ui/theme/` — Shared desktop palette and glass recipes. The WebView and native window read the same canvas colors and tray radius from `shared/desktop-canvas.json`. Native appearance changes go through `src-tauri/src/window_motion/appearance.rs`; the tray and tools window read the resulting state.
-- `src/ui/shadcn/` — Shared controls adapted from shadcn/ui's Base UI components, including form pickers, tabs, menus, dialogs, progress bars, and empty states. The Run list, AI Scan results, and Git Log use the same search control. Its clear button returns focus to the input. Action hints appear on hover or keyboard focus. Single-choice questions, provider selection, and Run icon selection support arrow keys.
+- `src/ui/shadcn/` — Shared controls adapted from shadcn/ui's Base UI components, including form pickers, tabs, menus, dialogs, progress bars, and empty states. The Run list, scan results, and Git Log use the same search control. Its clear button returns focus to the input. Action hints appear on hover or keyboard focus. Single-choice questions, provider selection, and Run icon selection support arrow keys.
 - `shared/` — Shared IPC protocols and Rust-generated TypeScript contracts (`shared/generated/`, synced via `pnpm protocol:sync`).
 - `agent/` — Bundled Pi Core sidecar runtime, execution profiles, tool loop guards, and built-in Git skills.
 - `src-tauri/` — Native Rust desktop coordinator for Git reads/writes, unified Action sessions, local Run process groups, window motion, menu bar tray, isolated credentials, and signed in-app updates.

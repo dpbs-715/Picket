@@ -10,8 +10,66 @@ import { disconnectedBackend, type WorkbenchBackend } from '../../commands';
 import { fixture } from '../fixtures';
 import { assert, button, clickElement, createControlledWindow, isPointerTarget, pressKey, text, tick, type, type BrowserCheckHarness } from './harness';
 
+async function checkScanWithoutModel({ checks, mount, waitUntil, zh }: BrowserCheckHarness) {
+  let scanCalls = 0;
+  const backend: WorkbenchBackend = {
+    ...disconnectedBackend,
+    async discoverRunCommands() {
+      scanCalls += 1;
+      throw new Error('Discovery must not call the backend without a model');
+    },
+  };
+
+  function assertFooterGuidance() {
+    const primary = document.querySelector<HTMLButtonElement>('.action-split-main');
+    assert(primary?.textContent?.trim() === zh.primaryActions.configureModel && !primary.disabled
+      && !document.querySelector('.action-split-toggle'),
+    'Without a model, the footer must offer Configure Model and hide the Custom Actions switcher');
+  }
+
+  function assertScanGuidance() {
+    const empty = document.querySelector('.run-discover-empty');
+    const configure = empty?.querySelector<HTMLButtonElement>('button.primary');
+    const manual = empty?.querySelector<HTMLButtonElement>('button.secondary');
+    assert(scanCalls === 0 && !document.querySelector('.run-discover-scanning')
+      && document.querySelector('.overlay-heading h1')?.textContent === 'Picket 扫描运行命令'
+      && configure?.textContent?.trim() === zh.run.discoverConfigureModel && !configure.disabled
+      && manual?.textContent?.trim() === zh.run.addManualButton && !manual.disabled,
+    'Picket Scan must open without starting discovery and offer model setup or manual entry');
+    return configure;
+  }
+
+  const noModel = { ...fixture('no-model'), locale: 'zh' as const };
+  await mount(noModel, backend);
+  assertFooterGuidance();
+  await clickElement(document.querySelector<HTMLButtonElement>('[data-main-view="run"]')!);
+  assert(!button('Picket 扫描').disabled, 'The Run toolbar must keep Picket Scan enabled without a model');
+  await clickElement(button('Picket 扫描项目'));
+  await clickElement(assertScanGuidance());
+  assert(document.querySelector('.model-form[data-form-mode="create-provider"]'),
+    'Configure Model from Picket Scan must open the provider form');
+
+  const repo = noModel.worktrees[0].repositoryId;
+  const compact = {
+    ...noModel,
+    windowPrefs: fixture('compact').windowPrefs,
+    repositorySettings: {
+      ...noModel.repositorySettings,
+      [repo]: { ...noModel.repositorySettings[repo], runCommands: [{ id: 'existing', label: 'Dev', command: 'pnpm dev' }] },
+    },
+  };
+  await mount(compact, backend, createControlledWindow().controller);
+  assertFooterGuidance();
+  await clickElement(document.querySelector<HTMLButtonElement>('[data-compact-run-trigger]')!);
+  await clickElement(button('Picket 扫描'));
+  await waitUntil(() => !!document.querySelector('.run-discover-empty'), 'Picket Scan opens from Compact Mode');
+  assertScanGuidance();
+  checks.push('Without a model: Picket Scan opens in Full and Compact Mode without making a scan request, while the Custom Actions switcher is hidden');
+}
+
 export async function runRunCommandsChecks(harness: BrowserCheckHarness) {
   const { root, checks, mount, waitUntil } = harness;
+  await checkScanWithoutModel(harness);
 
   let liveProcesses: RunProcessSnapshot[] = [];
   let notifyRunState: ((next: RunProcessSnapshot[]) => void) | undefined;
@@ -111,7 +169,7 @@ export async function runRunCommandsChecks(harness: BrowserCheckHarness) {
     },
   };
 
-  // 1. Full mode: Git | Run segmented view switch -> empty panel -> AI scan modal (with proper overlay-footer & no hint prose) -> start -> port chip -> live log preview -> stop:
+  // 1. Full mode: Git | Run segmented view switch -> empty panel -> scan dialog -> start -> port chip -> live log preview -> stop:
   await mount(fixture('typing'), runBackend);
   const runTab = document.querySelector<HTMLButtonElement>('[data-main-view="run"]');
   const gitTab = document.querySelector<HTMLButtonElement>('[data-main-view="git"]');
@@ -122,13 +180,13 @@ export async function runRunCommandsChecks(harness: BrowserCheckHarness) {
     'Switching to Run view on an empty repository should show clean 0-command empty panel',
   );
 
-  await clickElement(button('Scan with AI'));
+  await clickElement(button('Scan Project with Picket'));
   await tick();
   assert(
     !!document.querySelector('.overlay .overlay-footer .form-actions')
       && !document.querySelector('.run-discover-hint')
       && text().includes('Detected 2 runnable commands.'),
-    'AI discovery modal must use padded .overlay-footer without redundant hint text and list scanned commands',
+    'Scan dialog must use padded .overlay-footer without redundant hint text and list scanned commands',
   );
   await clickElement(button('Add Selected (2)'));
   await tick();
@@ -289,7 +347,7 @@ export async function runRunCommandsChecks(harness: BrowserCheckHarness) {
   await clickElement(gitTabAfterCancel);
   assert(!!document.querySelector('.changes-panel'), 'Switching back to Git tab must restore ChangesPanel');
 
-  // 2. Multi-module Spring Cloud workflow: grouped AI scan -> filter -> Shared Env -> Running Now pinning & collapsible groups:
+  // 2. Multi-module Spring Cloud workflow: grouped scan -> filter -> Shared Env -> Running Now pinning & collapsible groups:
   let multiSharedEnvSeen: RunEnvEntry[] | undefined;
   let multiLiveProcesses: RunProcessSnapshot[] = [];
   let notifyMultiState: ((next: RunProcessSnapshot[]) => void) | undefined;
@@ -357,7 +415,7 @@ export async function runRunCommandsChecks(harness: BrowserCheckHarness) {
 
   await mount(fixture('typing'), multiBackend);
   await clickElement(document.querySelector<HTMLButtonElement>('[data-main-view="run"]')!);
-  await clickElement(button('Scan with AI'));
+  await clickElement(button('Scan Project with Picket'));
   await tick();
   const firstDiscoverCopy = document.querySelector<HTMLButtonElement>('.run-discover-row-copy');
   assert(
@@ -369,7 +427,7 @@ export async function runRunCommandsChecks(harness: BrowserCheckHarness) {
       && !!firstDiscoverCopy
       && getComputedStyle(firstDiscoverCopy).alignItems === 'stretch'
       && getComputedStyle(firstDiscoverCopy).textAlign === 'left',
-    'Multi-module AI scan modal must group candidates cleanly, left-align row copy, and avoid permanent text inputs',
+    'Multi-module scan dialog must group candidates cleanly, left-align row copy, and avoid permanent text inputs',
   );
   // Collapsing and expanding a group inside DiscoverRunCommandsModal works smoothly:
   await clickElement(document.querySelector<HTMLButtonElement>('[data-discover-group-toggle="Spring Boot"]')!);
@@ -387,10 +445,10 @@ export async function runRunCommandsChecks(harness: BrowserCheckHarness) {
   const discoverFilter = document.querySelector<HTMLInputElement>('[data-run-discover-filter]')!;
   type(discoverFilter, 'no match');
   assert(document.querySelector('.run-discover-empty [data-slot="empty-description"]')?.textContent === 'No services match "no match".',
-    'An unmatched AI Scan filter must use the shared empty description');
+    'An unmatched scan filter must use the shared empty description');
   await clickElement(button('Clear filter'));
   assert(document.activeElement === discoverFilter && !discoverFilter.value && document.querySelectorAll('.run-discover-row').length === 7,
-    'Clearing the AI Scan filter must restore all rows and return focus to the input');
+    'Clearing the scan filter must restore all rows and return focus to the input');
   await clickElement(button('Add Selected (7)'));
   await tick();
   const firstRunGroupHeader = document.querySelector<HTMLButtonElement>('[data-run-group-toggle="Maven"]');
@@ -723,7 +781,7 @@ export async function runRunCommandsChecks(harness: BrowserCheckHarness) {
     await tick();
 
     // First-scan failure in DiscoverRunCommandsModal must expose Scan Again retry button:
-    await clickElement(button('AI Scan'));
+    await clickElement(button('Scan with Picket'));
     await tick();
     assert(
       text().includes('Temporary scan failure') && !!button('Scan Again'),
@@ -887,7 +945,7 @@ export async function runRunCommandsChecks(harness: BrowserCheckHarness) {
     await tick();
     assert(getStartedCount() === 0
       && document.querySelector('.run-discover-empty [data-slot="empty-description"]')?.textContent?.includes('Configure a model first'),
-    'The AI Scan modal must show an empty description instead of scanning without a model');
+    'The scan dialog must show an empty description instead of scanning without a model');
     await act(async () => { root.render(renderStrictDiscover(true, 'strict-2')); });
     await tick();
     assert(getStartedCount() === 1 && pendingResolvers.has(startedIds[0]), 'Configuring a model must trigger exactly one scan');
