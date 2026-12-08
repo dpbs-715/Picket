@@ -7,7 +7,42 @@ use crate::{
     time::unix_secs_to_iso8601,
 };
 use std::path::Path;
-use tauri_plugin_updater::Error as UpdaterError;
+use tauri::utils::acl::get_capabilities;
+use tauri_plugin_updater::{Config as UpdaterConfig, Error as UpdaterError};
+
+#[test]
+fn app_configuration_keeps_version_signed_updates_behind_rust_commands() {
+    let context: tauri::Context<tauri::Wry> = tauri::generate_context!(test = true);
+    let config = context.config();
+    let updater: UpdaterConfig = serde_json::from_value(config.plugins.0["updater"].clone())
+        .expect("Configure the updater plugin in Tauri with Picket's signed release channel");
+    assert!(
+        updater.require_signed_version,
+        "Set plugins.updater.requireSignedVersion to true in the Tauri config"
+    );
+    let endpoints: Vec<_> = updater.endpoints.iter().map(|url| url.as_str()).collect();
+    assert_eq!(
+        endpoints,
+        ["https://github.com/dpbs-715/Picket/releases/latest/download/latest.json"],
+        "Configure only Picket's GitHub Releases latest.json as the updater endpoint"
+    );
+
+    let capabilities_from_files =
+        serde_json::from_str(include_str!(concat!(env!("OUT_DIR"), "/capabilities.json")))
+            .expect("Read the Tauri build's capability manifest");
+    let capabilities = get_capabilities(config, capabilities_from_files, None)
+        .expect("Resolve the app's active Tauri capabilities");
+    for (name, capability) in capabilities {
+        for entry in &capability.permissions {
+            let id = entry.identifier();
+            assert!(
+                !matches!(id.get_prefix(), Some("updater" | "process")),
+                "Remove {} from capability {name}; use Picket's Rust updater commands instead",
+                id.get()
+            );
+        }
+    }
+}
 
 #[test]
 fn update_notifications_can_read_committed_state_synchronously() {
