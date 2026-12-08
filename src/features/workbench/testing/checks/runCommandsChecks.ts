@@ -574,10 +574,11 @@ export async function runRunCommandsChecks(harness: BrowserCheckHarness) {
 
   // 3. Menu Bar Tray Popover: Running Services section with direct Stop & Open Logs actions:
   const trayEvents: string[] = [];
+  const longTrayBranch = 'feature/long-branch-for-testing-the-menu-bar-popover-at-320-points';
   let finishTrayStop: (() => void) | undefined;
   const traySnap: TrayStateSnapshot = {
     protocolVersion: 1,
-    locale: 'zh',
+    locale: 'en',
     theme: 'dark',
     hasUpdate: false,
     refreshing: false,
@@ -585,13 +586,13 @@ export async function runRunCommandsChecks(harness: BrowserCheckHarness) {
       {
         repositoryId: 'repo-1',
         worktreeId: 'wt-1',
-        name: 'Picket',
-        branch: 'main',
+        name: 'extremely-long-enterprise-microservice-repository-name',
+        branch: longTrayBranch,
         detached: false,
-        ahead: 0,
-        behind: 0,
+        ahead: 12,
+        behind: 4,
         hasUpstream: true,
-        changeCount: 0,
+        changeCount: 3,
         localKeepCount: 0,
         worktreeCount: 1,
         active: true,
@@ -654,7 +655,22 @@ export async function runRunCommandsChecks(harness: BrowserCheckHarness) {
     const runningDots = document.querySelectorAll<HTMLElement>('.tray-running-info .tray-status-dot.tone-success.is-live');
     const repoCard = document.querySelector<HTMLButtonElement>('.tray-repo-card.is-current')!;
     const repoDot = repoCard.querySelector<HTMLElement>('.tray-status-dot');
-    const repoMeta = repoCard.querySelector<HTMLElement>('.tray-repo-meta')!;
+    const repoName = repoCard.querySelector<HTMLElement>('.tray-repo-name')!;
+    const repoSync = repoCard.querySelector<HTMLElement>('.tray-repo-sync')!;
+    const repoBranch = repoCard.querySelector<HTMLElement>('.tray-repo-branch .mono')!;
+    const repoSummary = repoCard.querySelector<HTMLElement>('.tray-repo-summary')!;
+    const syncRect = repoSync.getBoundingClientRect();
+    const nameRect = repoName.getBoundingClientRect();
+    assert(
+      repoSync.textContent === '↑12 ↓4' && repoSync.scrollWidth <= repoSync.clientWidth
+        && nameRect.right <= syncRect.left && repoName.scrollWidth > repoName.clientWidth
+        && repoBranch.getBoundingClientRect().top >= nameRect.bottom
+        && repoBranch.scrollWidth > repoBranch.clientWidth
+        && getComputedStyle(repoBranch).textOverflow === 'ellipsis'
+        && repoBranch.closest<HTMLElement>('.tray-repo-branch')?.title === longTrayBranch
+        && repoSummary.scrollWidth <= repoSummary.clientWidth,
+      'At tray width, long repository and branch names must not displace or clip sync counts or the working tree status',
+    );
     const stopBtns = [...document.querySelectorAll<HTMLButtonElement>('.tray-stop-btn')];
     const currentCardBg = getComputedStyle(repoCard).backgroundColor;
     const runningInfoOverflow = getComputedStyle(document.querySelector<HTMLElement>('.tray-running-info')!).overflowX;
@@ -665,9 +681,9 @@ export async function runRunCommandsChecks(harness: BrowserCheckHarness) {
         && Math.abs(runningDots[0].getBoundingClientRect().left - repoDot.getBoundingClientRect().left) <= 1
         && runningInfoOverflow === 'visible'
         && (currentCardBg === 'rgba(0, 0, 0, 0)' || currentCardBg === 'transparent')
-        && trayCardRect.right - repoMeta.getBoundingClientRect().right <= 18
+        && syncRect.right <= trayCardRect.right && trayCardRect.right - syncRect.right <= 18
         && stopBtns.every((btn) => btn.getBoundingClientRect().right <= trayCardRect.right + 1),
-      `Tray popover alignment/overflow failed (dotDelta=${repoDot ? Math.round(runningDots[0].getBoundingClientRect().left - repoDot.getBoundingClientRect().left) : 'n/a'}, infoOverflow=${runningInfoOverflow}, currentBg=${currentCardBg}, rightInset=${Math.round(trayCardRect.right - repoMeta.getBoundingClientRect().right)}, maxStopRight=${Math.round(Math.max(...stopBtns.map((b) => b.getBoundingClientRect().right)))}, cardRight=${Math.round(trayCardRect.right)})`,
+      `Tray popover alignment/overflow failed (dotDelta=${repoDot ? Math.round(runningDots[0].getBoundingClientRect().left - repoDot.getBoundingClientRect().left) : 'n/a'}, infoOverflow=${runningInfoOverflow}, currentBg=${currentCardBg}, rightInset=${Math.round(trayCardRect.right - syncRect.right)}, maxStopRight=${Math.round(Math.max(...stopBtns.map((b) => b.getBoundingClientRect().right)))}, cardRight=${Math.round(trayCardRect.right)})`,
     );
     await act(async () => { stopBtns[0].click(); stopBtns[0].click(); });
     assert(stopBtns[0].disabled && stopBtns[0].getAttribute('aria-busy') === 'true'

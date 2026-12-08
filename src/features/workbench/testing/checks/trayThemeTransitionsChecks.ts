@@ -39,7 +39,7 @@ export async function runTrayThemeTransitionsChecks(harness: BrowserCheckHarness
     hasUpdate: true,
     refreshing: false,
     repositories: [
-      { repositoryId: 'r-clean-1', worktreeId: 'w-clean-1', name: 'docs-site', branch: 'main', detached: false, ahead: 0, behind: 0, hasUpstream: true, changeCount: 0, localKeepCount: 0, worktreeCount: 1, active: false, sessionStatus: 'idle' },
+      { repositoryId: 'r-clean-1', worktreeId: 'w-clean-1', name: 'docs-site', branch: 'main', detached: false, ahead: 0, behind: 0, hasUpstream: false, changeCount: 0, localKeepCount: 14, worktreeCount: 1, active: false, sessionStatus: 'idle' },
       { repositoryId: 'r-dirty', worktreeId: 'w-dirty', name: 'Picket', branch: 'feat/tray', detached: false, ahead: 2, behind: 0, hasUpstream: true, changeCount: 4, localKeepCount: 0, worktreeCount: 1, active: true, sessionStatus: 'idle' },
       { repositoryId: 'r-clean-2', worktreeId: 'w-clean-2', name: 'design-kit', branch: 'main', detached: false, ahead: 0, behind: 0, hasUpstream: true, changeCount: 0, localKeepCount: 0, worktreeCount: 1, active: false, sessionStatus: 'idle' },
       { repositoryId: 'r-urgent', worktreeId: 'w-urgent', name: 'backend-api', branch: 'feat/pay', detached: false, ahead: 0, behind: 1, hasUpstream: true, changeCount: 2, localKeepCount: 0, worktreeCount: 1, active: false, sessionStatus: 'needsDecision', statusDetail: '敏感文件确认' },
@@ -65,11 +65,33 @@ export async function runTrayThemeTransitionsChecks(harness: BrowserCheckHarness
     JSON.stringify(visibleCardsBeforeFold) === JSON.stringify(['r-urgent', 'r-dirty']),
     `Tray popover did not prioritize urgent/dirty repos and auto-fold clean repos: ${JSON.stringify(visibleCardsBeforeFold)}`,
   );
+  const changedCard = document.querySelector('[data-tray-repo="r-dirty"]')!;
+  const urgentCard = document.querySelector<HTMLButtonElement>('[data-tray-repo="r-urgent"]')!;
+  const pullLabel = urgentCard.querySelector<HTMLElement>('.tray-repo-top .tray-repo-sync');
+  const urgentDescription = document.getElementById(urgentCard.getAttribute('aria-describedby') ?? '');
+  assert(
+    changedCard.querySelector('.tray-repo-details .tray-repo-branch .mono')?.textContent === 'feat/tray'
+      && changedCard.querySelector('.tray-repo-details .tray-repo-summary')?.textContent === '4 项未提交改动'
+      && changedCard.querySelector('.tray-repo-top .tray-repo-sync')?.textContent === '↑ 2 待推送'
+      && pullLabel?.textContent === '↓ 1 待拉取'
+      && pullLabel.title === '远程有 1 个提交待拉取 · 按本机记录'
+      && urgentDescription?.textContent === `feat/pay · 待你决定 · 敏感文件确认 · ${pullLabel.title}`,
+    'Tray rows must distinguish the branch, working tree or action status, and commit counts based on local records',
+  );
   const foldBtn = document.querySelector<HTMLButtonElement>('[data-tray-clean-toggle]');
   assert(foldBtn && foldBtn.textContent?.includes('4'), 'Missing folded clean workspaces toggle for 4 clean repos');
   await clickElement(foldBtn);
   const visibleCardsAfterExpand = [...document.querySelectorAll<HTMLButtonElement>('[data-tray-repo]')].map((el) => el.dataset.trayRepo);
   assert(visibleCardsAfterExpand.length === 6, `Expanding clean fold did not reveal all 6 repos (${visibleCardsAfterExpand.length})`);
+  const localKeepCard = document.querySelector('[data-tray-repo="r-clean-1"]')!;
+  const cleanCard = document.querySelector('[data-tray-repo="r-clean-2"]')!;
+  assert(
+    localKeepCard.querySelector('.tray-repo-details .tray-repo-summary')?.textContent === '仅 14 项本地保留'
+      && !localKeepCard.querySelector('.tray-repo-sync')
+      && cleanCard.querySelector('.tray-repo-details .tray-repo-summary')?.textContent === '工作区干净'
+      && !cleanCard.querySelector('.tray-repo-sync'),
+    'Tray rows must omit sync counts when untracked or in sync while keeping local-only changes distinct',
+  );
   await clickElement(document.querySelector<HTMLButtonElement>('[data-tray-repo="r-urgent"]')!);
   await clickElement(document.querySelector<HTMLButtonElement>('[data-tray-open-main]')!);
   await clickElement(document.querySelector<HTMLButtonElement>('[data-tray-quit]')!);
@@ -533,8 +555,23 @@ export async function runTrayThemeTransitionsChecks(harness: BrowserCheckHarness
           `Tray status dots must use the ${theme} theme's clean and changed colors`,
         );
       }
-      const solid = await renderTray('dark', false);
+      const tracked = repositories[1];
+      const solid = await renderTray('dark', false, [
+        { ...tracked, repositoryId: 'r-push' },
+        { ...tracked, repositoryId: 'r-detached', detached: true, hasUpstream: false, ahead: 0 },
+        { ...tracked, repositoryId: 'r-unavailable', readError: 'Read failed' },
+      ]);
       assert(solid.backgroundImage === 'none' && solid.backgroundColor === 'rgb(20, 23, 29)', 'Turning off Liquid Glass must restore the solid tray surface');
+      const detachedCard = document.querySelector('[data-tray-repo="r-detached"]')!;
+      const unavailableCard = document.querySelector('[data-tray-repo="r-unavailable"]')!;
+      assert(
+        document.querySelector('[data-tray-repo="r-push"] .tray-repo-sync')?.textContent === '↑ 2 to push'
+          && detachedCard.querySelector('.tray-repo-branch')?.textContent === 'Detached HEAD'
+          && !detachedCard.querySelector('.tray-repo-summary, .tray-repo-sync')
+          && unavailableCard.querySelector('.tray-repo-summary')?.textContent === 'Status unavailable'
+          && !unavailableCard.querySelector('.tray-repo-sync'),
+        'Tray rows must localize sync counts and not show misleading counts for detached or unavailable repositories',
+      );
     } finally {
       if (previousStrong) palette.setProperty('--text-strong', previousStrong);
       else palette.removeProperty('--text-strong');

@@ -291,40 +291,48 @@ button:focus-visible {
 .tray-repo-name {
   font-size: 12.5px;
   font-weight: 500;
+  line-height: 1.3;
   color: var(--tray-text-strong);
-  flex-shrink: 1;
-}
-
-.tray-repo-meta {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  min-width: 0;
-  max-width: 52%;
-  flex-shrink: 0;
-}
-
-.tray-repo-branch {
-  font-size: 10.5px;
-  color: var(--tray-muted);
 }
 
 .tray-repo-sync {
-  font-size: 10px;
-  color: var(--tray-text-icon);
   flex-shrink: 0;
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.35;
+  white-space: nowrap;
+  color: var(--tray-text);
 }
 
-.tray-repo-summary {
+.tray-repo-details {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
   font-size: 11px;
   line-height: 1.35;
+  color: var(--tray-text-secondary);
+}
+
+.tray-repo-branch {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  flex-shrink: 0;
+  font-size: 10.5px;
+}
+
+.tray-repo-branch:not(:only-child) { max-width: 45%; }
+
+.tray-repo-branch .icon {
+  width: 12px;
+  height: 12px;
 }
 
 .tray-repo-summary.is-danger { color: var(--tray-red); }
-.tray-repo-summary.is-warning { color: var(--tray-amber); }
+.tray-repo-details .is-warning { color: var(--tray-amber); }
 .tray-repo-summary.is-accent { color: var(--tray-indigo); }
-.tray-repo-summary.is-active { color: var(--tray-text-secondary); }
-.tray-repo-summary.is-muted { color: var(--tray-muted); }
 
 .tray-repo-card .tray-repo-chevron {
   width: 0;

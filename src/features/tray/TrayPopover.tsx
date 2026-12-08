@@ -1,11 +1,11 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { DEFAULT_APP_THEME } from '../../../shared/theme-protocol';
 import type {
   TrayMainWindowAction,
   TrayRepositorySummary,
   TrayStateSnapshot,
 } from '../../../shared/tray-protocol';
-import { getMessages, I18nProvider } from '../../i18n';
+import { getMessages, I18nProvider, useI18n, type Messages } from '../../i18n';
 import { Icon, IconButton, RotatingChevron } from '../../ui/controls';
 import { Button } from '../../ui/shadcn/button';
 import { Spinner } from '../../ui/shadcn/spinner';
@@ -39,7 +39,7 @@ type DotTone = 'danger' | 'warning' | 'accent' | 'success' | 'muted';
 
 function describeRepository(
   repo: TrayRepositorySummary,
-  t: ReturnType<typeof getMessages>['tray'],
+  t: Messages['tray'],
 ): { dot: DotTone; text: string; toneClass: string } {
   if (repo.sessionStatus === 'conflict') {
     const suffix = repo.statusDetail ? ` · ${repo.statusDetail}` : '';
@@ -65,50 +65,69 @@ function describeRepository(
     return { dot: 'warning', text: t.detachedHead, toneClass: 'is-warning' };
   }
   if (repo.changeCount > 0) {
-    return { dot: 'success', text: t.changesCount(repo.changeCount), toneClass: 'is-active' };
+    return { dot: 'success', text: t.changesCount(repo.changeCount), toneClass: '' };
   }
   if (repo.ahead > 0 || repo.behind > 0) {
-    return { dot: 'success', text: t.clean, toneClass: 'is-muted' };
+    return { dot: 'success', text: t.clean, toneClass: '' };
   }
   if (repo.localKeepCount > 0) {
-    return { dot: 'muted', text: t.localKeepOnly(repo.localKeepCount), toneClass: 'is-muted' };
+    return { dot: 'muted', text: t.localKeepOnly(repo.localKeepCount), toneClass: '' };
   }
-  return { dot: 'muted', text: t.clean, toneClass: 'is-muted' };
+  return { dot: 'muted', text: t.clean, toneClass: '' };
+}
+
+function describeRepositorySync(repo: TrayRepositorySummary, { tray, header }: Messages) {
+  const { ahead, behind } = repo;
+  if (!repo.hasUpstream || repo.detached || repo.readError || (ahead === 0 && behind === 0)) return;
+
+  const differences: string[] = [];
+  if (ahead > 0) differences.push(header.commitsToPush(ahead));
+  if (behind > 0) differences.push(header.commitsToPull(behind));
+  const label = ahead > 0 && behind > 0
+    ? `↑${ahead} ↓${behind}`
+    : ahead > 0 ? tray.commitsToPushShort(ahead) : tray.commitsToPullShort(behind);
+  return { label, description: header.basedOnLocalRecords(differences.join(' · ')) };
 }
 
 function TrayRepoRow({
   repo,
-  t,
   onSelect,
 }: {
   repo: TrayRepositorySummary;
-  t: ReturnType<typeof getMessages>['tray'];
   onSelect: (repo: TrayRepositorySummary) => void;
 }) {
-  const status = describeRepository(repo, t);
-  const syncText = t.aheadBehind(repo.ahead, repo.behind);
+  const { t } = useI18n();
+  const descriptionId = useId();
+  const status = describeRepository(repo, t.tray);
+  const branch = repo.detached ? t.tray.detachedHead : repo.branch;
+  const summary = repo.detached && status.text === branch ? undefined : status.text;
+  const sync = describeRepositorySync(repo, t);
   const cleanIdle = isTrayRepoCleanIdle(repo);
 
   return (
     <Button
       className={`tray-repo-card ${repo.active ? 'is-current' : ''} ${cleanIdle ? 'is-clean-idle' : ''}`}
       onClick={() => onSelect(repo)}
-      aria-label={t.openRepositoryHint(repo.name)}
+      aria-label={t.tray.openRepositoryHint(repo.name)}
+      aria-describedby={descriptionId}
       data-tray-repo={repo.repositoryId}
     >
+      <span id={descriptionId} hidden>{[branch, summary, sync?.description].filter(Boolean).join(' · ')}</span>
       <span className={`tray-status-dot tone-${status.dot}`} aria-hidden="true" />
       <span className="tray-repo-content">
         <span className="tray-repo-top">
-          <span className="tray-repo-name truncate">{repo.name}</span>
-          <span className="tray-repo-meta">
-            <span className="tray-repo-branch mono truncate">
-              {repo.detached ? t.detachedHead : repo.branch}
-            </span>
-            {syncText && <span className="tray-repo-sync mono">{syncText}</span>}
-          </span>
+          <span className="tray-repo-name truncate" title={repo.name}>{repo.name}</span>
+          {sync && <span className="tray-repo-sync" title={sync.description}>{sync.label}</span>}
         </span>
-        <span className={`tray-repo-summary truncate ${status.toneClass}`}>
-          {status.text}
+        <span className="tray-repo-details">
+          {branch && (
+            <span className={`tray-repo-branch ${summary ? '' : status.toneClass}`} title={branch}>
+              <Icon name="branch" />
+              <span className="mono truncate">{branch}</span>
+            </span>
+          )}
+          {branch && summary && <span aria-hidden="true">·</span>}
+          {summary && <span className={`tray-repo-summary truncate ${status.toneClass}`} title={summary}>{summary}</span>}
         </span>
       </span>
       <Icon name="right" className="tray-repo-chevron" />
@@ -304,7 +323,6 @@ export function TrayPopover({
                   <TrayRepoRow
                     key={repo.repositoryId}
                     repo={repo}
-                    t={trayText}
                     onSelect={handleSelectRepo}
                   />
                 ))}
@@ -319,7 +337,6 @@ export function TrayPopover({
                         <TrayRepoRow
                           key={repo.repositoryId}
                           repo={repo}
-                          t={trayText}
                           onSelect={handleSelectRepo}
                         />
                       ))}

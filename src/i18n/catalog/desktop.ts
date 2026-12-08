@@ -70,7 +70,8 @@ export interface DesktopMessages {
     localKeepOnly(count: number): string;
     statusUnavailable: string;
     detachedHead: string;
-    aheadBehind(ahead: number, behind: number): string;
+    commitsToPushShort(count: number): string;
+    commitsToPullShort(count: number): string;
     statusRunning: string;
     statusNeedsDecision: string;
     statusConflict: string;
@@ -153,16 +154,12 @@ export const desktopEn: DesktopMessages = {
     emptyTitle: 'No repositories opened yet',
     emptySubtitle: 'Open the main window to add a local Git repository.',
     clean: 'Working tree clean',
-    changesCount: (count) => (count === 1 ? '1 change' : `${count} changes`),
+    changesCount: (count) => (count === 1 ? '1 uncommitted change' : `${count} uncommitted changes`),
     localKeepOnly: (count) => `${count} local keep only`,
     statusUnavailable: 'Status unavailable',
     detachedHead: 'Detached HEAD',
-    aheadBehind: (ahead, behind) => {
-      const parts: string[] = [];
-      if (ahead > 0) parts.push(`↑${ahead}`);
-      if (behind > 0) parts.push(`↓${behind}`);
-      return parts.join(' ');
-    },
+    commitsToPushShort: (count) => `↑ ${count} to push`,
+    commitsToPullShort: (count) => `↓ ${count} to pull`,
     statusRunning: 'Running…',
     statusNeedsDecision: 'Needs decision',
     statusConflict: 'Merge conflict',
@@ -246,16 +243,12 @@ export const desktopZh: DesktopMessages = {
     emptyTitle: '尚未打开仓库',
     emptySubtitle: '打开主窗口以添加本机 Git 仓库。',
     clean: '工作区干净',
-    changesCount: (count) => `${count} 项变更`,
+    changesCount: (count) => `${count} 项未提交改动`,
     localKeepOnly: (count) => `仅 ${count} 项本地保留`,
     statusUnavailable: '状态不可用',
     detachedHead: '分离 HEAD',
-    aheadBehind: (ahead, behind) => {
-      const parts: string[] = [];
-      if (ahead > 0) parts.push(`↑${ahead}`);
-      if (behind > 0) parts.push(`↓${behind}`);
-      return parts.join(' ');
-    },
+    commitsToPushShort: (count) => `↑ ${count} 待推送`,
+    commitsToPullShort: (count) => `↓ ${count} 待拉取`,
     statusRunning: '执行中…',
     statusNeedsDecision: '待你决定',
     statusConflict: '有代码冲突',
