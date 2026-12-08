@@ -123,15 +123,41 @@ export function createRunGitTool(bridge: ToolBridge, readOnlyOnly = false): Agen
   };
 }
 
+interface GitLabListQuery {
+  resource: 'issue' | 'mr';
+  repo: string;
+  search?: string;
+  sourceBranch?: string;
+  targetBranch?: string;
+}
+
+function gitLabListArgs(query: GitLabListQuery | null): string[] {
+  const repo = typeof query?.repo === 'string' ? query.repo.trim() : '';
+  if (!/^https?:\/\//i.test(repo)) return [];
+
+  const options = ['--repo', repo, '--output', 'json'];
+  if (query?.resource === 'issue' && typeof query.search === 'string' && query.search.trim()) {
+    return ['issue', 'list', ...options, '--all', '--search', query.search];
+  }
+  if (query?.resource === 'mr' && typeof query.sourceBranch === 'string' && query.sourceBranch.trim()) {
+    const args = ['mr', 'list', ...options, '--source-branch', query.sourceBranch];
+    if (typeof query.targetBranch === 'string' && query.targetBranch.trim()) {
+      args.push('--target-branch', query.targetBranch);
+    }
+    return args;
+  }
+  return [];
+}
+
 export function createRunPlatformCliTool(bridge: ToolBridge): AgentTool<any, { cli: string; args: string[] }> {
   return {
     name: 'run_platform_cli',
     label: 'Run GitHub/GitLab CLI',
-    description: 'Execute local `gh` or `glab` with discrete arguments (no shell). For Issue/PR/MR creation, supply Markdown in `bodyText` and omit description flags from `args`. Enforces head-SHA merge/approve guards and repository scope checks.',
+    description: 'Execute local `gh` or `glab` with discrete arguments (no shell). For GitLab Issue search and MR lookup by source branch, supply `gitlabList` instead of `args`. For Issue/PR/MR creation or GitLab MR comments, supply Markdown in `bodyText` and omit body flags from `args`. Enforces head-SHA merge/approve guards and repository scope checks.',
     parameters: {
       type: 'object',
       additionalProperties: false,
-      required: ['cli', 'args'],
+      required: ['cli'],
       properties: {
         cli: {
           type: 'string',
@@ -142,28 +168,47 @@ export function createRunPlatformCliTool(bridge: ToolBridge): AgentTool<any, { c
           type: 'array',
           minItems: 1,
           items: { type: 'string' },
-          description: 'Discrete argv array passed directly to `gh` or `glab`.',
+          description: 'Discrete argv array passed to `gh` or `glab`. Provide either `args` or `gitlabList`.',
+        },
+        gitlabList: {
+          type: 'object',
+          additionalProperties: false,
+          required: ['resource', 'repo'],
+          description: 'Read-only structured GitLab query with JSON output. Use with `cli: "glab"`.',
+          properties: {
+            resource: { type: 'string', enum: ['issue', 'mr'] },
+            repo: { type: 'string', description: 'Full project URL matching a configured repository remote.' },
+            search: { type: 'string', description: 'Search term for open and closed Issues. Required for resource "issue".' },
+            sourceBranch: { type: 'string', description: 'Exact source branch. Required for resource "mr".' },
+            targetBranch: { type: 'string', description: 'Optional exact target branch for resource "mr".' },
+          },
         },
         bodyText: {
           type: 'string',
-          description: 'Optional Markdown body. GitLab Issue/MR creation receives it as one --description argument.',
+          description: 'Optional Markdown body. GitLab Issue/MR creation uses --description and GitLab MR comments use --message.',
         },
         bodyFlag: {
           type: 'string',
           enum: ['--body-file', '--description-file', '-F', '--notes-file'],
-          description: 'Optional file flag for a command that accepts a body file. Omit it for GitLab Issue/MR creation.',
+          description: 'Optional file flag for a command that accepts a body file. Omit it for GitLab Issue/MR creation and GitLab MR comments.',
         },
       },
     },
     executionMode: 'sequential',
     async execute(_toolCallId, params, signal) {
       const cli = typeof params?.cli === 'string' ? params.cli.trim() : '';
-      const args = Array.isArray(params?.args)
+      const hasGitLabList = params?.gitlabList !== undefined;
+      const args = hasGitLabList ? gitLabListArgs(params.gitlabList) : Array.isArray(params?.args)
         ? params.args.filter((item: unknown): item is string => typeof item === 'string')
         : [];
-      if ((cli !== 'gh' && cli !== 'glab') || args.length === 0) {
+      const invalidGitLabList = hasGitLabList
+        && (cli !== 'glab' || params.args !== undefined || params.bodyText !== undefined || params.bodyFlag !== undefined);
+      if ((cli !== 'gh' && cli !== 'glab') || args.length === 0 || invalidGitLabList) {
+        const message = hasGitLabList
+          ? 'Use `gitlabList` with `cli: "glab"`, a project URL, and either an Issue search term or an MR source branch. Omit `args` and body fields.'
+          : 'Expected `cli` ("gh" or "glab") and non-empty `args` array.';
         return {
-          content: [{ type: 'text', text: 'Expected `cli` ("gh" or "glab") and non-empty `args` array.' }],
+          content: [{ type: 'text', text: message }],
           details: { cli, args },
           isError: true,
         };

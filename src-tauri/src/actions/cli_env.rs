@@ -293,15 +293,27 @@ pub async fn check_cli_env(
     check_cli_env_for_remotes(worktree_root, override_dirs, remotes).await
 }
 
+fn primary_remote(remotes: &[RemoteRepoIdentity]) -> Option<&RemoteRepoIdentity> {
+    remotes
+        .iter()
+        .find(|remote| remote.remote == "origin")
+        .or_else(|| remotes.first())
+}
+
+pub(super) fn glab_auth_host(remotes: &[RemoteRepoIdentity]) -> Option<&str> {
+    remotes
+        .iter()
+        .find(|remote| remote.platform == "gitlab")
+        .or_else(|| primary_remote(remotes).filter(|remote| remote.platform == "unknown"))
+        .map(|remote| remote.host.as_str())
+}
+
 pub async fn check_cli_env_for_remotes(
     worktree_root: &Path,
     override_dirs: Option<&[PathBuf]>,
     remotes: Vec<RemoteRepoIdentity>,
 ) -> CliEnvSnapshot {
-    let primary_remote = remotes
-        .iter()
-        .find(|r| r.remote == "origin")
-        .or_else(|| remotes.first());
+    let primary_remote = primary_remote(&remotes);
     let detected_platform = primary_remote.map(|r| r.platform).unwrap_or("unknown");
 
     let git_path = resolve_cli_binary("git", override_dirs).or_else(|| {
@@ -405,11 +417,7 @@ pub async fn check_cli_env_for_remotes(
         },
     };
 
-    let glab_host = remotes
-        .iter()
-        .find(|r| r.platform == "gitlab")
-        .or_else(|| primary_remote.filter(|r| r.platform == "unknown"))
-        .map(|r| r.host.as_str());
+    let glab_host = glab_auth_host(&remotes);
     let glab = match resolve_cli_binary("glab", override_dirs) {
         Some(path) => {
             let version = run_quick_probe(&path, worktree_root, &["--version"], override_dirs)

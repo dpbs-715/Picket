@@ -146,6 +146,20 @@ pub async fn exec_controlled_git(
     run_child_bounded(cmd, "git", CLI_EXEC_TIMEOUT).await
 }
 
+fn glab_body_value_flag(args: &[String]) -> Option<&'static str> {
+    let command = args.first().map(String::as_str);
+    let operation = args.get(1).map(String::as_str);
+    let operand = args.get(2).map(String::as_str);
+    match (command, operation, operand) {
+        (Some("issue" | "mr"), Some("create" | "new"), _) => Some("--description"),
+        (Some("mr"), Some("note"), Some("create")) => Some("--message"),
+        (Some("mr"), Some("note"), Some(iid)) if iid.parse::<u64>().is_ok_and(|iid| iid > 0) => {
+            Some("--message")
+        }
+        _ => None,
+    }
+}
+
 pub async fn exec_controlled_platform_cli(
     cli: &str,
     worktree_root: &Path,
@@ -161,44 +175,44 @@ pub async fn exec_controlled_platform_cli(
     })?;
 
     let mut final_args = args.to_vec();
-    // glab issue/mr create takes a single description argument, even for multiline Markdown.
-    let glab_create = cli == "glab"
-        && matches!(args.first().map(String::as_str), Some("issue" | "mr"))
-        && args
-            .get(1)
-            .is_some_and(|arg| arg == "create" || arg == "new");
-    let _temp_body: Option<NamedTempFile> = if let Some(text) = body_text.filter(|_| glab_create) {
-        final_args.extend(["--description".to_owned(), text.to_owned()]);
-        None
-    } else if let Some(text) = body_text {
-        let flag = body_flag
-            .map(str::trim)
-            .filter(|f| {
-                matches!(
-                    *f,
-                    "--body-file" | "--description-file" | "-F" | "--notes-file"
-                )
-            })
-            .unwrap_or(if cli == "gh" {
-                "--body-file"
-            } else {
-                "--description-file"
-            });
-        let mut temp = tempfile::Builder::new()
-            .prefix("picket-cli-body-")
-            .suffix(".md")
-            .tempfile()
-            .map_err(|err| format!("Failed to create temporary Markdown body file: {err}"))?;
-        temp.write_all(text.as_bytes())
-            .map_err(|err| format!("Failed to write temporary Markdown body file: {err}"))?;
-        temp.flush()
-            .map_err(|err| format!("Failed to flush temporary Markdown body file: {err}"))?;
-        final_args.push(flag.to_owned());
-        final_args.push(temp.path().to_string_lossy().into_owned());
-        Some(temp)
+    let body_value_flag = if cli == "glab" {
+        glab_body_value_flag(args)
     } else {
         None
     };
+    let _temp_body: Option<NamedTempFile> =
+        if let (Some(text), Some(flag)) = (body_text, body_value_flag) {
+            final_args.extend([flag.to_owned(), text.to_owned()]);
+            None
+        } else if let Some(text) = body_text {
+            let flag = body_flag
+                .map(str::trim)
+                .filter(|f| {
+                    matches!(
+                        *f,
+                        "--body-file" | "--description-file" | "-F" | "--notes-file"
+                    )
+                })
+                .unwrap_or(if cli == "gh" {
+                    "--body-file"
+                } else {
+                    "--description-file"
+                });
+            let mut temp = tempfile::Builder::new()
+                .prefix("picket-cli-body-")
+                .suffix(".md")
+                .tempfile()
+                .map_err(|err| format!("Failed to create temporary Markdown body file: {err}"))?;
+            temp.write_all(text.as_bytes())
+                .map_err(|err| format!("Failed to write temporary Markdown body file: {err}"))?;
+            temp.flush()
+                .map_err(|err| format!("Failed to flush temporary Markdown body file: {err}"))?;
+            final_args.push(flag.to_owned());
+            final_args.push(temp.path().to_string_lossy().into_owned());
+            Some(temp)
+        } else {
+            None
+        };
 
     let mut cmd = Command::new(&binary);
     cmd.current_dir(worktree_root)
@@ -535,21 +549,39 @@ echo "https://github.com/dpbs-715/Picket/actions/runs/424242"
     }
 
     #[tokio::test]
-    async fn glab_create_passes_markdown_as_one_description_argument() {
+    async fn glab_writes_pass_multiline_markdown_as_one_argument() {
         let temp = tempfile::tempdir().unwrap();
         let glab = temp.path().join("glab");
         std::fs::write(
             &glab,
-            "#!/bin/sh\n[ \"$#\" -eq 4 ] && [ \"$3\" = --description ] || exit 2\nprintf '%s' \"$4\"",
+            "#!/bin/sh\nprintf 'invoked\\n' >> invocations\nprintf '%s\\n' \"$#\" \"$@\"",
         )
         .unwrap();
         std::fs::set_permissions(&glab, std::fs::Permissions::from_mode(0o755)).unwrap();
         let body = "## Details\nA literal `command`, \"quote\", and $VARIABLE.";
-        for (target, body_flag) in [("issue", None), ("mr", Some("--description-file"))] {
+        let cases: &[(&[&str], &str, Option<&str>)] = &[
+            (&["issue", "create"], "--description", None),
+            (
+                &["mr", "create"],
+                "--description",
+                Some("--description-file"),
+            ),
+            (&["mr", "note", "9"], "--message", None),
+            (
+                &["mr", "note", "create", "9", "--resolvable=false"],
+                "--message",
+                Some("--description-file"),
+            ),
+        ];
+        for &(command, expected_flag, body_flag) in cases {
+            let args = command
+                .iter()
+                .map(|arg| (*arg).to_owned())
+                .collect::<Vec<_>>();
             let out = exec_controlled_platform_cli(
                 "glab",
                 temp.path(),
-                &[target.to_owned(), "create".into()],
+                &args,
                 Some(body),
                 body_flag,
                 Some(&[temp.path().to_owned()]),
@@ -557,8 +589,22 @@ echo "https://github.com/dpbs-715/Picket/actions/runs/424242"
             .await
             .unwrap();
             assert!(out.success, "{}", out.stderr);
-            assert_eq!(out.stdout, body);
+            assert_eq!(
+                out.stdout,
+                format!(
+                    "{}\n{}\n{expected_flag}\n{body}",
+                    args.len() + 2,
+                    command.join("\n")
+                )
+            );
         }
+        assert_eq!(
+            fs::read_to_string(temp.path().join("invocations"))
+                .unwrap()
+                .lines()
+                .count(),
+            cases.len()
+        );
     }
 
     #[tokio::test]

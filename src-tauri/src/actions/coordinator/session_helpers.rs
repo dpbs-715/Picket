@@ -50,6 +50,14 @@ pub(crate) fn conflict_chips(
         .collect()
 }
 
+pub(super) fn resolve_frozen_file_alias<'a>(
+    alias: &str,
+    files: &'a [FrozenCPushFile],
+) -> Option<&'a FrozenCPushFile> {
+    let number: usize = alias.strip_prefix('@')?.parse().ok()?;
+    files.get(number.checked_sub(1)?)
+}
+
 pub(crate) fn resolve_frozen_file_token<'a>(
     token: &str,
     files: &'a [FrozenCPushFile],
@@ -61,12 +69,8 @@ pub(crate) fn resolve_frozen_file_token<'a>(
     if let Some(found) = files.iter().find(|f| f.file_id == clean) {
         return Some(found);
     }
-    if let Some(rest) = clean.strip_prefix('@')
-        && let Ok(idx) = rest.parse::<usize>()
-        && idx >= 1
-        && idx <= files.len()
-    {
-        return files.get(idx - 1);
+    if let Some(found) = resolve_frozen_file_alias(clean, files) {
+        return Some(found);
     }
     let normalized = clean.trim_start_matches("./");
     if let Some(found) = files.iter().find(|f| f.path == normalized) {

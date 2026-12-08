@@ -6,9 +6,10 @@
 use super::{
     CustomActionCoordinator, SessionAuthGrants,
     context::{ActionRunState, ActionToolContext},
-    tools_cli::handle_read_scope_diff,
+    tools_cli::{handle_check_cli_env, handle_read_scope_diff, handle_run_platform_cli},
     tools_command::handle_run_repo_command,
     tools_commit::handle_commit_exact_scope,
+    tools_submit::handle_manage_submit_worktree,
     tools_sync::{handle_handoff_to_recovery, handle_sync_and_push},
     tools_workspace::{
         handle_edit_repo_file, handle_write_repo_file, hydrate_verified_edited_hashes, sha256_hex,
@@ -16,6 +17,7 @@ use super::{
 };
 use crate::{
     actions::{
+        cli_env::parse_remote_url,
         session_store::{
             find_session_by_run_id, format_resume_checkpoint_for_prompt, now_millis, upsert_session,
         },
@@ -1074,6 +1076,207 @@ async fn custom_action_supports_read_scope_diff_multigroup_commit_and_no_unreque
     assert_eq!(
         fs::read_to_string(root.join("local.txt")).unwrap(),
         "keep=2\n"
+    );
+}
+
+#[tokio::test]
+async fn gitlab_submit_reuses_host_auth_and_transfers_only_selected_aliases() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("repo");
+    let bin = temp.path().join("bin");
+    fs::create_dir(&root).unwrap();
+    fs::create_dir(&bin).unwrap();
+    let project = "https://gitlab.example.test:8807/group/project";
+    let glab = bin.join("glab");
+    fs::write(
+        &glab,
+        r#"#!/bin/sh
+case "$*" in
+    --version) printf 'glab 1.114.0\n' ;;
+    'mr merge --help') printf '%s\n' '--sha' ;;
+    'auth status --hostname gitlab.example.test:8807')
+        printf 'authenticated\n'
+        printf '%s\n' "$*" >> ../auth-calls
+        ;;
+    'issue list --repo https://gitlab.example.test:8807/group/project --output json --all --search menu import'|\
+    'mr list --repo https://gitlab.example.test:8807/group/project --output json --source-branch release/v1.9 --target-branch test')
+        printf '[]\n'
+        ;;
+    *) exit 2 ;;
+esac
+"#,
+    )
+    .unwrap();
+    fs::set_permissions(&glab, fs::Permissions::from_mode(0o755)).unwrap();
+
+    git(&root, &["init", "-b", "main"]);
+    git(&root, &["config", "user.name", "Picket Test"]);
+    git(&root, &["config", "user.email", "test@picket.local"]);
+    fs::write(root.join("selected.txt"), "base\n").unwrap();
+    fs::write(root.join("draft.txt"), "base\n").unwrap();
+    git(&root, &["add", "selected.txt", "draft.txt"]);
+    git(&root, &["commit", "-m", "chore: baseline"]);
+    fs::write(root.join("selected.txt"), "submitted\n").unwrap();
+    git(&root, &["add", "selected.txt"]);
+    fs::write(root.join("selected.txt"), "local edits\n").unwrap();
+    fs::write(root.join("draft.txt"), "untouched draft\n").unwrap();
+
+    let store = RepositoryStore::default();
+    let snapshot = store.open(&root).await.unwrap();
+    let tree = &snapshot.worktrees[0];
+    let selected = tree
+        .files
+        .iter()
+        .find(|file| file.path == "selected.txt")
+        .unwrap();
+    let draft = tree
+        .files
+        .iter()
+        .find(|file| file.path == "draft.txt")
+        .unwrap();
+    let target = ReadTarget {
+        repository_id: tree.repository_id.clone(),
+        worktree_id: tree.worktree_id.clone(),
+        session_id: "gitlab-submit".into(),
+        scope_version: tree.status_version.clone(),
+    };
+    let selections = vec![CommitSelection {
+        file_id: selected.id.clone(),
+        commit_token: selected.commit_token.clone(),
+    }];
+    let scope = store
+        .extract_cpush_scope(&target, &selections, LanguageKind::En)
+        .await
+        .unwrap();
+    let coordinator = CustomActionCoordinator::default();
+    coordinator.set_override_cli_dirs(Some(vec![bin]));
+    let ctx = ActionToolContext {
+        coordinator,
+        store,
+        profile: ActionProfileKind::CustomAction.profile(),
+        emit: Arc::new(|_, _, _, _| {}),
+        raw_emit: Arc::new(|_| {}),
+        run_state: Arc::new(Mutex::new(ActionRunState {
+            branch: scope.branch,
+            initial_head: scope.initial_head,
+            frozen_files: scope.files,
+            ..Default::default()
+        })),
+        grants: Arc::new(Mutex::new(SessionAuthGrants::default())),
+        skills: Arc::new(RuntimeSkillSnapshot::load_from_data_dir(temp.path())),
+        root: root.clone(),
+        storage_dir: temp.path().to_path_buf(),
+        bundled_node_path: temp.path().join("picket-node"),
+        remotes: vec![parse_remote_url("origin", project).unwrap()],
+        frozen_selections: selections,
+        live_changes: tree.files.clone(),
+        local_keep_paths: HashSet::new(),
+        target,
+        request_id: "gitlab-submit".into(),
+        run_id: "gitlab-submit".into(),
+        action_id: "submit".into(),
+        action_label: "MR to test".into(),
+        expected_hash: "submit-hash".into(),
+        locale: LanguageKind::En,
+        commit_language: LanguageKind::En,
+        approval_mode: ActionApprovalMode::Auto,
+    };
+
+    let env = handle_check_cli_env(&ctx, false, "Check CLI".into()).await;
+    let probe: serde_json::Value = serde_json::from_str(&env.content).unwrap();
+    assert_eq!(probe["glab"]["authenticated"], true);
+    for args in [
+        json!(["auth", "status"]),
+        json!(["auth", "status", "--hostname", "gitlab.example.test:8807"]),
+    ] {
+        let auth = handle_run_platform_cli(
+            &ctx,
+            "auth",
+            &json!({ "cli": "glab", "args": args }),
+            "Check GitLab".into(),
+        )
+        .await;
+        assert!(auth.ok, "{}", auth.content);
+        assert!(auth.content.contains("from this action's check_cli_env"));
+    }
+    assert_eq!(
+        fs::read_to_string(temp.path().join("auth-calls")).unwrap(),
+        "auth status --hostname gitlab.example.test:8807\n"
+    );
+    for args in [
+        json!([
+            "issue",
+            "list",
+            "--repo",
+            project,
+            "--output",
+            "json",
+            "--all",
+            "--search",
+            "menu import"
+        ]),
+        json!([
+            "mr",
+            "list",
+            "--repo",
+            project,
+            "--output",
+            "json",
+            "--source-branch",
+            "release/v1.9",
+            "--target-branch",
+            "test"
+        ]),
+    ] {
+        let list = handle_run_platform_cli(
+            &ctx,
+            "list",
+            &json!({ "cli": "glab", "args": args }),
+            "List GitLab items".into(),
+        )
+        .await;
+        assert!(list.ok, "{}", list.content);
+        assert!(list.content.contains("stdout:\n[]"));
+    }
+
+    let worktree_args = |file_ids| {
+        json!({
+            "op": "create", "groupId": "group-1", "branch": "submit-menu", "fileIds": file_ids,
+        })
+    };
+    for (ids, code) in [
+        (json!(["@2"]), "submit_unknown_file_alias"),
+        (json!(["@1", draft.id]), "submit_group_scope"),
+    ] {
+        let rejected =
+            handle_manage_submit_worktree(&ctx, &worktree_args(ids), "Worktree".into()).await;
+        assert!(!rejected.ok);
+        assert_eq!(rejected.details.unwrap()["policyCode"], code);
+    }
+    assert!(git(&root, &["branch", "--list", "submit-menu"]).is_empty());
+
+    let created = handle_manage_submit_worktree(
+        &ctx,
+        &worktree_args(json!(["@1", selected.id])),
+        "Worktree".into(),
+    )
+    .await;
+    assert!(created.ok, "{}", created.content);
+    let worktree: serde_json::Value = serde_json::from_str(&created.content).unwrap();
+    let path = Path::new(worktree["worktreePath"].as_str().unwrap());
+    assert_eq!(git(path, &["diff", "HEAD", "--name-only"]), "selected.txt");
+    assert_eq!(
+        fs::read_to_string(path.join("selected.txt")).unwrap(),
+        "submitted\n"
+    );
+    assert_eq!(git(&root, &["show", ":selected.txt"]), "submitted");
+    assert_eq!(
+        fs::read_to_string(root.join("selected.txt")).unwrap(),
+        "local edits\n"
+    );
+    assert_eq!(
+        fs::read_to_string(root.join("draft.txt")).unwrap(),
+        "untouched draft\n"
     );
 }
 

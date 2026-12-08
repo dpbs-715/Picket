@@ -10,7 +10,7 @@ use super::{
 };
 use crate::{
     actions::{
-        cli_env::{check_cli_env_for_remotes, install_platform_cli},
+        cli_env::{check_cli_env_for_remotes, glab_auth_host, install_platform_cli},
         executor::{ControlledCliOutput, exec_controlled_git, exec_controlled_platform_cli},
         policy::{
             CommandDecision, classify_git_command, format_preview, prepare_platform_cli_command,
@@ -18,8 +18,8 @@ use crate::{
         profile::ActionProfileKind,
         session_store::{self, SubmitSessionLedger},
         types::{
-            CPushQaItem, MessageUserRequest, WorkflowMessageFileChip, WorkflowMessageProgress,
-            WorkflowTimelineItem, WorkflowUiMessage,
+            CPushQaItem, CliEnvSnapshot, MessageUserRequest, WorkflowMessageFileChip,
+            WorkflowMessageProgress, WorkflowTimelineItem, WorkflowUiMessage,
         },
     },
     i18n,
@@ -738,6 +738,52 @@ pub(super) async fn execute_action_git(
     }
 }
 
+fn uses_glab_auth_host(args: &[String], host: &str) -> bool {
+    let [command, operation, flags @ ..] = args else {
+        return false;
+    };
+    if command != "auth" || operation != "status" {
+        return false;
+    }
+    match flags {
+        [] => true,
+        [flag, requested] => flag == "--hostname" && requested.eq_ignore_ascii_case(host),
+        [flag] => flag
+            .strip_prefix("--hostname=")
+            .is_some_and(|requested| requested.eq_ignore_ascii_case(host)),
+        _ => false,
+    }
+}
+
+fn cached_glab_auth_output(snapshot: &CliEnvSnapshot, host: &str) -> Option<ControlledCliOutput> {
+    if !snapshot.glab.installed || glab_auth_host(&snapshot.remotes) != Some(host) {
+        return None;
+    }
+    let success = snapshot.glab.authenticated?;
+    let summary = if success {
+        "Authenticated"
+    } else {
+        "Authentication failed"
+    };
+    let mut detail = format!("{summary} for {host} (from this action's check_cli_env).");
+    if let Some(auth_detail) = &snapshot.glab.auth_detail {
+        detail.push('\n');
+        detail.push_str(auth_detail);
+    }
+    let (stdout, stderr) = if success {
+        (detail, String::new())
+    } else {
+        (String::new(), detail)
+    };
+    Some(ControlledCliOutput {
+        success,
+        exit_code: success.then_some(0),
+        stdout,
+        stderr,
+        extracted_links: Vec::new(),
+    })
+}
+
 pub(super) async fn handle_run_platform_cli(
     ctx: &ActionToolContext,
     call_id: &str,
@@ -745,7 +791,7 @@ pub(super) async fn handle_run_platform_cli(
     status_label: String,
 ) -> PiToolExecutionResult {
     let cli = args.get("cli").and_then(Value::as_str).unwrap_or("");
-    let raw_args: Vec<String> = args
+    let mut raw_args: Vec<String> = args
         .get("args")
         .and_then(Value::as_array)
         .map(|arr| {
@@ -757,6 +803,21 @@ pub(super) async fn handle_run_platform_cli(
         .unwrap_or_default();
     let body_text = args.get("bodyText").and_then(Value::as_str);
     let body_flag = args.get("bodyFlag").and_then(Value::as_str);
+    let cached_auth = if cli == "glab"
+        && body_text.is_none()
+        && let Some(host) = glab_auth_host(&ctx.remotes)
+        && uses_glab_auth_host(&raw_args, host)
+    {
+        if raw_args.len() == 2 {
+            raw_args.extend(["--hostname".to_owned(), host.to_owned()]);
+        }
+        ctx.run_state
+            .lock()
+            .ok()
+            .and_then(|st| cached_glab_auth_output(st.cli_env.as_ref()?, host))
+    } else {
+        None
+    };
     let (decision, raw_args) =
         prepare_platform_cli_command(cli, raw_args, &ctx.remotes, ctx.approval_mode, body_text);
     match decision {
@@ -805,17 +866,21 @@ pub(super) async fn handle_run_platform_cli(
             }
         }
     }
-    let override_dirs = ctx.coordinator.override_cli_dirs();
     let started = Instant::now();
-    let result = exec_controlled_platform_cli(
-        cli,
-        &ctx.root,
-        &raw_args,
-        body_text,
-        body_flag,
-        override_dirs.as_deref(),
-    )
-    .await;
+    let result = if let Some(auth) = cached_auth {
+        Ok(auth)
+    } else {
+        let override_dirs = ctx.coordinator.override_cli_dirs();
+        exec_controlled_platform_cli(
+            cli,
+            &ctx.root,
+            &raw_args,
+            body_text,
+            body_flag,
+            override_dirs.as_deref(),
+        )
+        .await
+    };
     let status_label = cli_result_label(&status_label, started, &result);
     match result {
         Ok(out) => {

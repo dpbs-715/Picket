@@ -11,7 +11,7 @@ import {
   getBundledSkillsManifest,
   normalizeUpstreamSkillMarkdown,
 } from '../src/skills';
-import { ToolBridge, createMessageUserTool } from '../src/tools';
+import { ToolBridge, createMessageUserTool, createRunPlatformCliTool } from '../src/tools';
 
 describe('Dual-layer Git skill registry & upstream normalization', () => {
   it('bundles all 8 Git skills with references and normalizes {{REPO_ROOT}} links', async () => {
@@ -90,6 +90,56 @@ describe('Dual-layer Git skill registry & upstream normalization', () => {
     expect(registry.listSkills().map((s) => s.name)).not.toContain('dcr');
     expect(registry.formatIndex()).not.toContain('`dcr`');
     await expect(registry.readDoc('dcr', 'SKILL.md')).rejects.toThrow(/Unknown skill/);
+  });
+});
+
+describe('GitLab structured list queries', () => {
+  it('uses the controlled platform CLI for exact Issue and MR queries', async () => {
+    const calls: ProbeEvent[] = [];
+    const bridge = new ToolBridge(
+      {
+        requestId: 'gitlab-list',
+        context: { repositoryId: 'r1', worktreeId: 'w1', sessionId: 's1', scopeVersion: 'v1' },
+      },
+      (event) => {
+        if (event.type !== 'toolCall') return;
+        calls.push(event);
+        bridge.deliverToolResult({
+          type: 'toolResult',
+          requestId: event.requestId,
+          callId: event.callId,
+          ok: true,
+          content: '[]',
+        });
+      },
+    );
+    const tool = createRunPlatformCliTool(bridge);
+    const repo = 'https://gitlab.example.test:8807/group/project';
+
+    await expect(tool.execute('issue', {
+      cli: 'glab',
+      gitlabList: { resource: 'issue', repo, search: 'menu import' },
+    })).resolves.toMatchObject({ isError: false });
+    await expect(tool.execute('mr', {
+      cli: 'glab',
+      gitlabList: { resource: 'mr', repo, sourceBranch: 'release/v1.9', targetBranch: 'test' },
+    })).resolves.toMatchObject({ isError: false });
+    await expect(tool.execute('invalid', {
+      cli: 'glab',
+      args: ['issue', 'create'],
+      gitlabList: { resource: 'issue', repo, search: 'menu import' },
+    })).resolves.toMatchObject({ isError: true });
+
+    expect(calls).toEqual([
+      expect.objectContaining({
+        toolName: 'run_platform_cli',
+        args: { cli: 'glab', args: ['issue', 'list', '--repo', repo, '--output', 'json', '--all', '--search', 'menu import'] },
+      }),
+      expect.objectContaining({
+        toolName: 'run_platform_cli',
+        args: { cli: 'glab', args: ['mr', 'list', '--repo', repo, '--output', 'json', '--source-branch', 'release/v1.9', '--target-branch', 'test'] },
+      }),
+    ]);
   });
 });
 

@@ -152,11 +152,12 @@ Record the base SHA alongside the head SHA in a hidden marker, for example
 `<!-- review-pr: head=<sha> base=<sha> -->`.
 New commits require a new review, even when an old LGTM exists.
 
-Write Markdown to a temporary file and pass it with the installed CLI's file
-option. If a command accepts only a message string, read the file and pass its
-contents as one discrete argument; do not interpolate authored text into shell
-code. Use normal commands such as gh pr review and glab mr note/approve; inspect
-their help rather than assuming flags match across platforms or versions.
+Use `gh pr review` with its file option for Markdown. For a plain GitLab review
+comment, use `glab mr note create <iid> --repo <project-url> --message <body>`
+when the installed help lists the `create` subcommand. Pass `--resolvable=false`
+when supported for a plain note. On older versions, use
+`glab mr note <iid> --repo <project-url> --message <body>`. Pass the Markdown
+as one discrete argument and keep authored text out of shell interpolation.
 
 ## 4. Merge only when eligible
 

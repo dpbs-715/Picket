@@ -39,7 +39,7 @@ export function createManageSubmitWorktreeTool(bridge: ToolBridge): AgentTool<an
         fileIds: {
           type: 'array',
           items: { type: 'string' },
-          description: 'Exact `fileId`s from `Authorized selected files` to transfer into the isolated worktree (`create` only).',
+          description: 'File IDs or "@1" through "@N" aliases from `Authorized selected files` to transfer into the isolated worktree (`create` only).',
         },
         worktreePath: {
           type: 'string',

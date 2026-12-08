@@ -1,6 +1,9 @@
 //! Isolated submit-worktree management, duplicate cleanup, and checkpoint recording tool handlers.
 
-use super::context::{ActionToolContext, append_unique_links, push_timeline_step};
+use super::{
+    context::{ActionToolContext, append_unique_links, push_timeline_step},
+    session_helpers::resolve_frozen_file_alias,
+};
 use crate::{
     actions::{
         session_store::{
@@ -129,21 +132,43 @@ async fn handle_worktree_create(
         );
     }
     let mut matched_changes = Vec::with_capacity(requested_ids.len());
-    for fid in &requested_ids {
-        if !ctx.frozen_selections.iter().any(|s| s.file_id == *fid) {
-            return PiToolExecutionResult::policy_rejection(
-                "submit_group_scope",
-                format!(
-                    "File `{fid}` is outside the user's selected scope (or is in Local Keep). Never transfer unselected files."
-                ),
-            );
-        }
-        let Some(change) = ctx.live_changes.iter().find(|c| c.id == *fid) else {
-            return PiToolExecutionResult::error(format!(
-                "Selected file `{fid}` was not found in the active worktree snapshot."
-            ));
+    {
+        let Ok(st) = ctx.run_state.lock() else {
+            return PiToolExecutionResult::error("Action run state lock is unavailable.");
         };
-        matched_changes.push(change.clone());
+        let mut matched_ids = HashSet::new();
+        for token in &requested_ids {
+            let token = token.trim();
+            let file_id = if token.starts_with('@') {
+                let Some(file) = resolve_frozen_file_alias(token, &st.frozen_files) else {
+                    return PiToolExecutionResult::policy_rejection(
+                        "submit_unknown_file_alias",
+                        format!(
+                            "Unknown file alias `{token}`. Use an alias shown in Authorized selected files."
+                        ),
+                    );
+                };
+                file.file_id.as_str()
+            } else {
+                token
+            };
+            if !ctx.frozen_selections.iter().any(|s| s.file_id == file_id) {
+                return PiToolExecutionResult::policy_rejection(
+                    "submit_group_scope",
+                    format!(
+                        "File `{file_id}` is outside the user's selected scope (or is in Local Keep). Never transfer unselected files."
+                    ),
+                );
+            }
+            let Some(change) = ctx.live_changes.iter().find(|c| c.id == file_id) else {
+                return PiToolExecutionResult::error(format!(
+                    "Selected file `{file_id}` was not found in the active worktree snapshot."
+                ));
+            };
+            if matched_ids.insert(file_id) {
+                matched_changes.push(change.clone());
+            }
+        }
     }
     match create_isolated_submit_worktree(
         &ctx.storage_dir,

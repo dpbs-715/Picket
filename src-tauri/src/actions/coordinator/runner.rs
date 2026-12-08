@@ -237,6 +237,8 @@ async fn dispatch_action_tool(
         }
         if result.ok && replaces_submit_worktree {
             st.tool_policy_rejections.remove("submit_group_scope");
+            st.tool_policy_rejections
+                .remove("submit_unknown_file_alias");
         }
     }
 

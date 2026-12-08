@@ -354,6 +354,11 @@ pub(crate) fn action_tool_rejection_reason(locale: LanguageKind, code: &str) -> 
             "The isolated worktree contains files outside the selected group",
             "隔离工作树中有超出该组授权范围的文件",
         ),
+        "submit_unknown_file_alias" => tr(
+            locale,
+            "The file alias could not be matched to the files selected for this action",
+            "无法在本次勾选的文件中找到这个编号",
+        ),
         "use_commit_exact_scope" => tr(
             locale,
             "This Git operation must use Picket's scoped commit tools",
