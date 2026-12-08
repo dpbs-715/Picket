@@ -4,8 +4,9 @@
 //! - Requires a recorded PR/MR and live remote coverage for each group, including merged-target recovery.
 //! - Re-verifies original branch, HEAD SHA, index stage-0 entry, and on-disk bytes/mode/symlink target
 //!   against the preflight snapshot recorded before isolated worktree submission.
-//! - Retains partially staged files (which still hold unsubmitted unstaged drafts), files edited after
-//!   preflight, ambiguous states, or paths whose submitted content cannot be verified in the pushed tip.
+//! - Retains partially staged files, unrelated edits and ambiguous states. An unstaged edit recorded
+//!   by Picket after preflight is a duplicate only if the submitted commit and the live first merge
+//!   target both contain those exact bytes and the original index entry has not changed.
 //! - Treats rename `(previous_path, path)` pairs as an atomic unit.
 //! - Always creates a brand-new, never-overwritten `<git-dir>/submit-backup/<UTC-timestamp>/` directory,
 //!   backs up both index blobs (verified via `git hash-object --no-filters`) and working-tree files/symlinks
@@ -13,16 +14,16 @@
 //! - Never deletes the backup directory and never executes a repository-wide `git reset` or `git clean`.
 
 mod coverage;
+#[cfg(test)]
+mod tests;
+mod verification;
 
 use super::{
     session_store::{
         RetainedDuplicateEntry, SubmitCleanupRecord, SubmitGroupCheckpoint,
         SubmitPathPreflightSnapshot, SubmitWorktreeEntryState, utc_timestamp_compact,
     },
-    submit_worktree::{
-        inspect_index_stage_entry, inspect_worktree_entry, run_git_bytes, sha256_hex,
-        validate_repo_relative_path,
-    },
+    submit_worktree::{run_git_bytes, sha256_hex, validate_repo_relative_path},
 };
 use coverage::{VerifiedGroupProof, resolve_group_proof};
 use serde::Serialize;
@@ -31,6 +32,10 @@ use std::{
     fs,
     os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
+};
+use verification::{
+    can_recheck_action_edit, snapshot_for_cleanup, verify_path_in_remote_tip,
+    verify_snapshot_unchanged,
 };
 
 #[derive(Clone, Debug, Serialize)]
@@ -84,93 +89,6 @@ impl CleanupDuplicatesOutcome {
     }
 }
 
-async fn verify_path_in_remote_tip(
-    original_root: &Path,
-    remote_tip_sha: &str,
-    snap: &SubmitPathPreflightSnapshot,
-) -> Result<bool, String> {
-    let (ok_tree, tree_out, _) = run_git_bytes(
-        original_root,
-        &["ls-tree", "-z", remote_tip_sha, "--", &snap.path],
-        false,
-        true,
-    )
-    .await?;
-    if !ok_tree {
-        return Ok(false);
-    }
-    let record = tree_out.split(|b| *b == 0).find(|r| !r.is_empty());
-    match (&snap.submitted_state, record) {
-        (SubmitWorktreeEntryState::Absent, None) => Ok(true),
-        (SubmitWorktreeEntryState::Absent, Some(_)) => Ok(false),
-        (_, None) => Ok(false),
-        (
-            SubmitWorktreeEntryState::File {
-                mode: expected_mode,
-                sha256: expected_sha,
-            },
-            Some(rec),
-        ) => {
-            let Some(tab) = rec.iter().position(|b| *b == b'\t') else {
-                return Ok(false);
-            };
-            let header = std::str::from_utf8(&rec[..tab]).unwrap_or("");
-            let parts: Vec<&str> = header.split_whitespace().collect();
-            if parts.len() != 3 || parts[1] != "blob" {
-                return Ok(false);
-            }
-            let git_mode = parts[0];
-            let expected_exec = (*expected_mode & 0o111) != 0;
-            let actual_exec = git_mode == "100755";
-            if (git_mode != "100644" && git_mode != "100755") || expected_exec != actual_exec {
-                return Ok(false);
-            }
-            let oid = parts[2];
-            let (ok_blob, bytes, _) =
-                run_git_bytes(original_root, &["cat-file", "blob", oid], false, true).await?;
-            Ok(ok_blob && sha256_hex(&bytes) == *expected_sha)
-        }
-        (
-            SubmitWorktreeEntryState::Symlink {
-                target: expected_target,
-            },
-            Some(rec),
-        ) => {
-            let Some(tab) = rec.iter().position(|b| *b == b'\t') else {
-                return Ok(false);
-            };
-            let header = std::str::from_utf8(&rec[..tab]).unwrap_or("");
-            let parts: Vec<&str> = header.split_whitespace().collect();
-            if parts.len() != 3 || parts[0] != "120000" {
-                return Ok(false);
-            }
-            let oid = parts[2];
-            let (ok_blob, bytes, _) =
-                run_git_bytes(original_root, &["cat-file", "blob", oid], false, true).await?;
-            Ok(ok_blob && String::from_utf8_lossy(&bytes) == expected_target.as_str())
-        }
-    }
-}
-
-async fn verify_snapshot_unchanged(
-    original_root: &Path,
-    snap: &SubmitPathPreflightSnapshot,
-) -> Result<(), String> {
-    let live_index = inspect_index_stage_entry(original_root, &snap.path).await?;
-    let expected_index = match (&snap.index_mode, &snap.index_oid, &snap.index_sha256) {
-        (Some(m), Some(o), Some(s)) => Some((m.clone(), o.clone(), s.clone())),
-        _ => None,
-    };
-    if live_index != expected_index {
-        return Err("Index entry changed after preflight snapshot.".into());
-    }
-    let live_wt = inspect_worktree_entry(original_root, &snap.path).await?;
-    if live_wt != snap.worktree_state {
-        return Err("Working-tree file changed after preflight snapshot.".into());
-    }
-    Ok(())
-}
-
 fn create_unique_backup_dir(git_dir: &Path) -> Result<PathBuf, String> {
     let root = git_dir.join("submit-backup");
     fs::create_dir_all(&root)
@@ -203,18 +121,11 @@ fn create_unique_backup_dir(git_dir: &Path) -> Result<PathBuf, String> {
     Err("Could not allocate a unique submit-backup directory.".into())
 }
 
-pub async fn cleanup_verified_submit_duplicates(
+async fn verify_original_checkout(
     original_root: &Path,
     recorded_original_branch: &str,
     recorded_original_head: &str,
-    groups: &[SubmitGroupCheckpoint],
-    first_target: Option<&str>,
-) -> Result<CleanupDuplicatesOutcome, String> {
-    if groups.is_empty() {
-        return Err("No isolated submit groups recorded for Step 5 cleanup.".into());
-    }
-
-    // 1. Verify original checkout still matches recorded branch & HEAD.
+) -> Result<(), String> {
     let (ok_head, head_out, err_head) = run_git_bytes(
         original_root,
         &["rev-parse", "--verify", "HEAD"],
@@ -243,13 +154,33 @@ pub async fn cleanup_verified_submit_duplicates(
         ));
     }
 
+    Ok(())
+}
+
+pub async fn cleanup_verified_submit_duplicates(
+    original_root: &Path,
+    recorded_original_branch: &str,
+    recorded_original_head: &str,
+    groups: &[SubmitGroupCheckpoint],
+    first_target: Option<&str>,
+    action_edit_hashes: &HashMap<String, String>,
+) -> Result<CleanupDuplicatesOutcome, String> {
+    if groups.is_empty() {
+        return Err("No isolated submit groups recorded for Step 5 cleanup.".into());
+    }
+
+    // 1. Verify original checkout still matches recorded branch & HEAD.
+    verify_original_checkout(
+        original_root,
+        recorded_original_branch,
+        recorded_original_head,
+    )
+    .await?;
+
     // 2. Resolve live remote proof for EVERY group before backing up or cleaning any files.
     let mut verified_groups = Vec::with_capacity(groups.len());
-    let mut group_tips: HashMap<&str, String> = HashMap::new();
     for group in groups {
-        let proof = resolve_group_proof(original_root, group, first_target).await?;
-        group_tips.insert(group.group_id.as_str(), proof.remote_tip_sha.clone());
-        verified_groups.push(proof);
+        verified_groups.push(resolve_group_proof(original_root, group, first_target).await?);
     }
 
     // 3. Classify every recorded path into verified-cleanable vs retained-with-reason.
@@ -258,8 +189,19 @@ pub async fn cleanup_verified_submit_duplicates(
     let mut retained: Vec<RetainedDuplicateEntry> = Vec::new();
     let mut seen_paths = HashSet::new();
 
-    for group in groups {
-        let tip = &group_tips[group.group_id.as_str()];
+    for (group, proof) in groups.iter().zip(&verified_groups) {
+        let tip = &proof.remote_tip_sha;
+        let merged_target = if first_target == Some(recorded_original_branch)
+            && group.preflight_snapshots.iter().any(|snap| {
+                action_edit_hashes.contains_key(&snap.path) && can_recheck_action_edit(snap)
+            }) {
+            proof
+                .merged_target(original_root, group, recorded_original_branch)
+                .await
+                .ok()
+        } else {
+            None
+        };
         // Index companion rename paths by path so we can validate both sides atomically.
         let by_path: HashMap<&str, &SubmitPathPreflightSnapshot> = group
             .preflight_snapshots
@@ -307,10 +249,20 @@ pub async fn cleanup_verified_submit_duplicates(
                 );
                 continue;
             }
-            if let Err(reason) = verify_snapshot_unchanged(original_root, snap).await {
-                retain_unit(&mut retained, reason);
-                continue;
-            }
+            let verified_snap = match snapshot_for_cleanup(
+                original_root,
+                snap,
+                action_edit_hashes.get(&snap.path),
+                merged_target.as_ref(),
+            )
+            .await
+            {
+                Ok(verified) => verified,
+                Err(reason) => {
+                    retain_unit(&mut retained, reason);
+                    continue;
+                }
+            };
             if let Some(comp) = companion
                 && let Err(reason) = verify_snapshot_unchanged(original_root, comp).await
             {
@@ -318,7 +270,7 @@ pub async fn cleanup_verified_submit_duplicates(
                 continue;
             }
 
-            let covered = verify_path_in_remote_tip(original_root, tip, snap).await?;
+            let covered = verify_path_in_remote_tip(original_root, tip, &verified_snap).await?;
             let comp_covered = match companion {
                 Some(comp) => verify_path_in_remote_tip(original_root, tip, comp).await?,
                 None => true,
@@ -331,7 +283,7 @@ pub async fn cleanup_verified_submit_duplicates(
                 continue;
             }
 
-            verified_snaps.push(snap.clone());
+            verified_snaps.push(verified_snap);
             if let Some(comp) = companion {
                 seen_paths.insert(comp.path.clone());
                 verified_snaps.push(comp.clone());
@@ -496,6 +448,12 @@ pub async fn cleanup_verified_submit_duplicates(
     let _ = fs::set_permissions(&manifest_path, fs::Permissions::from_mode(0o600));
 
     // 5. Clean ONLY verified literal paths (re-checking right before each write).
+    verify_original_checkout(
+        original_root,
+        recorded_original_branch,
+        recorded_original_head,
+    )
+    .await?;
     let mut cleaned_paths = Vec::new();
     for snap in &verified_snaps {
         if let Err(reason) = verify_snapshot_unchanged(original_root, snap).await {

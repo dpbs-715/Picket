@@ -31,7 +31,7 @@ use std::{
 };
 use tempfile::TempDir;
 
-fn git(cwd: &Path, args: &[&str]) -> String {
+pub(super) fn git(cwd: &Path, args: &[&str]) -> String {
     let out = Command::new("/usr/bin/git")
         .current_dir(cwd)
         .args(args)
@@ -52,7 +52,7 @@ fn git(cwd: &Path, args: &[&str]) -> String {
     String::from_utf8_lossy(&out.stdout).trim().to_owned()
 }
 
-fn setup_repo_with_bare_remote() -> (TempDir, PathBuf, PathBuf) {
+pub(super) fn setup_repo_with_bare_remote() -> (TempDir, PathBuf, PathBuf) {
     let tmp = TempDir::new().expect("tempdir");
     let bare = tmp.path().join("remote.git");
     let repo = tmp.path().join("repo");
@@ -295,6 +295,7 @@ async fn phase3_multi_group_isolated_worktree_partial_staging_and_step5_backup_c
         &created1.original_head,
         &[grp1.clone(), grp2.clone()],
         None,
+        &Default::default(),
     )
     .await;
     assert!(
@@ -313,6 +314,7 @@ async fn phase3_multi_group_isolated_worktree_partial_staging_and_step5_backup_c
         &created1.original_head,
         &[grp1, grp2],
         None,
+        &Default::default(),
     )
     .await
     .expect("Step 5 cleanup should succeed once all groups have pushed remote tips + PR URLs");
@@ -438,6 +440,7 @@ async fn deleted_submit_source_requires_live_integration_and_exact_target_conten
         &created.original_head,
         std::slice::from_ref(&group),
         Some("main"),
+        &Default::default(),
     )
     .await;
     assert!(
@@ -462,7 +465,8 @@ async fn deleted_submit_source_requires_live_integration_and_exact_target_conten
             "main",
             &created.original_head,
             std::slice::from_ref(&group),
-            Some("main")
+            Some("main"),
+            &Default::default(),
         )
         .await
         .is_err()
@@ -474,7 +478,8 @@ async fn deleted_submit_source_requires_live_integration_and_exact_target_conten
             "main",
             &created.original_head,
             std::slice::from_ref(&group),
-            Some("test")
+            Some("test"),
+            &Default::default(),
         )
         .await
         .is_err()
@@ -486,6 +491,7 @@ async fn deleted_submit_source_requires_live_integration_and_exact_target_conten
         &created.original_head,
         &[group],
         Some("main"),
+        &Default::default(),
     )
     .await
     .unwrap();

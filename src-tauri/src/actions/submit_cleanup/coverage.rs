@@ -16,6 +16,23 @@ pub(super) struct VerifiedGroupProof {
     pub(super) remote_tip_sha: String,
 }
 
+pub(super) struct MergedTargetProof {
+    pub(super) submitted_sha: String,
+    pub(super) tip_sha: String,
+}
+
+impl VerifiedGroupProof {
+    pub(super) async fn merged_target(
+        &self,
+        root: &Path,
+        group: &SubmitGroupCheckpoint,
+        target: &str,
+    ) -> Result<MergedTargetProof, String> {
+        let known_tip = (self.proof_branch == target).then_some(self.remote_tip_sha.as_str());
+        merged_target_proof(root, group, &self.remote, &self.branch, target, known_tip).await
+    }
+}
+
 fn is_sha(value: &str) -> bool {
     value.len() == 40 && value.bytes().all(|b| b.is_ascii_hexdigit())
 }
@@ -74,6 +91,63 @@ async fn live_tip(root: &Path, remote: &str, branch: &str) -> Result<Option<Stri
     Ok(Some(sha.to_owned()))
 }
 
+async fn merged_target_proof(
+    root: &Path,
+    group: &SubmitGroupCheckpoint,
+    remote: &str,
+    branch: &str,
+    target: &str,
+    known_tip: Option<&str>,
+) -> Result<MergedTargetProof, String> {
+    if target.is_empty() || target == branch {
+        return Err("No distinct first merge target was recorded.".into());
+    }
+    let base = format!("{remote}/{target}");
+    if !group
+        .pr_state
+        .as_deref()
+        .is_some_and(|s| s.eq_ignore_ascii_case("merged"))
+        || group.remote.is_none()
+        || !group
+            .base_ref
+            .as_deref()
+            .is_some_and(|r| r.strip_prefix("refs/remotes/").unwrap_or(r) == base)
+    {
+        return Err(
+            "The recorded merged request, remote and worktree base must agree on the first target."
+                .into(),
+        );
+    }
+    let submitted = group
+        .verified_head_sha
+        .as_deref()
+        .filter(|s| is_sha(s))
+        .ok_or("No valid submitted commit was recorded.")?;
+    let tip_sha = match known_tip {
+        Some(sha) => sha.to_owned(),
+        None => live_tip(root, remote, target)
+            .await?
+            .ok_or_else(|| format!("The first target `{base}` was not found on the remote."))?,
+    };
+    if !run_git_bytes(
+        root,
+        &["merge-base", "--is-ancestor", submitted, &tip_sha],
+        false,
+        true,
+    )
+    .await?
+    .0
+    {
+        return Err(format!(
+            "Cannot verify that `{base}` contains submitted commit {submitted} (history may have been squashed or rebased)."
+        ));
+    }
+    Ok(MergedTargetProof {
+        submitted_sha: submitted.to_owned(),
+        tip_sha,
+    })
+}
+
 pub(super) async fn resolve_group_proof(
     root: &Path,
     group: &SubmitGroupCheckpoint,
@@ -112,48 +186,11 @@ pub(super) async fn resolve_group_proof(
                 "Submitted branch `{remote}/{branch}` is gone. {reason} Local changes retained."
             )
         };
-        let target = first_target
-            .filter(|t| !t.is_empty() && *t != branch)
-            .ok_or_else(|| retained("No distinct first merge target was recorded."))?;
-        let base = format!("{remote}/{target}");
-        if !group
-            .pr_state
-            .as_deref()
-            .is_some_and(|s| s.eq_ignore_ascii_case("merged"))
-            || group.remote.is_none()
-            || !group
-                .base_ref
-                .as_deref()
-                .is_some_and(|r| r.strip_prefix("refs/remotes/").unwrap_or(r) == base)
-        {
-            return Err(retained(
-                "The recorded merged request, remote and worktree base must agree on the first target.",
-            ));
-        }
-        let submitted = group
-            .verified_head_sha
-            .as_deref()
-            .filter(|s| is_sha(s))
-            .ok_or_else(|| retained("No valid submitted commit was recorded."))?;
-        let sha = live_tip(root, remote, target).await?.ok_or_else(|| {
-            retained(&format!(
-                "The first target `{base}` was not found on the remote."
-            ))
-        })?;
-        if !run_git_bytes(
-            root,
-            &["merge-base", "--is-ancestor", submitted, &sha],
-            false,
-            true,
-        )
-        .await?
-        .0
-        {
-            return Err(retained(&format!(
-                "Cannot verify that `{base}` contains submitted commit {submitted} (history may have been squashed or rebased)."
-            )));
-        }
-        (target, sha)
+        let target = first_target.unwrap_or_default();
+        let proof = merged_target_proof(root, group, remote, branch, target, None)
+            .await
+            .map_err(|reason| retained(&reason))?;
+        (target, proof.tip_sha)
     };
     Ok(VerifiedGroupProof {
         group_id: group.group_id.clone(),

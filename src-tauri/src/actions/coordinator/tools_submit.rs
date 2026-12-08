@@ -423,10 +423,10 @@ pub(super) async fn handle_cleanup_submit_duplicates(
                 .collect()
         })
         .unwrap_or_default();
-    let ledger = ctx
+    let (ledger, action_edit_hashes) = ctx
         .run_state
         .lock()
-        .map(|st| st.submit_ledger.clone())
+        .map(|st| (st.submit_ledger.clone(), st.action_edited_hashes.clone()))
         .unwrap_or_default();
     let Some(orig_branch) = ledger.original_branch.as_deref() else {
         return PiToolExecutionResult::error(
@@ -451,6 +451,7 @@ pub(super) async fn handle_cleanup_submit_duplicates(
         orig_head,
         &groups,
         ledger.first_target.as_deref(),
+        &action_edit_hashes,
     )
     .await;
     let status_label = format!("{status_label} · {} ms", started.elapsed().as_millis());
