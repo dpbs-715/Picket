@@ -125,7 +125,7 @@ export function ActionFooter(props: Props) {
         </Button>
         <div className="menu-anchor action-anchor">
           <DropdownMenu modal={false} open={actionMenuOpen && showSplitToggle} onOpenChange={setActionMenuOpen}>
-            <ButtonGroup className={`primary-button-group ${useCPushLayout ? 'is-cpush' : ''} ${action.resume ? `resume-button-group resume-${worktree?.sessionStatus ?? 'running'}` : ''}`}>
+            <ButtonGroup className={`primary-button-group ${useCPushLayout ? 'is-cpush' : ''} ${action.disabled && worktree?.readError ? 'is-worktree-blocked' : ''} ${action.resume ? `resume-button-group resume-${worktree?.sessionStatus ?? 'running'}` : ''}`}>
               <Button
                 className="primary action-split-main"
                 disabled={action.disabled || (props.busy && !action.resume && !action.configureModel)}

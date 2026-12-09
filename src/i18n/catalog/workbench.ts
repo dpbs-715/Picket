@@ -4,6 +4,8 @@ export interface WorkbenchMessages {
   header: {
     opening: string;
     openRepository: string;
+    createLocalRepository: string;
+    creatingRepository: string;
     repositoriesTitle: string;
     repositoryHasChanges: string;
     noRepositoriesOpened: string;
@@ -53,6 +55,7 @@ export interface WorkbenchMessages {
     remove: string;
     removing: string;
     removed(name: string): string;
+    removedReceipt: string;
     removeRejected(name: string, message: string): string;
     removeFailed: string;
   };
@@ -81,7 +84,13 @@ export interface WorkbenchMessages {
     openingRepo: string;
     openLocalRepository: string;
     worktreeUnavailableTitle: string;
+    worktreeReadHelp: string;
+    worktreeReadDetails: string;
     retryRead: string;
+    readingStatus: string;
+    gitNotInitializedTitle: string;
+    gitNotInitializedHelp: string;
+    chooseFolder: string;
     workingTreeClean: string;
     rootDirectory: string;
     selectDirectory(directory: string): string;
@@ -173,6 +182,7 @@ export interface WorkbenchMessages {
     noModelBadge: string;
     status: {
       noRepo: string;
+      gitNotInitialized: string;
       readError: string;
       detachedHead: string;
       noneSelected(total: number): string;
@@ -208,6 +218,7 @@ export interface WorkbenchMessages {
     infoReceipt: string;
     warningReceipt: string;
     errorReceipt: string;
+    errorReceiptShort: string;
     branchSwitchReceipt: string;
     branchCheckoutReceipt: string;
     openFileMismatchError: string;
@@ -219,7 +230,6 @@ export interface WorkbenchMessages {
     readMismatchError: string;
     genericOperationFailed: string;
     detachedPrimaryBlocked: string;
-    readFailedFallback: string;
     missingWorktreeError: string;
     cPushInitialTitle: string;
     cPushInitialDescription: string;
@@ -234,6 +244,8 @@ export const workbenchEn: WorkbenchMessages = {
   header: {
     opening: 'Opening…',
     openRepository: 'Open Repository',
+    createLocalRepository: 'New Local Repository…',
+    creatingRepository: 'Creating…',
     repositoriesTitle: 'Repositories',
     repositoryHasChanges: 'Uncommitted changes (excluding Local Keep)',
     noRepositoriesOpened: 'No repository opened yet',
@@ -283,6 +295,7 @@ export const workbenchEn: WorkbenchMessages = {
     remove: 'Remove from Picket',
     removing: 'Removing…',
     removed: (name) => `Removed “${name}” from Picket.`,
+    removedReceipt: 'Removed',
     removeRejected: (name, message) => `${name}: ${message}`,
     removeFailed: 'Could not remove the repository.',
   },
@@ -313,8 +326,14 @@ export const workbenchEn: WorkbenchMessages = {
     browserPreviewHint: 'Browser preview cannot read local directories',
     openingRepo: 'Opening…',
     openLocalRepository: 'Open Local Repository…',
-    worktreeUnavailableTitle: 'Worktree Status Unavailable',
+    worktreeUnavailableTitle: 'Unable to read Git status',
+    worktreeReadHelp: 'Check that you can access the folder, then try again.',
+    worktreeReadDetails: 'Technical Details',
     retryRead: 'Retry Read',
+    readingStatus: 'Reading…',
+    gitNotInitializedTitle: 'Git is not initialized here',
+    gitNotInitializedHelp: 'Select this folder again to initialize Git.',
+    chooseFolder: 'Choose Folder…',
     workingTreeClean: 'No uncommitted changes',
     rootDirectory: '(root)',
     selectDirectory: (directory) => `Select directory ${directory}`,
@@ -407,7 +426,8 @@ export const workbenchEn: WorkbenchMessages = {
     noModelBadge: 'No model',
     status: {
       noRepo: 'Open a repository ▸',
-      readError: 'Status unavailable ▸',
+      gitNotInitialized: 'Git not initialized ▸',
+      readError: 'Git read failed ▸',
       detachedHead: 'Detached HEAD ▸',
       noneSelected: (total) => `0/${total} selected ▸`,
       selectedNoModel: (selected, total) => `Selected ${selected}/${total} · No model`,
@@ -442,6 +462,7 @@ export const workbenchEn: WorkbenchMessages = {
     infoReceipt: 'Notice',
     warningReceipt: 'Warning',
     errorReceipt: 'Operation failed',
+    errorReceiptShort: 'Failed',
     branchSwitchReceipt: 'Switched',
     branchCheckoutReceipt: 'Checked out',
     openFileMismatchError: 'Desktop did not return a matching editor launch result.',
@@ -460,7 +481,6 @@ export const workbenchEn: WorkbenchMessages = {
     readMismatchError: 'Git did not return a matching read result; prompt and selection preserved.',
     genericOperationFailed: 'Operation did not complete; prompt and selection preserved.',
     detachedPrimaryBlocked: 'HEAD is detached. Switch to a local branch in the header or in your IDE/terminal first; prompt and selection preserved.',
-    readFailedFallback: 'Status read failed. Refresh to try again; prompt and selection preserved.',
     missingWorktreeError: 'This worktree is no longer in Git’s active worktree list; prompt and selection preserved. Reopen the directory.',
     cPushInitialTitle: 'Analyzing and splitting selected changes…',
     cPushInitialDescription: 'Authorized scope frozen; unselected files and unstaged drafts stay untouched.',
@@ -475,6 +495,8 @@ export const workbenchZh: WorkbenchMessages = {
   header: {
     opening: '正在打开…',
     openRepository: '打开仓库',
+    createLocalRepository: '新建本地仓库…',
+    creatingRepository: '正在新建…',
     repositoriesTitle: '仓库',
     repositoryHasChanges: '有未提交的变更（不含本地保留）',
     noRepositoriesOpened: '尚未打开仓库',
@@ -524,6 +546,7 @@ export const workbenchZh: WorkbenchMessages = {
     remove: '从 Picket 移除',
     removing: '正在移除…',
     removed: (name) => `已从 Picket 移除「${name}」。`,
+    removedReceipt: '已移除',
     removeRejected: (name, message) => `${name}：${message}`,
     removeFailed: '无法移除仓库。',
   },
@@ -554,8 +577,14 @@ export const workbenchZh: WorkbenchMessages = {
     browserPreviewHint: '浏览器预览不读取本机目录',
     openingRepo: '正在打开…',
     openLocalRepository: '打开本机仓库…',
-    worktreeUnavailableTitle: '工作树状态不可用',
+    worktreeUnavailableTitle: '无法读取 Git 状态',
+    worktreeReadHelp: '请确认文件夹可以访问，再重试。',
+    worktreeReadDetails: '技术详情',
     retryRead: '重试读取',
+    readingStatus: '正在读取…',
+    gitNotInitializedTitle: '此文件夹尚未初始化 Git',
+    gitNotInitializedHelp: '重新选择此文件夹，再确认初始化。',
+    chooseFolder: '选择文件夹…',
     workingTreeClean: '没有未提交的改动',
     rootDirectory: '(根目录)',
     selectDirectory: (directory) => `选择目录 ${directory}`,
@@ -647,7 +676,8 @@ export const workbenchZh: WorkbenchMessages = {
     noModelBadge: '未配模型',
     status: {
       noRepo: '打开仓库 ▸',
-      readError: '状态不可用 ▸',
+      gitNotInitialized: '未初始化 Git ▸',
+      readError: 'Git 读取失败 ▸',
       detachedHead: '分离 HEAD ▸',
       noneSelected: (total) => `已选 0/${total} ▸`,
       selectedNoModel: (selected, total) => `已选 ${selected}/${total} · 未配置模型`,
@@ -682,6 +712,7 @@ export const workbenchZh: WorkbenchMessages = {
     infoReceipt: '提示',
     warningReceipt: '警告',
     errorReceipt: '操作失败',
+    errorReceiptShort: '失败',
     branchSwitchReceipt: '已切换',
     branchCheckoutReceipt: '已检出',
     openFileMismatchError: '桌面层未返回匹配的编辑器联动结果。',
@@ -701,7 +732,6 @@ export const workbenchZh: WorkbenchMessages = {
     readMismatchError: 'Git 未返回匹配的读取结果，当前提示词与选择已保留。',
     genericOperationFailed: '操作未完成，当前提示词与选择已保留。',
     detachedPrimaryBlocked: '当前处于分离 HEAD，请先在顶部切换已有分支，或在 IDE / 终端切好分支。提示词和所选范围已保留。',
-    readFailedFallback: '状态读取失败，请重新刷新；提示词与选择已保留。',
     missingWorktreeError: '该工作树已不在 Git 的最新列表中，提示词和选择已保留，请重新打开目录。',
     cPushInitialTitle: '正在分析并拆分已选改动…',
     cPushInitialDescription: '已固定本次授权范围；未选文件与未暂存草稿保留在原处。',

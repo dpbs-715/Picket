@@ -57,10 +57,7 @@ impl CustomActionCoordinator {
             .worktree_root_for_target(&request.target, locale)
             .await
             .map_err(|msg| AppError::repository(AppErrorCode::RepoInvalidTarget, msg))?;
-        let live_snapshot = store
-            .refresh_with_locale(&request.target, locale)
-            .await
-            .map_err(|msg| AppError::repository(AppErrorCode::GitFailed, msg))?;
+        let live_snapshot = store.refresh_with_locale(&request.target, locale).await?;
         let active_tree = live_snapshot
             .worktrees
             .iter()

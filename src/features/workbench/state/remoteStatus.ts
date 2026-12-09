@@ -6,7 +6,7 @@ export function describeRemoteStatus(worktree: Worktree, locale: AppLocale) {
   const t = getMessages(locale).header;
   const { remote, readError } = worktree;
   if (readError) {
-    return { shortLabel: t.remoteUnknownShort, summary: t.remoteUnknown, reason: readError };
+    return { shortLabel: t.remoteUnknownShort, summary: t.remoteUnknown };
   }
   if (remote.kind !== 'tracked') {
     return remote.kind === 'missing'

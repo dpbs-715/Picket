@@ -18,7 +18,10 @@ use crate::{
     i18n::{self, LanguageKind},
     repository::{
         RepositoryStore, Result, parse,
-        types::{CommitRequest, CommitResult, CommitSelection, RepositorySnapshot},
+        types::{
+            CommitRequest, CommitResult, CommitSelection, CommitSelectionEffect,
+            CommittedRemainder, RepositorySnapshot,
+        },
         validate_request_id_with_locale,
     },
 };
@@ -479,7 +482,7 @@ impl RepositoryStore {
             )
             .await;
 
-        let snapshot = self
+        let mut snapshot = self
             .read_repository_locked(&root, locale)
             .await
             .map_err(|error| {
@@ -487,6 +490,43 @@ impl RepositoryStore {
                     locale, &short_oid, &error,
                 ))
             })?;
+        if let Some(tree) = snapshot.worktrees.iter().find(|tree| {
+            tree.worktree_id == request.target.worktree_id
+                && tree.head.as_deref() == Some(commit_oid.as_str())
+        }) {
+            let before: BTreeMap<_, _> = pre_hook_state
+                .working
+                .iter()
+                .map(|(path, hash)| (path, hash))
+                .collect();
+            let selected: HashSet<_> = request
+                .selections
+                .iter()
+                .map(|selection| &selection.file_id)
+                .collect();
+            let remaining: Vec<_> = tree
+                .files
+                .iter()
+                .filter(|file| {
+                    file.range.kind == "unstaged"
+                        && selected.contains(&file.id)
+                        && before.get(&file.path).is_some_and(|expected| {
+                            self.working_file(&root, &file.path)
+                                .is_ok_and(|hash| &hash == *expected)
+                        })
+                })
+                .map(|file| CommittedRemainder {
+                    file_id: file.id.clone(),
+                    content_version: file.content_version.clone(),
+                })
+                .collect();
+            if !remaining.is_empty() {
+                snapshot.commit_selection = Some(Box::new(CommitSelectionEffect {
+                    worktree_id: tree.worktree_id.clone(),
+                    remaining,
+                }));
+            }
+        }
         Ok((snapshot, commit_result))
     }
 }

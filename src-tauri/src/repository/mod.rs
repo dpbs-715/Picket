@@ -11,7 +11,9 @@ pub mod editor;
 #[cfg(test)]
 mod editor_tests;
 pub mod history;
+mod init;
 mod local_keep;
+mod metadata;
 mod parse;
 pub mod persistence;
 #[cfg(test)]
@@ -125,6 +127,17 @@ struct Registration {
     branch_tokens: HashMap<String, String>,
     commit_states: HashMap<String, commit::CommitRegistration>,
     last_snapshot: RepositorySnapshot,
+}
+
+impl Registration {
+    fn metadata_id_for(&self, worktree_id: &str) -> Option<&str> {
+        self.last_snapshot
+            .worktrees
+            .iter()
+            .find(|tree| tree.worktree_id == worktree_id)?
+            .git_metadata_id
+            .as_deref()
+    }
 }
 
 fn hash(bytes: impl AsRef<[u8]>) -> String {

@@ -491,17 +491,17 @@ impl WorkbenchPersistence {
             .collect();
         store.import_persisted_local_keep(&raw_local_keep)?;
 
-        let mut snapshots = Vec::new();
         let mut skipped_count = 0usize;
         for repo in &stored.repositories {
             match store
                 .open_with_locale(Path::new(&repo.root_path), stored.locale)
                 .await
             {
-                Ok(snapshot) => snapshots.push(snapshot),
+                Ok(_) => {}
                 Err(_) => skipped_count += 1,
             }
         }
+        let snapshots = store.cached_snapshots_in_order();
         let mut repository_settings = sanitize_repository_settings(stored.repository_settings);
         for setting in &mut repository_settings {
             if let Some(snap) = snapshots

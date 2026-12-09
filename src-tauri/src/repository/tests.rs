@@ -396,12 +396,17 @@ async fn wire_format_uses_the_shared_camel_case_contract_and_no_credentials() {
     assert!(json["snapshot"]["worktrees"][0]["statusVersion"].is_string());
     assert!(json["snapshot"]["worktrees"][0]["readError"].is_null());
     assert!(!json.to_string().contains("apiKey"));
-    assert!(
-        serde_json::from_value::<OpenRequest>(
-            serde_json::json!({"requestId":"test", "path":"/arbitrary"})
-        )
-        .is_err()
-    );
+    for extra in ["path", "target", "args"] {
+        let mut json = serde_json::json!({"requestId":"test"});
+        json[extra] = serde_json::json!("not accepted from the WebView");
+        assert!(serde_json::from_value::<PickRepositoryRequest>(json).is_err());
+    }
+    let picker_request = serde_json::from_value::<PickRepositoryRequest>(
+        serde_json::json!({"requestId":"pick-1", "locale":"zh"}),
+    )
+    .unwrap();
+    assert_eq!(picker_request.request_id, "pick-1");
+    assert_eq!(picker_request.locale, LanguageKind::Zh);
 }
 #[tokio::test]
 async fn shutdown_cancels_and_reaps_in_flight_git_reads() {

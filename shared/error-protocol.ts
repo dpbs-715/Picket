@@ -31,6 +31,7 @@ export function isDesktopErrorPayload(value: unknown): value is DesktopErrorPayl
     && VALID_CATEGORIES.has(obj.category)
     && typeof obj.message === 'string'
     && (obj.retryable === undefined || typeof obj.retryable === 'boolean')
+    && (obj.readSequence === undefined || (typeof obj.readSequence === 'number' && Number.isSafeInteger(obj.readSequence) && obj.readSequence > 0))
   );
 }
 
@@ -41,6 +42,7 @@ export function parseDesktopErrorPayload(raw: unknown): DesktopErrorPayload | nu
       category: raw.category,
       message: raw.message,
       ...(raw.retryable !== undefined ? { retryable: raw.retryable } : {}),
+      ...(raw.readSequence !== undefined ? { readSequence: raw.readSequence } : {}),
     };
   }
   if (typeof raw === 'string' && raw.startsWith('{') && raw.endsWith('}')) {
@@ -52,6 +54,7 @@ export function parseDesktopErrorPayload(raw: unknown): DesktopErrorPayload | nu
           category: parsed.category,
           message: parsed.message,
           ...(parsed.retryable !== undefined ? { retryable: parsed.retryable } : {}),
+          ...(parsed.readSequence !== undefined ? { readSequence: parsed.readSequence } : {}),
         };
       }
     } catch {

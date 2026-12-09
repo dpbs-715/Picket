@@ -52,6 +52,8 @@ function FooterNoticeSummary({ notice, onOpenModelSettings, onDismiss }: Pick<No
   const tone = notice.tone ?? 'error';
   const label = notice.title ?? (tone === 'warning' ? t.workbench.warningReceipt
     : tone === 'error' ? t.workbench.errorReceipt : t.workbench.infoReceipt);
+  const shortLabel = notice.shortLabel ?? (tone === 'warning' ? t.workbench.warningReceipt
+    : tone === 'error' ? t.workbench.errorReceiptShort : t.workbench.infoReceipt);
 
   function openSettings() {
     setOpen(false);
@@ -69,7 +71,8 @@ function FooterNoticeSummary({ notice, onOpenModelSettings, onDismiss }: Pick<No
         trigger={(
           <Button className="footer-notice-trigger" aria-label={`${t.workbench.showNoticeDetails}: ${label}`} title={label}>
             <Icon name={noticeIcon(notice)} className="operation-notice-icon" />
-            <span className="truncate">{label}</span>
+            <span className="footer-notice-label truncate">{label}</span>
+            <span className="footer-notice-short truncate">{shortLabel}</span>
             <Icon name={open ? 'down' : 'up'} className="footer-notice-chevron" />
           </Button>
         )}
@@ -85,7 +88,9 @@ function FooterNoticeSummary({ notice, onOpenModelSettings, onDismiss }: Pick<No
         </div>
       </Popover>
       {notice.showModelSettings && (
-        <Button className="footer-notice-cta" title={t.workbench.openModelSettingsAction} onClick={openSettings}>
+        <Button className="footer-notice-cta" aria-label={t.workbench.openModelSettingsAction}
+          title={t.workbench.openModelSettingsAction} onClick={openSettings}>
+          <Icon name="settings" />
           <span className="truncate">{t.workbench.openModelSettingsAction}</span>
         </Button>
       )}

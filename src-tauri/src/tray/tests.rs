@@ -222,8 +222,10 @@ fn rust_authoritative_tray_snapshot_picks_most_urgent_worktree_and_counts_local_
     let snap = RepositorySnapshot {
         repository: RepositoryInfo {
             id: "repo-1".into(),
+            git_metadata_id: None,
             name: "picket".into(),
             branches: vec![],
+            has_remotes: Some(true),
             remote_branches: vec![],
             local_keep_paths: vec!["src/keep.ts".into()],
         },
@@ -231,6 +233,7 @@ fn rust_authoritative_tray_snapshot_picks_most_urgent_worktree_and_counts_local_
             WorktreeSnapshot {
                 repository_id: "repo-1".into(),
                 worktree_id: "wt-main".into(),
+                git_metadata_id: None,
                 label: "picket".into(),
                 path: "/tmp/picket".into(),
                 branch: "main".into(),
@@ -251,6 +254,7 @@ fn rust_authoritative_tray_snapshot_picks_most_urgent_worktree_and_counts_local_
             WorktreeSnapshot {
                 repository_id: "repo-1".into(),
                 worktree_id: "wt-feat".into(),
+                git_metadata_id: None,
                 label: "picket-feat".into(),
                 path: "/tmp/picket-feat".into(),
                 branch: "feat/tray".into(),
@@ -271,6 +275,7 @@ fn rust_authoritative_tray_snapshot_picks_most_urgent_worktree_and_counts_local_
         ],
         active_worktree_id: "wt-main".into(),
         read_sequence: 1,
+        commit_selection: None,
     };
 
     let mut sessions = HashMap::new();

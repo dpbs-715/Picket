@@ -39,13 +39,13 @@ use crate::{
         OpenGitHistoryDiffRequest, OpenGitHistoryRequest,
     },
     repository::types::{
-        Branch, BranchAction, BranchReply, BranchRequest, Change, CommitSelection, EditorKind,
-        LocalKeepReply, LocalKeepRequest, OpenFileAction, OpenFileReply, OpenFileRequest,
-        OpenRepositoryInFinderRequest, OpenRequest, PersistedCustomAction,
-        PersistedRepositorySettings, PersistedWindowPreferences, PersistedWorktreeState, Range,
-        ReadReply, ReadTarget, RefreshRequest, Remote, RemoteBranch, RemoveRepositoryRequest,
-        RepositoryInfo, RepositorySnapshot, ThemeKind, WindowPosition, WindowSize,
-        WorkbenchRestoreReply, WorkbenchSaveRequest, WorkbenchTab, WorktreeSnapshot,
+        BindRepositoryRemoteRequest, Branch, BranchAction, BranchReply, BranchRequest, Change,
+        CommitSelection, EditorKind, LocalKeepReply, LocalKeepRequest, OpenFileAction,
+        OpenFileReply, OpenFileRequest, OpenRepositoryInFinderRequest, PersistedCustomAction,
+        PersistedRepositorySettings, PersistedWindowPreferences, PersistedWorktreeState,
+        PickRepositoryRequest, Range, ReadReply, ReadTarget, RefreshRequest, Remote, RemoteBranch,
+        RemoveRepositoryRequest, RepositoryInfo, RepositorySnapshot, ThemeKind, WindowPosition,
+        WindowSize, WorkbenchRestoreReply, WorkbenchSaveRequest, WorkbenchTab, WorktreeSnapshot,
     },
     runner::{
         ClearRunLogsRequest, DiscoverRunCommandsProgressEvent, DiscoverRunCommandsReply,
@@ -92,10 +92,11 @@ fn export_all_bindings(dir: &Path) {
     AnimateWindowFrameRequest::export_all(&cfg).unwrap();
     PersistedWindowPreferences::export_all(&cfg).unwrap();
     ReadTarget::export_all(&cfg).unwrap();
-    OpenRequest::export_all(&cfg).unwrap();
+    PickRepositoryRequest::export_all(&cfg).unwrap();
     OpenRepositoryInFinderRequest::export_all(&cfg).unwrap();
     RemoveRepositoryRequest::export_all(&cfg).unwrap();
     RefreshRequest::export_all(&cfg).unwrap();
+    BindRepositoryRemoteRequest::export_all(&cfg).unwrap();
     LocalKeepRequest::export_all(&cfg).unwrap();
     LocalKeepReply::export_all(&cfg).unwrap();
     BranchAction::export_all(&cfg).unwrap();

@@ -322,8 +322,11 @@ pub struct RespondActionQuestionRequest {
 /// Strongly typed zero-token Host Recovery & Pull-Rebase actions shared across all workflows.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(optional_fields))]
-#[serde(tag = "kind", rename_all = "camelCase")]
+#[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 pub enum SessionRecoveryAction {
+    BindRemoteAndPush {
+        url: String,
+    },
     #[serde(rename_all = "camelCase")]
     RetryPush {
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -382,6 +385,9 @@ pub struct ActionSessionSnapshot {
     pub repository_id: String,
     pub worktree_id: String,
     pub session_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub git_metadata_id: Option<String>,
     pub action_id: String,
     pub action_label: String,
     pub profile: ActionProfileKind,
@@ -401,6 +407,10 @@ pub struct ActionSessionSnapshot {
     pub commits: Vec<CPushLandedCommit>,
     pub links: Vec<WorkflowLink>,
     pub can_retry_remaining: bool,
+    // A host decision: confirm the address to push this already-committed branch.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub first_push_branch: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub auto_collapse: Option<bool>,
@@ -448,6 +458,15 @@ pub struct PromptCounts {
     pub host_execution_confirmations: u32,
 }
 
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum FirstRemotePush {
+    AwaitingDestination,
+    // Keep reading the original boundRemotePush record from development builds.
+    #[serde(untagged)]
+    Approved(crate::repository::remote::BoundRemotePush),
+}
+
 /// Unified runtime & persisted session record stored in `~/.picket/action-sessions.json` (v4).
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -457,6 +476,8 @@ pub struct StoredActionSession {
     pub worktree_id: String,
     #[serde(default)]
     pub session_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub git_metadata_id: Option<String>,
     pub action_id: String,
     pub action_label: String,
     #[serde(default)]
@@ -510,6 +531,12 @@ pub struct StoredActionSession {
     pub can_retry_remaining: bool,
     #[serde(default = "default_true")]
     pub push_authorized: bool,
+    #[serde(
+        default,
+        alias = "boundRemotePush",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub(crate) first_remote_push: Option<FirstRemotePush>,
     #[serde(default)]
     pub auto_collapse: bool,
     #[serde(default)]
@@ -535,6 +562,7 @@ impl StoredActionSession {
             repository_id: self.repository_id.clone(),
             worktree_id: self.worktree_id.clone(),
             session_id: self.session_id.clone(),
+            git_metadata_id: self.git_metadata_id.clone(),
             action_id: self.action_id.clone(),
             action_label: self.action_label.clone(),
             profile: self.profile,
@@ -565,8 +593,42 @@ impl StoredActionSession {
             commits: self.commits.clone(),
             links: self.links.clone(),
             can_retry_remaining: self.can_retry_remaining,
+            first_push_branch: self.awaiting_first_push_tip().map(|tip| tip.branch.clone()),
             auto_collapse: self.auto_collapse.then_some(true),
         }
+    }
+
+    pub(super) fn matches_checkout(&self, repository_id: &str, metadata_id: Option<&str>) -> bool {
+        self.repository_id == repository_id
+            && self.git_metadata_id.as_deref().map_or_else(
+                || self.first_remote_push.is_none(),
+                |expected| metadata_id == Some(expected),
+            )
+    }
+
+    pub(crate) fn first_push_tip(&self) -> Option<&CPushLandedCommit> {
+        if self.profile != ActionProfileKind::Cpush
+            || !self.push_authorized
+            || self.next_step_index < self.planned_groups.len()
+        {
+            return None;
+        }
+        self.commits
+            .last()
+            .filter(|commit| commit.branch == self.branch)
+    }
+
+    pub(crate) fn awaiting_first_push_tip(&self) -> Option<&CPushLandedCommit> {
+        if self.status != ActionSessionStatus::NeedsDecision
+            || self.pending_call_id.is_some()
+            || !matches!(
+                self.first_remote_push,
+                Some(FirstRemotePush::AwaitingDestination)
+            )
+        {
+            return None;
+        }
+        self.first_push_tip()
     }
 
     pub fn read_target(&self) -> ReadTarget {

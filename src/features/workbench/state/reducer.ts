@@ -89,7 +89,7 @@ function reduceWorktreeLocal(worktree: Worktree, action: WorkbenchAction): Workt
 export function workbenchReducer(state: WorkbenchState, action: WorkbenchAction): WorkbenchState {
   if (action.type === 'workbenchHydrated') return hydrateWorkbench(state, action.restored);
   if (action.type === 'repositoryRemoved') return removeRepositoryFromWorkbench(state, action.repositoryId);
-  if (action.type === 'traySnapshotsSynced') {
+  if (action.type === 'repositorySnapshotsSynced') {
     // A tray read can finish after a repository has been removed. Only an explicit open may add it back.
     return action.snapshots.reduce((acc, snap) => {
       const repository = acc.repositories.find((item) => item.id === snap.repository.id);
@@ -206,22 +206,26 @@ export function workbenchReducer(state: WorkbenchState, action: WorkbenchAction)
   }
   if (action.type === 'repositoryReadStarted') {
     const navigationRevision = state.navigationRevision + (action.key === 'open' ? 1 : 0);
-    return { ...state, navigationRevision, repositoryReads: { ...state.repositoryReads, [action.key]: { requestId: action.requestId, navigationRevision } } };
+    const previousReadSequence = state.repositories.find((repo) => repo.id === action.key)?.readSequence;
+    return { ...state, navigationRevision, repositoryReads: { ...state.repositoryReads, [action.key]: { requestId: action.requestId, navigationRevision, previousReadSequence } } };
   }
   if (action.type === 'repositoryReadFinished') return finishRepositoryRead(state, action.key, action.reply);
   if (action.type === 'repositoryReadFailed') {
-    if (state.repositoryReads[action.key]?.requestId !== action.requestId) return state;
+    const request = state.repositoryReads[action.key];
+    if (request?.requestId !== action.requestId) return state;
     const repositoryReads = { ...state.repositoryReads };
     delete repositoryReads[action.key];
-    const fallbackError = getMessages(state.locale).workbench.readFailedFallback;
+    const next = { ...state, repositoryReads };
+    if (!action.failure) return next;
+    const { target, issue, readSequence } = action.failure;
+    const lastSnapshot = state.repositories.find((repo) => repo.id === target.repositoryId)?.readSequence;
+    if (readSequence === undefined ? lastSnapshot !== request.previousReadSequence : readSequence <= (lastSnapshot ?? -1)) return next;
     return {
-      ...state,
-      repositoryReads,
-      worktrees: state.worktrees.map((tree) => tree.worktreeId === action.worktreeId
-        ? {
-            ...tree,
-            readError: action.error ?? fallbackError,
-          }
+      ...next,
+      worktrees: state.worktrees.map((tree) => tree.worktreeId === target.worktreeId
+        && tree.repositoryId === target.repositoryId && tree.sessionId === target.sessionId
+        && (tree.readIssueSequence === undefined || (readSequence !== undefined && readSequence > tree.readIssueSequence))
+        ? { ...tree, readError: issue, readIssueSequence: readSequence }
         : tree),
     };
   }

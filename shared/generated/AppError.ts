@@ -2,4 +2,4 @@
 import type { AppErrorCode } from "./AppErrorCode";
 import type { ErrorCategory } from "./ErrorCategory";
 
-export type AppError = { code: AppErrorCode, category: ErrorCategory, message: string, retryable?: boolean, };
+export type AppError = { code: AppErrorCode, category: ErrorCategory, message: string, retryable?: boolean, readSequence?: number, };

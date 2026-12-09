@@ -39,7 +39,7 @@ impl TrayCoordinator {
         let snapshots = app.state::<RepositoryStore>().cached_snapshots_in_order();
         let sessions = app
             .state::<CustomActionCoordinator>()
-            .tray_session_statuses();
+            .tray_session_statuses(&snapshots);
         let running_services = app
             .try_state::<RunProcessManager>()
             .map(|m| m.tray_running_services())

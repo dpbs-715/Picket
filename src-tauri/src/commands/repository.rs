@@ -1,12 +1,11 @@
-//! Repository, branch, editor, local-keep, and workbench persistence IPC commands.
+//! Repository refresh, branch, editor, local-keep, and workbench persistence IPC commands.
 
-use super::{RepositoryPicker, picket_data_dir};
+use super::picket_data_dir;
 #[cfg(feature = "smoke-harness")]
 use crate::lifecycle::DesktopLifecycle;
 use crate::{
     actions::CustomActionCoordinator,
     error::{AppError, AppErrorCode},
-    i18n,
     models::store::ModelStore,
     repository::{
         self, RepositoryStore,
@@ -14,95 +13,12 @@ use crate::{
         persistence::WorkbenchPersistence,
         types::{
             BranchReply, BranchRequest, LocalKeepReply, LocalKeepRequest, OpenFileReply,
-            OpenFileRequest, OpenRequest, ReadReply, RefreshRequest, WorkbenchRestoreReply,
+            OpenFileRequest, ReadReply, RefreshRequest, WorkbenchRestoreReply,
             WorkbenchSaveRequest,
         },
     },
 };
 use tauri::{Manager, State};
-use tauri_plugin_dialog::DialogExt;
-
-#[tauri::command]
-pub async fn open_repository(
-    app: tauri::AppHandle,
-    store: State<'_, RepositoryStore>,
-    picker: State<'_, RepositoryPicker>,
-    request: OpenRequest,
-) -> Result<ReadReply, AppError> {
-    let map_repo = |msg: String| AppError::repository(AppErrorCode::RepoInvalidTarget, msg);
-    repository::validate_request_id_with_locale(&request.request_id, request.locale)
-        .map_err(map_repo)?;
-    let _selection = picker.0.try_lock().map_err(|_| {
-        AppError::repository(
-            AppErrorCode::RepoBusy,
-            i18n::desktop::picker_busy(request.locale),
-        )
-    })?;
-    #[cfg(feature = "smoke-harness")]
-    let path = if app.state::<DesktopLifecycle>().ui_smoke {
-        let (root, editor_bin) = app
-            .state::<repository::smoke::SmokeState>()
-            .path_and_editor_bin()
-            .map_err(map_repo)?;
-        app.state::<EditorLauncher>()
-            .set_search_dirs(Some(vec![editor_bin]))
-            .map_err(map_repo)?;
-        Some(root)
-    } else {
-        pick_repository_folder(&app, request.locale)
-            .await
-            .map_err(map_repo)?
-    };
-    #[cfg(not(feature = "smoke-harness"))]
-    let path = pick_repository_folder(&app, request.locale)
-        .await
-        .map_err(map_repo)?;
-    let snapshot = match path {
-        Some(path) => Some(
-            store
-                .open_with_locale(&path, request.locale)
-                .await
-                .map_err(|msg| AppError::repository(AppErrorCode::GitFailed, msg))?,
-        ),
-        None => None,
-    };
-    if snapshot.is_some() {
-        app.state::<crate::tray::TrayCoordinator>()
-            .refresh_from_app(&app);
-    }
-    Ok(ReadReply {
-        protocol_version: 1,
-        request_id: request.request_id,
-        target: None,
-        snapshot,
-    })
-}
-
-async fn pick_repository_folder(
-    app: &tauri::AppHandle,
-    locale: i18n::LanguageKind,
-) -> Result<Option<std::path::PathBuf>, String> {
-    let (send, receive) = tokio::sync::oneshot::channel();
-    let window = app
-        .get_webview_window("main")
-        .ok_or_else(|| i18n::desktop::main_window_unavailable(locale))?;
-    app.dialog()
-        .file()
-        .set_parent(&window)
-        .set_title(i18n::desktop::select_git_working_directory_title(locale))
-        .pick_folder(move |path| {
-            let _ = send.send(path);
-        });
-    let path = receive
-        .await
-        .map_err(|_| i18n::desktop::picker_incomplete(locale))?
-        .map(|path| {
-            path.into_path()
-                .map_err(|_| i18n::desktop::picker_must_be_local_dir(locale).to_string())
-        })
-        .transpose()?;
-    Ok(path)
-}
 
 #[tauri::command]
 pub async fn refresh_repository(
@@ -114,8 +30,7 @@ pub async fn refresh_repository(
         .map_err(|msg| AppError::repository(AppErrorCode::RepoInvalidTarget, msg))?;
     let snapshot = store
         .refresh_with_locale(&request.target, request.locale)
-        .await
-        .map_err(|msg| AppError::repository(AppErrorCode::GitFailed, msg))?;
+        .await?;
     app.state::<crate::tray::TrayCoordinator>()
         .refresh_from_app(&app);
     Ok(ReadReply {

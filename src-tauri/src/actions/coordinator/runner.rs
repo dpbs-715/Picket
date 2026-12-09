@@ -329,18 +329,17 @@ impl CustomActionCoordinator {
         {
             return Ok(existing_reply);
         }
-        self.ensure_no_busy_session(&request.target.worktree_id, locale, is_cpush)?;
+        let (worktree_root, git_metadata_id) = store
+            .worktree_checkout(&request.target, locale)
+            .await
+            .map_err(|msg| AppError::repository(AppErrorCode::RepoInvalidTarget, msg))?;
+        self.ensure_no_busy_session(&request.target, &git_metadata_id, locale, is_cpush)?;
 
         let run_id = request.request_id.clone();
         let spec = models
             .resolve_runtime_spec_with_locale(storage_dir, &request.model_id, locale)
             .await?;
         let api_key_for_redaction = (!spec.api_key.trim().is_empty()).then(|| spec.api_key.clone());
-
-        let worktree_root = store
-            .worktree_root_for_target(&request.target, locale)
-            .await
-            .map_err(|msg| AppError::repository(AppErrorCode::RepoInvalidTarget, msg))?;
 
         let (
             branch,
@@ -401,10 +400,7 @@ impl CustomActionCoordinator {
                 extracted.unselected_paths,
             )
         } else {
-            let live_snap = store
-                .refresh_with_locale(&request.target, locale)
-                .await
-                .map_err(|msg| AppError::repository(AppErrorCode::GitFailed, msg))?;
+            let live_snap = store.refresh_with_locale(&request.target, locale).await?;
             let active_wt = live_snap
                 .worktrees
                 .iter()
@@ -481,6 +477,7 @@ impl CustomActionCoordinator {
                 request,
                 &expected_hash,
                 super::checkpoint::CheckoutScope {
+                    git_metadata_id: Some(&git_metadata_id),
                     branch: &branch,
                     head: initial_head.as_deref(),
                     files: &frozen_files,
@@ -546,6 +543,7 @@ impl CustomActionCoordinator {
         };
 
         let run_state = Arc::new(Mutex::new(ActionRunState {
+            git_metadata_id: Some(git_metadata_id),
             cli_env: None,
             status: ActionSessionStatus::Running,
             pending_call_id: None,
@@ -580,6 +578,7 @@ impl CustomActionCoordinator {
             unselected_paths: unselected_paths.clone(),
             model_id: request.model_id.clone(),
             push_authorized,
+            first_remote_push: None,
             can_retry_remaining: false,
             auto_collapse: false,
             qa_confirmed: false,
@@ -815,6 +814,7 @@ impl CustomActionCoordinator {
                         repository_id: request.target.repository_id.clone(),
                         worktree_id: request.target.worktree_id.clone(),
                         session_id: request.target.session_id.clone(),
+                        git_metadata_id: None,
                         action_id: action_id.clone(),
                         action_label: action_label.clone(),
                         profile: ActionProfileKind::Cpush,
@@ -832,6 +832,7 @@ impl CustomActionCoordinator {
                         commits: Vec::new(),
                         links: Vec::new(),
                         can_retry_remaining: false,
+                        first_push_branch: None,
                         auto_collapse: None,
                     }
                 });

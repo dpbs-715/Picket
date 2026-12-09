@@ -161,10 +161,7 @@ impl CustomActionCoordinator {
             .worktree_root_for_target(&target, locale)
             .await
             .map_err(to_error)?;
-        let snapshot = store
-            .refresh_with_locale(&target, locale)
-            .await
-            .map_err(to_error)?;
+        let snapshot = store.refresh_with_locale(&target, locale).await?;
         let local_keep_paths = snapshot.repository.local_keep_paths.into_iter().collect();
         let original_mode = session
             .prompt_counts

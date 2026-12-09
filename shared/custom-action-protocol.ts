@@ -303,6 +303,7 @@ export function decodeActionSessionSnapshot(value: unknown): ActionSessionSnapsh
     || typeof value.repositoryId !== 'string' || !value.repositoryId
     || typeof value.worktreeId !== 'string' || !value.worktreeId
     || typeof value.sessionId !== 'string'
+    || (value.gitMetadataId !== undefined && (typeof value.gitMetadataId !== 'string' || !value.gitMetadataId))
     || typeof value.actionId !== 'string' || !value.actionId
     || typeof value.actionLabel !== 'string'
     || !VALID_PROFILES.includes(value.profile as ActionProfileKind)
@@ -315,6 +316,11 @@ export function decodeActionSessionSnapshot(value: unknown): ActionSessionSnapsh
     || !(value.pendingCallId === undefined || value.pendingCallId === null || typeof value.pendingCallId === 'string')
     || typeof value.summary !== 'string'
     || typeof value.canRetryRemaining !== 'boolean'
+    || (value.firstPushBranch !== undefined && (
+      typeof value.firstPushBranch !== 'string' || !value.firstPushBranch
+      || value.profile !== 'cpush' || value.status !== 'needsDecision' || Boolean(value.pendingCallId)
+      || !isRecord(value.message) || value.message.kind !== 'question'
+    ))
     || !(value.autoCollapse === undefined || value.autoCollapse === null || typeof value.autoCollapse === 'boolean')
     || !Array.isArray(value.timeline)
     || !Array.isArray(value.qaLog)
@@ -336,11 +342,16 @@ export function decodeActionSessionSnapshot(value: unknown): ActionSessionSnapsh
       ...(typeof entry.optionId === 'string' && entry.optionId ? { optionId: entry.optionId } : {}),
     };
   });
+  const commits = decodeWorkflowCommits(value.commits, 'action');
+  if (value.firstPushBranch !== undefined && commits.at(-1)?.branch !== value.firstPushBranch) {
+    throw new Error('Invalid branch for the first push decision.');
+  }
   return {
     runId: value.runId,
     repositoryId: value.repositoryId,
     worktreeId: value.worktreeId,
     sessionId: value.sessionId,
+    ...(typeof value.gitMetadataId === 'string' ? { gitMetadataId: value.gitMetadataId } : {}),
     actionId: value.actionId,
     actionLabel: value.actionLabel,
     profile: value.profile as ActionProfileKind,
@@ -355,9 +366,10 @@ export function decodeActionSessionSnapshot(value: unknown): ActionSessionSnapsh
     message: decodeOptionalUiMessage(value.message),
     timeline: decodeWorkflowTimeline(value.timeline, 'action'),
     qaLog,
-    commits: decodeWorkflowCommits(value.commits, 'action'),
+    commits,
     links: decodeWorkflowLinks(value.links),
     canRetryRemaining: value.canRetryRemaining,
+    ...(typeof value.firstPushBranch === 'string' ? { firstPushBranch: value.firstPushBranch } : {}),
     ...(typeof value.autoCollapse === 'boolean' ? { autoCollapse: value.autoCollapse } : {}),
   };
 }

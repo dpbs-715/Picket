@@ -29,6 +29,7 @@ impl CustomActionCoordinator {
             .lock()
             .map_err(|_| AppError::internal("Session cache lock is unavailable"))?
             .get(&request.target.worktree_id)
+            .filter(|s| s.repository_id == request.target.repository_id)
             .map(|s| s.status);
         if !candidate_status.is_some_and(ActionSessionStatus::is_reconcilable) {
             return Ok(None);
@@ -55,16 +56,43 @@ impl CustomActionCoordinator {
             .get(&request.target.worktree_id)
             .cloned()
         {
-            Some(s) if s.status.is_reconcilable() => s,
+            Some(s)
+                if s.repository_id == request.target.repository_id
+                    && (s.session_id.is_empty() || s.session_id == request.target.session_id)
+                    && s.status.is_reconcilable() =>
+            {
+                s
+            }
             _ => return Ok(None),
         };
         if let Some(loc) = request.locale {
             session.locale = loc;
         }
         let locale = session.locale;
+        self.validate_session_checkout(repo_store, &request.target, &session)
+            .await?;
+
+        if let Some(FirstRemotePush::Approved(approval)) = session.first_remote_push.as_ref() {
+            let Some((destination, snapshot)) = repo_store
+                .verify_first_push(&request.target, approval, locale)
+                .await
+                .map_err(|message| AppError::git(AppErrorCode::GitFailed, message))?
+            else {
+                return Ok(None);
+            };
+            return self
+                .finish_reconciled_push(storage_dir, &mut session, &destination, snapshot)
+                .await
+                .map(Some);
+        }
 
         let (local_live, local_snapshot) = repo_store
-            .inspect_live_remote_status(&request.target, false, locale)
+            .inspect_checkout_remote_status(
+                &request.target,
+                session.git_metadata_id.as_deref(),
+                false,
+                locale,
+            )
             .await
             .map_err(|msg| AppError::git(AppErrorCode::GitFailed, msg))?;
 
@@ -107,7 +135,12 @@ impl CustomActionCoordinator {
 
         // 2. Rebase / conflict is no longer active! Verify live remote reachability:
         let (verified_live, verified_snapshot) = repo_store
-            .inspect_live_remote_status(&request.target, true, locale)
+            .inspect_checkout_remote_status(
+                &request.target,
+                session.git_metadata_id.as_deref(),
+                true,
+                locale,
+            )
             .await
             .map_err(|msg| AppError::git(AppErrorCode::GitFailed, msg))?;
 
@@ -130,41 +163,15 @@ impl CustomActionCoordinator {
                 && verified_live.ahead == 0
                 && remote_verified
             {
-                session.status = ActionSessionStatus::Done;
-                session.can_retry_remaining = false;
-                session.auto_collapse = true;
-                session.timeline.push(WorkflowTimelineItem {
-                    state: "done".into(),
-                    label: i18n::cpush::cpush_timeline_terminal_pushed(locale, &spec.display),
-                });
-                let commits = summarize_commits(&session.commits);
-                let title = i18n::cpush::cpush_terminal_pushed_title(locale, &spec.display);
-                session.summary = title.clone();
-                session.message = Some(WorkflowUiMessage {
-                    id: format!("done-ext-push-{}", session.run_id),
-                    kind: "done".into(),
-                    title,
-                    description: i18n::cpush::cpush_terminal_pushed_from_failed_desc(locale).into(),
-                    scope: Some(i18n::cpush::cpush_synced_scope(locale, &session.branch)),
-                    files: None,
-                    commits: (!commits.is_empty()).then_some(commits),
-                    options: None,
-                    links: (!session.links.is_empty()).then_some(session.links.clone()),
-                    card: None,
-                    questionnaire: None,
-                    progress: None,
-                });
-                self.save_session_in_memory(&session)
-                    .map_err(AppError::internal)?;
-                self.persist_session(storage_dir, &session)
+                return self
+                    .finish_reconciled_push(
+                        storage_dir,
+                        &mut session,
+                        &spec.display,
+                        Some(verified_snapshot),
+                    )
                     .await
-                    .map_err(AppError::storage)?;
-                return Ok(Some(ActionProgressEvent {
-                    protocol_version: ACTION_PROTOCOL_VERSION,
-                    session: session.to_public(),
-                    trusted_action_update: None,
-                    repository_snapshot: Some(verified_snapshot),
-                }));
+                    .map(Some);
             }
             return Ok(None);
         }
@@ -294,5 +301,51 @@ impl CustomActionCoordinator {
             trusted_action_update: None,
             repository_snapshot: Some(verified_snapshot),
         }))
+    }
+
+    async fn finish_reconciled_push(
+        &self,
+        storage_dir: &Path,
+        session: &mut StoredActionSession,
+        destination: &str,
+        snapshot: Option<repository::types::RepositorySnapshot>,
+    ) -> Result<ActionProgressEvent, AppError> {
+        let locale = session.locale;
+        session.status = ActionSessionStatus::Done;
+        session.first_remote_push = None;
+        session.can_retry_remaining = false;
+        session.auto_collapse = true;
+        session.timeline.push(WorkflowTimelineItem {
+            state: "done".into(),
+            label: i18n::cpush::cpush_timeline_terminal_pushed(locale, destination),
+        });
+        let commits = summarize_commits(&session.commits);
+        let title = i18n::cpush::cpush_terminal_pushed_title(locale, destination);
+        session.summary = title.clone();
+        session.message = Some(WorkflowUiMessage {
+            id: format!("done-ext-push-{}", session.run_id),
+            kind: "done".into(),
+            title,
+            description: i18n::cpush::cpush_terminal_pushed_from_failed_desc(locale).into(),
+            scope: Some(i18n::cpush::cpush_synced_scope(locale, &session.branch)),
+            files: None,
+            commits: (!commits.is_empty()).then_some(commits),
+            options: None,
+            links: (!session.links.is_empty()).then_some(session.links.clone()),
+            card: None,
+            questionnaire: None,
+            progress: None,
+        });
+        self.persist_session(storage_dir, session)
+            .await
+            .map_err(AppError::storage)?;
+        self.save_session_in_memory(session)
+            .map_err(AppError::internal)?;
+        Ok(ActionProgressEvent {
+            protocol_version: ACTION_PROTOCOL_VERSION,
+            session: session.to_public(),
+            trusted_action_update: None,
+            repository_snapshot: snapshot,
+        })
     }
 }

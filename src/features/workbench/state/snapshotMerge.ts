@@ -11,13 +11,6 @@ import {
 } from './selectors';
 import type { RepositorySettings, WorkbenchState, Worktree } from './types';
 
-export interface CommitCompletion {
-  worktreeId: string;
-  promptRevision: number;
-  clearPrompt: boolean;
-  committedFileIds: string[];
-}
-
 export function readScopeVersion(tree: Pick<Worktree, 'head' | 'branch' | 'files' | 'selectedIds' | 'statusVersion' | 'scopeVersion'>): string {
   if (tree.statusVersion === undefined) return tree.scopeVersion;
   // A UI invalidation token, not a Git write authorization. Rust freezes and
@@ -50,10 +43,17 @@ export function normalizeWorktreeLocalKeep(incoming: GitWorktree, keepSet: Reado
 export function projectWorktree(
   incoming: GitWorktree,
   previous?: Worktree,
-  emptyPromptText?: string,
-  commitCompletion?: CommitCompletion,
+  options: { emptyPromptText?: string; committedRemainder?: ReadonlyMap<string, string>; replacedRepository?: boolean } = {},
 ): Worktree {
-  const committedSet = commitCompletion && !incoming.readError ? new Set(commitCompletion.committedFileIds) : null;
+  const { emptyPromptText, committedRemainder, replacedRepository } = options;
+  // Worktree IDs identify paths, not the Git metadata currently at those paths.
+  // Carry the user's prompt across replacement, never an old run or its target.
+  const replaced = previous && (replacedRepository || (!incoming.readError && (
+    previous.repositoryId !== incoming.repositoryId
+    || (incoming.gitMetadataId !== undefined && incoming.gitMetadataId !== previous.gitMetadataId)
+  )));
+  const prompt = previous?.prompt ?? { text: emptyPromptText ?? '', revision: 0 };
+  if (replaced) previous = undefined;
   const previousById = previous ? new Map(previous.files.map((file) => [file.id, file])) : null;
   const previousSelectedSet = previous ? new Set(previous.selectedIds) : null;
   const previousUnselectedSet = previous
@@ -62,7 +62,8 @@ export function projectWorktree(
   const selectedIds = previous
     ? incoming.files
         .filter((nextFile) => {
-          if (committedSet?.has(nextFile.id)) return false;
+          const committedVersion = committedRemainder?.get(nextFile.id);
+          if (committedVersion !== undefined && committedVersion === nextFile.contentVersion) return false;
           const prevFile = previousById?.get(nextFile.id);
           if (nextFile.submodule) {
             return Boolean(prevFile?.submodule && prevFile.contentVersion === nextFile.contentVersion
@@ -76,13 +77,10 @@ export function projectWorktree(
         .map((file) => file.id)
     : incoming.files.filter((file) => !file.localKeep && !file.submodule).map((file) => file.id);
   const unselectedIds = computeNormalUnselectedIds(incoming.files, selectedIds);
-  const prompt = !previous
-    ? { text: emptyPromptText ?? '', revision: 0 }
-    : commitCompletion?.clearPrompt && !incoming.readError && previous.prompt.revision === commitCompletion.promptRevision
-      ? { text: '', revision: previous.prompt.revision + 1 }
-      : previous.prompt;
   const projected: Worktree = {
     ...previous, ...incoming,
+    readError: incoming.readError ? { kind: 'readFailed', detail: incoming.readError } : null,
+    readIssueSequence: undefined,
     submoduleChanges: incoming.submoduleChanges,
     sessionId: previous?.sessionId ?? crypto.randomUUID(), scopeVersion: previous?.scopeVersion ?? incoming.statusVersion,
     selectedIds,
@@ -105,8 +103,15 @@ export function projectWorktree(
   return { ...projected, scopeVersion: readScopeVersion(projected) };
 }
 
-export function mergeSnapshot(state: WorkbenchState, snapshot: GitRepositorySnapshot, focus: boolean, commitCompletion?: CommitCompletion): WorkbenchState {
+export function mergeSnapshot(state: WorkbenchState, snapshot: GitRepositorySnapshot, focus: boolean): WorkbenchState {
   const previousRepository = state.repositories.find((repository) => repository.id === snapshot.repository.id);
+  if ((previousRepository?.readSequence ?? -1) >= snapshot.readSequence) {
+    return focus && state.worktrees.some((tree) => tree.worktreeId === snapshot.activeWorktreeId && tree.repositoryId === snapshot.repository.id)
+      ? { ...state, activeWorktreeId: snapshot.activeWorktreeId }
+      : state;
+  }
+  const replacedRepository = Boolean(previousRepository?.gitMetadataId && snapshot.repository.gitMetadataId
+    && previousRepository.gitMetadataId !== snapshot.repository.gitMetadataId);
   const existingSettings = state.repositorySettings[snapshot.repository.id];
   const resolvedKeepPaths = snapshot.repository.localKeepPaths !== undefined
     ? [...new Set(snapshot.repository.localKeepPaths.filter(isValidRepoRelativePath))].sort()
@@ -125,48 +130,70 @@ export function mergeSnapshot(state: WorkbenchState, snapshot: GitRepositorySnap
     ...state.repositorySettings,
     [snapshot.repository.id]: nextRepoSetting,
   };
-  if ((previousRepository?.readSequence ?? -1) >= snapshot.readSequence) {
-    const nextState = { ...state, repositorySettings };
-    return focus && nextState.worktrees.some((tree) => tree.worktreeId === snapshot.activeWorktreeId)
-      ? { ...nextState, activeWorktreeId: snapshot.activeWorktreeId }
-      : nextState;
-  }
+  const previousById = new Map(state.worktrees.map((tree) => [tree.worktreeId, tree]));
+  const repoSequences = new Map(state.repositories.map((repo) => [repo.id, repo.readSequence ?? -1]));
   const sameRepository = state.worktrees.filter((tree) => tree.repositoryId === snapshot.repository.id);
   const authoritative = snapshot.repository.localKeepPaths !== undefined;
-  const worktrees = snapshot.worktrees.map((rawIncoming) => {
+  const effect = snapshot.commitSelection;
+  const remaining = effect && new Map(effect.remaining.map((file) => [file.fileId, file.contentVersion]));
+  const worktrees = snapshot.worktrees.flatMap((rawIncoming) => {
+    const previous = previousById.get(rawIncoming.worktreeId);
+    const moved = previous && previous.repositoryId !== snapshot.repository.id;
+    if (moved && (rawIncoming.readError || snapshot.readSequence <= (repoSequences.get(previous.repositoryId) ?? -1))) return [];
+    if (previous && snapshot.readSequence <= (previous.readIssueSequence ?? -1)) return moved ? [] : [previous];
     const incoming = normalizeWorktreeLocalKeep(rawIncoming, keepSet, authoritative);
-    return projectWorktree(
-      incoming,
-      sameRepository.find((tree) => tree.worktreeId === incoming.worktreeId),
-      focus && !state.activeWorktreeId && incoming.worktreeId === snapshot.activeWorktreeId ? state.emptyPrompt : undefined,
-      commitCompletion?.worktreeId === incoming.worktreeId ? commitCompletion : undefined,
-    );
+    return [projectWorktree(incoming, previous, {
+      emptyPromptText: state.unopenedPrompts?.[incoming.worktreeId]
+        ?? (focus && !state.activeWorktreeId && incoming.worktreeId === snapshot.activeWorktreeId ? state.emptyPrompt : undefined),
+      committedRemainder: effect?.worktreeId === incoming.worktreeId ? remaining : undefined,
+      replacedRepository,
+    })];
   });
+  const claimed = new Set(worktrees.map((tree) => tree.worktreeId));
+  const otherWorktrees = state.worktrees.filter((tree) => tree.repositoryId !== snapshot.repository.id && !claimed.has(tree.worktreeId));
+  const displacedRepos = new Set(state.worktrees.filter((tree) => tree.repositoryId !== snapshot.repository.id && claimed.has(tree.worktreeId))
+    .map((tree) => tree.repositoryId));
   const missingError = getMessages(state.locale).workbench.missingWorktreeError;
   const missing = sameRepository
     .filter((tree) =>
-      !worktrees.some((incoming) => incoming.worktreeId === tree.worktreeId)
+      !claimed.has(tree.worktreeId)
       && (
         tree.worktreeId === state.activeWorktreeId
         || tree.prompt.text.trim().length > 0
-        || tree.sessionStatus !== 'idle'
-        || tree.messages.length > 0
+        || (!replacedRepository && (tree.sessionStatus !== 'idle' || tree.messages.length > 0))
       ),
     )
-    .map((tree) => ({ ...tree, readError: missingError }));
+    .map((tree): Worktree => {
+      if (snapshot.readSequence <= (tree.readIssueSequence ?? -1)) return tree;
+      const unavailable: Worktree = { ...tree, readError: { kind: 'readFailed', detail: missingError }, readIssueSequence: undefined };
+      return replacedRepository ? { ...unavailable, sessionId: crypto.randomUUID(), sessionStatus: 'idle', activeRun: undefined,
+        messages: [], replies: {}, dockExpanded: false } : unavailable;
+    });
+  const liveOwners = new Map([...otherWorktrees, ...worktrees].map((tree) => [tree.worktreeId, tree.repositoryId]));
   const nextRepoPayload = {
     ...snapshot.repository,
+    hasRemotes: snapshot.repository.hasRemotes,
     ...(resolvedKeepPaths.length ? { localKeepPaths: resolvedKeepPaths } : { localKeepPaths: undefined }),
     readSequence: snapshot.readSequence,
   };
+  const unopenedPrompts = state.unopenedPrompts && Object.fromEntries(Object.entries(state.unopenedPrompts).filter(([id]) => !claimed.has(id)));
   return {
     ...state,
+    ...(state.unopenedPrompts ? { unopenedPrompts } : {}),
     repositorySettings,
-    repositories: previousRepository
+    repositories: (previousRepository
       ? state.repositories.map((repository) => repository.id === snapshot.repository.id ? { ...repository, ...nextRepoPayload } : repository)
-      : [...state.repositories, nextRepoPayload],
-    worktrees: [...state.worktrees.filter((tree) => tree.repositoryId !== snapshot.repository.id), ...worktrees, ...missing],
-    activeWorktreeId: focus ? snapshot.activeWorktreeId : state.activeWorktreeId,
+      : [...state.repositories, nextRepoPayload])
+      .filter((repo) => !displacedRepos.has(repo.id) || otherWorktrees.some((tree) => tree.repositoryId === repo.id))
+      .map((repo) => {
+        const looksUpAnotherRepository = (branch: (typeof repo.branches)[number]) =>
+          branch.worktreeId && liveOwners.has(branch.worktreeId) && liveOwners.get(branch.worktreeId) !== repo.id;
+        return repo.branches.some(looksUpAnotherRepository)
+          ? { ...repo, branches: repo.branches.map((branch) => looksUpAnotherRepository(branch) ? { name: branch.name } : branch) }
+          : repo;
+      }),
+    worktrees: [...otherWorktrees, ...worktrees, ...missing],
+    activeWorktreeId: focus && claimed.has(snapshot.activeWorktreeId) ? snapshot.activeWorktreeId : state.activeWorktreeId,
   };
 }
 

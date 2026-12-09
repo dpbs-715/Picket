@@ -1,12 +1,30 @@
 use super::{
-    Registration, RepositoryStore, Result, branches, display_with_locale, identity, label, parse,
+    Registration, RepositoryStore, Result, branches, display_with_locale, identity,
+    init::check_init_target,
+    label,
+    metadata::git_directory_id,
+    parse,
     types::{
         Branch, ReadTarget, Remote, RemoteBranch, RepositoryInfo, RepositorySnapshot,
         WorktreeSnapshot,
     },
 };
-use crate::i18n::{self, LanguageKind};
-use std::{collections::HashMap, ffi::OsStr, fs, path::Path, sync::atomic::Ordering};
+use crate::{
+    error::{AppError, AppErrorCode},
+    i18n::{self, LanguageKind},
+};
+use std::{
+    collections::HashMap,
+    ffi::OsStr,
+    fs,
+    path::{Path, PathBuf},
+    sync::atomic::Ordering,
+};
+
+pub(super) enum OpenDirectory {
+    Opened(RepositorySnapshot),
+    NoRepositoryFound(PathBuf),
+}
 
 fn is_picket_internal_submit_worktree(path: &Path) -> bool {
     path.parent()
@@ -26,6 +44,19 @@ impl RepositoryStore {
         directory: &Path,
         locale: LanguageKind,
     ) -> Result<RepositorySnapshot> {
+        match self.open_if_initialized(directory, locale).await? {
+            OpenDirectory::Opened(snapshot) => Ok(snapshot),
+            OpenDirectory::NoRepositoryFound(folder) => Err(
+                i18n::repository::open_not_git_repo_error(locale, &label(&folder, locale)),
+            ),
+        }
+    }
+
+    pub(super) async fn open_if_initialized(
+        &self,
+        directory: &Path,
+        locale: LanguageKind,
+    ) -> Result<OpenDirectory> {
         let directory = fs::canonicalize(directory)
             .map_err(|_| i18n::repository::repo_directory_inaccessible(locale).to_string())?;
         if !directory.is_dir() {
@@ -44,6 +75,9 @@ impl RepositoryStore {
             }
             text
         } else {
+            if toplevel.is_not_repository() {
+                return Ok(OpenDirectory::NoRepositoryFound(directory));
+            }
             if toplevel.code == Some(129) {
                 let detail = String::from_utf8_lossy(&toplevel.stderr).trim().to_owned();
                 return Err(if detail.is_empty() {
@@ -59,65 +93,122 @@ impl RepositoryStore {
             if is_bare {
                 return Err(i18n::repository::open_bare_repo_error(locale, &dir_name));
             }
-            return Err(i18n::repository::open_not_git_repo_error(locale, &dir_name));
+            return Err(i18n::repository::open_git_directory_error(
+                locale, &dir_name,
+            ));
         };
         let root = fs::canonicalize(root)
             .map_err(|_| "Git working directory is inaccessible".to_string())?;
-        self.read_repository(&root, locale).await
+        self.read_repository(&root, locale)
+            .await
+            .map(OpenDirectory::Opened)
     }
 
     #[cfg(test)]
     pub async fn refresh(&self, target: &ReadTarget) -> Result<RepositorySnapshot> {
-        self.refresh_with_locale(target, LanguageKind::En).await
+        self.refresh_with_locale(target, LanguageKind::En)
+            .await
+            .map_err(|error| error.message)
     }
 
     pub async fn refresh_with_locale(
         &self,
         target: &ReadTarget,
         locale: LanguageKind,
-    ) -> Result<RepositorySnapshot> {
-        // Resolve the registration only after acquiring the same gate used to close it.
+    ) -> std::result::Result<RepositorySnapshot, AppError> {
+        // Both failures and snapshots are ordered at the start of the actual read,
+        // under the same gate (tray, main window, and writes share this clock).
         let _guard = self
             .lock_open_repository(&target.repository_id, locale)
-            .await?;
-        let path = {
+            .await
+            .map_err(|message| AppError::repository(AppErrorCode::GitFailed, message))?;
+        let sequence = self.next_read_sequence();
+        self.refresh_locked(target, locale, sequence)
+            .await
+            .map_err(|mut error| {
+                error.read_sequence = Some(sequence);
+                error
+            })
+    }
+
+    async fn refresh_locked(
+        &self,
+        target: &ReadTarget,
+        locale: LanguageKind,
+        sequence: u64,
+    ) -> std::result::Result<RepositorySnapshot, AppError> {
+        let failed = |message: String| AppError::repository(AppErrorCode::GitFailed, message);
+        let not_opened = || {
+            AppError::repository(
+                AppErrorCode::RepoNotOpened,
+                i18n::repository::repo_not_opened_error(locale),
+            )
+        };
+        let (path, owns_metadata) = {
             let guard = self
                 .inner
                 .repositories
                 .lock()
-                .map_err(|_| "Repository registry is unavailable")?;
-            let registration = guard
-                .get(&target.repository_id)
-                .ok_or_else(|| i18n::repository::repo_not_opened_error(locale))?;
-            let registered_path = registration
+                .map_err(|_| AppError::internal("Repository registry is unavailable"))?;
+            let registration = guard.get(&target.repository_id).ok_or_else(not_opened)?;
+            let registered = registration
                 .paths
                 .get(&target.worktree_id)
-                .cloned()
-                .ok_or_else(|| i18n::repository::repo_not_opened_error(locale))?;
-            if registered_path.exists() {
-                registered_path
+                .ok_or_else(not_opened)?;
+            if registered.exists() {
+                (
+                    registered.clone(),
+                    registered.join(".git") == registration.common_dir,
+                )
             } else if registration.primary_root.exists() {
-                registration.primary_root.clone()
+                (registration.primary_root.clone(), false)
             } else if let Some(live_fallback) = registration.paths.values().find(|p| p.exists()) {
-                live_fallback.clone()
+                (live_fallback.clone(), false)
             } else {
-                registered_path
+                (registered.clone(), false)
             }
         };
         let reader = self.inner.reader.with_locale(locale);
-        let common = reader
-            .text(
+        let output = reader
+            .run_typed(
                 &path,
                 &["rev-parse", "--path-format=absolute", "--git-common-dir"],
             )
             .await?;
-        let common = fs::canonicalize(common).map_err(|_| "Cannot access Git common directory")?;
-        if identity("repo", &common) != target.repository_id {
-            return Err(i18n::repository::repo_identity_changed_error(locale).into());
+        let dir_name = label(&path, locale);
+        let unreadable = || {
+            failed(i18n::repository::open_git_directory_error(
+                locale, &dir_name,
+            ))
+        };
+        if !output.success {
+            // Do not suggest initialization if a linked worktree lost its pointer, a .git
+            // marker is damaged, or Git failed for a reason other than no repository.
+            if owns_metadata
+                && output.is_not_repository()
+                && fs::canonicalize(&path).is_ok_and(|canonical| canonical == path)
+                && check_init_target(&reader, &path, locale).await.is_ok()
+            {
+                return Err(AppError::repository(
+                    AppErrorCode::RepoNotInitialized,
+                    i18n::repository::repo_not_initialized_error(locale, &dir_name),
+                ));
+            }
+            return Err(unreadable());
         }
-        let snapshot = self.read_repository_locked(&path, locale).await?;
+        let directory = parse::utf8_with_locale(&output.bytes, locale).map_err(failed)?;
+        let common = fs::canonicalize(directory.strip_suffix('\n').unwrap_or(&directory))
+            .map_err(|_| unreadable())?;
+        let changed = || failed(i18n::repository::repo_identity_changed_error(locale).into());
+        if identity("repo", &common) != target.repository_id {
+            return Err(changed());
+        }
+        let snapshot = self
+            .read_repository_at(&path, locale, sequence)
+            .await
+            .map_err(failed)?;
         if snapshot.repository.id != target.repository_id {
-            return Err(i18n::repository::repo_identity_changed_error(locale).into());
+            return Err(changed());
         }
         Ok(snapshot)
     }
@@ -142,12 +233,25 @@ impl RepositoryStore {
         self.read_repository_locked(root, locale).await
     }
 
+    fn next_read_sequence(&self) -> u64 {
+        self.inner.sequence.fetch_add(1, Ordering::SeqCst) + 1
+    }
+
     pub(super) async fn read_repository_locked(
         &self,
         root: &Path,
         locale: LanguageKind,
     ) -> Result<RepositorySnapshot> {
-        let sequence = self.inner.sequence.fetch_add(1, Ordering::SeqCst) + 1;
+        self.read_repository_at(root, locale, self.next_read_sequence())
+            .await
+    }
+
+    async fn read_repository_at(
+        &self,
+        root: &Path,
+        locale: LanguageKind,
+        sequence: u64,
+    ) -> Result<RepositorySnapshot> {
         let reader = self.inner.reader.with_locale(locale);
         let common = reader
             .text(
@@ -158,6 +262,20 @@ impl RepositoryStore {
         let common = fs::canonicalize(common)
             .map_err(|_| "Cannot access Git common directory".to_string())?;
         let repository_id = identity("repo", &common);
+        let git_metadata_id = git_directory_id(&common)?;
+        let replaced = self
+            .inner
+            .repositories
+            .lock()
+            .map_err(|_| "Repository registry is unavailable")?
+            .get(&repository_id)
+            .is_some_and(|registered| {
+                registered.last_snapshot.repository.git_metadata_id.as_ref()
+                    != Some(&git_metadata_id)
+            });
+        if replaced && let Ok(mut verified) = self.inner.verified_remotes.lock() {
+            verified.retain(|(repository, _)| repository != &repository_id);
+        }
         let active_id = identity("wt", root);
         let keep_set = self.resolve_keep_set_for_common(&common)?;
         let entries = parse::worktrees(
@@ -190,6 +308,7 @@ impl RepositoryStore {
                 Err(error) => WorktreeSnapshot {
                     repository_id: repository_id.clone(),
                     worktree_id: id.clone(),
+                    git_metadata_id: None,
                     label: label(&entry.path, locale),
                     path: display_with_locale(&entry.path, locale)?,
                     branch: entry.branch.clone(),
@@ -237,7 +356,7 @@ impl RepositoryStore {
                 });
             }
         }
-        let configured_remotes = self.list_remotes_unlocked(root).await.unwrap_or_default();
+        let configured_remotes = self.list_remotes_unlocked(root).await.ok();
         let remote_output = reader
             .bytes(
                 root,
@@ -264,9 +383,10 @@ impl RepositoryStore {
             let Some(short_name) = full_ref.strip_prefix("refs/remotes/") else {
                 continue;
             };
-            let Some((remote_name, local_name)) =
-                branches::split_remote_branch(short_name, &configured_remotes)
-            else {
+            let Some((remote_name, local_name)) = branches::split_remote_branch(
+                short_name,
+                configured_remotes.as_deref().unwrap_or(&[]),
+            ) else {
                 continue;
             };
             remote_branches.push(RemoteBranch {
@@ -280,17 +400,25 @@ impl RepositoryStore {
         } else {
             label(&common, locale).trim_end_matches(".git").to_owned()
         };
+        if git_directory_id(&common)? != git_metadata_id {
+            return Err(i18n::repository::repo_changed_during_read_error(locale).into());
+        }
         let snapshot = RepositorySnapshot {
             repository: RepositoryInfo {
                 id: repository_id.clone(),
+                git_metadata_id: Some(git_metadata_id),
                 name,
                 branches,
+                has_remotes: configured_remotes
+                    .as_ref()
+                    .map(|remotes| !remotes.is_empty()),
                 remote_branches,
                 local_keep_paths: keep_set.iter().cloned().collect(),
             },
             worktrees,
             active_worktree_id: active_id,
             read_sequence: sequence,
+            commit_selection: None,
         };
         let mut registered = self
             .inner
@@ -346,10 +474,40 @@ impl RepositoryStore {
         let Ok(registered) = self.inner.repositories.lock() else {
             return Vec::new();
         };
-        order
+        let mut snapshots: Vec<_> = order
             .iter()
             .filter_map(|repo_id| registered.get(repo_id).map(|r| r.last_snapshot.clone()))
-            .collect()
+            .collect();
+        let mut owners: HashMap<String, (u64, String)> = HashMap::new();
+        for snapshot in &snapshots {
+            for tree in snapshot
+                .worktrees
+                .iter()
+                .filter(|tree| tree.read_error.is_none())
+            {
+                let owner = owners.entry(tree.worktree_id.clone()).or_default();
+                if owner.0 < snapshot.read_sequence {
+                    *owner = (snapshot.read_sequence, snapshot.repository.id.clone());
+                }
+            }
+        }
+        for snapshot in &mut snapshots {
+            snapshot.worktrees.retain(|tree| {
+                owners
+                    .get(&tree.worktree_id)
+                    .is_none_or(|(_, repo)| repo == &snapshot.repository.id)
+            });
+            if !snapshot
+                .worktrees
+                .iter()
+                .any(|tree| tree.worktree_id == snapshot.active_worktree_id)
+                && let Some(tree) = snapshot.worktrees.first()
+            {
+                snapshot.active_worktree_id.clone_from(&tree.worktree_id);
+            }
+        }
+        snapshots.retain(|snapshot| !snapshot.worktrees.is_empty());
+        snapshots
     }
 
     /// Concurrently refreshes all opened repositories directly in Rust (used by the menu bar tray

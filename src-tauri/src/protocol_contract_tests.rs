@@ -8,8 +8,9 @@ use crate::{
         types::{
             ActionProfileKind, ActionSessionSnapshot, ActionSessionStatus, BUILTIN_CPUSH_ACTION_ID,
             CPushLandedCommit, MessageQuestionItem, MessageQuestionOption, MessageTone,
-            MessageUserCard, MessageUserRequest, WorkflowLink, WorkflowMessageCommitSummary,
-            WorkflowMessageFileChip, WorkflowTimelineItem, WorkflowUiMessage,
+            MessageUserCard, MessageUserRequest, SessionRecoveryAction, SessionRecoveryRequest,
+            WorkflowLink, WorkflowMessageCommitSummary, WorkflowMessageFileChip,
+            WorkflowMessageOption, WorkflowTimelineItem, WorkflowUiMessage,
         },
     },
     i18n::LanguageKind,
@@ -154,6 +155,7 @@ fn cpush_session_matches_shared_golden_contract() {
         repository_id: "repo-orders".into(),
         worktree_id: "wt-orders-main".into(),
         session_id: "sess-orders-1".into(),
+        git_metadata_id: None,
         action_id: BUILTIN_CPUSH_ACTION_ID.into(),
         action_label: "C-Push".into(),
         profile: ActionProfileKind::Cpush,
@@ -246,10 +248,53 @@ fn cpush_session_matches_shared_golden_contract() {
         }],
         links: vec![],
         can_retry_remaining: false,
+        first_push_branch: None,
         auto_collapse: None,
     };
 
     assert_eq!(serde_json::to_value(&sample).unwrap(), expected);
+
+    let first_push: Value =
+        serde_json::from_str(include_str!("../../shared/fixtures/first-push.json")).unwrap();
+    let pending = ActionSessionSnapshot {
+        pending_call_id: None,
+        summary: "Confirm where to push".into(),
+        message: Some(WorkflowUiMessage {
+            id: "first-push-ready".into(),
+            kind: "question".into(),
+            title: "Confirm where to push".into(),
+            description: "Your commit is saved locally.".into(),
+            scope: None,
+            files: None,
+            commits: None,
+            options: Some(vec![WorkflowMessageOption {
+                id: "dismiss-session".into(),
+                label: "Keep Local Commits".into(),
+                recommended: None,
+            }]),
+            links: None,
+            card: None,
+            questionnaire: None,
+            progress: None,
+        }),
+        timeline: Vec::new(),
+        first_push_branch: Some("feat/pay".into()),
+        ..sample
+    };
+    assert_eq!(
+        serde_json::to_value(&pending).unwrap(),
+        first_push["session"]
+    );
+    let raw = first_push["request"].clone();
+    let request: SessionRecoveryRequest = serde_json::from_value(raw.clone()).unwrap();
+    assert_eq!(request.run_id.as_deref(), Some(pending.run_id.as_str()));
+    assert_eq!(request.target.scope_version, pending.frozen_scope_version);
+    assert!(
+        matches!(request.action, SessionRecoveryAction::BindRemoteAndPush { url } if url == "git@example.test:orders.git")
+    );
+    let mut invalid = raw;
+    invalid["action"]["branch"] = Value::String("another-branch".into());
+    assert!(serde_json::from_value::<SessionRecoveryRequest>(invalid).is_err());
 }
 
 #[test]
@@ -260,6 +305,7 @@ fn action_session_matches_shared_golden_contract() {
         repository_id: "repo-orders".into(),
         worktree_id: "wt-orders-main".into(),
         session_id: "sess-orders-1".into(),
+        git_metadata_id: None,
         action_id: "act-submit".into(),
         action_label: "Submit -> main".into(),
         profile: ActionProfileKind::CustomAction,
@@ -326,6 +372,7 @@ fn action_session_matches_shared_golden_contract() {
             },
         ],
         can_retry_remaining: false,
+        first_push_branch: None,
         auto_collapse: None,
     };
 
@@ -347,7 +394,9 @@ fn repository_read_reply_matches_shared_golden_contract() {
         snapshot: Some(RepositorySnapshot {
             repository: RepositoryInfo {
                 id: "repo-orders".into(),
+                git_metadata_id: Some("fixture-common-dir".into()),
                 name: "orders".into(),
+                has_remotes: Some(true),
                 branches: vec![
                     Branch {
                         name: "feat/pay".into(),
@@ -368,6 +417,7 @@ fn repository_read_reply_matches_shared_golden_contract() {
             worktrees: vec![WorktreeSnapshot {
                 repository_id: "repo-orders".into(),
                 worktree_id: "wt-orders-main".into(),
+                git_metadata_id: Some("fixture-checkout".into()),
                 label: "orders".into(),
                 path: "/tmp/orders".into(),
                 branch: "feat/pay".into(),
@@ -424,6 +474,13 @@ fn repository_read_reply_matches_shared_golden_contract() {
             }],
             active_worktree_id: "wt-orders-main".into(),
             read_sequence: 4,
+            commit_selection: Some(Box::new(crate::repository::types::CommitSelectionEffect {
+                worktree_id: "wt-orders-main".into(),
+                remaining: vec![crate::repository::types::CommittedRemainder {
+                    file_id: "file-order".into(),
+                    content_version: "cv-1".into(),
+                }],
+            })),
         }),
     };
 

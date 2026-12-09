@@ -486,7 +486,8 @@ p { font-size: 11.5px; line-height: 1.65; }
 .changes-pending-push { position: absolute; inset: calc(100% + 4px) 0 auto; }
 .changes-heading + .changes-list > .empty-state { padding-top: 10px; padding-bottom: 22px; }
 .repository-empty { gap: 12px; }
-.repository-open-button { height: 30px; padding: 0 14px; font-size: 11.5px; }
+.repository-empty-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.repository-empty-actions > button { height: 30px; padding: 0 14px; font-size: 11.5px; }
 .lower-workspace { position: relative; flex: 0 0 auto; min-height: 0; display: flex; flex-direction: column; }
 .lower-workspace.is-dock-expanded { flex: 1 1 0; }
 .tab-list { position: relative; display: inline-flex; padding: 2px; border-radius: 8px; background: var(--surface-track); border: 1px solid var(--line); gap: 1px; }
@@ -780,6 +781,12 @@ label:is(.d2-opt-btn, .option-card) { cursor: pointer; }
 .prompt-footer-dot { position: absolute; top: 4px; right: 4px; }
 .action-anchor { flex-shrink: 0; }
 .primary-button-group { border-radius: 6px; overflow: hidden; background: var(--primary-bg); }
+.primary-button-group.is-worktree-blocked {
+  --primary-bg: var(--fill-5);
+  --primary-bg-hover: var(--fill-8);
+  --primary-fg: var(--text-secondary);
+  --primary-split-line: var(--line);
+}
 .primary-button-group > button { height: 28px; border-radius: 0; padding: 0 10px; }
 .primary-button-group .action-split-main { max-width: 146px; gap: 5px; }
 .primary-button-group.is-cpush { inline-size: 108px; }

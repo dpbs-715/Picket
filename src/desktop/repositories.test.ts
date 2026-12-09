@@ -11,6 +11,7 @@ import type { GitOpenFileReply } from '../../shared/ide-protocol';
 import { decodeGitLocalKeepReply, decodeGitReadReply } from '../../shared/git-read-protocol';
 import { decodeWorkbenchRestoreReply } from '../../shared/workbench-persistence-protocol';
 import { repositoryReply } from '../features/workbench/testing/repository-fixture';
+import { getMessages } from '../i18n/messages';
 import { desktopWorkbenchBackend } from './repositories';
 
 beforeEach(() => { vi.stubGlobal('window', globalThis); });
@@ -64,6 +65,43 @@ describe('Desktop Git adapter and shared protocols', () => {
     expect(observed).toEqual([['open_repository', { request: { requestId: 'open-1' } }]]);
   });
 
+  it('creates through the native picker with only request identity and locale', async () => {
+    const reply = repositoryReply('create-1');
+    reply.snapshot!.worktrees[0].head = null;
+    const invoke = vi.fn(() => reply);
+    mockIPC(invoke);
+    await expect(desktopWorkbenchBackend.execute({ kind: 'createLocalRepository', requestId: 'create-1', locale: 'zh' }))
+      .resolves.toMatchObject({ snapshot: { worktrees: [{ head: null }, expect.anything()] } });
+    expect(invoke).toHaveBeenCalledExactlyOnceWith('create_local_repository', { request: { requestId: 'create-1', locale: 'zh' } });
+  });
+
+  it('rejects a creation reply belonging to another request or a targeted operation', async () => {
+    const create = { kind: 'createLocalRepository', requestId: 'create-1' } as const;
+    mockIPC(() => repositoryReply('different-request'));
+    await expect(desktopWorkbenchBackend.execute(create)).rejects.toThrow('identity mismatch');
+    mockIPC(() => ({ ...repositoryReply('create-1'), target }));
+    await expect(desktopWorkbenchBackend.execute(create)).rejects.toThrow('untargeted Git read');
+  });
+
+  it('binds a remote using an exact target and rejects a reply for another scope', async () => {
+    const requestId = 'bind-first';
+    const url = 'git@example.test:team/project.git';
+    const gitMetadataId = 'checkout-id';
+    const command = { kind: 'bindRepositoryRemote', requestId, url, target, gitMetadataId, locale: 'zh' } as const;
+    const reply = { ...repositoryReply(requestId), target };
+    reply.snapshot!.repository.hasRemotes = true;
+    reply.snapshot!.worktrees[0].gitMetadataId = gitMetadataId;
+    const invoke = vi.fn(() => reply);
+    mockIPC(invoke);
+    await expect(desktopWorkbenchBackend.execute(command)).resolves.toMatchObject(reply);
+    expect(invoke).toHaveBeenCalledExactlyOnceWith('bind_repository_remote', { request: { requestId, target, gitMetadataId, url, locale: 'zh' } });
+    mockIPC(() => ({ ...reply, snapshot: null }));
+    await expect(desktopWorkbenchBackend.execute(command)).resolves.toMatchObject({ target, snapshot: null });
+    await expect(desktopWorkbenchBackend.execute({ kind: 'refresh', requestId, target })).rejects.toThrow('identity mismatch');
+    mockIPC(() => ({ ...reply, target: { ...target, scopeVersion: 'wrong-scope' } }));
+    await expect(desktopWorkbenchBackend.execute(command)).rejects.toThrow(getMessages('zh').desktop.gitReadReplyMismatch);
+  });
+
   it('sends repository menu commands by identity, without accepting a Finder path from the WebView', async () => {
     const invoke = vi.fn();
     mockIPC(invoke);
@@ -85,9 +123,9 @@ describe('Desktop Git adapter and shared protocols', () => {
     expect(invoke).toHaveBeenCalledExactlyOnceWith('open_action_link', { request: openActionLinkFixture });
   });
 
-  it('cancelling directory picker returns null without fabricating an empty repository', async () => {
+  it.each(['openRepository', 'createLocalRepository'] as const)('cancels the %s picker without fabricating a repository', async (kind) => {
     mockIPC(() => ({ protocolVersion: 1, requestId: 'cancel', snapshot: null }));
-    expect(await desktopWorkbenchBackend.execute({ kind: 'openRepository', requestId: 'cancel' })).toMatchObject({ snapshot: null });
+    expect(await desktopWorkbenchBackend.execute({ kind, requestId: 'cancel' })).toMatchObject({ snapshot: null });
   });
 
   it('refresh binds full target regardless of JSON property order', async () => {
@@ -100,6 +138,12 @@ describe('Desktop Git adapter and shared protocols', () => {
       };
     });
     await expect(desktopWorkbenchBackend.execute({ kind: 'refresh', requestId: 'refresh', target, locale: 'zh' })).resolves.toMatchObject({ requestId: 'refresh' });
+  });
+
+  it('keeps the typed not-initialized error from Rust instead of depending on prose', async () => {
+    mockIPC(() => { throw { code: 'repoNotInitialized', category: 'repository', message: '未找到 Git 仓库。' }; });
+    await expect(desktopWorkbenchBackend.execute({ kind: 'refresh', requestId: 'refresh', target, locale: 'zh' }))
+      .rejects.toMatchObject({ name: 'DesktopCommandError', code: 'repoNotInitialized', category: 'repository', message: '未找到 Git 仓库。' });
   });
 
   it.each(['repositoryId', 'worktreeId', 'sessionId', 'scopeVersion'] as const)('rejects refresh reply with mismatched %s', async (key) => {

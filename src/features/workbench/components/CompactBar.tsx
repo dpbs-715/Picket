@@ -32,7 +32,7 @@ import {
   type WorkbenchState,
   type Worktree,
 } from '../state/workbench';
-import type { NoticeItem } from '../types';
+import type { NoticeItem, RepositoryPickerControls } from '../types';
 import { CompactBranchesDrawer, type BranchSection } from './CompactBranchesDrawer';
 import {
   CompactActionsDrawer,
@@ -43,6 +43,7 @@ import {
   type CompactDrawer,
 } from './CompactDrawers';
 import { CompactNoticeDetails, CompactNoticeStatus } from './CompactOperationNotice';
+import { RemoteBindingTrigger } from './RemoteBindingTrigger';
 import { WindowPinButton } from './WindowPinButton';
 
 interface Props {
@@ -58,9 +59,11 @@ interface Props {
   runProcesses?: RunProcessSnapshot[];
   runBusyIds?: string[];
   activeRunCount?: number;
-  opening: boolean;
+  repositoryPicker: RepositoryPickerControls;
   branchBusy: boolean;
   pullBusy: boolean;
+  bindRemoteDisabled?: boolean;
+  bindRemoteAwaitingStatus?: boolean;
   busy: boolean;
   pinned: boolean;
   pinBusy: boolean;
@@ -68,9 +71,9 @@ interface Props {
   repositoryReadsAvailable: boolean;
   notice?: NoticeItem;
   onSwitchWorktree(worktreeId: string): void;
-  onOpenRepository(): void;
   onBranch(kind: GitBranchAction, branch: string): Promise<boolean>;
   onPull(): void;
+  onBindRemote?(): void;
   onSelect(fileId: string): void;
   onSelectAll(): void;
   onSelectAction(actionId: string | null): void;
@@ -108,10 +111,13 @@ export function CompactBar(props: Props) {
     worktree: false,
   });
 
-  const { state, repository, worktree } = props;
-  const repoLabel = repository?.name ?? (props.opening ? t.header.opening : t.header.openRepository);
+  const { state, repository, worktree, repositoryPicker } = props;
+  const repoLabel = repositoryPicker.pending === 'createLocalRepository'
+    ? t.header.creatingRepository
+    : repository?.name ?? (repositoryPicker.pending ? t.header.opening : t.header.openRepository);
+  const missingGit = worktree?.readError?.kind === 'notInitialized';
   const branchLabel = worktree ? (worktree.detached ? t.common.detachedHead : worktree.branch) : '';
-  const remoteStatus = worktree ? describeRemoteStatus(worktree, locale) : undefined;
+  const remoteStatus = worktree && !worktree.readError ? describeRemoteStatus(worktree, locale) : undefined;
   const trackedRemote = remoteStatus?.tracked;
   const repoWorktrees = state.worktrees.filter((tree) => tree.repositoryId === repository?.id);
   const remoteBranches = repository?.remoteBranches ?? [];
@@ -123,11 +129,17 @@ export function CompactBar(props: Props) {
     && !worktree.detached
     && (worktree.files.length > 0 || !!worktree.submoduleChanges?.length);
 
-  const notice = props.notice?.text && (props.notice.showWhileBusy || !worktree || !isActiveSession(worktree)) ? props.notice : undefined;
+  const priorityNotice = props.notice?.showOverWorkspaceStatus;
+  // Brief receipts can appear over a read issue, but a warning must not hide the recovery entry indefinitely.
+  const notice = props.notice?.text
+    && (!worktree?.readError || (priorityNotice && props.notice.tone === 'success'))
+    && (priorityNotice || !worktree || !isActiveSession(worktree)) ? props.notice : undefined;
   const effectiveDrawer: CompactDrawer =
     (drawer === 'notice' && (!notice || notice !== openedNotice))
     || (drawer === 'files' && !canShowSelectionTrigger)
-    || ((drawer === 'branches' || drawer === 'remote' || drawer === 'actions' || drawer === 'run') && !worktree)
+    || (drawer === 'branches' && (!worktree || missingGit))
+    || (drawer === 'remote' && !remoteStatus)
+    || ((drawer === 'actions' || drawer === 'run') && !worktree)
       ? 'none'
       : drawer;
 
@@ -260,7 +272,8 @@ export function CompactBar(props: Props) {
         <div className="compact-context" data-tauri-drag-region>
           <Button
             className="compact-repo-button"
-            disabled={props.opening}
+            disabled={!!repositoryPicker.pending}
+            aria-busy={!!repositoryPicker.pending}
             aria-expanded={effectiveDrawer === 'projects'}
             aria-label={`${repoLabel} · ${t.compact.switchProject}`}
             onMouseDown={(event) => event.preventDefault()}
@@ -270,7 +283,7 @@ export function CompactBar(props: Props) {
             <span className="compact-repo mono truncate">{repoLabel}</span>
             <RotatingChevron open={effectiveDrawer === 'projects'} direction="down-up" className="compact-chevron" />
           </Button>
-          {worktree && (
+          {worktree && !missingGit && (
             <>
               <span className="compact-sep muted" data-tauri-drag-region aria-hidden="true">/</span>
               <Button
@@ -289,7 +302,10 @@ export function CompactBar(props: Props) {
           <div className="compact-drag-spacer" data-tauri-drag-region />
         </div>
         <div className="row compact-tools">
-          {remoteStatus && (
+          {props.onBindRemote ? (
+            <RemoteBindingTrigger compact disabled={props.bindRemoteDisabled} awaitingStatus={props.bindRemoteAwaitingStatus}
+              onClick={() => { setDrawer('none'); props.onBindRemote?.(); }} />
+          ) : remoteStatus && (
             <Button
               className={`compact-remote-button mono ${trackedRemote?.behind ? 'warning' : trackedRemote ? '' : 'muted'}`}
               aria-label={t.header.remoteDetails}
@@ -332,11 +348,10 @@ export function CompactBar(props: Props) {
         <CompactProjectsDrawer
           state={state}
           actions={props.repositoryMenuActions}
-          opening={props.opening}
+          repositoryPicker={repositoryPicker}
           repositoryReadsAvailable={props.repositoryReadsAvailable}
           onCloseDrawer={() => setDrawer('none')}
           onSwitchWorktree={props.onSwitchWorktree}
-          onOpenRepository={props.onOpenRepository}
           onExpandTarget={props.onExpandTarget}
         />
       )}
@@ -433,10 +448,10 @@ export function CompactBar(props: Props) {
           <Button
             className="compact-status compact-status-muted"
             data-expand-target="repo"
-            disabled={props.opening}
+            disabled={!!repositoryPicker.pending}
             onClick={() => {
               if (props.repositoryReadsAvailable) {
-                props.onOpenRepository();
+                repositoryPicker.pick('openRepository');
               } else {
                 props.onExpandTarget('repo');
               }
@@ -572,7 +587,7 @@ export function CompactBar(props: Props) {
               </div>
             );
           })()}
-          <ButtonGroup className={`primary-button-group compact-primary-group ${action.resume ? `resume-button-group resume-${worktree?.sessionStatus ?? 'running'}` : ''}`}>
+          <ButtonGroup className={`primary-button-group compact-primary-group ${action.disabled && worktree?.readError ? 'is-worktree-blocked' : ''} ${action.resume ? `resume-button-group resume-${worktree?.sessionStatus ?? 'running'}` : ''}`}>
             <Button
               className="primary action-split-main"
               disabled={primaryDisabled}

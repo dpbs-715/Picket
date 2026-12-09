@@ -94,6 +94,7 @@ fn checkpoint(
         request,
         "same-action",
         CheckoutScope {
+            git_metadata_id: None,
             branch,
             head: Some(head),
             files,

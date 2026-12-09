@@ -74,6 +74,7 @@ pub(super) enum RecoveryHandlePayload {
 
 #[derive(Default)]
 pub(super) struct ActionRunState {
+    pub(super) git_metadata_id: Option<String>,
     pub(super) cli_env: Option<CliEnvSnapshot>,
     pub(super) status: ActionSessionStatus,
     pub(super) pending_call_id: Option<String>,
@@ -105,6 +106,7 @@ pub(super) struct ActionRunState {
     pub(super) unselected_paths: Vec<String>,
     pub(super) model_id: String,
     pub(super) push_authorized: bool,
+    pub(super) first_remote_push: Option<FirstRemotePush>,
     pub(super) can_retry_remaining: bool,
     pub(super) auto_collapse: bool,
     pub(super) qa_confirmed: bool,
@@ -121,6 +123,7 @@ impl ActionRunState {
             repository_id: meta.repository_id.to_owned(),
             worktree_id: meta.worktree_id.to_owned(),
             session_id: meta.session_id.to_owned(),
+            git_metadata_id: self.git_metadata_id.clone(),
             action_id: meta.action_id.to_owned(),
             action_label: meta.action_label.to_owned(),
             profile: meta.profile,
@@ -149,6 +152,7 @@ impl ActionRunState {
             links: self.links.clone(),
             can_retry_remaining: self.can_retry_remaining,
             push_authorized: self.push_authorized,
+            first_remote_push: self.first_remote_push.clone(),
             auto_collapse: self.auto_collapse,
             notice_dismissed: false,
             dismissed_message_id: None,
@@ -166,6 +170,7 @@ impl ActionRunState {
     }
 
     pub(super) fn sync_from_stored(&mut self, session: &StoredActionSession) {
+        self.git_metadata_id = session.git_metadata_id.clone();
         self.status = session.status;
         self.pending_call_id = session.pending_call_id.clone();
         self.message = session.message.clone();
@@ -182,6 +187,7 @@ impl ActionRunState {
         self.committed_file_ids = session.committed_file_ids.iter().cloned().collect();
         self.can_retry_remaining = session.can_retry_remaining;
         self.push_authorized = session.push_authorized;
+        self.first_remote_push = session.first_remote_push.clone();
         self.auto_collapse = session.auto_collapse;
     }
 

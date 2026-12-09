@@ -10,12 +10,14 @@ export class DesktopCommandError extends Error {
   readonly code: DesktopErrorCode;
   readonly category: DesktopErrorCategory;
   readonly retryable?: boolean;
+  readonly readSequence?: number;
 
   constructor(payload: DesktopErrorPayload) {
     super(payload.message);
     this.name = 'DesktopCommandError';
     this.code = payload.code;
     this.category = payload.category;
+    this.readSequence = payload.readSequence;
     if (payload.retryable !== undefined) {
       this.retryable = payload.retryable;
     }

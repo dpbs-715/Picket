@@ -244,6 +244,10 @@ impl RepositoryStore {
         locale: LanguageKind,
     ) -> Result<(WorktreeSnapshot, commit::CommitRegistration)> {
         let root = &entry.path;
+        let metadata = self.checkout_metadata(root, locale).await?;
+        if identity("repo", &metadata.common) != repository_id {
+            return Err(i18n::repository::repo_identity_changed_error(locale).into());
+        }
         let reader = self
             .inner
             .reader
@@ -569,10 +573,16 @@ impl RepositoryStore {
             };
         let remote = match (effective_upstream, effective_divergence) {
             (Some(branch), Some((ahead, behind))) => {
-                let remote_name = branch.split('/').next().unwrap_or("");
-                let verified = self.is_remote_verified(repository_id, remote_name);
+                let upstream = self
+                    .branch_upstream_spec(root, &display_branch)
+                    .await
+                    .ok()
+                    .flatten();
+                let verified = upstream
+                    .as_ref()
+                    .is_some_and(|spec| self.is_remote_verified(repository_id, &spec.remote));
                 Remote::Tracked {
-                    branch,
+                    branch: upstream.map_or(branch, |spec| spec.display),
                     ahead,
                     behind,
                     local_only: !verified,
@@ -582,17 +592,25 @@ impl RepositoryStore {
                 reason: i18n::repository::remote_missing_tracking_ref_error(locale).into(),
             },
             (None, _) => {
-                let reason = if detached {
-                    i18n::repository::remote_detached_head_reason(locale).to_owned()
-                } else {
-                    let remotes = self.list_remotes_unlocked(root).await.unwrap_or_default();
-                    if remotes.is_empty() {
-                        i18n::repository::remote_no_remotes_configured_reason(locale).to_owned()
-                    } else {
-                        i18n::repository::remote_no_upstream_configured_reason(locale).to_owned()
+                if detached {
+                    Remote::Missing {
+                        reason: i18n::repository::remote_detached_head_reason(locale).into(),
                     }
-                };
-                Remote::Missing { reason }
+                } else {
+                    match self.list_remotes_unlocked(root).await {
+                        Ok(remotes) if remotes.is_empty() => Remote::Missing {
+                            reason: i18n::repository::remote_no_remotes_configured_reason(locale)
+                                .into(),
+                        },
+                        Ok(_) => Remote::Missing {
+                            reason: i18n::repository::remote_no_upstream_configured_reason(locale)
+                                .into(),
+                        },
+                        Err(_) => Remote::Error {
+                            reason: i18n::repository::remote_list_unavailable(locale).into(),
+                        },
+                    }
+                }
             }
         };
         let branch_state = self
@@ -625,6 +643,7 @@ impl RepositoryStore {
             WorktreeSnapshot {
                 repository_id: repository_id.into(),
                 worktree_id,
+                git_metadata_id: Some(metadata.id),
                 label: label(root, locale),
                 path: display_with_locale(root, locale)?,
                 branch: display_branch,

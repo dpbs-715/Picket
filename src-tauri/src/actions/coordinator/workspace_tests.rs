@@ -833,6 +833,7 @@ echo "formatted"
             repository_id: target.repository_id.clone(),
             worktree_id: target.worktree_id.clone(),
             session_id: target.session_id.clone(),
+            git_metadata_id: None,
             action_id: "act-fmt".into(),
             action_label: "Format & Changelog".into(),
             profile: ActionProfileKind::CustomAction,
@@ -864,6 +865,7 @@ echo "formatted"
             links: vec![],
             can_retry_remaining: false,
             push_authorized: false,
+            first_remote_push: None,
             auto_collapse: false,
             notice_dismissed: false,
             dismissed_message_id: None,
@@ -1470,6 +1472,44 @@ async fn custom_action_agent_first_recovery_handoff_and_zero_token_retry_push() 
     assert_eq!(
         git(&bare, &["rev-parse", "refs/heads/main"]),
         git(&root, &["rev-parse", "HEAD"])
+    );
+
+    // Both the push tool and its handoff must treat an orphaned upstream as missing.
+    git(&root, &["config", "branch.main.remote", "removed-remote"]);
+    let ctx = ActionToolContext {
+        request_id: "run-orphaned-upstream".into(),
+        run_id: "run-orphaned-upstream".into(),
+        run_state: Arc::new(Mutex::new(ActionRunState {
+            branch: "main".into(),
+            ..Default::default()
+        })),
+        ..ctx
+    };
+    let next = handle_sync_and_push(&ctx, &json!({ "mode": "push" })).await;
+    assert!(!next.ok);
+    let report: serde_json::Value = serde_json::from_str(&next.content).unwrap();
+    assert_eq!(report["recoveryHandle"]["kind"], json!("missingUpstream"));
+    let handoff = handle_handoff_to_recovery(
+        &ctx,
+        &json!({
+            "handleId": report["recoveryHandle"]["handleId"],
+        }),
+    )
+    .await;
+    assert!(handoff.ok, "{}", handoff.content);
+    let state = ctx.run_state.lock().unwrap();
+    let next = &state.settled_reply.as_ref().unwrap().session;
+    assert_eq!(next.status, ActionSessionStatus::NeedsDecision);
+    assert!(next.first_push_branch.is_none());
+    assert!(
+        next.message
+            .as_ref()
+            .unwrap()
+            .options
+            .as_ref()
+            .unwrap()
+            .iter()
+            .any(|option| option.id == "push-set-upstream:origin")
     );
 }
 

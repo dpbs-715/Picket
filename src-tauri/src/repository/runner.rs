@@ -60,13 +60,26 @@ impl From<GitExecError> for AppError {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum ExecutionMode {
+enum ExecutionMode<'a> {
     Read,
     Write,
     Hook,
     Remote,
+    PinnedRemote {
+        name: &'a str,
+        marker: &'a str,
+        address: &'a str,
+        pre_push: Option<PinnedPrePush<'a>>,
+    },
 }
+#[derive(Clone, Copy)]
+struct PinnedPrePush<'a> {
+    hooks_dir: &'a str,
+    remote: &'a str,
+    branch_ref: &'a str,
+    oid: &'a str,
+}
+
 const OUTPUT_LIMIT: u64 = 16 * 1024 * 1024;
 #[derive(Clone)]
 pub struct GitReader {
@@ -105,6 +118,14 @@ pub struct GitOutput {
     pub bytes: Vec<u8>,
     pub stderr: Vec<u8>,
 }
+
+impl GitOutput {
+    pub(super) fn is_not_repository(&self) -> bool {
+        // The runner uses LC_ALL=C; other Git failures can also exit 128.
+        self.code == Some(128) && self.stderr.starts_with(b"fatal: not a git repository (")
+    }
+}
+
 impl GitReader {
     pub fn with_locale(&self, locale: LanguageKind) -> Self {
         let mut cloned = self.clone();
@@ -218,7 +239,7 @@ impl GitReader {
             .await
             .map_err(Into::into)
     }
-    // Only the branch and commit coordinators call write/hook runners after safety checks.
+    // Repository write coordinators call these runners only after their safety checks.
     // Unlike reads, writes and hooks must not override the user's hooksPath.
     pub async fn write(&self, root: &Path, args: &[&str]) -> Result<GitOutput, String> {
         self.execute(root, args, ExecutionMode::Write, None, None)
@@ -251,11 +272,97 @@ impl GitReader {
             .await
             .map_err(Into::into)
     }
+    /// Use the approved address in this invocation, without re-reading a mutable remote alias.
+    /// Git expands the one-use URL marker once. An explicit push URL also skips pushInsteadOf.
+    /// Neither the on-disk remote nor an insteadOf rule for the real address can redirect it.
+    pub(super) async fn remote_at(
+        &self,
+        root: &Path,
+        address: &str,
+        command: &[&str],
+        refs: &[&str],
+    ) -> Result<GitOutput, String> {
+        self.run_at(root, address, command, refs, None).await
+    }
+
+    pub(super) async fn push_at(
+        &self,
+        root: &Path,
+        address: &str,
+        remote: &str,
+        branch_ref: &str,
+        oid: &str,
+    ) -> Result<GitOutput, String> {
+        use std::{fs, os::unix::fs::PermissionsExt};
+        let unavailable =
+            |_| i18n::repository::remote_push_hook_unavailable(self.locale).to_owned();
+        let hooks = tempfile::tempdir().map_err(unavailable)?;
+        let hook = hooks.path().join("pre-push");
+        fs::write(&hook, include_str!("remote/pinned_pre_push.sh")).map_err(unavailable)?;
+        fs::set_permissions(&hook, fs::Permissions::from_mode(0o700)).map_err(unavailable)?;
+        let hooks_dir = hooks.path().to_str().ok_or_else(|| {
+            i18n::repository::remote_push_hook_unavailable(self.locale).to_owned()
+        })?;
+        let refspec = format!("{oid}:{branch_ref}");
+        self.run_at(
+            root,
+            address,
+            &[
+                "push",
+                "--porcelain",
+                "--recurse-submodules=no",
+                "--no-follow-tags",
+            ],
+            &[&refspec],
+            Some(PinnedPrePush {
+                hooks_dir,
+                remote,
+                branch_ref,
+                oid,
+            }),
+        )
+        .await
+    }
+
+    async fn run_at(
+        &self,
+        root: &Path,
+        address: &str,
+        command: &[&str],
+        refs: &[&str],
+        pre_push: Option<PinnedPrePush<'_>>,
+    ) -> Result<GitOutput, String> {
+        let mut nonce = [0; 16];
+        rustls::crypto::ring::default_provider()
+            .secure_random
+            .fill(&mut nonce)
+            .map_err(|_| "Cannot create a temporary Git destination")?;
+        let name = format!("picket-pinned-{}", super::hash(nonce));
+        let marker = format!("{name}://");
+        let mut args = command.to_vec();
+        args.extend(["--", &name]);
+        args.extend_from_slice(refs);
+        self.execute(
+            root,
+            &args,
+            ExecutionMode::PinnedRemote {
+                name: &name,
+                marker: &marker,
+                address,
+                pre_push,
+            },
+            None,
+            None,
+        )
+        .await
+        .map_err(Into::into)
+    }
+
     async fn execute(
         &self,
         root: &Path,
         args: &[&str],
-        mode: ExecutionMode,
+        mode: ExecutionMode<'_>,
         index: Option<&Path>,
         input: Option<&[u8]>,
     ) -> Result<GitOutput, GitExecError> {
@@ -288,15 +395,47 @@ impl GitReader {
             })
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
-        if mode == ExecutionMode::Read {
+        if matches!(mode, ExecutionMode::Read) {
             command.args(["-c", "core.hooksPath=/dev/null"]);
         }
-        // Preserve the user's local Git configuration (and `GIT_SSH*` on remote operations),
-        // but never inherit an injected repository/index or caller Git config overrides.
-        crate::git_env::strip_git_overrides(&mut command, mode == ExecutionMode::Remote);
-        if mode != ExecutionMode::Hook {
-            command.env("GIT_CONFIG_COUNT", self.filter_settings.len().to_string());
-            for (i, (key, value)) in self.filter_settings.iter().enumerate() {
+        let allow_protocol = match mode {
+            ExecutionMode::Remote => "file:https:http:ssh:git",
+            ExecutionMode::PinnedRemote { .. } => "https:ssh",
+            _ => "",
+        };
+        let is_remote = !allow_protocol.is_empty();
+        // Keep the user's credentials, SSH configuration, and hooks. Do not inherit
+        // caller-controlled repository, index, or Git config overrides.
+        crate::git_env::strip_git_overrides(&mut command, is_remote);
+        if !matches!(mode, ExecutionMode::Hook) {
+            let mut pinned = Vec::new();
+            if let ExecutionMode::PinnedRemote {
+                name,
+                marker,
+                address,
+                pre_push,
+            } = mode
+            {
+                pinned.extend([
+                    (format!("remote.{name}.url"), marker),
+                    (format!("remote.{name}.pushurl"), marker),
+                    (format!("url.{address}.insteadOf"), marker),
+                ]);
+                if let Some(hook) = pre_push {
+                    pinned.push(("core.hooksPath".into(), hook.hooks_dir));
+                    command
+                        .env("PICKET_PUSH_REMOTE", hook.remote)
+                        .env("PICKET_PUSH_BRANCH_REF", hook.branch_ref)
+                        .env("PICKET_PUSH_OID", hook.oid)
+                        .env("PICKET_PUSH_ADDRESS", address);
+                }
+            }
+            let settings = self.filter_settings.iter().chain(&pinned);
+            command.env(
+                "GIT_CONFIG_COUNT",
+                (self.filter_settings.len() + pinned.len()).to_string(),
+            );
+            for (i, (key, value)) in settings.enumerate() {
                 command.env(format!("GIT_CONFIG_KEY_{i}"), key);
                 command.env(format!("GIT_CONFIG_VALUE_{i}"), value);
             }
@@ -305,16 +444,7 @@ impl GitReader {
         if let Some(index) = index {
             command.env("GIT_INDEX_FILE", index);
         }
-        let allow_protocol = if mode == ExecutionMode::Remote {
-            "file:https:http:ssh:git"
-        } else {
-            ""
-        };
-        let timeout_secs = if mode == ExecutionMode::Remote {
-            30
-        } else {
-            15
-        };
+        let timeout_secs = if is_remote { 30 } else { 15 };
         // Use `GIT_NO_LAZY_FETCH=1` instead of the Git 2.45+ `--no-lazy-fetch` CLI flag so
         // Apple Git 2.39.x on macOS 14/15 never aborts with exit code 129 (`unknown option`),
         // while `GIT_ALLOW_PROTOCOL=""` also blocks promisor fetches on older Git releases.
@@ -366,7 +496,7 @@ impl GitReader {
         }
         if !status.success() && stderr.windows(12).any(|part| part == b"clean filter") {
             return Err(GitExecError::ExternalFilterBlocked(
-                if mode == ExecutionMode::Read {
+                if matches!(mode, ExecutionMode::Read) {
                     i18n::repository::runner_external_filter_read_error(locale).into()
                 } else {
                     i18n::repository::runner_external_filter_write_error(locale).into()

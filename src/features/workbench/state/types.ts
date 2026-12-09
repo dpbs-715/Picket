@@ -63,7 +63,7 @@ export interface ActiveActionRun {
   actionLabel: string;
   frozenTarget: Target;
   frozenFileIds: string[];
-  promptRevisionAtStart: number;
+  promptRevisionAtStart?: number;
   modelId: string;
   pendingCallId?: string;
   timeline: WorkflowTimelineItem[];
@@ -71,9 +71,14 @@ export interface ActiveActionRun {
   commits: CPushLandedCommit[];
   links: WorkflowLink[];
   canRetryRemaining: boolean;
+  firstPushBranch?: string;
 }
 
 export type ActiveWorkflowRun = ActiveActionRun;
+
+export type WorktreeReadIssue =
+  | { kind: 'notInitialized' }
+  | { kind: 'readFailed'; detail: string };
 
 export interface Worktree extends Target {
   label: string;
@@ -83,7 +88,9 @@ export interface Worktree extends Target {
   detached?: boolean;
   statusVersion?: string;
   branchToken?: string | null;
-  readError?: string | null;
+  gitMetadataId?: string;
+  readError?: WorktreeReadIssue | null;
+  readIssueSequence?: number;
   remote: { kind: 'tracked'; branch: string; ahead: number; behind: number; localOnly?: boolean } | { kind: 'missing' | 'error'; reason: string };
   files: Change[];
   submoduleChanges?: string[];
@@ -99,7 +106,9 @@ export interface Worktree extends Target {
 
 export interface Repository {
   id: string;
+  gitMetadataId?: string;
   name: string;
+  hasRemotes?: boolean;
   branches: { name: string; worktreeId?: string }[];
   remoteBranches?: GitRemoteBranch[];
   localKeepPaths?: string[];
@@ -121,6 +130,7 @@ export interface WorkbenchState {
   worktrees: Worktree[];
   activeWorktreeId: string | null;
   emptyPrompt: string;
+  unopenedPrompts?: Record<string, string>;
   connections: ProviderConnection[];
   models: ModelConfiguration[];
   activeModelId: string | null;
@@ -137,7 +147,7 @@ export interface WorkbenchState {
   navigationUsage: PersistedRepositoryUsage[];
   navigationRevision: number;
   repositoryBranches: Record<string, { requestId: string; navigationRevision: number }>;
-  repositoryReads: Record<string, { requestId: string; navigationRevision: number }>;
+  repositoryReads: Record<string, { requestId: string; navigationRevision: number; previousReadSequence?: number }>;
 }
 
 export const editors = [
@@ -223,9 +233,9 @@ export type WorkbenchAction =
   | { type: 'repositoryBranchFailed'; repositoryId: string; requestId: string }
   | { type: 'repositoryReadStarted'; key: string; requestId: string }
   | { type: 'repositoryReadFinished'; key: string; reply: GitReadReply }
-  | { type: 'traySnapshotsSynced'; snapshots: GitRepositorySnapshot[] }
+  | { type: 'repositorySnapshotsSynced'; snapshots: GitRepositorySnapshot[] }
   | { type: 'repositoryRemoved'; repositoryId: string }
-  | { type: 'repositoryReadFailed'; key: string; requestId: string; worktreeId?: string; error?: string }
+  | { type: 'repositoryReadFailed'; key: string; requestId: string; failure?: { target: Target; issue: WorktreeReadIssue; readSequence?: number } }
   | { type: 'localKeepUpdated'; repositoryId: string; paths: string[]; keep: boolean }
   | { type: 'repositoryLocalKeepFinished'; repositoryId: string; reply: GitLocalKeepReply }
   | { type: 'switch'; worktreeId: string; expand?: boolean }

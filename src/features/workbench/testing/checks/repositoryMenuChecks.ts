@@ -3,18 +3,35 @@ import type { OpenRepositoryInFinderRequest } from '../../../../../shared/genera
 import { getMessages } from '../../../../i18n';
 import { disconnectedBackend, type WorkbenchBackend } from '../../commands';
 import { fixture } from '../fixtures';
+import { repositoryReply } from '../repository-fixture';
 import { assert, button, click, clickElement, createControlledWindow, isPointerTarget, pressKey, type BrowserCheckHarness } from './harness';
 
-export async function runRepositoryMenuChecks({ mount, checks, waitUntil }: BrowserCheckHarness) {
-  const { repositoryMenu: menu, header } = getMessages('en');
+export async function runRepositoryMenuChecks({ mount, checks, waitUntil, nextReadSequence }: BrowserCheckHarness) {
+  const { repositoryMenu: menu, header, changes, common } = getMessages('en');
+  const orders = 'my-order-service';
+  const cli = 'picket-cli';
   const opened: OpenRepositoryInFinderRequest[] = [];
   const copied: string[] = [];
   const removeAttempts: string[] = [];
   const running = 'Stop this repository’s running services before removing it.';
   let removeBlocked = true;
+  let cancelNextOpen = false;
   let finishRemoval: (() => void) | undefined;
   const backend: WorkbenchBackend = {
     ...disconnectedBackend,
+    repositoryReadsAvailable: true,
+    async execute(command) {
+      if (command.kind === 'refresh') return { protocolVersion: 1, requestId: command.requestId, snapshot: null };
+      if (command.kind !== 'openRepository') return disconnectedBackend.execute(command);
+      if (cancelNextOpen) {
+        cancelNextOpen = false;
+        return { protocolVersion: 1, requestId: command.requestId, snapshot: null };
+      }
+      const reply = repositoryReply(command.requestId, nextReadSequence());
+      reply.snapshot!.repository.name = orders;
+      reply.snapshot!.activeWorktreeId = 'fix-tree';
+      return reply;
+    },
     async openRepositoryInFinder(request) { opened.push(request); },
     async removeRepository({ repositoryId }) {
       removeAttempts.push(repositoryId);
@@ -61,10 +78,31 @@ export async function runRepositoryMenuChecks({ mount, checks, waitUntil }: Brow
   };
   const hasRepository = (name: string) => [...document.querySelectorAll('.repository-menu-name')]
     .some((label) => label.textContent === name);
+  const footerText = (compact = false) => document.querySelector(compact
+    ? '.compact-notice-status [role="status"]'
+    : '.footer-notice-announcement')?.textContent;
+  const assertRemovalReceipt = (name: string, compact = false) => {
+    const receipt = document.querySelector<HTMLElement>(compact
+      ? '.compact-notice-status.operation-notice-success .compact-notice-summary'
+      : '.footer-receipt[data-notice-tone="success"]');
+    assert(isPointerTarget(receipt) && receipt?.title === menu.removed(name) && footerText(compact) === menu.removed(name),
+      `${compact ? 'Compact' : 'Full'} Mode must show and announce the removal receipt immediately for ${name}`);
+  };
+  const openFromSwitcher = async (compact = false) => {
+    await openSwitcher(compact);
+    await clickElement(document.querySelector<HTMLButtonElement>('.repository-menu-open')!);
+  };
+  const reopenOrders = async (compact = false) => {
+    await openFromSwitcher(compact);
+    assert(document.querySelector(compact ? '.compact-repo-button' : '.repository-button')?.textContent?.includes(orders),
+      'The picker must reopen the same repository');
+    assert(!footerText(compact), `Reopening must not replay old footer feedback: ${footerText(compact)}`);
+  };
   const completeRemoval = async (name: string, compact = false) => {
     await openSwitcher(compact);
     assert(button(menu.actions(name)).getAttribute('aria-busy') === 'true', 'The target row must show progress while removal is pending');
-    assert(button(header.openLocalRepository).disabled, 'Do not open a repository while removal is pending');
+    assert(button(header.openLocalRepository).disabled && button(header.createLocalRepository).disabled,
+      'Do not open or create a repository while removal is pending');
     const finish = finishRemoval;
     assert(finish, 'Expected a pending removal');
     finishRemoval = undefined;
@@ -154,14 +192,26 @@ export async function runRepositoryMenuChecks({ mount, checks, waitUntil }: Brow
 
     removeBlocked = false;
     await chooseRemoval('picket-cli', 'cli');
-    await completeRemoval('picket-cli');
+    await completeRemoval(cli);
+    assertRemovalReceipt(cli);
     assert(!document.querySelector('.repository-menu-error'), 'Retry should clear the previous error');
-    assert(document.querySelector('.repository-button')?.textContent?.includes('my-order-service'), 'Removing another repository must not switch the current worktree');
+    assert(document.querySelector('.repository-button')?.textContent?.includes(orders), 'Removing another repository must not switch the current worktree');
     await openSwitcher();
-    assert(!hasRepository('picket-cli'), 'Removed repository should no longer be in the switcher');
+    assert(!hasRepository(cli), 'Removed repository should no longer be in the switcher');
+
+    await openActions(orders);
+    await click(menu.copyPath);
+    assert(footerText() === menu.copiedPath, 'The worktree must have its own prior receipt before removal');
+    await openSwitcher();
+    await chooseRemoval(orders, 'orders');
+    await completeRemoval(orders);
+    assert(document.querySelector('.repository-empty'), 'Removing the last repository in Full Mode must show the empty workbench');
+    assertRemovalReceipt(orders);
+    await reopenOrders();
 
     const compact = fixture('compact');
     compact.activeWorktreeId = 'fix-tree';
+    compact.worktrees.find((tree) => tree.worktreeId === 'cli-tree')!.readError = { kind: 'notInitialized' };
     const controlled = createControlledWindow();
     await mount(compact, backend, controlled.controller);
     await openSwitcher(true);
@@ -169,15 +219,28 @@ export async function runRepositoryMenuChecks({ mount, checks, waitUntil }: Brow
     const compactCopy = button(menu.copyPath);
     assert(isPointerTarget(compactCopy) && compactCopy.getBoundingClientRect().bottom < controlled.getSize().height, 'Compact menu must fit and be clickable in the native frame');
     await act(async () => { compactCopy.click(); });
-    assert(copied[1] === '/test-only/order-fix', 'Compact actions must use the same worktree as Full Mode');
+    assert(copied.at(-1) === '/test-only/order-fix', 'Compact actions must use the same worktree as Full Mode');
     await openSwitcher(true);
-    await chooseRemoval('my-order-service', 'orders');
-    await completeRemoval('my-order-service', true);
-    assert(document.querySelector('.compact-repo-button')?.textContent?.includes('picket-cli'), 'Removing the active repository in Compact Mode must select the remaining one');
+    await chooseRemoval(orders, 'orders');
+    await completeRemoval(orders, true);
+    assert(document.querySelector('.compact-repo-button')?.textContent?.includes(cli), 'Removing the active repository in Compact Mode must select the remaining one');
+    assertRemovalReceipt(orders, true);
+    cancelNextOpen = true;
+    await openFromSwitcher(true);
+    assertRemovalReceipt(orders, true);
+    await reopenOrders(true);
+
     await openSwitcher(true);
-    await chooseRemoval('picket-cli', 'cli');
-    await completeRemoval('picket-cli', true);
+    await chooseRemoval(cli, 'cli');
+    await completeRemoval(cli, true);
+    await openSwitcher(true);
+    await chooseRemoval(orders, 'orders');
+    await completeRemoval(orders, true);
     assert(document.querySelector('.compact-repo-button')?.textContent?.includes('Open Repository'), 'Removing the last repository must return to the open-repository state');
+    assertRemovalReceipt(orders, true);
+    await clickElement(document.querySelector<HTMLButtonElement>('.compact-repo-button')!);
+    await waitUntil(() => !footerText(true), 'the removal receipt expires without reopening a repository', 5500);
+    assert(isPointerTarget(button(changes.openLocalRepository)), 'The empty-state Open control must return when the receipt expires');
     assert(controlled.getPos().x === 180 && controlled.getPos().y === 120, 'Repository menu must preserve the Compact window position');
 
     const busyCompact = fixture('question');
@@ -187,7 +250,10 @@ export async function runRepositoryMenuChecks({ mount, checks, waitUntil }: Brow
     await openSwitcher(true);
     await chooseRemoval('my-order-service', 'orders');
     assert(document.querySelector('.compact-notice-status [role="alert"]')?.textContent?.includes(running), 'Compact Mode must explain a rejection even when a Git task is pending');
-    checks.push('Repository menu: lower-right row actions with edge avoidance, displayed worktree path, and direct removal with a pending guard and visible rejection in Full and Compact Mode');
+    await clickElement(document.querySelector<HTMLButtonElement>('.compact-notice-trigger')!);
+    await click(common.dismissNotice);
+    assert(!document.querySelector('.compact-notice-status'), 'Dismissing a repository warning must clear the workbench notice');
+    checks.push('Repository menu: lower-right row actions, guarded removal, immediate and expiring footer receipts, no replay after reopening, and dismissible rejections in Full and Compact Mode');
   } finally {
     if (clipboardDescriptor) Object.defineProperty(navigator, 'clipboard', clipboardDescriptor);
     else Reflect.deleteProperty(navigator, 'clipboard');

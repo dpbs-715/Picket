@@ -27,7 +27,7 @@ use crate::{
         RepositoryStore,
         ai_context::FrozenCPushFile,
         read_tools::validate_safe_repo_path,
-        remote::PushOutcome,
+        remote::{PushDestination, PushOutcome},
         types::{CommitRequest, CommitSelection, RepositorySnapshot},
     },
 };
@@ -677,7 +677,7 @@ async fn handle_subset_or_edited_commit(
                         );
                     }
                 },
-                Err(err) => return PiToolExecutionResult::error(err),
+                Err(err) => return PiToolExecutionResult::error(err.message),
             }
         } else {
             None
@@ -879,7 +879,7 @@ async fn handle_subset_or_edited_commit(
                 if let Ok(mut st) = ctx.run_state.lock() {
                     st.recovery_handles.clear();
                 }
-                latest_snap = Some(snapshot);
+                latest_snap = snapshot.or(latest_snap);
                 response_json["pushed"] = json!(true);
                 response_json["remoteBranch"] = json!(remote_branch);
             }
@@ -910,7 +910,7 @@ async fn handle_subset_or_edited_commit(
                 response_json["pushError"] = json!(reason);
                 response_json["recoveryHandle"] = handle;
             }
-            Err(err) => {
+            Err(err) | Ok(PushOutcome::DestinationNeedsConfirmation { reason: err, .. }) => {
                 let branch = ctx
                     .run_state
                     .lock()
@@ -960,7 +960,7 @@ impl CustomActionCoordinator {
                         repo_store,
                         request_id,
                         session,
-                        None,
+                        PushDestination::Existing(None),
                         Some(snap),
                         on_progress,
                     )
@@ -1317,7 +1317,7 @@ impl CustomActionCoordinator {
             repo_store,
             request_id,
             session,
-            None,
+            PushDestination::Existing(None),
             latest_snapshot,
             on_progress,
         )

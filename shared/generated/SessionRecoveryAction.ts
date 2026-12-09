@@ -3,4 +3,4 @@
 /**
  * Strongly typed zero-token Host Recovery & Pull-Rebase actions shared across all workflows.
  */
-export type SessionRecoveryAction = { "kind": "retryPush", setUpstreamRemote?: string, } | { "kind": "retryRemainingCommits" } | { "kind": "continueSubmitCleanup" } | { "kind": "pullRebase" } | { "kind": "abortRebase" } | { "kind": "manualMerge" } | { "kind": "agentConflictMerge", instruction?: string, } | { "kind": "setUpstreamFreeText", text: string, } | { "kind": "dismissSession" };
+export type SessionRecoveryAction = { "kind": "bindRemoteAndPush", url: string, } | { "kind": "retryPush", setUpstreamRemote?: string, } | { "kind": "retryRemainingCommits" } | { "kind": "continueSubmitCleanup" } | { "kind": "pullRebase" } | { "kind": "abortRebase" } | { "kind": "manualMerge" } | { "kind": "agentConflictMerge", instruction?: string, } | { "kind": "setUpstreamFreeText", text: string, } | { "kind": "dismissSession" };

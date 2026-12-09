@@ -140,7 +140,7 @@ describe('Workbench selection, per-project settings, zero-model guidance, and lo
     const t = getMessages().changes;
     expect(scopeSummary(tree)).toBeUndefined();
     expect(scopeSummary({ ...tree, submoduleChanges: ['vendor/example'] })).toBe(t.submoduleChangesTitle);
-    expect(scopeSummary({ ...tree, readError: 'Read failed' })).toBe(t.statusUnavailable);
+    expect(scopeSummary({ ...tree, readError: { kind: 'readFailed', detail: 'Read failed' } })).toBe(t.statusUnavailable);
   });
 
   it('preserves per-worktree prompt, selection, and replies across switches', () => {
@@ -460,10 +460,13 @@ describe('Compact Mode and Pin state transitions, status summaries, and non-auto
       label: 'Detached HEAD \u25b8',
       expandTarget: 'changes',
     });
-    expect(compactStatusSummary({ ...readyTree, readError: 'Git index locked' }, true, 'en')).toEqual({
+    expect(compactStatusSummary({ ...readyTree, readError: { kind: 'readFailed', detail: 'Git index locked' } }, true, 'en')).toEqual({
       tone: 'danger',
-      label: 'Status unavailable \u25b8',
+      label: 'Git read failed ▸',
       expandTarget: 'changes',
+    });
+    expect(compactStatusSummary({ ...readyTree, readError: { kind: 'notInitialized' } }, true, 'en')).toEqual({
+      tone: 'warning', label: 'Git not initialized ▸', expandTarget: 'changes',
     });
   });
 

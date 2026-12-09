@@ -162,6 +162,23 @@ async fn commits_selected_partial_and_untracked_scope_while_preserving_unselecte
         (remaining_part.range.added, remaining_part.range.removed),
         (1, 1)
     );
+    let effect = after
+        .commit_selection
+        .as_deref()
+        .expect("fresh local commit carries its exact remaining draft");
+    assert_eq!(effect.worktree_id, updated_tree.worktree_id);
+    assert_eq!(effect.remaining.len(), 1);
+    assert_eq!(effect.remaining[0].file_id, remaining_part.id);
+    assert_eq!(
+        effect.remaining[0].content_version,
+        remaining_part.content_version
+    );
+    assert!(
+        store.cached_snapshots_in_order()[0]
+            .commit_selection
+            .is_none(),
+        "a later tray refresh must not replay commit effects"
+    );
     let remaining_lock = updated_tree
         .files
         .iter()

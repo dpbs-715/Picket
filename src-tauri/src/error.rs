@@ -53,6 +53,7 @@ pub enum AppErrorCode {
     // Repository & Git write guard errors
     RepoBusy,
     RepoNotOpened,
+    RepoNotInitialized,
     RepoChangedDuringRead,
     RepoInvalidTarget,
     CommitSubmoduleUnsupported,
@@ -97,6 +98,9 @@ pub struct AppError {
     pub message: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub retryable: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(type = "number"))]
+    pub read_sequence: Option<u64>,
 }
 
 impl AppError {
@@ -106,6 +110,7 @@ impl AppError {
             category,
             message: message.into(),
             retryable: None,
+            read_sequence: None,
         }
     }
 

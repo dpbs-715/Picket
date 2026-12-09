@@ -62,7 +62,7 @@ describe('Navigation usage', () => {
     const state = switchTo(fixture(), 'fix-tree');
     expect(switchTo(state, 'fix-tree').navigationUsage).toBe(state.navigationUsage);
     expect(switchTo(state, 'missing-tree')).toBe(state);
-    state.worktrees.find((tree) => tree.worktreeId === 'cli-tree')!.readError = 'Unavailable';
+    state.worktrees.find((tree) => tree.worktreeId === 'cli-tree')!.readError = { kind: 'readFailed', detail: 'Unavailable' };
     expect(switchTo(state, 'cli-tree').navigationUsage).toBe(state.navigationUsage);
     expect(workbenchReducer(state, { type: 'repositoryRemoved', repositoryId: 'orders' }).navigationUsage).toEqual([]);
   });

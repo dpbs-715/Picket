@@ -318,6 +318,18 @@ try {
     await clickForScreenshot('#settings-models-section .model-empty-action');
     detail = await send('Page.captureScreenshot', { format: 'png' });
     writeFileSync(join(destination, 'add-model.png'), Buffer.from(detail.data, 'base64'));
+    await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+    for (const [width, height, appearance, suffix] of [[400, 480, '', 'dark'], [640, 560, '&light', 'light']]) {
+      await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 2, mobile: false });
+      await navigate(`scenario=worktree-feedback&issue=not-initialized${appearance}`);
+      await readFullLayout();
+      await capture(`git-not-initialized-${suffix}.png`);
+      await navigate(`scenario=worktree-feedback${appearance}`);
+      await readFullLayout();
+      await clickForScreenshot('.action-split-main');
+      assert(await evaluate(`!!document.querySelector('.footer-notice-trigger')`), 'Missing operation feedback in screenshot fixture');
+      await capture(`footer-feedback-${suffix}.png`);
+    }
     if (browserErrors.length) throw new Error(`Screenshot page console errors:\n${browserErrors.join('\n')}`);
     console.log(`Workbench and tools window fixture screenshots written to: ${destination}`);
   }

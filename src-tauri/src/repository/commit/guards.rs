@@ -11,7 +11,7 @@ use crate::{
     repository::{
         Registration, RepositoryStore, Result,
         branches::BranchState,
-        identity, parse,
+        parse,
         runner::GitReader,
         staged,
         types::{CommitResult, CommitSelection, ReadTarget},
@@ -125,6 +125,18 @@ impl RepositoryStore {
         Ok(root)
     }
 
+    pub(crate) async fn worktree_checkout(
+        &self,
+        target: &ReadTarget,
+        locale: LanguageKind,
+    ) -> Result<(PathBuf, String)> {
+        let (registered, root) = self.registered_worktree_root(target, locale).await?;
+        let metadata_id = registered
+            .metadata_id_for(&target.worktree_id)
+            .ok_or_else(|| i18n::repository::repo_identity_changed_error(locale))?;
+        Ok((root, metadata_id.to_owned()))
+    }
+
     pub(in crate::repository) async fn registered_worktree_root(
         &self,
         target: &ReadTarget,
@@ -149,21 +161,9 @@ impl RepositoryStore {
                     .into(),
             );
         }
-        let reader = self.inner.reader.with_locale(locale);
-        let common = reader
-            .text(
-                &root,
-                &["rev-parse", "--path-format=absolute", "--git-common-dir"],
-            )
-            .await?;
-        let common =
-            fs::canonicalize(common).map_err(|_| "Git common directory is inaccessible")?;
-        let toplevel = reader
-            .text(&root, &["rev-parse", "--show-toplevel"])
-            .await?;
-        if identity("repo", &common) != target.repository_id
-            || fs::canonicalize(toplevel).map_err(|_| "Git working directory is inaccessible")?
-                != root
+        let metadata = self.checkout_metadata(&root, locale).await?;
+        if metadata.common != registered.common_dir
+            || registered.metadata_id_for(&target.worktree_id) != Some(&metadata.id)
         {
             return Err(i18n::repository::repo_identity_changed_error(locale).into());
         }

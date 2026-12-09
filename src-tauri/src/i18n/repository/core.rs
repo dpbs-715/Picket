@@ -44,6 +44,74 @@ pub fn open_not_git_repo_error(locale: LanguageKind, dir_name: &str) -> String {
     }
 }
 
+pub fn repo_not_initialized_error(locale: LanguageKind, dir_name: &str) -> String {
+    match locale {
+        LanguageKind::En => format!("No Git repository was found in \"{dir_name}\"."),
+        LanguageKind::Zh => format!("未在“{dir_name}”中找到 Git 仓库。"),
+    }
+}
+
+pub fn open_git_directory_error(locale: LanguageKind, dir_name: &str) -> String {
+    match locale {
+        LanguageKind::En => format!(
+            "Cannot open \"{dir_name}\": Git could not read this working directory. Check its .git metadata and access permissions."
+        ),
+        LanguageKind::Zh => format!(
+            "无法打开“{dir_name}”：Git 无法读取这个工作目录。请检查 .git 元数据和访问权限。"
+        ),
+    }
+}
+
+pub const fn initialize_folder_changed(locale: LanguageKind) -> &'static str {
+    tr(
+        locale,
+        "The selected folder has changed. Select it again before initializing it.",
+        "所选文件夹已变化，请重新选择后再初始化。",
+    )
+}
+
+pub fn initialize_existing_repository_error(
+    locale: LanguageKind,
+    folder_is_root: bool,
+) -> &'static str {
+    if folder_is_root {
+        return tr(
+            locale,
+            "This folder already contains Git metadata and was not initialized. Check that its .git metadata is valid before opening it.",
+            "这个文件夹已有 Git 元数据，未做初始化。打开前请检查 .git 是否正常。",
+        );
+    }
+    tr(
+        locale,
+        "This folder is inside an existing Git repository. Select a folder outside the repository.",
+        "这个文件夹位于已有 Git 仓库内。请选择仓库外的文件夹。",
+    )
+}
+
+pub const fn initialize_folder_check_failed(locale: LanguageKind) -> &'static str {
+    tr(
+        locale,
+        "Could not verify that this folder is outside an existing Git repository.",
+        "无法确认这个文件夹不在已有 Git 仓库中。",
+    )
+}
+
+pub const fn initialize_repository_failed(locale: LanguageKind) -> &'static str {
+    tr(
+        locale,
+        "Could not initialize the Git repository",
+        "无法初始化 Git 仓库",
+    )
+}
+
+pub const fn initialized_repository_open_failed(locale: LanguageKind) -> &'static str {
+    tr(
+        locale,
+        "Git was initialized, but Picket could not open it. Try Open Local Repository…",
+        "Git 仓库已初始化，但 Picket 未能打开。请尝试「打开本机仓库…」。",
+    )
+}
+
 pub const fn persistence_unreadable_warning(locale: LanguageKind) -> &'static str {
     tr(
         locale,

@@ -1,11 +1,20 @@
 use super::{
-    PushOutcome,
+    BoundRemotePush, PushOutcome,
     helpers::{format_git_error, validate_remote_name},
 };
 use crate::{
-    i18n::LanguageKind,
-    repository::{RepositoryStore, Result, parse, types::ReadTarget},
+    i18n::{self, LanguageKind},
+    repository::{RepositoryStore, Result, parse, runner::GitOutput, types::ReadTarget},
 };
+
+#[derive(Clone, Copy)]
+pub(crate) enum PushDestination<'a> {
+    Existing(Option<&'a str>),
+    Bound {
+        approval: &'a BoundRemotePush,
+        create_address: Option<&'a str>,
+    },
+}
 
 impl RepositoryStore {
     /// Fast-forward-only branch push (`R02`, `R05`). Never uses `--force` or `--force-with-lease`.
@@ -15,15 +24,28 @@ impl RepositoryStore {
         set_upstream_remote: Option<&str>,
         locale: LanguageKind,
     ) -> Result<PushOutcome> {
+        self.push_to(
+            target,
+            PushDestination::Existing(set_upstream_remote),
+            locale,
+        )
+        .await
+    }
+
+    pub(crate) async fn push_to(
+        &self,
+        target: &ReadTarget,
+        destination: PushDestination<'_>,
+        locale: LanguageKind,
+    ) -> Result<PushOutcome> {
         self.inner
             .write_coordinator
             .ensure_not_draining(locale)
             .map_err(|err| err.message)?;
-        let (_, root) = self.registered_worktree_root(target, locale).await?;
         let _guard = self
-            .repository_gate(&target.repository_id)?
-            .lock_owned()
-            .await;
+            .lock_open_repository(&target.repository_id, locale)
+            .await?;
+        let (registered, root) = self.registered_worktree_root(target, locale).await?;
         let _write_guard = self.track_write();
         let reader = self.inner.reader.with_locale(locale);
 
@@ -68,10 +90,37 @@ impl RepositoryStore {
             return Err("Current branch has no commits to push yet".into());
         }
 
-        let remotes = self.list_remotes_unlocked(&root).await?;
+        let set_upstream_remote = match destination {
+            PushDestination::Existing(remote) => remote,
+            PushDestination::Bound {
+                approval,
+                create_address,
+            } => {
+                if parsed.branch != approval.branch
+                    || parsed.head.as_deref() != Some(approval.head.as_str())
+                {
+                    return Err(i18n::repository::remote_push_scope_changed(locale).into());
+                }
+                return self
+                    .push_first_destination_locked(
+                        &registered,
+                        &root,
+                        target,
+                        approval,
+                        create_address,
+                        locale,
+                    )
+                    .await;
+            }
+        };
         let (remote_name, remote_branch, set_u) = if let Some(chosen_remote) = set_upstream_remote {
             validate_remote_name(chosen_remote)?;
-            if !remotes.iter().any(|r| r == chosen_remote) {
+            if !self
+                .list_remotes_unlocked(&root)
+                .await?
+                .iter()
+                .any(|r| r == chosen_remote)
+            {
                 return Err(format!(
                     "Remote \"{chosen_remote}\" does not exist in this repository"
                 ));
@@ -81,74 +130,51 @@ impl RepositoryStore {
             validate_remote_name(&spec.remote)?;
             (spec.remote, spec.remote_branch, false)
         } else {
+            let remotes = self.list_remotes_unlocked(&root).await?;
             let snapshot = self.read_repository_locked(&root, locale).await?;
             return Ok(PushOutcome::MissingUpstream { remotes, snapshot });
         };
 
-        let refspec = format!("refs/heads/{}:refs/heads/{}", parsed.branch, remote_branch);
-        let push_out = if set_u {
-            reader
-                .remote(
-                    &root,
-                    &[
-                        "push",
-                        "--set-upstream",
-                        "--porcelain",
-                        "--recurse-submodules=no",
-                        "--",
-                        &remote_name,
-                        &refspec,
-                    ],
-                )
-                .await?
-        } else {
-            reader
-                .remote(
-                    &root,
-                    &[
-                        "push",
-                        "--porcelain",
-                        "--recurse-submodules=no",
-                        "--",
-                        &remote_name,
-                        &refspec,
-                    ],
-                )
-                .await?
-        };
-
-        let remote_display = format!("{remote_name}/{remote_branch}");
-        if push_out.success {
-            self.mark_remote_verified(&target.repository_id, &remote_name);
-            let snapshot = self.read_repository_locked(&root, locale).await?;
-            return Ok(PushOutcome::Pushed {
-                remote_branch: remote_display,
-                snapshot,
-            });
+        let mut args = vec!["push", "--porcelain", "--recurse-submodules=no"];
+        if set_u {
+            args.push("--set-upstream");
         }
-
-        let raw_err = format_git_error(&push_out);
-        let full_lower = format!(
-            "{}\n{}",
-            String::from_utf8_lossy(&push_out.stderr),
-            String::from_utf8_lossy(&push_out.bytes)
-        )
-        .to_ascii_lowercase();
-        let non_fast_forward = full_lower.contains("non-fast-forward")
-            || full_lower.contains("fetch first")
-            || full_lower.contains("remote contains work that you do not")
-            || full_lower.contains("[rejected]") && full_lower.contains("behind");
-        if !non_fast_forward {
-            self.clear_remote_verified(&target.repository_id, &remote_name);
-        } else {
+        let refspec = format!("refs/heads/{}:refs/heads/{remote_branch}", parsed.branch);
+        args.extend(["--", &remote_name, &refspec]);
+        let push_out = reader.remote(&root, &args).await?;
+        let remote_display = format!("{remote_name}/{remote_branch}");
+        let non_fast_forward = is_non_fast_forward(&push_out);
+        if push_out.success || non_fast_forward {
             self.mark_remote_verified(&target.repository_id, &remote_name);
+        } else {
+            self.clear_remote_verified(&target.repository_id, &remote_name);
         }
         let snapshot = self.read_repository_locked(&root, locale).await?;
-        Ok(PushOutcome::Failed {
-            remote_branch: remote_display,
-            non_fast_forward,
-            reason: raw_err,
-            snapshot,
-        })
+        if push_out.success {
+            Ok(PushOutcome::Pushed {
+                remote_branch: remote_display,
+                snapshot: Some(snapshot),
+            })
+        } else {
+            Ok(PushOutcome::Failed {
+                remote_branch: remote_display,
+                non_fast_forward,
+                reason: format_git_error(&push_out),
+                snapshot,
+            })
+        }
     }
+}
+
+pub(super) fn is_non_fast_forward(output: &GitOutput) -> bool {
+    let full_lower = format!(
+        "{}\n{}",
+        String::from_utf8_lossy(&output.stderr),
+        String::from_utf8_lossy(&output.bytes)
+    )
+    .to_ascii_lowercase();
+    full_lower.contains("non-fast-forward")
+        || full_lower.contains("fetch first")
+        || full_lower.contains("remote contains work that you do not")
+        || full_lower.contains("[rejected]") && full_lower.contains("behind")
 }

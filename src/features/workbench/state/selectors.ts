@@ -374,6 +374,12 @@ export function compactStatusSummary(
   if (!worktree) {
     return { tone: 'muted', label: t.noRepo, expandTarget: 'repo' };
   }
+  if (worktree.readError?.kind === 'notInitialized') {
+    return { tone: 'warning', label: t.gitNotInitialized, expandTarget: 'changes' };
+  }
+  if (worktree.readError) {
+    return { tone: 'danger', label: t.readError, expandTarget: 'changes' };
+  }
   if (isActiveSession(worktree)) {
     switch (worktree.sessionStatus) {
       case 'conflict':
@@ -393,9 +399,6 @@ export function compactStatusSummary(
         };
       }
     }
-  }
-  if (worktree.readError) {
-    return { tone: 'danger', label: t.readError, expandTarget: 'changes' };
   }
   if (worktree.detached) {
     return { tone: 'warning', label: t.detachedHead, expandTarget: 'changes' };

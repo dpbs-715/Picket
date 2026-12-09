@@ -1,10 +1,10 @@
 import { invokeDesktop } from './errors';
 import { decodeGitBranchReply } from '../../shared/git-branch-protocol';
 import { decodeGitOpenFileReply } from '../../shared/ide-protocol';
-import { decodeGitLocalKeepReply, decodeGitReadReply } from '../../shared/git-read-protocol';
+import { decodeGitLocalKeepReply, decodeGitReadReply, decodeGitRepositoryPickerReply, type BindRepositoryRemoteRequest, type GitRepositoryPickerRequest } from '../../shared/git-read-protocol';
 import { decodeWorkbenchRestoreReply } from '../../shared/workbench-persistence-protocol';
 import type { WorkbenchBackend } from '../features/workbench/commands';
-import { disconnectedBackend } from '../features/workbench/commands';
+import { disconnectedBackend, isRepositoryPickerCommand } from '../features/workbench/commands';
 import type { WorkbenchEvent } from '../features/workbench/state/workbench';
 import { getMessages } from '../i18n/messages';
 import {
@@ -251,15 +251,27 @@ export const desktopWorkbenchBackend: WorkbenchBackend = {
       }
       return reply;
     }
-    if (command.kind !== 'openRepository' && command.kind !== 'refresh') return disconnectedBackend.execute(command);
-    const request = command.kind === 'openRepository'
-      ? { requestId: command.requestId, ...(command.locale ? { locale: command.locale } : {}) }
-      : { requestId: command.requestId, target: command.target, ...(command.locale ? { locale: command.locale } : {}) };
-    const reply = decodeGitReadReply(await invokeDesktop(command.kind === 'openRepository' ? 'open_repository' : 'refresh_repository', { request }));
-    const expectedTarget = command.kind === 'refresh' ? command.target : undefined;
-    if (reply.requestId !== command.requestId || (expectedTarget && (!reply.target || !reply.snapshot
+    if (isRepositoryPickerCommand(command)) {
+      const request: GitRepositoryPickerRequest = { requestId: command.requestId, ...(command.locale ? { locale: command.locale } : {}) };
+      const ipc = command.kind === 'createLocalRepository' ? 'create_local_repository' : 'open_repository';
+      const reply = decodeGitRepositoryPickerReply(await invokeDesktop(ipc, { request }));
+      if (reply.requestId !== command.requestId) throw new Error(t.gitReadReplyMismatch);
+      return reply;
+    }
+    if (command.kind !== 'refresh' && command.kind !== 'bindRepositoryRemote') return disconnectedBackend.execute(command);
+    const expectedTarget = command.target;
+    const readRequest = { requestId: command.requestId, target: expectedTarget, ...(command.locale ? { locale: command.locale } : {}) };
+    const binding: BindRepositoryRemoteRequest | undefined = command.kind === 'bindRepositoryRemote'
+      ? { ...readRequest, gitMetadataId: command.gitMetadataId, url: command.url }
+      : undefined;
+    const reply = decodeGitReadReply(await invokeDesktop(binding ? 'bind_repository_remote' : 'refresh_repository', { request: binding ?? readRequest }));
+    const snapshot = reply.snapshot;
+    if (reply.requestId !== command.requestId || !reply.target
       || (['repositoryId', 'worktreeId', 'sessionId', 'scopeVersion'] as const).some((key) => reply.target![key] !== expectedTarget[key])
-      || reply.snapshot.repository.id !== expectedTarget.repositoryId || reply.snapshot.activeWorktreeId !== expectedTarget.worktreeId))) {
+      || (!snapshot && !binding)
+      || (snapshot && (snapshot.repository.id !== expectedTarget.repositoryId || snapshot.activeWorktreeId !== expectedTarget.worktreeId
+        || (binding && (snapshot.repository.hasRemotes !== true || !snapshot.worktrees.some((tree) =>
+          tree.worktreeId === expectedTarget.worktreeId && tree.gitMetadataId === binding.gitMetadataId)))))) {
       throw new Error(t.gitReadReplyMismatch);
     }
     return reply;

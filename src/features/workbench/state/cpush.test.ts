@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { BUILTIN_CPUSH_ACTION_ID, type ActionSessionSnapshot } from '../../../../shared/custom-action-protocol';
+import { BUILTIN_CPUSH_ACTION_ID, decodeActionCommandReply, type ActionSessionSnapshot } from '../../../../shared/custom-action-protocol';
+import { decodeWorkbenchRestoreReply } from '../../../../shared/workbench-persistence-protocol';
 import { repositoryReply } from '../testing/repository-fixture';
 import {
   emptyWorkbench,
@@ -192,6 +193,50 @@ describe('M4 C-Push session state, scope freezing, and recovery isolation', () =
     expect(settled.sessionStatus).toBe('done');
     expect(settled.prompt.text).toBe('extra instruction for next C-Push');
     expect(settled.messages.map((m) => m.kind)).toEqual(['done']);
+  });
+
+  it('keeps the saved next draft and later edits when Retry Push finishes a cold-restored first push', () => {
+    const snapshot = repositoryReply('restore', 1).snapshot!;
+    const tree = snapshot.worktrees[0];
+    tree.gitMetadataId = 'checkout-id';
+    const failed = makeCPushSession({
+      gitMetadataId: tree.gitMetadataId, status: 'pushFailed', committedFileIds: ['order'],
+      commits: [{ oid: 'approved', shortOid: 'approved', branch: tree.branch, title: 'feat: first commit', fileIds: ['order'] }],
+      message: { id: 'push-failed', kind: 'pushFailed', title: 'Push failed', description: 'Retry the existing commit.' },
+    });
+    let state = workbenchReducer(emptyWorkbench(), { type: 'workbenchHydrated', restored: decodeWorkbenchRestoreReply({
+      protocolVersion: 2, editor: 'idea', activeWorktreeId: tree.worktreeId, emptyPrompt: '', warning: null,
+      snapshots: [snapshot], actionSessions: [failed], worktrees: [{
+        repositoryId: tree.repositoryId, worktreeId: tree.worktreeId, selectedIds: ['order'],
+        promptText: 'For the next operation', scopeVersion: 'saved-scope',
+      }],
+    }) });
+    expect(state.worktrees[0].activeRun?.promptRevisionAtStart).toBeUndefined();
+    const later = repositoryReply('retry', 2).snapshot!;
+    later.worktrees[0].gitMetadataId = tree.gitMetadataId;
+    later.worktrees[0].files[0].contentVersion = 'a-later-edit';
+    const reply = decodeActionCommandReply({
+      protocolVersion: 2, kind: 'action', requestId: 'retry', repositorySnapshot: later,
+      session: { ...failed, status: 'done', message: { id: 'done-retry', kind: 'done', title: 'Pushed', description: 'Done' } },
+    });
+    state = workbenchReducer(state, { type: 'actionSettled', reply });
+    expect(state.worktrees[0].sessionStatus).toBe('done');
+    expect(state.worktrees[0].prompt.text).toBe('For the next operation');
+    expect(state.worktrees[0].selectedIds).toContain('order');
+  });
+
+  it('changes selection only for a newly committed remainder of the matching file version', () => {
+    const state = openedWorkbench();
+    const afterCommit = repositoryReply('local-commit', 2).snapshot!;
+    afterCommit.worktrees[0].files[0].contentVersion = 'remaining-draft';
+    afterCommit.commitSelection = { worktreeId: 'pay-tree', remaining: [{ fileId: 'order', contentVersion: 'remaining-draft' }] };
+    const apply = (snapshot: typeof afterCommit) => workbenchReducer(state, { type: 'repositorySnapshotsSynced', snapshots: [snapshot] });
+    expect(apply(afterCommit).worktrees[0].selectedIds).not.toContain('order');
+    afterCommit.worktrees[0].files[0].contentVersion = 'later-draft';
+    expect(apply(afterCommit).worktrees[0].selectedIds).toContain('order');
+    const receiptSeen = apply(afterCommit);
+    const selected = workbenchReducer(receiptSeen, { type: 'select', worktreeId: 'pay-tree', fileId: 'order' });
+    expect(workbenchReducer(selected, { type: 'repositorySnapshotsSynced', snapshots: [afterCommit] })).toBe(selected);
   });
 
   it('hydrates interrupted C-Push session on cold start with collapsed dock and aligned sessionId', () => {

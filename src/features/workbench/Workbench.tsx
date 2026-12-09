@@ -16,11 +16,13 @@ import { ContextHeader, type WorkbenchMainView } from './components/ContextHeade
 import { MessageDock } from './components/MessageDock';
 import { OperationNoticeBar } from './components/OperationNoticeBar';
 import { WorkbenchOverlays } from './components/WorkbenchOverlays';
+import { pendingRepositoryPicker } from './hooks/commandHandlers';
 import { useDockResize } from './hooks/useDockResize';
 import { useNoticeFeedback } from './hooks/useNoticeFeedback';
 import { useOpenActionLink } from './hooks/useOpenActionLink';
 import { useOpenGitHistory } from './hooks/useOpenGitHistory';
 import { useRepositoryMenuActions } from './hooks/useRepositoryMenuActions';
+import { useRemoteBinding } from './hooks/useRemoteBinding';
 import { useRunProcesses } from './hooks/useRunProcesses';
 import { useSettingsServices } from './hooks/useSettingsServices';
 import { useWindowMode } from './hooks/useWindowMode';
@@ -34,6 +36,7 @@ import {
   effectiveCommitLanguageFor,
   effectiveEditorFor,
   emptyWorkbench,
+  isActiveSession,
   runCommandsFor,
   runSharedEnvFor,
   selectedFiles,
@@ -41,7 +44,7 @@ import {
   workbenchReducer,
   type WorkbenchState,
 } from './state/workbench';
-import type { ActionOverlayItem, ModelOverlayState, RunOverlayState } from './types';
+import type { ActionOverlayItem, ModelOverlayState, RepositoryPickerControls, RunOverlayState } from './types';
 import '../../ui/shadcn/shared/floating-glass.css';
 import './workbench.css';
 import './workbench-glass.css';
@@ -88,14 +91,6 @@ export function Workbench({
   const viewKey = worktree?.worktreeId ?? 'empty';
   const promptText = worktree ? worktree.prompt.text : state.emptyPrompt;
   const showPromptBox = promptOpen || promptText.length > 0;
-  const hasExpandedDock = Boolean(worktree && worktree.dockExpanded && worktree.messages.length > 0);
-  const hasCollapsedDockBar = Boolean(worktree && !worktree.dockExpanded && worktree.messages.length > 0);
-
-  useLayoutEffect(() => {
-    if (!promptFocusRequestedRef.current) return;
-    promptFocusRequestedRef.current = false;
-    textareaRef.current?.focus();
-  }, [showPromptBox, hasExpandedDock]);
 
   useLayoutEffect(() => {
     if (prevPromptViewKeyRef.current !== null && prevPromptViewKeyRef.current !== viewKey) {
@@ -116,6 +111,7 @@ export function Workbench({
 
   function handleTogglePrompt() {
     if (hasExpandedDock && worktree) {
+      remoteBinding.closeManual();
       dispatch({ type: 'dock', worktreeId: worktree.worktreeId, expanded: false });
       promptFocusRequestedRef.current = true;
       setPromptOpen(true);
@@ -153,7 +149,7 @@ export function Workbench({
   const editorShort = state.installedEditors?.length === 0 ? 'IDE' : editor.short;
   const selected = worktree ? selectedFiles(worktree) : [];
 
-  const { setFeedback, activeNotice, setNoticePaused, notify } = useNoticeFeedback(viewKey);
+  const { setFeedback, viewNotice, activeNotice, setNoticePaused, dismissActiveNotice, notify } = useNoticeFeedback(viewKey);
   const actionLink = useOpenActionLink(backend.openActionLink, worktree?.activeRun, state.locale, notify);
   const gitHistory = useOpenGitHistory(backend.openGitHistoryWindow, worktree, activeEditor, state.locale, notify);
   const repositoryMenuActions = useRepositoryMenuActions(backend, dispatch, notify);
@@ -162,6 +158,7 @@ export function Workbench({
     setModelOverlay({ kind: 'closed' });
     setActionStack([]);
     setRunOverlay({ kind: 'closed' });
+    remoteBinding.closeManual();
   }
 
   function isEditingCommitInput(): boolean {
@@ -247,12 +244,16 @@ export function Workbench({
   });
 
   const refreshing = !!worktree && commands.pending.includes(`${worktree.repositoryId}:refresh`);
-  const opening = commands.pending.includes('global:openRepository');
+  const repositoryPicker: RepositoryPickerControls = {
+    pending: pendingRepositoryPicker(commands.pending),
+    pick: (kind) => void commands.execute({ kind, requestId: crypto.randomUUID(), locale: state.locale }),
+  };
   const branchBusy = !!worktree && commands.pending.includes(`${worktree.repositoryId}:write`);
   const pullBusy = !!worktree && commands.pending.includes(`${worktree.repositoryId}:pull`);
   const actionBusy = !!worktree && commands.pending.includes(`${worktree.repositoryId}:action`);
   const localKeepBusy = !!worktree && commands.pending.some((key) => key.startsWith(`${worktree.repositoryId}:localKeep:`));
-  const gitBusyForUpdate = branchBusy
+  const gitBusyForUpdate = repositoryPicker.pending === 'createLocalRepository'
+    || branchBusy
     || pullBusy
     || localKeepBusy
     || commands.pending.some((key) => key.endsWith(':action') || key.endsWith(':runRecovery') || key.endsWith(':pull'));
@@ -266,6 +267,41 @@ export function Workbench({
   const dockBusy = hasLivePendingQuestion
     ? commands.pending.includes(`${worktree!.worktreeId}:respondActionQuestion`)
     : busy;
+  const bindRemoteDisabled = branchBusy || pullBusy || actionBusy || windowMode.pinBusy
+    || state.worktrees.some((tree) => tree.repositoryId === repository?.id && isActiveSession(tree));
+  const remoteBinding = useRemoteBinding({
+    repository,
+    worktree,
+    worktrees: state.worktrees,
+    navigationRevision: state.navigationRevision,
+    locale: state.locale,
+    repositoryReadsAvailable: !!backend.repositoryReadsAvailable,
+    manualBlocked: bindRemoteDisabled,
+    execute: commands.execute,
+  });
+  const manualBindingOpen = remoteBinding.panel?.kind === 'bind';
+  const hasExpandedDock = manualBindingOpen || Boolean(worktree?.dockExpanded && worktree.messages.length > 0);
+  const hasCollapsedDockBar = !hasExpandedDock && Boolean(worktree?.messages.length);
+
+  useLayoutEffect(() => {
+    if (!promptFocusRequestedRef.current) return;
+    promptFocusRequestedRef.current = false;
+    textareaRef.current?.focus();
+  }, [showPromptBox, hasExpandedDock]);
+
+  function handleBindRemote() {
+    if (manualBindingOpen) {
+      remoteBinding.closeManual();
+      return;
+    }
+    if (remoteBinding.openManual() && windowMode.presentation.surface === 'compact') {
+      void windowMode.expandFromCompact();
+    }
+  }
+  function handlePrimary() {
+    remoteBinding.closeManual();
+    commands.primary();
+  }
 
   function openActionOverlayFromCompact(next: ActionOverlayItem) {
     setActionStack([next]);
@@ -297,7 +333,7 @@ export function Workbench({
 
   useEffect(() => {
     setNoticePaused(false);
-  }, [windowMode.presentation.surface, setNoticePaused]);
+  }, [windowMode.presentation.surface, viewKey, setNoticePaused]);
 
   const workbenchContentMounted = windowMode.presentation.mountWorkbenchContent
     && (hydrated || !windowController.isDesktopWindow || Boolean(initialState));
@@ -314,6 +350,7 @@ export function Workbench({
     handleDockResizeKeyDown,
   } = useDockResize({
     hasExpandedDock,
+    shortForm: manualBindingOpen,
     canMeasureDock,
     activeMainView: effectiveMainView,
     workbenchContentRef,
@@ -329,10 +366,7 @@ export function Workbench({
       notice={activeNotice}
       onPauseChange={setNoticePaused}
       onOpenModelSettings={() => windowMode.openSettingsFromWorkbench(true)}
-      onDismiss={() => {
-        setNoticePaused(false);
-        notify('');
-      }}
+      onDismiss={dismissActiveNotice}
     />
   );
 
@@ -369,9 +403,12 @@ export function Workbench({
                 runProcesses={runner.processes}
                 runBusyIds={runner.busyIds}
                 activeRunCount={runner.activeCountForWorktree}
-                opening={opening}
+                repositoryPicker={repositoryPicker}
                 branchBusy={branchBusy}
                 pullBusy={pullBusy}
+                bindRemoteDisabled={remoteBinding.manualDisabled}
+                bindRemoteAwaitingStatus={remoteBinding.manualAwaitingStatus}
+                onBindRemote={remoteBinding.showManual ? handleBindRemote : undefined}
                 busy={busy}
                 pinned={windowMode.pinned}
                 pinBusy={windowMode.pinBusy}
@@ -379,7 +416,6 @@ export function Workbench({
                 repositoryReadsAvailable={!!backend.repositoryReadsAvailable}
                 notice={activeNotice?.text ? activeNotice : undefined}
                 onSwitchWorktree={(worktreeId) => commands.switchWorktree(worktreeId)}
-                onOpenRepository={() => void commands.execute({ kind: 'openRepository', requestId: crypto.randomUUID(), locale: state.locale })}
                 onBranch={async (kind, branch) => worktree ? commands.execute({ kind, branch, branchToken: worktree.branchToken ?? '', target: targetOf(worktree), requestId: crypto.randomUUID(), locale: state.locale }) : false}
                 onPull={() => { if (worktree) void commands.execute({ kind: 'runRecovery', target: targetOf(worktree), requestId: crypto.randomUUID(), action: { kind: 'pullRebase' }, locale: state.locale, ...(model ? { modelId: model.id } : {}) }); }}
                 onSelect={(fileId) => { if (worktree) { dispatch({ type: 'select', worktreeId: worktree.worktreeId, fileId }); } }}
@@ -399,17 +435,14 @@ export function Workbench({
                 }}
                 onPin={() => void windowMode.togglePin()}
                 onSettings={(drawerWasOpen) => void windowMode.openSettingsFromCompact({ focusModels: false, drawerWasOpen })}
-                onPrimary={commands.primary}
+                onPrimary={handlePrimary}
                 onConfigureModel={windowMode.openConfigureModelFromCompact}
                 onOpenModelSettings={(transientExpanded) => {
                   setNoticePaused(false);
                   void windowMode.openSettingsFromCompact({ focusModels: true, drawerWasOpen: transientExpanded });
                 }}
                 onNoticePauseChange={setNoticePaused}
-                onDismissNotice={() => {
-                  setNoticePaused(false);
-                  notify('');
-                }}
+                onDismissNotice={dismissActiveNotice}
                 onDesiredHeightChange={windowMode.handleDesiredCompactHeight}
               />
             </div>
@@ -429,16 +462,19 @@ export function Workbench({
                   repositoryMenuActions={repositoryMenuActions}
                   activeMainView={effectiveMainView}
                   activeRunCount={runner.activeCountForWorktree}
-                  opening={opening}
+                  repositoryPicker={repositoryPicker}
                   branchBusy={branchBusy}
                   pullBusy={pullBusy}
+                  bindRemoteDisabled={remoteBinding.manualDisabled}
+                  bindRemoteAwaitingStatus={remoteBinding.manualAwaitingStatus}
+                  bindRemoteOpen={manualBindingOpen}
+                  onBindRemote={remoteBinding.showManual ? handleBindRemote : undefined}
                   pinned={windowMode.pinned}
                   hasUpdate={services.hasUpdate}
                   pinBusy={windowMode.pinBusy}
                   onCollapse={() => void windowMode.collapseToCompact()}
                   onPin={() => void windowMode.togglePin()}
                   onSettings={() => windowMode.openSettingsFromWorkbench(false)}
-                  onOpenRepository={() => void commands.execute({ kind: 'openRepository', requestId: crypto.randomUUID(), locale: state.locale })}
                   onSwitch={(worktreeId, expand) => {
                     commands.switchWorktree(worktreeId, expand);
                   }}
@@ -473,12 +509,11 @@ export function Workbench({
                   <ChangesPanel
                     worktree={worktree}
                     editorShort={editorShort}
-                    opening={opening}
+                    repositoryPicker={repositoryPicker}
                     repositoryReadsAvailable={!!backend.repositoryReadsAvailable}
                     layoutMode={changesLayoutMode}
                     peekHeightPx={dockSplit.changesHeightPx}
                     resizingDock={resizingDock}
-                    onOpenRepository={() => void commands.execute({ kind: 'openRepository', requestId: crypto.randomUUID(), locale: state.locale })}
                     onSelect={(fileId) => { if (worktree) { dispatch({ type: 'select', worktreeId: worktree.worktreeId, fileId }); } }}
                     onSelectAll={() => { if (worktree) { dispatch({ type: 'selectAll', worktreeId: worktree.worktreeId }); } }}
                     onSelectFiles={(fileIds) => { if (worktree) { dispatch({ type: 'selectFiles', worktreeId: worktree.worktreeId, fileIds }); } }}
@@ -512,6 +547,8 @@ export function Workbench({
                   {worktree && (
                     <MessageDock
                       worktree={worktree}
+                      remoteBinding={remoteBinding.panel}
+                      focusRemoteAddress={windowMode.transitionKind === 'idle' && !windowMode.pinBusy}
                       busy={dockBusy}
                       editorShort={editorShort}
                       fullHeight={dockSplit.fullHeight}
@@ -521,7 +558,8 @@ export function Workbench({
                       onResizeDoubleClick={handleDockResizeDoubleClick}
                       onResizeKeyDown={handleDockResizeKeyDown}
                       onExpanded={(expanded) => {
-                        dispatch({ type: 'dock', worktreeId: worktree.worktreeId, expanded });
+                        if (!expanded && manualBindingOpen) remoteBinding.closeManual();
+                        else dispatch({ type: 'dock', worktreeId: worktree.worktreeId, expanded });
                       }}
                       onDismiss={(message) => {
                         const dismissTarget = worktree.activeRun?.frozenTarget ?? targetOf(worktree);
@@ -530,7 +568,7 @@ export function Workbench({
                         void backend.dismissSessionDone?.(dismissTarget, dismissRunId, message.id, state.locale).catch(() => {});
                       }}
                       onReply={(messageId, text) => dispatch({ type: 'reply', worktreeId: worktree.worktreeId, messageId, text })}
-                      onRespond={(message, answer) => commands.respond(message, answer)}
+                      onRespond={commands.respond}
                       onOpenFile={commands.openFile}
                       onOpenRepoPath={commands.openRepoPath}
                       onOpenActionLink={actionLink.open}
@@ -561,7 +599,7 @@ export function Workbench({
                   onSelectAction={(actionId) => { if (worktree) dispatch({ type: 'selectActiveAction', repositoryId: worktree.repositoryId, actionId }); }}
                   onNewAction={(mode) => setActionStack([{ kind: 'create', mode }])}
                   onManageActions={() => setActionStack([{ kind: 'manage' }])}
-                  onPrimary={commands.primary}
+                  onPrimary={handlePrimary}
                 />
               </OverlayPortalContext.Provider>
             </div>
@@ -594,7 +632,7 @@ export function Workbench({
               activeCustomAction={activeCustomAction}
               otherRepositories={otherRepositories}
               otherRepoCount={otherRepoCount}
-              activeNotice={activeNotice}
+              activeNotice={viewNotice}
               skillsState={services.skillsState}
               skillsBusy={services.skillsBusy}
               skillsError={services.skillsError}

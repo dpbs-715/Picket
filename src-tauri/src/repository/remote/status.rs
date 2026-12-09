@@ -14,11 +14,26 @@ impl RepositoryStore {
         verify_remote_network: bool,
         locale: LanguageKind,
     ) -> Result<(LiveRemoteStatus, RepositorySnapshot)> {
-        let (_, root) = self.registered_worktree_root(target, locale).await?;
+        self.inspect_checkout_remote_status(target, None, verify_remote_network, locale)
+            .await
+    }
+
+    pub(crate) async fn inspect_checkout_remote_status(
+        &self,
+        target: &ReadTarget,
+        expected_metadata_id: Option<&str>,
+        verify_remote_network: bool,
+        locale: LanguageKind,
+    ) -> Result<(LiveRemoteStatus, RepositorySnapshot)> {
         let _guard = self
-            .repository_gate(&target.repository_id)?
-            .lock_owned()
-            .await;
+            .lock_open_repository(&target.repository_id, locale)
+            .await?;
+        let (registered, root) = self.registered_worktree_root(target, locale).await?;
+        if expected_metadata_id.is_some()
+            && registered.metadata_id_for(&target.worktree_id) != expected_metadata_id
+        {
+            return Err(crate::i18n::repository::repo_identity_changed_error(locale).into());
+        }
         let reader = self.inner.reader.with_locale(locale);
 
         let rebase_in_progress = self.rebase_in_progress(&root).await?;

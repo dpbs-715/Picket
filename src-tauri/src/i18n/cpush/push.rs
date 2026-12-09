@@ -278,6 +278,37 @@ pub const fn cpush_no_remote_configured_title(locale: LanguageKind) -> &'static 
     )
 }
 
+pub const fn cpush_bound_push_failed_title(locale: LanguageKind) -> &'static str {
+    tr(
+        locale,
+        "Remote connected, but push failed",
+        "远程已绑定，但推送失败",
+    )
+}
+
+pub const fn cpush_confirm_destination_title(locale: LanguageKind) -> &'static str {
+    tr(locale, "Confirm where to push", "确认推送目标")
+}
+
+pub const fn cpush_first_push_save_warning(locale: LanguageKind) -> &'static str {
+    tr(
+        locale,
+        "Picket could not save this task's latest status. After restarting, it will check Git before continuing.",
+        "Picket 未能保存这次任务的最新状态。重新启动后会先核对 Git，再继续处理。",
+    )
+}
+
+pub fn cpush_bind_remote_description(locale: LanguageKind, branch: &str) -> String {
+    match locale {
+        LanguageKind::En => format!(
+            "Your commits are saved on {branch}. Confirm a remote address to push them, or keep them on this Mac."
+        ),
+        LanguageKind::Zh => {
+            format!("提交已保存在本地分支 {branch}。可以确认远程地址后推送，也可以先保留在本机。")
+        }
+    }
+}
+
 pub const fn cpush_timeline_waiting_upstream_choice(locale: LanguageKind) -> &'static str {
     tr(
         locale,

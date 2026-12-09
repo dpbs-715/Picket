@@ -26,6 +26,7 @@ import {
   type WorkbenchState,
   type Worktree,
 } from '../state/workbench';
+import type { RepositoryPickerControls } from '../types';
 import { FileName } from './ChangeFileRow';
 import { RemoteStatusDetails } from './RemoteStatusDetails';
 import { RepositoryMenuList } from './RepositoryMenuList';
@@ -36,20 +37,18 @@ export type CompactDrawer = 'none' | 'projects' | 'branches' | 'remote' | 'files
 export function CompactProjectsDrawer({
   state,
   actions,
-  opening,
+  repositoryPicker,
   repositoryReadsAvailable,
   onCloseDrawer,
   onSwitchWorktree,
-  onOpenRepository,
   onExpandTarget,
 }: {
   state: WorkbenchState;
   actions?: RepositoryMenuActions;
-  opening: boolean;
+  repositoryPicker: RepositoryPickerControls;
   repositoryReadsAvailable: boolean;
   onCloseDrawer(): void;
   onSwitchWorktree(worktreeId: string): void;
-  onOpenRepository(): void;
   onExpandTarget(target: CompactExpandTarget): void;
 }) {
   const { t } = useI18n();
@@ -68,15 +67,17 @@ export function CompactProjectsDrawer({
       <RepositoryMenuList
         state={state}
         actions={actions}
-        opening={opening}
+        repositoryPicker={{
+          pending: repositoryPicker.pending,
+          pick: (kind) => {
+            if (kind === 'openRepository' && !repositoryReadsAvailable) onExpandTarget('repo');
+            else repositoryPicker.pick(kind);
+          },
+        }}
         onClose={onCloseDrawer}
         onSwitch={(worktreeId) => {
           onCloseDrawer();
           onSwitchWorktree(worktreeId);
-        }}
-        onOpenRepository={() => {
-          if (repositoryReadsAvailable) onOpenRepository();
-          else onExpandTarget('repo');
         }}
       />
     </m.div>

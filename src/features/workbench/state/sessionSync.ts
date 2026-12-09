@@ -31,7 +31,7 @@ export function toActiveActionRun(
   session: ActionSessionSnapshot,
   fallbackSessionId: string,
   fallbackScopeVersion: string,
-  promptRevisionAtStart: number,
+  promptRevisionAtStart?: number,
 ): ActiveActionRun {
   return {
     profile: session.profile,
@@ -53,6 +53,7 @@ export function toActiveActionRun(
     commits: session.commits,
     links: session.links,
     canRetryRemaining: session.canRetryRemaining,
+    firstPushBranch: session.firstPushBranch,
   };
 }
 
@@ -111,7 +112,8 @@ export function applyActionSnapshot(
   const previousTree = state.worktrees.find(
     (tree) => tree.repositoryId === session.repositoryId && tree.worktreeId === session.worktreeId,
   );
-  if (!previousTree) return state;
+  if (!previousTree || (session.gitMetadataId !== undefined && session.gitMetadataId !== previousTree.gitMetadataId)
+    || (previousTree.gitMetadataId && session.gitMetadataId === undefined && session.sessionId !== previousTree.sessionId)) return state;
   const previousRun = previousTree.activeRun;
   if (expectedRunId && previousRun?.runId !== expectedRunId) {
     return state;
@@ -125,7 +127,7 @@ export function applyActionSnapshot(
     return state;
   }
 
-  const promptRevAtStart = previousRun?.promptRevisionAtStart ?? previousTree.prompt.revision;
+  const promptRevAtStart = previousRun?.runId === session.runId ? previousRun.promptRevisionAtStart : undefined;
   const isCPushCompleted = session.profile === 'cpush'
     && session.status === 'done'
     && !session.message?.id.startsWith('done-local-')
@@ -133,21 +135,10 @@ export function applyActionSnapshot(
     && !session.message?.id.startsWith('done-manual-rebase-')
     && (session.commits.length > 0 || session.skippedFileIds.length > 0);
 
-  let nextState = repositorySnapshot
-    ? mergeSnapshot(
-        state,
-        repositorySnapshot,
-        false,
-        session.committedFileIds.length > 0 || isCPushCompleted
-          ? {
-              worktreeId: session.worktreeId,
-              promptRevision: promptRevAtStart,
-              clearPrompt: isCPushCompleted,
-              committedFileIds: session.committedFileIds,
-            }
-          : undefined,
-      )
-    : state;
+  let nextState = repositorySnapshot ? mergeSnapshot(state, repositorySnapshot, false) : state;
+  if (!nextState.worktrees.some((tree) => tree.repositoryId === session.repositoryId
+    && tree.worktreeId === session.worktreeId && tree.sessionId === previousTree.sessionId
+    && tree.readError?.kind !== 'notInitialized')) return nextState;
 
   nextState = applyTrustedUpdate(nextState, trustedActionUpdate);
   const nextSessionStatus = toWorktreeSessionStatus(session.status);
@@ -159,7 +150,7 @@ export function applyActionSnapshot(
         return tree;
       }
       const nextMessages: Message[] = session.message ? [session.message] : [];
-      const nextPrompt = isCPushCompleted && !repositorySnapshot && tree.prompt.revision === promptRevAtStart
+      const nextPrompt = isCPushCompleted && !tree.readError && tree.prompt.revision === promptRevAtStart
         ? { text: '', revision: tree.prompt.revision + 1 }
         : tree.prompt;
       const shouldAutoExpandLiveQuestion = session.status === 'needsDecision'
@@ -181,7 +172,6 @@ export function applyActionSnapshot(
       const keepActiveRun = session.status !== 'idle'
         && session.status !== 'cancelled'
         && !(session.status === 'failed' && !session.message);
-      const existingPromptRev = tree.activeRun?.promptRevisionAtStart ?? promptRevAtStart;
       return {
         ...tree,
         sessionStatus: nextSessionStatus,
@@ -189,7 +179,7 @@ export function applyActionSnapshot(
         messages: nextMessages,
         prompt: nextPrompt,
         activeRun: keepActiveRun
-          ? toActiveActionRun(session, tree.sessionId, tree.scopeVersion, existingPromptRev)
+          ? toActiveActionRun(session, tree.sessionId, tree.scopeVersion, promptRevAtStart)
           : undefined,
       };
     }),

@@ -49,9 +49,13 @@ import { initialBrowserUpdateSnapshot } from '../../desktop/updater';
 import { getMessages } from '../../i18n/messages';
 import type { EditorId, Target, WorkbenchEvent } from './state/workbench';
 
+export type RepositoryPickerKind = 'openRepository' | 'createLocalRepository';
+type RepositoryPickerCommand = { kind: RepositoryPickerKind; requestId: string; locale?: AppLocale };
+
 export type WorkbenchCommand =
-  | { kind: 'openRepository'; requestId: string; locale?: AppLocale }
+  | RepositoryPickerCommand
   | { kind: 'refresh'; target: Target; requestId: string; locale?: AppLocale }
+  | { kind: 'bindRepositoryRemote'; target: Target; requestId: string; gitMetadataId: string; url: string; locale?: AppLocale }
   | { kind: 'setLocalKeep'; target: Target; requestId: string; paths: string[]; keep: boolean; locale?: AppLocale }
   | { kind: 'switchBranch' | 'checkoutRemoteBranch'; target: Target; requestId: string; branch: string; branchToken: string; locale?: AppLocale }
   | { kind: 'openFile'; target: Target; requestId: string; fileId?: string; path?: string; editor: EditorId; line?: number; locale?: AppLocale }
@@ -84,6 +88,10 @@ export type WorkbenchCommand =
     }
   | { kind: 'selectModel' | 'deleteModel'; modelId: string; locale?: AppLocale }
   | { kind: 'deleteProviderConnection'; connectionId: string; locale?: AppLocale };
+
+export function isRepositoryPickerCommand(command: WorkbenchCommand): command is RepositoryPickerCommand {
+  return command.kind === 'openRepository' || command.kind === 'createLocalRepository';
+}
 
 export type WorkbenchCommandReply =
   | GitReadReply

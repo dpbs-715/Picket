@@ -14,9 +14,11 @@ import {
   type Change,
   type Worktree,
 } from '../state/workbench';
+import type { RepositoryPickerControls } from '../types';
 import { ChangeFileRow, TriStateCheckbox } from './ChangeFileRow';
 import { ChangesPanelOverlays } from './ChangesPanelOverlays';
 import { SubmoduleChanges } from './SubmoduleChanges';
+import { WorktreeReadState } from './WorktreeReadState';
 import { targetDropZone } from './changesPanelSelection';
 import {
   buildDirectoryTree,
@@ -67,12 +69,11 @@ export {
 interface Props {
   worktree?: Worktree;
   editorShort: string;
-  opening: boolean;
+  repositoryPicker: RepositoryPickerControls;
   repositoryReadsAvailable: boolean;
   layoutMode?: 'idle' | 'peek' | 'hidden';
   peekHeightPx?: number | null;
   resizingDock?: boolean;
-  onOpenRepository(): void;
   onSelect(fileId: string): void;
   onSelectAll(): void;
   onSelectFiles(fileIds: string[]): void;
@@ -354,7 +355,7 @@ export function ChangesPanel(props: Props) {
       aria-label={t.changes.panelLabel}
       onDragStart={(event) => event.preventDefault()}
     >
-      {worktree && (
+      {worktree && !worktree.readError && (
         <div
           className="changes-heading"
           data-drop-zone="normal-changes"
@@ -422,21 +423,34 @@ export function ChangesPanel(props: Props) {
               <EmptyTitle className="empty-title">{t.changes.emptyRepoTitle}</EmptyTitle>
               {!props.repositoryReadsAvailable && <p className="muted help">{t.changes.browserPreviewHint}</p>}
             </EmptyHeader>
-            <Button className="primary repository-open-button" disabled={props.opening} onClick={props.onOpenRepository}>
-              {props.opening ? t.changes.openingRepo : t.changes.openLocalRepository}
-            </Button>
+            <div className="repository-empty-actions">
+              <Button
+                className="primary repository-open-button"
+                disabled={!!props.repositoryPicker.pending}
+                aria-busy={props.repositoryPicker.pending === 'openRepository'}
+                onClick={() => props.repositoryPicker.pick('openRepository')}
+              >
+                {props.repositoryPicker.pending === 'openRepository' ? t.changes.openingRepo : t.changes.openLocalRepository}
+              </Button>
+              <Button
+                className="secondary repository-create-button"
+                disabled={!!props.repositoryPicker.pending}
+                aria-busy={props.repositoryPicker.pending === 'createLocalRepository'}
+                onClick={() => props.repositoryPicker.pick('createLocalRepository')}
+              >
+                {props.repositoryPicker.pending === 'createLocalRepository' ? t.header.creatingRepository : t.header.createLocalRepository}
+              </Button>
+            </div>
           </Empty>
         ) : worktree.readError ? (
-          <Empty className="empty-state">
-            <EmptyMedia className="empty-badge warning"><Icon name="alert" /></EmptyMedia>
-            <EmptyHeader className="empty-copy">
-              <EmptyTitle className="empty-title">{t.changes.worktreeUnavailableTitle}</EmptyTitle>
-              <p className="warning help">{worktree.readError}</p>
-            </EmptyHeader>
-            <Button className="secondary compact" disabled={props.refreshing} onClick={props.onRefresh}>
-              {t.changes.retryRead}
-            </Button>
-          </Empty>
+          <WorktreeReadState
+            key={`${worktree.sessionId}:${worktree.readError.kind}`}
+            issue={worktree.readError}
+            repositoryPicker={props.repositoryPicker}
+            repositoryReadsAvailable={props.repositoryReadsAvailable}
+            refreshing={props.refreshing}
+            onRefresh={props.onRefresh}
+          />
         ) : !worktree.files.length ? !worktree.submoduleChanges?.length && (
           <Empty className="empty-state changes-clean-state">
             <EmptyMedia className="empty-badge success"><Icon name="check" /></EmptyMedia>

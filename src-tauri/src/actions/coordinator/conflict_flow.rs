@@ -18,7 +18,7 @@ use crate::{
     repository::{
         RepositoryStore,
         remote::{
-            ExtractedConflictFile, RebaseContinueOutcome, ResolvedConflictFile,
+            ExtractedConflictFile, PushDestination, RebaseContinueOutcome, ResolvedConflictFile,
             line_has_conflict_markers,
         },
     },
@@ -289,7 +289,7 @@ impl CustomActionCoordinator {
                         repo_store,
                         request_id,
                         session,
-                        None,
+                        PushDestination::Existing(None),
                         Some(snapshot),
                         on_progress,
                     )

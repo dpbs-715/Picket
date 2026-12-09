@@ -8,7 +8,7 @@ import type { CommitLanguage } from '../../../../shared/language-protocol';
 import type { MessageUserResponse } from '../../../../shared/message-user-protocol';
 import { getMessages } from '../../../i18n';
 import type { ModelConfiguration } from '../../settings/modelProviders';
-import type { WorkbenchBackend, WorkbenchCommand } from '../commands';
+import { isRepositoryPickerCommand, type WorkbenchBackend, type WorkbenchCommand } from '../commands';
 import {
   computeSyncCustomActionAcrossRepos,
   isActiveSession,
@@ -20,7 +20,7 @@ import {
   type Worktree,
 } from '../state/workbench';
 import type { NotifyFn, WorkbenchDispatch } from '../types';
-import { applyCommandError, applyCommandReply, commandInFlightKey } from './commandHandlers';
+import { applyCommandError, applyCommandReply, commandInFlightKey, pendingRepositoryPicker, type CommandObservers } from './commandHandlers';
 
 interface UseWorkbenchCommandsParams {
   state: WorkbenchState;
@@ -68,15 +68,16 @@ export function useWorkbenchCommands({
   const latestLocalKeepRequestByRepo = useRef<Record<string, string>>({});
   const t = getMessages(state.locale);
 
-  async function execute(command: WorkbenchCommand, preserveFeedback = false): Promise<boolean> {
+  async function execute(command: WorkbenchCommand, preserveFeedback = false, observers?: CommandObservers): Promise<boolean> {
     const targetKey = 'target' in command ? command.target.worktreeId : viewKey;
     const key = commandInFlightKey(command, targetKey);
-    if (inFlight.current.has(key)) return false;
+    const picksRepository = isRepositoryPickerCommand(command);
+    if (inFlight.current.has(key) || (picksRepository && pendingRepositoryPicker(inFlight.current))) return false;
     inFlight.current.add(key);
     setPending([...inFlight.current]);
 
-    if (command.kind === 'openRepository' || command.kind === 'refresh') {
-      const readKey = command.kind === 'openRepository' ? 'open' : command.target.repositoryId;
+    if (picksRepository || command.kind === 'refresh') {
+      const readKey = command.kind === 'refresh' ? command.target.repositoryId : 'open';
       dispatch({ type: 'repositoryReadStarted', key: readKey, requestId: command.requestId });
     }
     if (command.kind === 'switchBranch' || command.kind === 'checkoutRemoteBranch') {
@@ -85,7 +86,7 @@ export function useWorkbenchCommands({
 
     try {
       const reply = await backend.execute(command);
-      return applyCommandReply(command, reply, targetKey, preserveFeedback, {
+      const accepted = applyCommandReply(command, reply, targetKey, preserveFeedback, {
         latestState,
         backend,
         dispatch,
@@ -93,7 +94,11 @@ export function useWorkbenchCommands({
         isEditingCommitInput,
         latestLocalKeepRequestByRepo,
       });
+      if (accepted) observers?.onReply?.(reply);
+      return accepted;
     } catch (error) {
+      observers?.onReject?.(error);
+      if (observers?.onReject && command.kind !== 'refresh') return false;
       applyCommandError(command, error, targetKey, {
         latestState,
         backend,
@@ -374,6 +379,7 @@ function resolveSessionRecoveryAction(
     const target = activeRun?.frozenTarget ?? targetOf(worktree);
     const runId = activeRun?.runId;
     const recoveryAction = resolveSessionRecoveryAction(message, answer);
+    if (worktree.readError?.kind === 'notInitialized' && recoveryAction.kind !== 'dismissSession') return false;
     const accepted = await execute({
       kind: 'runRecovery',
       target,

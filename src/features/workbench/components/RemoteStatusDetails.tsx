@@ -18,7 +18,7 @@ export function RemoteStatusDetails({ status }: { status: RemoteStatus }) {
       ) : (
         <>
           <span>{status.summary}</span>
-          <span className="warning small">{status.reason}</span>
+          {status.reason && <span className="warning small">{status.reason}</span>}
         </>
       )}
     </div>

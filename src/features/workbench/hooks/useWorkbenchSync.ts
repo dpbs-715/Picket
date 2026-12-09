@@ -21,7 +21,8 @@ import {
   type WorkbenchSurface,
   type Worktree,
 } from '../state/workbench';
-import type { NoticeItem, WorkbenchDispatch } from '../types';
+import type { NoticeFeedback, WorkbenchDispatch } from '../types';
+import { pendingRepositoryPicker } from './commandHandlers';
 
 interface UseWorkbenchSyncParams {
   state: WorkbenchState;
@@ -33,7 +34,7 @@ interface UseWorkbenchSyncParams {
   backend: WorkbenchBackend;
   windowController: WindowController;
   dispatch: WorkbenchDispatch;
-  setFeedback: Dispatch<SetStateAction<Record<string, NoticeItem>>>;
+  setFeedback: Dispatch<SetStateAction<NoticeFeedback>>;
   inFlight: MutableRefObject<Set<string>>;
   pinInFlight: MutableRefObject<boolean>;
   desiredCompactHeightRef: MutableRefObject<number>;
@@ -254,7 +255,7 @@ export function useWorkbenchSync({
     let wasHidden = typeof document !== 'undefined' && document.visibilityState === 'hidden';
     const refresh = () => {
       const activeTree = worktreeRef.current;
-      if (!activeTree || inFlight.current.has('global:openRepository')) return;
+      if (!activeTree || pendingRepositoryPicker(inFlight.current)) return;
       void executeRef.current(
         { kind: 'refresh', target: targetOf(activeTree), requestId: crypto.randomUUID(), locale: latestState.current.locale },
         true,
@@ -318,7 +319,7 @@ export function useWorkbenchSync({
     if (!windowController.isDesktopWindow || initialState) return;
     const unsubSnapshots = subscribeTraySnapshotsSynced((snapshots) => {
       if (snapshots.length > 0) {
-        dispatch({ type: 'traySnapshotsSynced', snapshots });
+        dispatch({ type: 'repositorySnapshotsSynced', snapshots });
       }
     });
     const unsubAction = subscribeTrayMainAction((action) => {

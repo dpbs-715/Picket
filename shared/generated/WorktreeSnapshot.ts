@@ -2,4 +2,4 @@
 import type { Change } from "./Change";
 import type { Remote } from "./Remote";
 
-export type WorktreeSnapshot = { repositoryId: string, worktreeId: string, label: string, path: string, branch: string, detached: boolean, head: string | null, statusVersion: string, branchToken: string | null, readError: string | null, remote: Remote, files: Array<Change>, submoduleChanges?: Array<string>, };
+export type WorktreeSnapshot = { repositoryId: string, worktreeId: string, gitMetadataId?: string, label: string, path: string, branch: string, detached: boolean, head: string | null, statusVersion: string, branchToken: string | null, readError: string | null, remote: Remote, files: Array<Change>, submoduleChanges?: Array<string>, };

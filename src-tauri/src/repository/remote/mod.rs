@@ -3,14 +3,18 @@
 //! Never invokes `git push --force`, `--force-with-lease`, or `git rebase --autostash`.
 
 mod backup;
+mod binding;
 mod conflict;
+mod first_push;
 mod helpers;
 mod push;
 mod rebase;
 mod status;
 
 use super::types::RepositorySnapshot;
+pub(crate) use binding::BoundRemotePush;
 pub(crate) use helpers::line_has_conflict_markers;
+pub(crate) use push::PushDestination;
 
 #[derive(Clone, Debug)]
 pub struct UpstreamSpec {
@@ -116,7 +120,11 @@ pub enum RebaseContinueOutcome {
 pub enum PushOutcome {
     Pushed {
         remote_branch: String,
-        snapshot: RepositorySnapshot,
+        snapshot: Option<RepositorySnapshot>,
+    },
+    DestinationNeedsConfirmation {
+        reason: String,
+        snapshot: Option<RepositorySnapshot>,
     },
     MissingUpstream {
         remotes: Vec<String>,

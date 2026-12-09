@@ -669,6 +669,15 @@ export async function runSettingsUpdaterMotionChecks(harness: BrowserCheckHarnes
     'A long error must show a collapsed footer summary without moving the file list or stealing input focus',
   );
   const detailsTrigger = button('View details: Operation failed');
+  const modelBounds = document.querySelector('.model-anchor')!.getBoundingClientRect();
+  const actionsBounds = document.querySelector('.footer-right')!.getBoundingClientRect();
+  const noticeBounds = summary!.getBoundingClientRect();
+  const triggerBounds = detailsTrigger.getBoundingClientRect();
+  const promptToggleBounds = document.querySelector('.prompt-footer-toggle')!.getBoundingClientRect();
+  assert(Math.abs((noticeBounds.left + noticeBounds.right) - (modelBounds.right + actionsBounds.left)) <= 2
+    && Math.abs((triggerBounds.top + triggerBounds.bottom) - (promptToggleBounds.top + promptToggleBounds.bottom)) <= 1
+    && triggerBounds.height >= 28 && noticeBounds.left >= modelBounds.right && noticeBounds.right <= actionsBounds.left,
+  'The notice group must be centered between the model and actions, aligned in the same row, and not overlap either side');
   detailsTrigger.focus();
   await clickElement(detailsTrigger);
   const errorDetails = document.querySelector<HTMLElement>('.footer-notice-text')!;

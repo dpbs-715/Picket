@@ -1,8 +1,9 @@
 import type {
+  BindRepositoryRemoteRequest,
   Change as GitChange,
   LocalKeepReply as GitLocalKeepReply,
   LocalKeepRequest as GitLocalKeepRequest,
-  OpenRequest as GitOpenRepositoryRequest,
+  PickRepositoryRequest as GitRepositoryPickerRequest,
   ReadReply as GitReadReply,
   ReadTarget as GitReadTarget,
   RefreshRequest as GitReadRequest,
@@ -15,10 +16,11 @@ import type {
 export const GIT_READ_PROTOCOL_VERSION = 1;
 
 export type {
+  BindRepositoryRemoteRequest,
   GitChange,
   GitLocalKeepReply,
   GitLocalKeepRequest,
-  GitOpenRepositoryRequest,
+  GitRepositoryPickerRequest,
   GitReadReply,
   GitReadRequest,
   GitReadTarget,
@@ -48,6 +50,8 @@ export function decodeGitReadReply(value: unknown): GitReadReply {
   const snapshot = value.snapshot;
   if (!record(snapshot) || !count(snapshot.readSequence) || !string(snapshot.activeWorktreeId) || !record(snapshot.repository)
     || !string(snapshot.repository.id) || !string(snapshot.repository.name) || !Array.isArray(snapshot.repository.branches) || !Array.isArray(snapshot.worktrees)) return fail();
+  if (snapshot.repository.hasRemotes !== undefined && typeof snapshot.repository.hasRemotes !== 'boolean') return fail();
+  if (snapshot.repository.gitMetadataId !== undefined && (!string(snapshot.repository.gitMetadataId) || !snapshot.repository.gitMetadataId)) return fail();
   if (!snapshot.repository.branches.every((branch) => record(branch) && string(branch.name) && (branch.worktreeId === undefined || string(branch.worktreeId)))) return fail();
   if (snapshot.repository.remoteBranches !== undefined && (!Array.isArray(snapshot.repository.remoteBranches)
     || !snapshot.repository.remoteBranches.every((branch) => record(branch) && string(branch.name) && string(branch.remote) && string(branch.localName)))) return fail();
@@ -59,6 +63,7 @@ export function decodeGitReadReply(value: unknown): GitReadReply {
       || tree.repositoryId !== snapshot.repository.id || ids.has(tree.worktreeId as string) || typeof tree.detached !== 'boolean'
       || !(tree.head === null || string(tree.head)) || !(tree.branchToken === null || string(tree.branchToken)) || !(tree.readError === null || string(tree.readError)) || !record(tree.remote) || !Array.isArray(tree.files)) return fail();
     ids.add(tree.worktreeId as string);
+    if (tree.gitMetadataId !== undefined && (!string(tree.gitMetadataId) || !tree.gitMetadataId)) return fail();
     if (tree.submoduleChanges !== undefined && (!Array.isArray(tree.submoduleChanges)
       || !tree.submoduleChanges.every(isValidRepoRelativePath))) return fail();
     const remote = tree.remote;
@@ -77,7 +82,19 @@ export function decodeGitReadReply(value: unknown): GitReadReply {
     }
   }
   if (!ids.has(snapshot.activeWorktreeId)) return fail();
+  const commitSelection = snapshot.commitSelection;
+  if (commitSelection !== undefined && (!record(commitSelection) || !string(commitSelection.worktreeId)
+    || !ids.has(commitSelection.worktreeId) || !Array.isArray(commitSelection.remaining)
+    || !commitSelection.remaining.every((file) => record(file) && string(file.fileId) && !!file.fileId
+      && string(file.contentVersion) && !!file.contentVersion))) return fail();
   return value as unknown as GitReadReply;
+}
+
+export function decodeGitRepositoryPickerReply(value: unknown): GitReadReply {
+  if (!record(value) || 'target' in value || 'kind' in value) {
+    throw new Error('Desktop repository picker reply must be an untargeted Git read.');
+  }
+  return decodeGitReadReply(value);
 }
 
 export function decodeGitLocalKeepReply(value: unknown): GitLocalKeepReply {

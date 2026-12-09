@@ -33,10 +33,10 @@ describe('Remote sync display', () => {
   it('distinguishes an unset target from unknown counts and does not show stale counts after a read failure', () => {
     const missing = cleanWorktree({ kind: 'missing', reason: 'No remote configured' });
     const unavailable = cleanWorktree({ kind: 'error', reason: 'No local record' });
-    const failedRead = { ...cleanWorktree({ ...tracked, ahead: 2 }), readError: 'Git index locked' };
+    const failedRead: Worktree = { ...cleanWorktree({ ...tracked, ahead: 2 }), readError: { kind: 'readFailed', detail: 'Git index locked' } };
     expect(describeRemoteStatus(missing, 'en')).toMatchObject({ shortLabel: 'No target', reason: 'No remote configured' });
     expect(describeRemoteStatus(unavailable, 'en')).toMatchObject({ shortLabel: 'Unknown', reason: 'No local record' });
-    expect(describeRemoteStatus(failedRead, 'en')).toEqual({ shortLabel: 'Unknown', summary: 'Cannot confirm sync status', reason: 'Git index locked' });
+    expect(describeRemoteStatus(failedRead, 'en')).toEqual({ shortLabel: 'Unknown', summary: 'Cannot confirm sync status' });
     expect(pendingPushText(failedRead, 'en')).toBeUndefined();
   });
 });

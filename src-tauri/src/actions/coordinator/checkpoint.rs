@@ -21,6 +21,7 @@ pub(super) struct ActionCheckpoint {
 }
 
 pub(super) struct CheckoutScope<'a> {
+    pub(super) git_metadata_id: Option<&'a str>,
     pub(super) branch: &'a str,
     pub(super) head: Option<&'a str>,
     pub(super) files: &'a [FrozenCPushFile],
@@ -154,7 +155,13 @@ pub(super) fn load(
             })
     };
 
-    let Some(prior) = previous.filter(|session| !session.profile.is_cpush_like()) else {
+    let Some(prior) = previous.filter(|session| {
+        !session.profile.is_cpush_like()
+            && session
+                .git_metadata_id
+                .as_deref()
+                .is_none_or(|id| Some(id) == scope.git_metadata_id)
+    }) else {
         return ActionCheckpoint::default();
     };
     let summary = session_store::format_resume_checkpoint_for_prompt(&prior);

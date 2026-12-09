@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { decodeActionSessionSnapshot } from './custom-action-protocol';
+import { decodeActionSessionSnapshot, isMatchingActionTarget, type SessionRecoveryRequest } from './custom-action-protocol';
 import { decodeGitHistoryDetail, decodeGitHistoryPage, decodeToolsWindowSelection } from './git-history-protocol';
 import { decodeGitReadReply } from './git-read-protocol';
 import type { TrayStateSnapshot } from './tray-protocol';
@@ -32,6 +32,19 @@ describe('Cross-language TS <-> Rust protocol golden contracts', () => {
     ]);
   });
 
+  it('decodes the typed first-push decision and checks the confirmation scope', () => {
+    const { request, session } = readFixture('first-push.json') as { request: SessionRecoveryRequest; session: Record<string, unknown> };
+    const decoded = decodeActionSessionSnapshot(session);
+    expect(decoded.firstPushBranch).toBe('feat/pay');
+    expect(decoded.message?.id).toBe(request.messageId);
+    expect(decoded.runId).toBe(request.runId);
+    expect(isMatchingActionTarget(decoded, request.target)).toBe(true);
+    expect(request.action).toEqual({ kind: 'bindRemoteAndPush', url: 'git@example.test:orders.git' });
+    expect(() => decodeActionSessionSnapshot({ ...session, firstPushBranch: 'unconfirmed' })).toThrow();
+    expect(() => decodeActionSessionSnapshot({ ...session, status: 'running' })).toThrow();
+    expect(() => decodeActionSessionSnapshot({ ...session, pendingCallId: 'live-agent-question' })).toThrow();
+  });
+
   it('decodes golden Custom Action session fixture with commits and links', () => {
     const raw = readFixture('action-session.json');
     const decoded = decodeActionSessionSnapshot(raw);
@@ -46,6 +59,11 @@ describe('Cross-language TS <-> Rust protocol golden contracts', () => {
     const readRaw = readFixture('repository-snapshot.json');
     const readDecoded = decodeGitReadReply(readRaw);
     expect(readDecoded.snapshot?.repository.id).toBe('repo-orders');
+    expect(readDecoded.snapshot?.repository.hasRemotes).toBe(true);
+    expect(readDecoded.snapshot?.repository.gitMetadataId).toBe('fixture-common-dir');
+    expect(readDecoded.snapshot?.worktrees[0].gitMetadataId).toBe('fixture-checkout');
+    expect(readDecoded.snapshot?.commitSelection?.remaining).toEqual([{ fileId: 'file-order', contentVersion: 'cv-1' }]);
+    expect(() => decodeGitReadReply({ ...readDecoded, snapshot: { ...readDecoded.snapshot, commitSelection: { worktreeId: 'other', remaining: [] } } })).toThrow();
     expect(readDecoded.snapshot?.worktrees[0].files[0].range.kind).toBe('partial');
     expect(readDecoded.snapshot?.worktrees[0].submoduleChanges).toEqual(['vendor/unstaged']);
     expect(readDecoded.snapshot?.worktrees[0].files[1]).toMatchObject({ path: 'vendor/skill', submodule: true });

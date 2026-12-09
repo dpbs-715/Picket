@@ -1,13 +1,18 @@
 import type { MutableRefObject } from 'react';
-import { isModelCommandError } from '../../../desktop/errors';
+import { isDesktopCommandError, isModelCommandError } from '../../../desktop/errors';
 import { getMessages } from '../../../i18n';
-import type { WorkbenchBackend, WorkbenchCommand, WorkbenchCommandReply } from '../commands';
+import { isRepositoryPickerCommand, type RepositoryPickerKind, type WorkbenchBackend, type WorkbenchCommand, type WorkbenchCommandReply } from '../commands';
 import {
   editors,
   splitPath,
   type WorkbenchState,
 } from '../state/workbench';
-import type { NotifyFn, WorkbenchDispatch } from '../types';
+import { WORKBENCH_NOTICE_KEY, type NotifyFn, type WorkbenchDispatch } from '../types';
+
+export interface CommandObservers {
+  onReply?(reply: WorkbenchCommandReply): void;
+  onReject?(error: unknown): void;
+}
 
 export interface CommandReplyContext {
   latestState: MutableRefObject<WorkbenchState>;
@@ -26,8 +31,21 @@ export interface CommandErrorContext {
   triggerRefresh: (target: Extract<WorkbenchCommand, { target: unknown }>['target']) => void;
 }
 
+const repositoryPickerKeys: Record<RepositoryPickerKind, string> = {
+  openRepository: 'global:openRepository',
+  createLocalRepository: 'global:createLocalRepository',
+};
+
+export function pendingRepositoryPicker(keys: Iterable<string>): RepositoryPickerKind | undefined {
+  for (const key of keys) {
+    if (key === repositoryPickerKeys.openRepository) return 'openRepository';
+    if (key === repositoryPickerKeys.createLocalRepository) return 'createLocalRepository';
+  }
+  return undefined;
+}
+
 export function commandInFlightKey(command: WorkbenchCommand, targetKey: string): string {
-  if (command.kind === 'switchBranch' || command.kind === 'checkoutRemoteBranch') {
+  if (command.kind === 'switchBranch' || command.kind === 'checkoutRemoteBranch' || command.kind === 'bindRepositoryRemote') {
     return `${command.target.repositoryId}:write`;
   }
   if (command.kind === 'runRecovery' && command.action.kind === 'pullRebase') {
@@ -39,8 +57,8 @@ export function commandInFlightKey(command: WorkbenchCommand, targetKey: string)
   if (command.kind === 'setLocalKeep') {
     return `${command.target.repositoryId}:localKeep:${command.requestId}`;
   }
-  if (command.kind === 'openRepository') {
-    return 'global:openRepository';
+  if (isRepositoryPickerCommand(command)) {
+    return repositoryPickerKeys[command.kind];
   }
   if (command.kind === 'refresh') {
     return `${command.target.repositoryId}:refresh`;
@@ -144,6 +162,21 @@ export function applyCommandReply(
     return true;
   }
 
+  if (command.kind === 'bindRepositoryRemote') {
+    if (!reply || !('requestId' in reply) || reply.requestId !== command.requestId || !('snapshot' in reply)
+      || (reply.snapshot && (reply.snapshot.repository.id !== command.target.repositoryId || reply.snapshot.repository.hasRemotes !== true))) {
+      throw new Error(getMessages(commandLocale).desktop.gitReadReplyMismatch);
+    }
+    const text = getMessages(latestState.current.locale).remoteBinding;
+    if (reply.snapshot) {
+      dispatch({ type: 'repositorySnapshotsSynced', snapshots: [reply.snapshot] });
+      notify(text.connected, targetKey, { tone: 'success' });
+    } else {
+      notify(text.savedRefresh, targetKey, { tone: 'warning' });
+    }
+    return true;
+  }
+
   if (command.kind === 'switchBranch' || command.kind === 'checkoutRemoteBranch') {
     if (!reply || !('kind' in reply) || reply.kind !== 'branch' || reply.requestId !== command.requestId) {
       throw new Error(wtMessages.branchMismatchError);
@@ -162,25 +195,30 @@ export function applyCommandReply(
     return true;
   }
 
-  if (command.kind === 'openRepository' || command.kind === 'refresh') {
-    const readKey = command.kind === 'openRepository' ? 'open' : command.target.repositoryId;
+  if (isRepositoryPickerCommand(command) || command.kind === 'refresh') {
+    const readKey = command.kind === 'refresh' ? command.target.repositoryId : 'open';
     if (!reply || ('kind' in reply && reply.kind !== undefined) || !('requestId' in reply) || reply.requestId !== command.requestId) {
       throw new Error(wtMessages.readMismatchError);
     }
     const previousTree = latestState.current.worktrees.find((item) => item.worktreeId === targetKey);
-    const previousReadError = previousTree?.readError;
     dispatch({ type: 'repositoryReadFinished', key: readKey, reply });
-    if (command.kind === 'openRepository') {
-      if (reply.snapshot && !preserveFeedback) notify('', targetKey);
-    } else {
-      let recoveredFromReadError = false;
-      if (previousReadError) {
-        const refreshedTree = reply.snapshot?.worktrees.find((item) => item.worktreeId === targetKey);
-        recoveredFromReadError = !!refreshedTree && !refreshedTree.readError;
+    if (isRepositoryPickerCommand(command)) {
+      const { snapshot } = reply;
+      if (snapshot) {
+        notify('', WORKBENCH_NOTICE_KEY);
+        // A re-added repository can reuse the same worktree IDs, but not their previous notices.
+        if (!latestState.current.repositories.some((repo) => repo.id === snapshot.repository.id)) {
+          for (const tree of snapshot.worktrees) notify('', tree.worktreeId);
+        }
+        if (!preserveFeedback) notify('', targetKey);
       }
-      if (!preserveFeedback || recoveredFromReadError) notify('', targetKey);
+    } else {
+      if (!preserveFeedback) notify('', targetKey);
       const sessionStatus = previousTree?.sessionStatus;
-      if (sessionStatus && ['waitingManual', 'conflict', 'pushFailed'].includes(sessionStatus)) {
+      const readTree = reply.snapshot?.worktrees.find((tree) => tree.worktreeId === command.target.worktreeId);
+      if (readTree && !readTree.readError && readTree.gitMetadataId === previousTree?.gitMetadataId
+        && previousTree?.repositoryId === command.target.repositoryId && previousTree.sessionId === command.target.sessionId
+        && sessionStatus && ['waitingManual', 'conflict', 'pushFailed'].includes(sessionStatus)) {
         void backend.reconcileSession?.(
           command.target,
           latestState.current.locale,
@@ -236,14 +274,20 @@ export function applyCommandError(
   if (command.kind === 'setLocalKeep' && backend.repositoryReadsAvailable) {
     triggerRefresh(command.target);
   }
-  if (command.kind === 'openRepository' || command.kind === 'refresh') {
-    const readKey = command.kind === 'openRepository' ? 'open' : command.target.repositoryId;
+  if (command.kind === 'refresh') {
+    const native = isDesktopCommandError(error) ? error : undefined;
     dispatch({
-      type: 'repositoryReadFailed',
-      key: readKey,
-      requestId: command.requestId,
-      ...(command.kind === 'refresh' ? { worktreeId: command.target.worktreeId, error: message } : {}),
+      type: 'repositoryReadFailed', key: command.target.repositoryId, requestId: command.requestId,
+      failure: {
+        target: command.target,
+        issue: native?.code === 'repoNotInitialized' ? { kind: 'notInitialized' } : { kind: 'readFailed', detail: message },
+        readSequence: native?.readSequence,
+      },
     });
+    return; // The worktree state presents this error, not a second footer notice.
+  }
+  if (isRepositoryPickerCommand(command)) {
+    dispatch({ type: 'repositoryReadFailed', key: 'open', requestId: command.requestId });
   }
   const modelRelatedCommand = [
     'startAction',

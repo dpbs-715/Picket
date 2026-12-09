@@ -8,18 +8,18 @@ import { EmptyDescription } from '../../../ui/shadcn/empty';
 import type { RepositoryMenuActions } from '../hooks/useRepositoryMenuActions';
 import { sortRepositoriesByUsage } from '../state/navigationUsage';
 import type { Repository, WorkbenchState } from '../state/workbench';
+import type { RepositoryPickerControls } from '../types';
 import { RepositoryRowActions } from './RepositoryRowActions';
 import './repository-menu.css';
 
 type RepositoryMenuState = Pick<WorkbenchState, 'activeWorktreeId' | 'navigationUsage' | 'repositories' | 'worktrees'>;
 
-export function RepositoryMenuList({ state, actions, opening, onSwitch, onClose, onOpenRepository }: {
+export function RepositoryMenuList({ state, actions, repositoryPicker, onSwitch, onClose }: {
   state: RepositoryMenuState;
   actions?: RepositoryMenuActions;
-  opening: boolean;
+  repositoryPicker: RepositoryPickerControls;
   onSwitch(worktreeId: string): void;
   onClose(): void;
-  onOpenRepository(): void;
 }) {
   const { t } = useI18n();
   const repositories = sortRepositoriesByUsage(state.repositories, state.navigationUsage);
@@ -28,6 +28,7 @@ export function RepositoryMenuList({ state, actions, opening, onSwitch, onClose,
     if (hasRepositories) void requestTrayRefresh().catch(() => {});
   }, [hasRepositories]);
 
+  const pickerDisabled = !!repositoryPicker.pending || actions?.removal?.kind === 'removing';
   const rejection = actions?.removal?.kind === 'failed' ? actions.removal : undefined;
   const rejectedRepository = rejection && state.repositories.find((repo) => repo.id === rejection.repositoryId);
   return (
@@ -54,11 +55,19 @@ export function RepositoryMenuList({ state, actions, opening, onSwitch, onClose,
       <div className="repository-menu-footer">
         <Button
           className="repository-menu-open"
-          disabled={opening || actions?.removal?.kind === 'removing'}
-          onClick={() => { onClose(); onOpenRepository(); }}
+          disabled={pickerDisabled}
+          onClick={() => { onClose(); repositoryPicker.pick('openRepository'); }}
+        >
+          <Icon name="folder" />
+          <span className="truncate">{t.header.openLocalRepository}</span>
+        </Button>
+        <Button
+          className="repository-menu-create"
+          disabled={pickerDisabled}
+          onClick={() => { onClose(); repositoryPicker.pick('createLocalRepository'); }}
         >
           <Icon name="plus" />
-          <span className="truncate">{t.header.openLocalRepository}</span>
+          <span className="truncate">{t.header.createLocalRepository}</span>
         </Button>
       </div>
     </>

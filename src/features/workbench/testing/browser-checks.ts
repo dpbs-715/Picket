@@ -7,7 +7,9 @@ import { runGlassOverlayChecks } from './checks/glassOverlayChecks';
 import { createBrowserCheckHarness } from './checks/harness';
 import { runLocalKeepChecks } from './checks/localKeepChecks';
 import { runMessageDockTransitionChecks } from './checks/messageDockTransitionChecks';
+import { runRemoteBindingChecks } from './checks/remoteBindingChecks';
 import { runRepositoryAndWorkflowChecks } from './checks/repositoryAndWorkflowChecks';
+import { runRepositoryCreationChecks } from './checks/repositoryCreationChecks';
 import { runRepositoryMenuChecks } from './checks/repositoryMenuChecks';
 import { runRunCommandsChecks } from './checks/runCommandsChecks';
 import { runRunCommandGroupChecks } from './checks/runCommandGroupChecks';
@@ -16,6 +18,7 @@ import { runSettingsUpdaterMotionChecks } from './checks/settingsUpdaterMotionCh
 import { runSkillsAndSyncChecks } from './checks/skillsAndSyncChecks';
 import { runSubmitCleanupChecks } from './checks/submitCleanupChecks';
 import { runTrayThemeTransitionsChecks } from './checks/trayThemeTransitionsChecks';
+import { runWorktreeReadFeedbackChecks } from './checks/worktreeReadFeedbackChecks';
 
 const checkGroups = [
   runActionLinkChecks,
@@ -23,6 +26,9 @@ const checkGroups = [
   runMessageDockTransitionChecks,
   runCoreWorkbenchChecks,
   runRepositoryAndWorkflowChecks,
+  runWorktreeReadFeedbackChecks,
+  runRepositoryCreationChecks,
+  runRemoteBindingChecks,
   runRepositoryMenuChecks,
   runLocalKeepChecks,
   runCompactModeChecks,

@@ -2,6 +2,7 @@ import { DEFAULT_APP_LOCALE, type AppLocale } from '../../shared/language-protoc
 import { commonEn, commonZh, type CommonMessages } from './catalog/common';
 import { desktopEn, desktopZh, type DesktopMessages } from './catalog/desktop';
 import { gitHistoryEn, gitHistoryZh, type GitHistoryMessages } from './catalog/gitHistory';
+import { remoteBindingEn, remoteBindingZh, type RemoteBindingMessages } from './catalog/remoteBinding';
 import { runnerEn, runnerZh, type RunnerMessages } from './catalog/runner';
 import { settingsEn, settingsZh, type SettingsMessages } from './catalog/settings';
 import { workbenchEn, workbenchZh, type WorkbenchMessages } from './catalog/workbench';
@@ -18,6 +19,7 @@ export type Messages = CommonMessages
   & SettingsMessages
   & DesktopMessages
   & GitHistoryMessages
+  & RemoteBindingMessages
   & RunnerMessages;
 
 const en: Messages = {
@@ -27,6 +29,7 @@ const en: Messages = {
   ...settingsEn,
   ...desktopEn,
   ...gitHistoryEn,
+  ...remoteBindingEn,
   ...runnerEn,
 };
 
@@ -37,6 +40,7 @@ const zh: Messages = {
   ...settingsZh,
   ...desktopZh,
   ...gitHistoryZh,
+  ...remoteBindingZh,
   ...runnerZh,
 };
 

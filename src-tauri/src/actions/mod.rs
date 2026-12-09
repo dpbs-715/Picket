@@ -14,6 +14,8 @@ mod cpush_tests;
 #[cfg(test)]
 mod m5_tests;
 #[cfg(test)]
+mod remote_binding_tests;
+#[cfg(test)]
 mod submit_tests;
 
 pub use coordinator::CustomActionCoordinator;

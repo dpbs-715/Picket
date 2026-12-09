@@ -5,7 +5,10 @@ use crate::{
     actions::{session_store, types::*},
     error::{AppError, AppErrorCode},
     i18n::{self, LanguageKind},
-    repository::{self, types::RepositorySnapshot},
+    repository::{
+        self, RepositoryStore,
+        types::{ReadTarget, RepositorySnapshot},
+    },
 };
 use std::{
     collections::{HashMap, HashSet},
@@ -98,9 +101,30 @@ impl CustomActionCoordinator {
             .any(|session| session.repository_id == repository_id && session.status.is_active()))
     }
 
+    pub(super) async fn validate_session_checkout(
+        &self,
+        store: &RepositoryStore,
+        target: &ReadTarget,
+        session: &StoredActionSession,
+    ) -> Result<(), AppError> {
+        let invalid =
+            |message: String| AppError::repository(AppErrorCode::RepoInvalidTarget, message);
+        let (_, metadata_id) = store
+            .worktree_checkout(target, session.locale)
+            .await
+            .map_err(invalid)?;
+        if !session.matches_checkout(&target.repository_id, Some(&metadata_id)) {
+            return Err(invalid(
+                i18n::repository::repo_identity_changed_error(session.locale).into(),
+            ));
+        }
+        Ok(())
+    }
+
     pub(super) fn ensure_no_busy_session(
         &self,
-        worktree_id: &str,
+        target: &ReadTarget,
+        metadata_id: &str,
         locale: LanguageKind,
         for_cpush: bool,
     ) -> Result<(), AppError> {
@@ -109,9 +133,10 @@ impl CustomActionCoordinator {
             .active_sessions
             .lock()
             .map_err(|_| AppError::internal("Session cache lock is unavailable"))?
-            .get(worktree_id)
+            .get(&target.worktree_id)
             .cloned();
         if let Some(active) = existing
+            && active.matches_checkout(&target.repository_id, Some(metadata_id))
             && active.status.is_active()
         {
             return Err(AppError::action(
@@ -201,11 +226,22 @@ impl CustomActionCoordinator {
 
     /// Aggregates live worktree session states directly in Rust for the menu bar tray
     /// from the single unified `active_sessions` cache without depending on the main WebView.
-    pub fn tray_session_statuses(&self) -> HashMap<String, crate::tray::TrayWorktreeSessionInfo> {
+    pub fn tray_session_statuses(
+        &self,
+        snapshots: &[RepositorySnapshot],
+    ) -> HashMap<String, crate::tray::TrayWorktreeSessionInfo> {
         use crate::tray::{TraySessionStatus, TrayWorktreeSessionInfo};
         let mut out: HashMap<String, TrayWorktreeSessionInfo> = HashMap::new();
         if let Ok(sessions) = self.inner.active_sessions.lock() {
-            for (wt_id, session) in sessions.iter() {
+            for tree in snapshots.iter().flat_map(|snapshot| &snapshot.worktrees) {
+                let wt_id = &tree.worktree_id;
+                let Some(session) = sessions.get(wt_id).filter(|session| {
+                    tree.read_error.is_none()
+                        && session
+                            .matches_checkout(&tree.repository_id, tree.git_metadata_id.as_deref())
+                }) else {
+                    continue;
+                };
                 if session.status == ActionSessionStatus::Done && session.notice_dismissed {
                     continue;
                 }
@@ -372,6 +408,7 @@ mod tests {
                 repository_id: "repo-1".into(),
                 worktree_id: "wt-1".into(),
                 session_id: "sess-1".into(),
+                git_metadata_id: None,
                 action_id: "act-dcr".into(),
                 action_label: "Review Code".into(),
                 profile: ActionProfileKind::CustomAction,
@@ -400,6 +437,7 @@ mod tests {
                 links: card.links.clone().unwrap_or_default(),
                 can_retry_remaining: false,
                 push_authorized: false,
+                first_remote_push: None,
                 auto_collapse: false,
                 notice_dismissed: false,
                 dismissed_message_id: None,

@@ -85,8 +85,8 @@ impl RepositoryStore {
             return Err("Current branch has no initial commit yet; cannot pull and rebase".into());
         };
 
-        let remotes = self.list_remotes_unlocked(&root).await?;
         let Some(spec) = self.branch_upstream_spec(&root, &parsed.branch).await? else {
+            let remotes = self.list_remotes_unlocked(&root).await?;
             let snapshot = self.read_repository_locked(&root, locale).await?;
             return Ok(RebaseSyncOutcome::MissingUpstream { remotes, snapshot });
         };

@@ -3,6 +3,7 @@ import type {
   TraySessionStatus,
   TrayStateSnapshot,
 } from '../../../shared/tray-protocol';
+import { getMessages } from '../../i18n/messages';
 import { orderedMessages, type WorkbenchState, type Worktree } from '../workbench/state/workbench';
 
 export const AUTO_FOLD_REPO_THRESHOLD = 5;
@@ -58,6 +59,7 @@ function summarizeWorktree(
   worktreeCount: number,
   tree: Worktree,
   active: boolean,
+  locale: WorkbenchState['locale'],
 ): TrayRepositorySummary {
   const sessionStatus = effectiveSessionStatus(tree);
   const normalChanges = tree.files.filter((file) => !file.localKeep).length;
@@ -65,6 +67,9 @@ function summarizeWorktree(
   const hasUpstream = tree.remote.kind === 'tracked';
   const ahead = tree.remote.kind === 'tracked' ? tree.remote.ahead : 0;
   const behind = tree.remote.kind === 'tracked' ? tree.remote.behind : 0;
+  const readError = tree.readError?.kind === 'notInitialized'
+    ? getMessages(locale).changes.gitNotInitializedTitle
+    : tree.readError?.detail;
   const topMsg = orderedMessages(tree.messages)[0];
   const statusDetail = URGENT_RANK[sessionStatus] < 5 && topMsg?.title
     ? topMsg.title
@@ -83,7 +88,7 @@ function summarizeWorktree(
     localKeepCount,
     worktreeCount,
     active,
-    ...(tree.readError ? { readError: tree.readError } : {}),
+    ...(readError ? { readError } : {}),
     sessionStatus,
     ...(statusDetail ? { statusDetail } : {}),
   };
@@ -113,6 +118,7 @@ export function buildTrayStateSnapshot(
         trees.length,
         representative,
         representative.worktreeId === state.activeWorktreeId,
+        state.locale,
       ),
     );
   }

@@ -5,6 +5,8 @@ pub mod git_history;
 pub mod models;
 pub mod repository;
 pub mod repository_menu;
+pub mod repository_picker;
+pub mod repository_remote;
 pub mod runner;
 pub mod skills;
 #[cfg(feature = "smoke-harness")]

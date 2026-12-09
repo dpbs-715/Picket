@@ -10,7 +10,9 @@
   "snapshot": {
     "repository": {
       "id": "repo-orders",
+      "gitMetadataId": "fixture-common-dir",
       "name": "orders",
+      "hasRemotes": true,
       "branches": [
         { "name": "feat/pay", "worktreeId": "wt-orders-main" },
         { "name": "main" }
@@ -24,6 +26,7 @@
       {
         "repositoryId": "repo-orders",
         "worktreeId": "wt-orders-main",
+        "gitMetadataId": "fixture-checkout",
         "label": "orders",
         "path": "/tmp/orders",
         "branch": "feat/pay",
@@ -70,6 +73,10 @@
       }
     ],
     "activeWorktreeId": "wt-orders-main",
-    "readSequence": 4
+    "readSequence": 4,
+    "commitSelection": {
+      "worktreeId": "wt-orders-main",
+      "remaining": [{ "fileId": "file-order", "contentVersion": "cv-1" }]
+    }
   }
 }

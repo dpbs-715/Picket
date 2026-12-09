@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react';
-import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from 'react';
 import type { MessageTone, MessageUserResponse } from '../../../../shared/message-user-protocol';
 import { useI18n } from '../../../i18n';
 import { Icon, IconButton, type IconName } from '../../../ui/controls';
@@ -9,21 +8,20 @@ import { Button } from '../../../ui/shadcn/button';
 import { Spinner } from '../../../ui/shadcn/spinner';
 import { Input } from '../../../ui/shadcn/input';
 import { Progress } from '../../../ui/shadcn/progress';
+import type { RemoteBindingPanel } from '../hooks/useRemoteBinding';
 import { orderedMessages } from '../state/workbench';
 import type { Message, Worktree } from '../state/workbench';
 import { MessageDockBody } from './MessageDockBody';
 import { MessageDockQuestionnaire } from './MessageDockQuestionnaire';
+import { MessageDockSheet, type MessageDockResizeControls } from './MessageDockSheet';
+import { RemoteBindingForm } from './RemoteBindingForm';
 
-interface Props {
+interface Props extends MessageDockResizeControls {
   worktree: Worktree;
   busy: boolean;
   editorShort: string;
-  fullHeight: boolean;
-  resizing?: boolean;
-  dockHeightPx?: number | null;
-  onResizeStart?(event: ReactPointerEvent<HTMLDivElement>): void;
-  onResizeDoubleClick?(): void;
-  onResizeKeyDown?(event: ReactKeyboardEvent<HTMLDivElement>): void;
+  remoteBinding?: RemoteBindingPanel;
+  focusRemoteAddress?: boolean;
   onExpanded(expanded: boolean): void;
   onDismiss?(message: Message): void;
   onReply(messageId: string, text: string): void;
@@ -78,7 +76,12 @@ function resolveToneIcon(message: Message, tone: MessageTone): { icon: IconName;
 export function MessageDock(props: Props) {
   const { t } = useI18n();
   const instant = useInstantMotion();
-  const [primary, ...secondary] = orderedMessages(props.worktree.messages);
+  const incomingForm = props.remoteBinding;
+  const manualForm = incomingForm?.kind === 'bind' ? incomingForm : undefined;
+  const [primary, ...secondary] = manualForm ? [] : orderedMessages(props.worktree.messages);
+  const pushForm = incomingForm?.kind === 'push' && primary?.id === incomingForm.messageId ? incomingForm : undefined;
+  const remoteForm = manualForm ?? pushForm;
+  const keepLocal = pushForm && primary?.options?.find((option) => option.id === 'dismiss-session');
   const progress = primary?.progress;
   const text = primary ? (props.worktree.replies[primary.id] ?? '') : '';
   const questionnaire = primary?.questionnaire;
@@ -86,7 +89,7 @@ export function MessageDock(props: Props) {
   const isQuestionnaire = questions.length > 0;
   const isSubmitCleanup = primary?.options?.some((option) => option.id === 'continue-submit-cleanup');
   const canReply = primary
-    ? !isQuestionnaire && !isSubmitCleanup && (primary.kind === 'question' || primary.kind === 'conflict')
+    ? !isQuestionnaire && !isSubmitCleanup && !pushForm && (primary.kind === 'question' || primary.kind === 'conflict')
     : false;
   const activeRun = props.worktree.activeRun;
   const canFollowUpAction = primary
@@ -177,13 +180,13 @@ export function MessageDock(props: Props) {
   const effectiveLinks = primary?.links ?? questionnaire?.context?.links;
   const displayTitle = primary
     ? (primary.card?.title || primary.title || firstQuestion?.header || t.messageLabels[primary.kind])
-    : '';
+    : t.remoteBinding.title;
   const displaySubtitle = primary
     ? (primary.card?.subtitle || primary.scope || questionnaire?.context?.scope || t.messageLabels[primary.kind])
-    : '';
+    : manualForm?.repositoryName ?? '';
   const hasCardBlocks = Boolean(primary?.card?.blocks && primary.card.blocks.length > 0);
   const sheetTone = primary ? resolveSheetTone(primary) : 'info';
-  const toneIcon = primary ? resolveToneIcon(primary, sheetTone) : { icon: 'sparkles' as IconName };
+  const toneIcon = primary ? resolveToneIcon(primary, sheetTone) : { icon: 'link' as IconName };
   const timeline = activeTimeline;
   const qaLog = activeRun?.qaLog ?? [];
   const hasTraceDetails = !isQuestionnaire && (timeline.length > 0 || qaLog.length > 0);
@@ -210,6 +213,16 @@ export function MessageDock(props: Props) {
       || canFollowUpAction
     ),
   );
+  const formSecondary = manualForm
+    ? { label: t.common.cancel, activate: () => props.onExpanded(false) }
+    : primary && keepLocal ? {
+      label: keepLocal.label,
+      busy: pendingAction?.kind === 'option' && pendingAction.optionId === keepLocal.id,
+      activate: () => void dispatchDockAction(
+        { kind: 'option', optionId: keepLocal.id },
+        () => props.onRespond(primary, { optionId: keepLocal.id }),
+      ),
+    } : undefined;
 
   return (
     <>
@@ -246,65 +259,24 @@ export function MessageDock(props: Props) {
         )}
       </MotionPresence>
       <MotionPresence initial={false}>
-        {primary && props.worktree.dockExpanded && (
-          <m.div
+        {(manualForm || (primary && props.worktree.dockExpanded)) && (
+          <MessageDockSheet
             key="dock-expanded"
-            className={`d2-wrap ${props.fullHeight ? 'is-full-height' : ''}`}
-            initial={instant ? false : { opacity: 0, y: 18 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={instant ? undefined : { opacity: 0, y: 14, transition: { duration: 0.13, ease: MOTION_EASE } }}
-            transition={instant ? { duration: 0 } : { duration: MOTION_DURATION.overlay, ease: MOTION_EASE }}
+            kind={primary?.kind ?? 'question'}
+            title={displayTitle}
+            subtitle={displaySubtitle}
+            tone={sheetTone}
+            icon={toneIcon.icon}
+            spin={toneIcon.spin}
+            fullHeight={props.fullHeight}
+            resizing={props.resizing}
+            dockHeightPx={props.dockHeightPx}
+            onResizeStart={props.onResizeStart}
+            onResizeDoubleClick={props.onResizeDoubleClick}
+            onResizeKeyDown={props.onResizeKeyDown}
+            onCollapse={() => props.onExpanded(false)}
+            onDismiss={canDismiss ? dismissDone : undefined}
           >
-            <section
-              className={`d2-sheet message-expanded message-${primary.kind} tone-${sheetTone} ${props.resizing ? 'is-resizing' : ''}`}
-              role="region"
-              aria-label={t.dock.activeRegionLabel}
-            >
-              <div
-                role="separator"
-                aria-orientation="horizontal"
-                aria-label={t.dock.resizeDockLabel}
-                aria-valuenow={props.dockHeightPx ?? undefined}
-                title={t.dock.resizeDockTitle}
-                tabIndex={0}
-                className={`d2-grab-zone ${props.resizing ? 'is-resizing' : ''}`}
-                onPointerDown={props.onResizeStart}
-                onDoubleClick={props.onResizeDoubleClick}
-                onKeyDown={props.onResizeKeyDown}
-              >
-                <span className="d2-grab" aria-hidden="true" />
-              </div>
-
-              <header className="d2-header">
-                <div className={`d2-squircle tone-${sheetTone}`} aria-hidden="true">
-                  {toneIcon.spin ? <Spinner /> : <Icon name={toneIcon.icon} />}
-                </div>
-                <div className="d2-header-copy min-width-zero">
-                  <h2 className="d2-title">{displayTitle}</h2>
-                  {displaySubtitle && <div className="d2-subtitle truncate">{displaySubtitle}</div>}
-                </div>
-                <div className="d2-header-tools">
-                  <Button
-                    className="d2-ibtn"
-                    tooltip={t.dock.collapseMessage}
-                    aria-label={t.dock.collapseMessage}
-                    onClick={() => props.onExpanded(false)}
-                  >
-                    <Icon name="down" />
-                  </Button>
-                  {canDismiss && (
-                    <Button
-                      className="d2-ibtn"
-                      tooltip={t.dock.dismissDone}
-                      aria-label={t.dock.dismissDone}
-                      onClick={dismissDone}
-                    >
-                      <Icon name="close" />
-                    </Button>
-                  )}
-                </div>
-              </header>
-
               {progress && (
                 <div className="d2-progress-pinned message-progress">
                   <div className="d2-progress-head">
@@ -321,7 +293,7 @@ export function MessageDock(props: Props) {
                 </div>
               )}
 
-              <MessageDockBody
+              {primary && <MessageDockBody
                 primary={primary}
                 secondary={secondary}
                 scrollRef={scrollRef}
@@ -341,9 +313,16 @@ export function MessageDock(props: Props) {
                 onOpenRepoPath={props.onOpenRepoPath}
                 onOpenActionLink={props.onOpenActionLink}
                 openingActionLinkUrl={props.openingActionLinkUrl}
-              />
+              />}
 
-              {hasBottomTray && (
+              {remoteForm ? (
+                <div className={`d2-bottom remote-binding-tray scroll-area ${manualForm ? 'is-local-form' : ''}`}>
+                  <RemoteBindingForm key={remoteForm.id} panel={remoteForm} busy={dockActionLocked}
+                    focusAddress={!!manualForm && props.focusRemoteAddress}
+                    secondary={formSecondary}
+                  />
+                </div>
+              ) : primary && hasBottomTray && (
                 <div className="d2-bottom scroll-area">
                   {isQuestionnaire && questionnaire ? (
                     <MessageDockQuestionnaire
@@ -457,8 +436,7 @@ export function MessageDock(props: Props) {
                   )}
                 </div>
               )}
-            </section>
-          </m.div>
+          </MessageDockSheet>
         )}
       </MotionPresence>
     </>

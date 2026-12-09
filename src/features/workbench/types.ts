@@ -3,9 +3,15 @@ import type { CustomActionConfig } from '../../../shared/custom-action-protocol'
 import type { RunCommandConfig } from '../../../shared/run-protocol';
 import type { WindowPosition, WindowSize } from '../../../shared/workbench-persistence-protocol';
 import type { ModelConfiguration, ProviderConnection } from '../settings/modelProviders';
+import type { RepositoryPickerKind } from './commands';
 import type { CompactExpandTarget, SettingsReturnTarget, workbenchReducer } from './state/workbench';
 
 export type WorkbenchDispatch = Dispatch<Parameters<typeof workbenchReducer>[1]>;
+
+export interface RepositoryPickerControls {
+  pending: RepositoryPickerKind | undefined;
+  pick(kind: RepositoryPickerKind): void;
+}
 
 export type NoticeTone = 'info' | 'success' | 'warning' | 'error';
 
@@ -15,13 +21,15 @@ export interface NoticeItem {
   shortLabel?: string;
   tone?: NoticeTone;
   showModelSettings?: boolean;
-  showWhileBusy?: boolean;
+  showOverWorkspaceStatus?: boolean;
   seq?: number;
 }
 
-export type NotifyOptions = boolean | Pick<NoticeItem, 'title' | 'shortLabel' | 'showModelSettings' | 'showWhileBusy' | 'tone'>;
-
-export type NotifyFn = (text: string, key?: string, options?: NotifyOptions) => void;
+export const WORKBENCH_NOTICE_KEY = Symbol('workbenchNotice');
+export type NoticeKey = string | typeof WORKBENCH_NOTICE_KEY;
+export type NoticeFeedback = Partial<Record<NoticeKey, NoticeItem>>;
+export type NotifyOptions = boolean | Pick<NoticeItem, 'title' | 'shortLabel' | 'showModelSettings' | 'showOverWorkspaceStatus' | 'tone'>;
+export type NotifyFn = (text: string, key?: NoticeKey, options?: NotifyOptions) => void;
 
 export type PendingModeFocus = { kind: CompactExpandTarget | 'addModel' };
 

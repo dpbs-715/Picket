@@ -4,7 +4,7 @@ import type { AppLocale } from '../../../../shared/language-protocol';
 import { getMessages } from '../../../i18n';
 import type { WorkbenchBackend } from '../commands';
 import type { Repository } from '../state/workbench';
-import type { NotifyFn, WorkbenchDispatch } from '../types';
+import { WORKBENCH_NOTICE_KEY, type NotifyFn, type WorkbenchDispatch } from '../types';
 
 type RepositoryRemoval =
   | { kind: 'removing'; repositoryId: string }
@@ -35,13 +35,15 @@ export function useRepositoryMenuActions(
       await backend.removeRepository({ repositoryId, locale });
       dispatch({ type: 'repositoryRemoved', repositoryId });
       setRemoval(undefined);
-      notify(copy.removed(name), undefined, { tone: 'success' });
+      notify(copy.removed(name), WORKBENCH_NOTICE_KEY, {
+        tone: 'success', shortLabel: copy.removedReceipt, showOverWorkspaceStatus: true,
+      });
     } catch (error) {
       const message = error instanceof Error && error.message
         ? error.message
         : copy.removeFailed;
       setRemoval({ kind: 'failed', repositoryId, message });
-      notify(copy.removeRejected(name, message), undefined, { tone: 'warning', showWhileBusy: true });
+      notify(copy.removeRejected(name, message), WORKBENCH_NOTICE_KEY, { tone: 'warning', showOverWorkspaceStatus: true });
     } finally {
       removing.current = false;
     }

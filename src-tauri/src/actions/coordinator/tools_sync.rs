@@ -5,8 +5,8 @@ use super::{
     CustomActionCoordinator,
     context::{ActionToolContext, RecoveryHandlePayload, push_timeline_step},
     session_helpers::{
-        apply_rebased_commits, enter_conflict_state, enter_missing_upstream_state,
-        enter_push_failed_state, mark_pushed_done, summarize_commits,
+        apply_rebased_commits, enter_conflict_state, enter_first_push_confirmation,
+        enter_missing_upstream_state, enter_push_failed_state, mark_pushed_done, summarize_commits,
     },
 };
 use crate::{
@@ -15,7 +15,7 @@ use crate::{
     pi_runtime::PiToolExecutionResult,
     repository::{
         RepositoryStore,
-        remote::{PushOutcome, RebaseSyncOutcome},
+        remote::{PushDestination, PushOutcome, RebaseSyncOutcome},
         types::RepositorySnapshot,
     },
 };
@@ -131,7 +131,7 @@ pub(super) async fn handle_sync_and_push(
                         i18n::actions::action_pushed_remote_label(ctx.locale, &remote_branch),
                     );
                 }
-                (ctx.emit)("running", None, None, Some(snapshot));
+                (ctx.emit)("running", None, None, snapshot);
                 PiToolExecutionResult::success(
                     json!({
                         "pushed": true,
@@ -178,7 +178,7 @@ pub(super) async fn handle_sync_and_push(
                     .to_string(),
                 )
             }
-            Err(err) => {
+            Err(err) | Ok(PushOutcome::DestinationNeedsConfirmation { reason: err, .. }) => {
                 let branch = ctx
                     .run_state
                     .lock()
@@ -398,12 +398,15 @@ impl CustomActionCoordinator {
         repo_store: &RepositoryStore,
         request_id: &str,
         session: &mut StoredActionSession,
-        set_upstream_remote: Option<&str>,
+        destination: PushDestination<'_>,
         initial_snapshot: Option<RepositorySnapshot>,
         on_progress: &mut (impl FnMut(ActionProgressEvent) -> Result<(), String> + Send),
     ) -> Result<ActionCommandReply, String> {
         let locale = session.locale;
         let read_target = session.read_target();
+        let first_push = matches!(destination, PushDestination::Bound { .. });
+        let push_failed_title =
+            first_push.then(|| i18n::cpush::cpush_bound_push_failed_title(locale));
         let commit_summaries = summarize_commits(&session.commits);
 
         session.status = ActionSessionStatus::Running;
@@ -443,8 +446,14 @@ impl CustomActionCoordinator {
                 i18n::cpush::cpush_progress_pushing_steps(locale),
             )),
         });
+        // If binding cannot be journaled, keep the old decision usable and make no Git writes.
+        if first_push {
+            self.persist_session(storage_dir, session).await?;
+        }
         self.save_session_in_memory(session)?;
-        let _ = self.persist_session(storage_dir, session).await;
+        if !first_push {
+            let _ = self.persist_session(storage_dir, session).await;
+        }
         let _ = on_progress(ActionProgressEvent {
             protocol_version: ACTION_PROTOCOL_VERSION,
             session: session.to_public(),
@@ -452,28 +461,35 @@ impl CustomActionCoordinator {
             repository_snapshot: initial_snapshot.clone(),
         });
 
-        let push_result = repo_store
-            .push_branch(&read_target, set_upstream_remote, locale)
-            .await;
+        let push_result = repo_store.push_to(&read_target, destination, locale).await;
 
         let final_snapshot = match push_result {
             Ok(PushOutcome::Pushed {
                 remote_branch,
                 snapshot,
             }) => {
+                session.first_remote_push = None;
                 mark_pushed_done(session, &remote_branch, false);
-                Some(snapshot)
+                snapshot
             }
             Ok(PushOutcome::MissingUpstream { remotes, snapshot }) => {
-                enter_missing_upstream_state(session, &remotes);
+                if remotes.is_empty() && session.first_push_tip().is_some() {
+                    enter_first_push_confirmation(session, request_id, None);
+                } else {
+                    enter_missing_upstream_state(session, &remotes);
+                }
                 Some(snapshot)
+            }
+            Ok(PushOutcome::DestinationNeedsConfirmation { reason, snapshot }) => {
+                enter_first_push_confirmation(session, request_id, Some(reason));
+                snapshot
             }
             Ok(PushOutcome::Failed {
                 remote_branch,
                 non_fast_forward: true,
                 snapshot: pre_sync_snapshot,
                 ..
-            }) => {
+            }) if !first_push => {
                 match repo_store
                     .sync_rebase_onto_upstream_with_locale(&read_target, locale)
                     .await
@@ -498,7 +514,7 @@ impl CustomActionCoordinator {
                                 snapshot: pushed_snap,
                             }) => {
                                 mark_pushed_done(session, &pushed_target, true);
-                                Some(pushed_snap)
+                                pushed_snap
                             }
                             Ok(PushOutcome::Failed {
                                 remote_branch: failed_target,
@@ -523,7 +539,10 @@ impl CustomActionCoordinator {
                                 );
                                 Some(s)
                             }
-                            Err(err) => {
+                            Err(err)
+                            | Ok(PushOutcome::DestinationNeedsConfirmation {
+                                reason: err, ..
+                            }) => {
                                 enter_push_failed_state(session, &remote_branch, &err, None);
                                 Some(reb_snap)
                             }
@@ -590,11 +609,11 @@ impl CustomActionCoordinator {
             }
             Ok(PushOutcome::Failed {
                 remote_branch,
-                non_fast_forward: false,
                 reason,
                 snapshot,
+                ..
             }) => {
-                enter_push_failed_state(session, &remote_branch, &reason, None);
+                enter_push_failed_state(session, &remote_branch, &reason, push_failed_title);
                 Some(snapshot)
             }
             Err(err) => {
@@ -610,7 +629,20 @@ impl CustomActionCoordinator {
         };
 
         self.save_session_in_memory(session)?;
-        self.persist_session(storage_dir, session).await?;
+        if let Err(error) = self.persist_session(storage_dir, session).await {
+            if !first_push {
+                return Err(error);
+            }
+            // Git has already answered. Report that outcome, and leave the durable approval
+            // for a live Git check on restart rather than hiding success behind a save error.
+            if let Some(message) = session.message.as_mut() {
+                message.description.push_str("\n\n");
+                message
+                    .description
+                    .push_str(i18n::cpush::cpush_first_push_save_warning(locale));
+            }
+            self.save_session_in_memory(session)?;
+        }
         let public = session.to_public();
         let _ = on_progress(ActionProgressEvent {
             protocol_version: ACTION_PROTOCOL_VERSION,

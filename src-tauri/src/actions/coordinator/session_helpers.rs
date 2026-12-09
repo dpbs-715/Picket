@@ -379,7 +379,7 @@ pub(crate) fn enter_push_failed_state(
     });
 }
 
-pub(crate) fn enter_missing_upstream_state(session: &mut StoredActionSession, remotes: &[String]) {
+pub(super) fn enter_missing_upstream_state(session: &mut StoredActionSession, remotes: &[String]) {
     let locale = session.locale;
     if remotes.is_empty() {
         let branch_name = session.branch.clone();
@@ -391,14 +391,62 @@ pub(crate) fn enter_missing_upstream_state(session: &mut StoredActionSession, re
         );
         return;
     }
+    let options = remotes
+        .iter()
+        .map(|remote| WorkflowMessageOption {
+            id: format!("push-set-upstream:{remote}"),
+            label: i18n::cpush::cpush_push_track_label(locale, remote, &session.branch),
+            recommended: (remotes.len() == 1).then_some(true),
+        })
+        .collect();
+    enter_push_destination_decision(
+        session,
+        format!(
+            "missing-upstream-{}-{}",
+            session.run_id,
+            session.qa_log.len() + 1
+        ),
+        i18n::cpush::cpush_missing_upstream_question_title(locale),
+        i18n::cpush::cpush_missing_upstream_question_desc(locale, &session.branch),
+        options,
+    );
+}
 
+pub(super) fn enter_first_push_confirmation(
+    session: &mut StoredActionSession,
+    request_id: &str,
+    reason: Option<String>,
+) {
+    let locale = session.locale;
+    let mut description = i18n::cpush::cpush_bind_remote_description(locale, &session.branch);
+    if let Some(reason) = reason {
+        description = format!("{reason}\n\n{description}");
+    }
+    session.first_remote_push = Some(FirstRemotePush::AwaitingDestination);
+    enter_push_destination_decision(
+        session,
+        format!("first-push-destination-{request_id}"),
+        i18n::cpush::cpush_confirm_destination_title(locale),
+        description,
+        Vec::new(),
+    );
+}
+
+fn enter_push_destination_decision(
+    session: &mut StoredActionSession,
+    id: String,
+    title: &str,
+    description: String,
+    mut options: Vec<WorkflowMessageOption>,
+) {
+    let locale = session.locale;
     session.status = ActionSessionStatus::NeedsDecision;
     session.pending_call_id = None;
     session.can_retry_remaining = false;
     session.auto_collapse = false;
 
     let commit_summaries = summarize_commits(&session.commits);
-    let mut timeline: Vec<WorkflowTimelineItem> = session
+    session.timeline = session
         .commits
         .iter()
         .map(|c| WorkflowTimelineItem {
@@ -406,37 +454,21 @@ pub(crate) fn enter_missing_upstream_state(session: &mut StoredActionSession, re
             label: i18n::cpush::cpush_timeline_local_commit_written(locale, &c.short_oid),
         })
         .collect();
-    timeline.push(WorkflowTimelineItem {
+    session.timeline.push(WorkflowTimelineItem {
         state: "active".into(),
         label: i18n::cpush::cpush_timeline_waiting_upstream_choice(locale).into(),
     });
-    session.timeline = timeline;
-
-    let mut options: Vec<WorkflowMessageOption> = remotes
-        .iter()
-        .enumerate()
-        .map(|(idx, r)| WorkflowMessageOption {
-            id: format!("push-set-upstream:{r}"),
-            label: i18n::cpush::cpush_push_track_label(locale, r, &session.branch),
-            recommended: (remotes.len() == 1 && idx == 0).then_some(true),
-        })
-        .collect();
     options.push(WorkflowMessageOption {
         id: "dismiss-session".into(),
         label: i18n::cpush::cpush_option_keep_local_only(locale).into(),
         recommended: None,
     });
-    let title: String = i18n::cpush::cpush_missing_upstream_question_title(locale).into();
-    session.summary = title.clone();
+    session.summary = title.into();
     session.message = Some(WorkflowUiMessage {
-        id: format!(
-            "missing-upstream-{}-{}",
-            session.run_id,
-            session.qa_log.len() + 1
-        ),
+        id,
         kind: "question".into(),
-        title,
-        description: i18n::cpush::cpush_missing_upstream_question_desc(locale, &session.branch),
+        title: title.into(),
+        description,
         scope: Some(i18n::cpush::cpush_branch_scope(locale, &session.branch)),
         files: None,
         commits: (!commit_summaries.is_empty()).then_some(commit_summaries),

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { repositoryReply } from '../testing/repository-fixture';
 import { fixture } from '../testing/fixtures';
-import { emptyWorkbench, workbenchReducer } from './workbench';
+import { emptyWorkbench, targetOf, workbenchReducer } from './workbench';
 import type { WorkbenchState } from './workbench';
 
 function open(state = emptyWorkbench(), requestId = 'open-1', sequence = 1) {
@@ -37,7 +37,7 @@ describe('Removing repositories from the workbench', () => {
     expect(after.repositoryBranches.orders).toBeUndefined();
     const late = repositoryReply('read', 92);
     expect(workbenchReducer(after, { type: 'repositoryReadFinished', key: 'orders', reply: late })).toBe(after);
-    expect(workbenchReducer(after, { type: 'traySnapshotsSynced', snapshots: [late.snapshot!] })).toBe(after);
+    expect(workbenchReducer(after, { type: 'repositorySnapshotsSynced', snapshots: [late.snapshot!] })).toBe(after);
     expect(workbenchReducer(after, { type: 'repositoryRemoved', repositoryId: 'cli' }).activeWorktreeId).toBeNull();
     expect(open(after, 'reopen', 93).repositories.map(({ id }) => id)).toEqual(['cli', 'orders']);
   });
@@ -139,16 +139,126 @@ describe('Real repository snapshot merged with local prompt state', () => {
   it('preserves prompt on refresh failure and clears readError on subsequent successful retry', () => {
     let state = open(); state = workbenchReducer(state, { type: 'prompt', worktreeId: 'pay-tree', text: 'original instruction' });
     state = workbenchReducer(state, { type: 'repositoryReadStarted', key: 'orders', requestId: 'failed' });
-    state = workbenchReducer(state, { type: 'repositoryReadFailed', key: 'orders', requestId: 'failed', worktreeId: 'pay-tree', error: 'Working directory unreadable' });
-    expect(active(state).readError).toBe('Working directory unreadable'); expect(active(state).prompt.text).toBe('original instruction');
+    state = workbenchReducer(state, { type: 'repositoryReadFailed', key: 'orders', requestId: 'failed',
+      failure: { target: targetOf(active(state)), issue: { kind: 'readFailed', detail: 'Working directory unreadable' } },
+    });
+    expect(active(state).readError).toEqual({ kind: 'readFailed', detail: 'Working directory unreadable' });
+    expect(active(state).prompt.text).toBe('original instruction');
     state = refresh(state, () => {}); expect(active(state).readError).toBeNull(); expect(active(state).prompt.text).toBe('original instruction');
+  });
+
+  it('keeps the not-initialized issue on the originating worktree and stops offering recovery once Git reads succeed', () => {
+    const opened = open();
+    const state = workbenchReducer(opened, { type: 'repositoryReadStarted', key: 'orders', requestId: 'failed' });
+    const target = targetOf(active(state));
+    const fail = (sessionId: string) => workbenchReducer(state, {
+      type: 'repositoryReadFailed', key: 'orders', requestId: 'failed',
+      failure: { target: { ...target, sessionId }, issue: { kind: 'notInitialized' } },
+    });
+    expect(active(fail('obsolete')).readError).toBeNull();
+    const plain = fail(target.sessionId);
+    expect(active(plain).readError).toEqual({ kind: 'notInitialized' });
+    expect(plain.worktrees.find((tree) => tree.worktreeId === 'fix-tree')?.readError).toBeNull();
+    expect(active(refresh(plain, () => {})).readError).toBeNull();
+  });
+
+  it('orders refresh failures and tray successes on the same clock, without clearing another worktree', () => {
+    let state = open();
+    const begin = (requestId: string) => { state = workbenchReducer(state, { type: 'repositoryReadStarted', key: 'orders', requestId }); };
+    const fail = (requestId: string, readSequence: number) => {
+      state = workbenchReducer(state, { type: 'repositoryReadFailed', key: 'orders', requestId,
+        failure: { target: targetOf(active(state)), issue: { kind: 'notInitialized' }, readSequence },
+      });
+    };
+    const tray = (sequence: number) => {
+      state = workbenchReducer(state, { type: 'repositorySnapshotsSynced', snapshots: [repositoryReply('tray', sequence).snapshot!] });
+    };
+    begin('failed-new'); fail('failed-new', 3);
+    tray(2);
+    expect(active(state).readError?.kind).toBe('notInitialized');
+    expect(state.worktrees.find((tree) => tree.worktreeId === 'fix-tree')?.readError).toBeNull();
+    begin('failed-late');
+    tray(5);
+    fail('failed-late', 4);
+    expect(active(state).readError).toBeNull();
+  });
+
+  it('reopens the same Git metadata with its task, but never attaches it to replacement metadata', () => {
+    let state = open();
+    state = refresh(state, (reply) => { reply.snapshot!.worktrees[0].gitMetadataId = 'original-git'; });
+    const tree = active(state);
+    state = workbenchReducer(state, { type: 'prompt', worktreeId: tree.worktreeId, text: 'keep my next draft' });
+    state = workbenchReducer(state, { type: 'actionStarted', worktreeId: tree.worktreeId,
+      profile: 'cpush', runId: 'old-run', actionId: 'builtin:cpush', actionLabel: 'C-Push',
+      frozenTarget: targetOf(tree), frozenFileIds: ['order'], modelId: 'model', expandDock: true });
+    const reopen = (requestId: string, sequence: number, metadata: string, head: string | null) => {
+      state = workbenchReducer(state, { type: 'repositoryReadStarted', key: 'open', requestId });
+      const reply = repositoryReply(requestId, sequence);
+      Object.assign(reply.snapshot!.worktrees[0], { gitMetadataId: metadata, head });
+      state = workbenchReducer(state, { type: 'repositoryReadFinished', key: 'open', reply });
+    };
+    reopen('same', 3, 'original-git', 'head-2');
+    expect(active(state).activeRun?.runId).toBe('old-run');
+    reopen('reinitialized', 4, 'new-git', null);
+    expect(active(state)).toMatchObject({ prompt: { text: 'keep my next draft' }, sessionStatus: 'idle', messages: [], dockExpanded: false });
+    expect(active(state).activeRun).toBeUndefined();
+    expect(active(state).sessionId).not.toBe(tree.sessionId);
+  });
+
+  it('does not keep a linked worktree task when its shared Git metadata is replaced', () => {
+    let state = open();
+    state.repositories[0].gitMetadataId = 'common-original';
+    const linked = state.worktrees[1];
+    state = workbenchReducer(state, { type: 'prompt', worktreeId: linked.worktreeId, text: 'keep linked draft' });
+    state = workbenchReducer(state, { type: 'actionStarted', worktreeId: linked.worktreeId,
+      profile: 'cpush', runId: 'old-linked-run', actionId: 'builtin:cpush', actionLabel: 'C-Push',
+      frozenTarget: targetOf(linked), frozenFileIds: [], modelId: 'model', expandDock: false });
+    state = refresh(state, (reply) => {
+      reply.snapshot!.repository.gitMetadataId = 'common-replacement';
+      reply.snapshot!.worktrees = reply.snapshot!.worktrees.slice(0, 1);
+    });
+    expect(state.worktrees.find((tree) => tree.worktreeId === linked.worktreeId)).toMatchObject({
+      prompt: { text: 'keep linked draft' }, sessionStatus: 'idle', messages: [], activeRun: undefined,
+    });
+  });
+
+  it('restores a saved prompt when Git was missing at startup and the folder is opened later', () => {
+    const restored = workbenchReducer(emptyWorkbench(), { type: 'workbenchHydrated', restored: {
+      protocolVersion: 2, editor: 'idea', activeWorktreeId: 'pay-tree', emptyPrompt: '', warning: 'Repository unavailable',
+      snapshots: [], worktrees: [{ repositoryId: 'orders', worktreeId: 'pay-tree', selectedIds: ['order'],
+        promptText: 'Keep even when Git is gone', scopeVersion: 'old' }],
+    } });
+    expect(restored.worktrees).toHaveLength(0);
+    expect(active(open(restored)).prompt.text).toBe('Keep even when Git is gone');
+  });
+
+  it('selects the new owner of a former linked worktree path without reviving the old entry', () => {
+    let state = open();
+    state = workbenchReducer(state, { type: 'prompt', worktreeId: 'fix-tree', text: 'draft at this path' });
+    const replacement = repositoryReply('new-owner', 3).snapshot!;
+    replacement.repository = { ...replacement.repository, id: 'new-repo', branches: [{ name: 'main', worktreeId: 'fix-tree' }] };
+    replacement.activeWorktreeId = 'fix-tree';
+    replacement.worktrees = [{ ...replacement.worktrees[1], repositoryId: 'new-repo', gitMetadataId: 'fresh-git', branch: 'main', head: null }];
+    state = workbenchReducer(state, { type: 'repositoryReadStarted', key: 'open', requestId: 'new-owner' });
+    state = workbenchReducer(state, { type: 'repositoryReadFinished', key: 'open',
+      reply: { protocolVersion: 1, requestId: 'new-owner', snapshot: replacement } });
+    const late = repositoryReply('old-tray', 2).snapshot!;
+    const unavailable = repositoryReply('new-tray', 4).snapshot!;
+    unavailable.worktrees[1].readError = 'This is no longer the linked checkout';
+    state = workbenchReducer(state, { type: 'repositorySnapshotsSynced', snapshots: [late, unavailable] });
+    expect(state.activeWorktreeId).toBe('fix-tree');
+    expect(state.worktrees.filter((tree) => tree.worktreeId === 'fix-tree')).toEqual([
+      expect.objectContaining({ repositoryId: 'new-repo', prompt: { text: 'draft at this path', revision: 1 }, sessionStatus: 'idle' }),
+    ]);
+    expect(state.repositories.find((repo) => repo.id === 'orders')?.branches.find((branch) => branch.name === 'fix/npe')?.worktreeId).toBeUndefined();
   });
 
   it('marks removed worktrees with readError when they carry unsaved prompts, and prunes cleanly removed idle worktrees', () => {
     let state = open(); state = workbenchReducer(state, { type: 'prompt', worktreeId: 'fix-tree', text: 'other worktree prompt' });
     state = refresh(state, (reply) => { reply.snapshot!.worktrees = reply.snapshot!.worktrees.slice(0, 1); });
     const missing = state.worktrees.find((tree) => tree.worktreeId === 'fix-tree')!;
-    expect(missing.readError).toContain('no longer in Git'); expect(missing.prompt.text).toBe('other worktree prompt');
+    expect(missing.readError).toMatchObject({ kind: 'readFailed', detail: expect.stringContaining('no longer in Git') });
+    expect(missing.prompt.text).toBe('other worktree prompt');
 
     // Clean idle worktree removed externally is pruned immediately on refresh:
     let cleanState = open();
@@ -173,7 +283,8 @@ describe('Real repository snapshot merged with local prompt state', () => {
     cleanState = refresh(cleanState, (reply) => {
       reply.snapshot!.worktrees = reply.snapshot!.worktrees.slice(0, 1);
     }, 'refresh-del-active', 4);
-    expect(cleanState.worktrees.find((tree) => tree.worktreeId === 'hot-tree')?.readError).toContain('no longer in Git');
+    expect(cleanState.worktrees.find((tree) => tree.worktreeId === 'hot-tree')?.readError)
+      .toMatchObject({ kind: 'readFailed', detail: expect.stringContaining('no longer in Git') });
     cleanState = workbenchReducer(cleanState, { type: 'switch', worktreeId: 'pay-tree' });
     cleanState = refresh(cleanState, (reply) => {
       reply.snapshot!.worktrees = reply.snapshot!.worktrees.slice(0, 1);

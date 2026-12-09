@@ -229,7 +229,10 @@ impl RepositoryStore {
         step_files: &[FrozenCPushFile],
         locale: LanguageKind,
     ) -> Result<(RepositorySnapshot, Vec<CommitSelection>)> {
-        let snapshot = self.refresh_with_locale(target, locale).await?;
+        let snapshot = self
+            .refresh_with_locale(target, locale)
+            .await
+            .map_err(|error| error.message)?;
         let live_tree = snapshot
             .worktrees
             .iter()

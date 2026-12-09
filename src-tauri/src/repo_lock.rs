@@ -19,6 +19,8 @@ pub enum RepoWriteKind {
     PullRebase,
     CustomAction,
     BranchSwitch,
+    CreateLocalRepository,
+    BindRemote,
     RemoveRepository,
     Reconcile,
 }
@@ -95,6 +97,8 @@ fn busy_error_message(
                     .into()
             }
         },
+        (_, RepoWriteKind::CreateLocalRepository) => i18n::desktop::picker_busy(locale).into(),
+        (_, RepoWriteKind::BindRemote) => i18n::repository::remote_bind_busy(locale).into(),
         (_, RepoWriteKind::RemoveRepository) => i18n::repository::remove_busy_git(locale).into(),
         (_, RepoWriteKind::Reconcile) => String::new(),
     }

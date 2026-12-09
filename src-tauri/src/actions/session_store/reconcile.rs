@@ -62,6 +62,18 @@ pub(crate) fn reconcile_all_sessions_on_startup(
         }
 
         for mut session in sessions.drain(..) {
+            if let Some(tree) = live_trees.get(session.worktree_id.as_str())
+                && tree.read_error.is_none()
+                && (!session.matches_checkout(&tree.repository_id, tree.git_metadata_id.as_deref())
+                    || (session.git_metadata_id.is_none()
+                        && tree.head.is_none()
+                        && !session.commits.is_empty()))
+            {
+                // The path can hold an entirely different repository now. Never
+                // restore an old decision (or infer a landed commit) on that checkout.
+                dirty = true;
+                continue;
+            }
             session.auto_collapse = false;
             session.pending_call_id = None;
 
@@ -238,6 +250,25 @@ fn reconcile_builtin_session(
         return BuiltinReconcileAction::Discard;
     }
 
+    // Translate the old display-only binding decision once; runtime authorization
+    // uses the typed step, not the message ID or the client-supplied action alone.
+    if session.status == ActionSessionStatus::NeedsDecision
+        && session.first_remote_push.is_none()
+        && session.first_push_tip().is_some()
+        && session.message.as_ref().is_some_and(|message| {
+            message.id == format!("bind-remote-{}", session.run_id)
+                && message
+                    .options
+                    .as_ref()
+                    .is_some_and(|options| options.iter().any(|option| option.id == "bind-remote"))
+        })
+    {
+        if session.git_metadata_id.is_none() {
+            return BuiltinReconcileAction::Discard;
+        }
+        session.first_remote_push = Some(FirstRemotePush::AwaitingDestination);
+        return BuiltinReconcileAction::Keep { modified: true };
+    }
     if session.status != ActionSessionStatus::Running {
         return BuiltinReconcileAction::Keep { modified: false };
     }
@@ -288,7 +319,9 @@ fn reconcile_builtin_session(
 
         // If live Git currently has conflicted files, surface `Conflict` directly:
         let (live_conflicts, upstream_opt) = live_conflicts_for(live_trees, &session.worktree_id);
-        if !live_conflicts.is_empty() {
+        // A conflict from another Git operation must not turn a first-push
+        // approval into permission to rebase or edit files.
+        if session.first_remote_push.is_none() && !live_conflicts.is_empty() {
             let upstream = upstream_opt
                 .as_deref()
                 .unwrap_or_else(|| i18n::repository::remote_branch_fallback(locale));

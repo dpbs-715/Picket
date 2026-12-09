@@ -5,8 +5,8 @@ use super::{LanguageKind, tr};
 pub const fn picker_busy(locale: LanguageKind) -> &'static str {
     tr(
         locale,
-        "Directory selection or repository read is already in progress; please wait",
-        "目录选择或仓库读取正在进行，请勿重复打开",
+        "A repository is already being opened or created; please wait",
+        "正在打开或新建仓库，请稍候",
     )
 }
 
@@ -18,8 +18,39 @@ pub const fn main_window_unavailable(locale: LanguageKind) -> &'static str {
     )
 }
 
-pub const fn select_git_working_directory_title(locale: LanguageKind) -> &'static str {
-    tr(locale, "Select Git Working Directory", "选择 Git 工作目录")
+pub const fn select_folder_to_open_title(locale: LanguageKind) -> &'static str {
+    tr(locale, "Select a Folder to Open", "选择要打开的文件夹")
+}
+
+pub const fn select_local_repository_to_create_title(locale: LanguageKind) -> &'static str {
+    tr(
+        locale,
+        "Select a Folder to Initialize as a Git Repository",
+        "选择要初始化为 Git 仓库的文件夹",
+    )
+}
+
+pub const fn initialize_selected_folder_title(locale: LanguageKind) -> &'static str {
+    tr(locale, "Initialize this folder?", "初始化这个文件夹？")
+}
+
+pub fn initialize_selected_folder_message(locale: LanguageKind, path: &str) -> String {
+    match locale {
+        LanguageKind::En => format!(
+            "This folder is not a Git repository:\n\n{path}\n\nPicket will create .git and open the repository without modifying, staging, or committing your files."
+        ),
+        LanguageKind::Zh => format!(
+            "这个文件夹还不是 Git 仓库：\n\n{path}\n\nPicket 会创建 .git 后打开仓库，不会修改、暂存或提交现有文件。"
+        ),
+    }
+}
+
+pub const fn initialize_and_open(locale: LanguageKind) -> &'static str {
+    tr(locale, "Initialize and Open", "初始化并打开")
+}
+
+pub const fn cancel_repository_picker(locale: LanguageKind) -> &'static str {
+    tr(locale, "Cancel", "取消")
 }
 
 pub const fn picker_incomplete(locale: LanguageKind) -> &'static str {

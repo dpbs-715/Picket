@@ -292,7 +292,9 @@ export function hydrateWorkbench(state: WorkbenchState, restored: WorkbenchResto
       const base = projectWorktree(incoming);
       const saved = persistedByWorktree.get(incoming.worktreeId);
       const savedAction = actionByWorktree.get(incoming.worktreeId);
-      const withSavedPrompt: Worktree = (!saved || incoming.readError) ? base : (() => {
+      const withSavedPrompt: Worktree = !saved ? base : incoming.readError || saved.repositoryId !== incoming.repositoryId
+        ? { ...base, prompt: { text: saved.promptText, revision: 0 } }
+        : (() => {
         let selectedIds = saved.unselectedIds !== undefined
           ? (() => {
               const savedSelectedSet = new Set(saved.selectedIds);
@@ -316,7 +318,10 @@ export function hydrateWorkbench(state: WorkbenchState, restored: WorkbenchResto
           prompt: { text: saved.promptText, revision: 0 },
         };
       })();
-      if (savedAction && (savedAction.status !== 'idle' || Boolean(savedAction.message))) {
+      if (savedAction && !incoming.readError && savedAction.repositoryId === incoming.repositoryId
+        && (savedAction.gitMetadataId === undefined || savedAction.gitMetadataId === incoming.gitMetadataId)
+        && (savedAction.gitMetadataId !== undefined || incoming.head !== null || !savedAction.commits.length)
+        && (savedAction.status !== 'idle' || Boolean(savedAction.message))) {
         const nextStatus = toWorktreeSessionStatus(savedAction.status);
         const keepRun = savedAction.status !== 'idle'
           && savedAction.status !== 'cancelled'
@@ -328,12 +333,9 @@ export function hydrateWorkbench(state: WorkbenchState, restored: WorkbenchResto
           messages: savedAction.message ? [savedAction.message] : [],
           dockExpanded: false,
           activeRun: keepRun
-            ? toActiveActionRun(
-                savedAction,
-                withSavedPrompt.sessionId,
-                withSavedPrompt.scopeVersion,
-                withSavedPrompt.prompt.revision,
-              )
+            // The restored draft may have been written for the next run. Its new
+            // in-memory revision cannot prove it was the draft used by this run.
+            ? toActiveActionRun(savedAction, withSavedPrompt.sessionId, withSavedPrompt.scopeVersion)
             : undefined,
         };
       }
@@ -352,6 +354,12 @@ export function hydrateWorkbench(state: WorkbenchState, restored: WorkbenchResto
       worktrees: [...next.worktrees, ...worktrees],
     };
   }
+  // A folder whose .git is gone may not have a startup snapshot. Keep its saved
+  // draft available by path ID until the user can open it again.
+  const openIds = new Set(next.worktrees.map((tree) => tree.worktreeId));
+  const unopenedPrompts = Object.fromEntries(restored.worktrees.flatMap((tree) =>
+    !openIds.has(tree.worktreeId) && tree.promptText ? [[tree.worktreeId, tree.promptText]] : []));
+  if (Object.keys(unopenedPrompts).length) next = { ...next, unopenedPrompts };
   if (state.navigationRevision === 0 && state.activeWorktreeId === null) {
     next = {
       ...next,

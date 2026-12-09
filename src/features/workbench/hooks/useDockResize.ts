@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent, RefObject } from 'react';
 import {
+  SHORT_FORM_DOCK_HEIGHT_PX,
   computeDraggedDockPreference,
   readSavedDockSize,
   resolveDockSplit,
@@ -10,6 +11,7 @@ import {
 
 interface UseDockResizeParams {
   hasExpandedDock: boolean;
+  shortForm?: boolean;
   canMeasureDock: boolean;
   activeMainView?: string;
   workbenchContentRef: RefObject<HTMLDivElement | null>;
@@ -18,18 +20,23 @@ interface UseDockResizeParams {
 
 export function useDockResize({
   hasExpandedDock,
+  shortForm = false,
   canMeasureDock,
   activeMainView,
   workbenchContentRef,
   lowerWorkspaceRef,
 }: UseDockResizeParams) {
   const [dockSizePref, setDockSizePref] = useState<DockSizePreference>(() => readSavedDockSize());
+  // Resizing a short form must not replace the message height saved for workflow tasks.
+  const [shortFormSize, setShortFormSize] = useState<DockSizePreference>(null);
+  const sizePreference = shortForm ? shortFormSize ?? SHORT_FORM_DOCK_HEIGHT_PX : dockSizePref;
+  const setSizePreference = shortForm ? setShortFormSize : setDockSizePref;
   const [dockAvailableHeight, setDockAvailableHeight] = useState(0);
   const [resizingDock, setResizingDock] = useState(false);
   const cleanupDockResizeRef = useRef<(() => void) | null>(null);
 
   const dockSplit = hasExpandedDock
-    ? resolveDockSplit(dockSizePref, dockAvailableHeight)
+    ? resolveDockSplit(sizePreference, dockAvailableHeight)
     : { fullHeight: false, changesHeightPx: null, dockHeightPx: null };
   const changesLayoutMode: 'idle' | 'peek' | 'hidden' = !hasExpandedDock
     ? 'idle'
@@ -51,7 +58,7 @@ export function useDockResize({
 
   useEffect(() => () => {
     cleanupDockResizeRef.current?.();
-  }, []);
+  }, [shortForm]);
 
   useEffect(() => {
     if (!canMeasureDock) {
@@ -73,7 +80,11 @@ export function useDockResize({
     const observer = new ResizeObserver(() => syncAvailable());
     observer.observe(contentEl);
     return () => observer.disconnect();
-  }, [canMeasureDock, activeMainView]);
+  }, [canMeasureDock, activeMainView, shortForm]);
+
+  function saveSizePreference(preference: DockSizePreference) {
+    if (!shortForm) writeSavedDockSize(preference);
+  }
 
   function handleDockResizeStart(event: ReactPointerEvent<HTMLDivElement>) {
     if (event.button !== 0 || !hasExpandedDock) return;
@@ -87,7 +98,7 @@ export function useDockResize({
       : (dockSplit.dockHeightPx ?? Math.round(measuredAvailable * 0.75));
     const pointerId = event.pointerId;
     const startY = event.clientY;
-    let latestPref: DockSizePreference = dockSizePref;
+    let latestPref: DockSizePreference = sizePreference;
     let didDrag = false;
 
     const previousCursor = document.body.style.cursor;
@@ -116,18 +127,18 @@ export function useDockResize({
       if (currentAvailable > 0) setDockAvailableHeight(currentAvailable);
       const nextPref = computeDraggedDockPreference(startDockHeight + deltaY, currentAvailable);
       latestPref = nextPref;
-      setDockSizePref(nextPref);
+      setSizePreference(nextPref);
     };
 
     const finishResize = (endEvent: PointerEvent) => {
       if (endEvent.pointerId !== pointerId) return;
       teardown();
-      if (didDrag) writeSavedDockSize(latestPref);
+      if (didDrag) saveSizePreference(latestPref);
     };
 
     const handleBlur = () => {
       teardown();
-      if (didDrag) writeSavedDockSize(latestPref);
+      if (didDrag) saveSizePreference(latestPref);
     };
 
     window.addEventListener('pointermove', handleMove);
@@ -139,9 +150,10 @@ export function useDockResize({
 
   function handleDockResizeDoubleClick() {
     if (!hasExpandedDock) return;
-    const next: DockSizePreference = dockSizePref === null ? 'full' : null;
-    setDockSizePref(next);
-    writeSavedDockSize(next);
+    const expand = shortForm ? sizePreference !== 'full' : dockSizePref === null;
+    const next = expand ? 'full' : null;
+    setSizePreference(next);
+    saveSizePreference(next);
   }
 
   function handleDockResizeKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
@@ -150,18 +162,18 @@ export function useDockResize({
     const available = measured.available || dockAvailableHeight;
     if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
       event.preventDefault();
-      const base = dockSizePref === 'full'
+      const base = sizePreference === 'full'
         ? available
         : measured.dock || dockSplit.dockHeightPx || Math.round(available * 0.75);
-      const delta = event.key === 'ArrowUp' ? 32 : (dockSizePref === 'full' ? -56 : -32);
+      const delta = event.key === 'ArrowUp' ? 32 : (sizePreference === 'full' ? -56 : -32);
       const next = computeDraggedDockPreference(base + delta, available);
       if (available > 0) setDockAvailableHeight(available);
-      setDockSizePref(next);
-      writeSavedDockSize(next);
+      setSizePreference(next);
+      saveSizePreference(next);
     } else if (event.key === 'Home' || event.key === '0') {
       event.preventDefault();
-      setDockSizePref(null);
-      writeSavedDockSize(null);
+      setSizePreference(null);
+      saveSizePreference(null);
     }
   }
 

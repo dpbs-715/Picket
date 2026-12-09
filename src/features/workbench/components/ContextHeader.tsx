@@ -13,7 +13,9 @@ import { sortLocalBranchesByUsage } from '../state/navigationUsage';
 import { describeRemoteStatus } from '../state/remoteStatus';
 import { isActiveSession, isProtected, orderedMessages } from '../state/workbench';
 import type { Repository, WorkbenchState, Worktree } from '../state/workbench';
+import type { RepositoryPickerControls } from '../types';
 import { BranchMenuItem } from './BranchMenuItem';
+import { RemoteBindingTrigger } from './RemoteBindingTrigger';
 import { RemoteBranchTree } from './RemoteBranchTree';
 import { RemoteStatusDetails } from './RemoteStatusDetails';
 import { RepositoryMenuList } from './RepositoryMenuList';
@@ -33,17 +35,20 @@ interface Props {
   activeRunCount?: number;
   pinned: boolean;
   hasUpdate?: boolean;
-  opening: boolean;
+  repositoryPicker: RepositoryPickerControls;
   branchBusy: boolean;
   pullBusy?: boolean;
+  bindRemoteDisabled?: boolean;
+  bindRemoteOpen?: boolean;
+  bindRemoteAwaitingStatus?: boolean;
   pinBusy: boolean;
   onCollapse(): void;
   onPin(): void;
   onSettings(): void;
-  onOpenRepository(): void;
   onSwitch(worktreeId: string, expand?: boolean): void;
   onBranch(kind: GitBranchAction, branch: string): Promise<boolean>;
   onPull(): void;
+  onBindRemote?(): void;
   onSelectMainView?(view: WorkbenchMainView): void;
 }
 
@@ -55,7 +60,11 @@ export function ContextHeader(props: Props) {
     remote: false,
     worktree: false,
   });
-  const { state, worktree, repository } = props;
+  const { state, worktree, repository, repositoryPicker } = props;
+  const repoLabel = repositoryPicker.pending === 'createLocalRepository'
+    ? t.header.creatingRepository
+    : repository?.name ?? (repositoryPicker.pending ? t.header.opening : t.header.openRepository);
+  const missingGit = worktree?.readError?.kind === 'notInitialized';
   const remoteStatus = worktree ? describeRemoteStatus(worktree, locale) : undefined;
   const trackedRemote = remoteStatus?.tracked;
   const repoWorktrees = state.worktrees.filter((tree) => tree.repositoryId === repository?.id);
@@ -93,18 +102,17 @@ export function ContextHeader(props: Props) {
     >
       <div className="menu-anchor repository-anchor" data-tauri-drag-region>
         <Popover open={menu === 'repository'} onOpenChange={(open) => changeMenu('repository', open)}
-          title={t.header.repositoriesTitle} className="repository-menu" disabled={props.opening}
-          trigger={<Button className="context-button repository-button">
-            <span className="mono truncate">{repository?.name ?? (props.opening ? t.header.opening : t.header.openRepository)}</span>
+          title={t.header.repositoriesTitle} className="repository-menu" disabled={!!repositoryPicker.pending}
+          trigger={<Button className="context-button repository-button" aria-busy={!!repositoryPicker.pending}>
+            <span className="mono truncate">{repoLabel}</span>
             <RotatingChevron open={menu === 'repository'} direction="down-up" />
           </Button>}>
           <RepositoryMenuList
             state={state}
             actions={props.repositoryMenuActions}
-            opening={props.opening}
+            repositoryPicker={repositoryPicker}
             onSwitch={switchTree}
             onClose={close}
-            onOpenRepository={props.onOpenRepository}
           />
         </Popover>
       </div>
@@ -137,7 +145,7 @@ export function ContextHeader(props: Props) {
     </div>
     <div className="context-row context-bottom">
       <div className="row context-path">
-        <div className="menu-anchor branch-anchor">
+        {!missingGit && <div className="menu-anchor branch-anchor">
           <Popover open={menu === 'branch' && !!worktree} onOpenChange={(open) => changeMenu('branch', open)}
             title={t.header.branchesTitle} className="branch-menu" disabled={!worktree}
             trigger={<Button className="context-button">
@@ -208,9 +216,13 @@ export function ContextHeader(props: Props) {
               </Collapsible>}
             </>}
           </Popover>
-        </div>
-        <div className="menu-anchor remote-anchor">
-          <Popover open={menu === 'remote' && !!remoteStatus} onOpenChange={(open) => changeMenu('remote', open)}
+        </div>}
+        {!missingGit && <div className="menu-anchor remote-anchor">
+          {props.onBindRemote ? (
+            <RemoteBindingTrigger expanded={props.bindRemoteOpen} disabled={props.bindRemoteDisabled}
+              awaitingStatus={props.bindRemoteAwaitingStatus}
+              onClick={() => { close(); props.onBindRemote?.(); }} />
+          ) : <Popover open={menu === 'remote' && !!remoteStatus} onOpenChange={(open) => changeMenu('remote', open)}
             title={t.header.remoteDetails} className="remote-menu" disabled={!remoteStatus}
             trigger={<Button
               className={`context-button remote-button mono ${trackedRemote?.behind ? 'warning' : ''}`}
@@ -221,10 +233,10 @@ export function ContextHeader(props: Props) {
             </Button>}>
             {remoteStatus && <>
               <RemoteStatusDetails status={remoteStatus} />
-              <div className="menu-divider"><Button className="secondary" disabled={props.pullBusy || repoWorktrees.some(isActiveSession)} onClick={() => { close(); props.onPull(); }}>{props.pullBusy ? t.header.syncing : t.header.pullAndRebase}</Button></div>
+              {!worktree?.readError && <div className="menu-divider"><Button className="secondary" disabled={props.pullBusy || repoWorktrees.some(isActiveSession)} onClick={() => { close(); props.onPull(); }}>{props.pullBusy ? t.header.syncing : t.header.pullAndRebase}</Button></div>}
             </>}
-          </Popover>
-        </div>
+          </Popover>}
+        </div>}
       </div>
       {worktree && (
         <ToggleGroup className="main-view-switch" aria-label={t.run.viewSwitchLabel} value={activeView}

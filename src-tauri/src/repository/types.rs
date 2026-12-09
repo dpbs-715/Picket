@@ -33,7 +33,7 @@ pub struct ReadTarget {
 #[derive(Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct OpenRequest {
+pub struct PickRepositoryRequest {
     pub request_id: String,
     #[serde(default, deserialize_with = "deserialize_language_or_default")]
     #[cfg_attr(test, ts(as = "Option<LanguageKind>", optional))]
@@ -45,6 +45,18 @@ pub struct OpenRequest {
 pub struct RefreshRequest {
     pub request_id: String,
     pub target: ReadTarget,
+    #[serde(default, deserialize_with = "deserialize_language_or_default")]
+    #[cfg_attr(test, ts(as = "Option<LanguageKind>", optional))]
+    pub locale: LanguageKind,
+}
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct BindRepositoryRemoteRequest {
+    pub request_id: String,
+    pub target: ReadTarget,
+    pub git_metadata_id: String,
+    pub url: String,
     #[serde(default, deserialize_with = "deserialize_language_or_default")]
     #[cfg_attr(test, ts(as = "Option<LanguageKind>", optional))]
     pub locale: LanguageKind,
@@ -431,14 +443,39 @@ pub struct RepositorySnapshot {
     pub active_worktree_id: String,
     #[cfg_attr(test, ts(type = "number"))]
     pub read_sequence: u64,
+    // Present only on the fresh snapshot returned by a successful local commit.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub commit_selection: Option<Box<CommitSelectionEffect>>,
+}
+#[derive(Clone, Debug, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct CommitSelectionEffect {
+    pub worktree_id: String,
+    pub remaining: Vec<CommittedRemainder>,
+}
+#[derive(Clone, Debug, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct CommittedRemainder {
+    pub file_id: String,
+    pub content_version: String,
 }
 #[derive(Clone, Debug, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct RepositoryInfo {
     pub id: String,
+    // Identity of the shared Git metadata directory, independent of the path ID.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub git_metadata_id: Option<String>,
     pub name: String,
     pub branches: Vec<Branch>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub has_remotes: Option<bool>,
     #[cfg_attr(test, ts(as = "Option<Vec<RemoteBranch>>", optional))]
     pub remote_branches: Vec<RemoteBranch>,
     #[cfg_attr(test, ts(as = "Option<Vec<String>>", optional))]
@@ -466,6 +503,9 @@ pub struct RemoteBranch {
 pub struct WorktreeSnapshot {
     pub repository_id: String,
     pub worktree_id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub git_metadata_id: Option<String>,
     pub label: String,
     pub path: String,
     pub branch: String,

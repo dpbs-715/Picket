@@ -74,10 +74,17 @@ export async function runRepositoryAndWorkflowChecks(harness: BrowserCheckHarnes
   checks.push('Open repository receipt, initial prompt migration, default normal-file auto-selection, and window focus refresh');
 
   failRefresh = true; await click('Refresh Changes');
-  assert(text().includes('Worktree Status Unavailable') && !document.querySelector('.changes-heading [role="checkbox"]') && button('C-Push').disabled && promptArea.value === 'Instruction written prior to opening repo', 'Read failure did not hide select-all, preserve prompt, or disable C-Push');
+  assert(text().includes('Unable to read Git status') && !document.querySelector('.changes-heading, .footer-notice-trigger')
+    && !text().includes('Working directory temporarily unreadable') && button('C-Push').disabled
+    && promptArea.value === 'Instruction written prior to opening repo',
+  'Read failure must explain the next step once, retain the prompt, and disable C-Push');
+  await click('Technical Details');
+  assert(document.querySelector('.worktree-read-detail-text')?.textContent === 'Working directory temporarily unreadable',
+    'Git diagnostic detail must be available on demand');
+  await click('Technical Details');
   failRefresh = false; await click('Retry Read');
-  assert(!text().includes('Worktree Status Unavailable') && document.querySelector<HTMLInputElement>('[aria-label="Select src/service/Order.ts"]'), 'Retry Read did not restore file list');
-  checks.push('Read error honesty, prompt preservation, and Retry Read recovery');
+  assert(!text().includes('Unable to read Git status') && document.querySelector<HTMLInputElement>('[aria-label="Select src/service/Order.ts"]'), 'Retry Read did not restore file list');
+  checks.push('One Git read error, diagnostics on demand, preserved prompt, and Retry Read recovery');
 
   const delayed: { finish?: (reply: ReturnType<typeof repositoryReply>) => void; requestId?: string; target?: ReturnType<typeof targetOf> } = {};
   await mount(emptyWithModel, { ...reads, execute(command) {
@@ -108,24 +115,23 @@ export async function runRepositoryAndWorkflowChecks(harness: BrowserCheckHarnes
   type(document.querySelector<HTMLTextAreaElement>('.prompt-textarea')!, 'Kept after cancel'); await tick();
   await click('Open Local Repository…');
   assert(document.querySelector<HTMLTextAreaElement>('.prompt-textarea')?.value === 'Kept after cancel' && text().includes('Open Your Git Repository'), 'Cancelling directory picker lost prompt or faked open');
-  let rejectNonGit = false;
+  let rejectInvalidMetadata = false;
+  const invalidMetadata = 'Git could not read this working directory. Check its .git metadata and access permissions.';
   await mount(fixture('empty'), { ...reads, async execute(command) {
-    if (command.kind === 'openRepository' && rejectNonGit) {
-      throw new Error('Cannot open "plain-folder": directory is not a Git repository (missing .git)');
-    }
+    if (command.kind === 'openRepository' && rejectInvalidMetadata) throw new Error(invalidMetadata);
     return reads.execute(command);
   } });
   await click('Open Local Repository…');
-  rejectNonGit = true;
+  rejectInvalidMetadata = true;
   await click('real-contract-fixture');
   await click('Open Local Repository…');
   await act(async () => { window.dispatchEvent(new Event('focus')); });
   assert(
-    (document.querySelector('.footer-notice-announcement')?.textContent ?? '').includes('not a Git repository')
+    (document.querySelector('.footer-notice-announcement')?.textContent ?? '').includes(invalidMetadata)
       && text().includes('real-contract-fixture'),
-    'Window focus auto-refresh must not wipe non-Git directory error notice',
+    'Window focus auto-refresh must not wipe repository open errors',
   );
-  checks.push('Directory picker cancel, non-Git folder error preservation across focus refresh');
+  checks.push('Directory picker cancellation and preservation of Git metadata errors across focus refresh');
 
   // 13. Branch switch, remote tracking branch checkout, and occupied worktree jump:
   let branchCallCount = 0;

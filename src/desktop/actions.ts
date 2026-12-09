@@ -78,13 +78,16 @@ export async function runDesktopSessionRecovery(
   onProgress?: (event: ActionProgressEvent) => void,
 ): Promise<ActionCommandReply> {
   const onEvent = new Channel<unknown>();
+  const matchesTarget = (session: ActionSessionSnapshot) => request.action.kind === 'bindRemoteAndPush'
+    ? isMatchingActionTarget(session, request.target)
+    : isMatchingWorktree(session, request.target);
   let settled = false;
   if (onProgress) {
     onEvent.onmessage = (raw) => {
       if (settled) return;
       const decoded = decodeActionProgressEvent(raw);
       const matchesRun = !request.runId || decoded.session.runId === request.runId;
-      if (matchesRun && isMatchingWorktree(decoded.session, request.target)) {
+      if (matchesRun && matchesTarget(decoded.session)) {
         onProgress(decoded);
       }
     };
@@ -96,7 +99,7 @@ export async function runDesktopSessionRecovery(
     settled = true;
   }
   const matchesRun = !request.runId || reply.session.runId === request.runId;
-  if (reply.requestId !== request.requestId || !matchesRun || !isMatchingWorktree(reply.session, request.target)) {
+  if (reply.requestId !== request.requestId || !matchesRun || !matchesTarget(reply.session)) {
     throw new Error(
       request.action.kind === 'pullRebase'
         ? getMessages(request.locale).desktop.pullRebaseMismatch

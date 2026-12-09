@@ -5,6 +5,7 @@
 
 use super::{
     CustomActionCoordinator,
+    remote_binding::validate_first_push_recovery,
     session_helpers::{
         conflict_chips, enter_conflict_state, enter_push_failed_state, summarize_commits,
     },
@@ -15,7 +16,10 @@ use crate::{
     i18n,
     models::store::ModelStore,
     pi_runtime::{PiPaths, PiSupervisor},
-    repository::{self, RepositoryStore, remote::RebaseSyncOutcome},
+    repository::{
+        self, RepositoryStore,
+        remote::{PushDestination, RebaseSyncOutcome},
+    },
 };
 use std::path::Path;
 
@@ -111,6 +115,11 @@ impl CustomActionCoordinator {
                 i18n::cpush::cpush_stale_message_id_error(locale),
             ));
         }
+        validate_first_push_recovery(&session, request)?;
+        if !matches!(request.action, SessionRecoveryAction::DismissSession) {
+            self.validate_session_checkout(repo_store, &request.target, &session)
+                .await?;
+        }
         session.auto_collapse = false;
         if let Some(req_model) = &request.model_id
             && !req_model.trim().is_empty()
@@ -167,9 +176,28 @@ impl CustomActionCoordinator {
                 .await
                 .map_err(map_action)?
             }
+            SessionRecoveryAction::BindRemoteAndPush { url } => {
+                self.recover_bind_remote_and_push(
+                    storage_dir,
+                    repo_store,
+                    request,
+                    &mut session,
+                    url,
+                    &mut on_progress,
+                )
+                .await?
+            }
             SessionRecoveryAction::RetryPush {
                 set_upstream_remote,
             } => {
+                let first_push = session.first_remote_push.clone();
+                let destination = match first_push.as_ref() {
+                    Some(FirstRemotePush::Approved(approval)) => PushDestination::Bound {
+                        approval,
+                        create_address: None,
+                    },
+                    _ => PushDestination::Existing(set_upstream_remote.as_deref()),
+                };
                 if let Some(chosen_remote) = set_upstream_remote.as_deref() {
                     session.qa_log.push(CPushQaItem {
                         question_id: current_msg.id.clone(),
@@ -187,7 +215,7 @@ impl CustomActionCoordinator {
                     repo_store,
                     &request.request_id,
                     &mut session,
-                    set_upstream_remote.as_deref(),
+                    destination,
                     None,
                     &mut on_progress,
                 )
@@ -302,7 +330,11 @@ impl CustomActionCoordinator {
         {
             return Ok(existing_reply);
         }
-        self.ensure_no_busy_session(&request.target.worktree_id, locale, false)?;
+        let (_, metadata_id) = repo_store
+            .worktree_checkout(&request.target, locale)
+            .await
+            .map_err(map_action)?;
+        self.ensure_no_busy_session(&request.target, &metadata_id, locale, false)?;
 
         let outcome = repo_store
             .sync_rebase_onto_upstream_with_locale(&request.target, locale)
@@ -331,6 +363,7 @@ impl CustomActionCoordinator {
                     repository_id: request.target.repository_id.clone(),
                     worktree_id: request.target.worktree_id.clone(),
                     session_id: request.target.session_id.clone(),
+                    git_metadata_id: Some(metadata_id),
                     action_id: BUILTIN_PULL_REBASE_ACTION_ID.into(),
                     action_label: "Pull & Rebase".into(),
                     profile: ActionProfileKind::PullRebase,
@@ -348,6 +381,7 @@ impl CustomActionCoordinator {
                     commits: Vec::new(),
                     links: Vec::new(),
                     can_retry_remaining: false,
+                    first_push_branch: None,
                     auto_collapse: None,
                 };
                 let reply = ActionCommandReply {
@@ -380,6 +414,7 @@ impl CustomActionCoordinator {
                     repository_id: request.target.repository_id.clone(),
                     worktree_id: request.target.worktree_id.clone(),
                     session_id: request.target.session_id.clone(),
+                    git_metadata_id: Some(metadata_id),
                     action_id: BUILTIN_PULL_REBASE_ACTION_ID.into(),
                     action_label: "Pull & Rebase".into(),
                     profile: ActionProfileKind::PullRebase,
@@ -408,6 +443,7 @@ impl CustomActionCoordinator {
                     links: Vec::new(),
                     can_retry_remaining: false,
                     push_authorized: false,
+                    first_remote_push: None,
                     auto_collapse: false,
                     notice_dismissed: false,
                     dismissed_message_id: None,
@@ -458,6 +494,7 @@ impl CustomActionCoordinator {
         on_progress: &mut (impl FnMut(ActionProgressEvent) -> Result<(), String> + Send),
     ) -> Result<ActionCommandReply, String> {
         let locale = session.locale;
+        session.first_remote_push = None;
         if super::submit_recovery::is_submit_cleanup_message(session) {
             super::submit_recovery::finish_submit_cleanup(
                 session,
@@ -553,7 +590,7 @@ impl CustomActionCoordinator {
                     repo_store,
                     request_id,
                     session,
-                    Some(&chosen),
+                    PushDestination::Existing(Some(&chosen)),
                     None,
                     on_progress,
                 )

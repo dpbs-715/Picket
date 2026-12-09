@@ -1,0 +1,20 @@
+.bind-remote-trigger:is(.context-button, .compact-remote-button) {
+  border: 1px solid var(--line-subtle);
+  border-radius: 6px;
+  background: var(--fill-2);
+  color: var(--text-secondary);
+}
+
+.bind-remote-trigger.context-button { gap: 5px; padding-inline: 7px; }
+.bind-remote-trigger > .icon { flex: none; }
+.bind-remote-trigger[aria-expanded='true']:not(:disabled) {
+  color: var(--indigo-text);
+  background: var(--indigo-bg-11);
+  border-color: var(--indigo-border-35);
+}
+.bind-remote-trigger[aria-expanded='true'] > .icon { color: inherit; }
+.bind-remote-trigger:hover:not(:disabled, [aria-expanded='true']) {
+  color: var(--text-strong);
+  border-color: var(--line-medium);
+  background: var(--fill-5);
+}

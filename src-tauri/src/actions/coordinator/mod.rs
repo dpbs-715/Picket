@@ -12,6 +12,7 @@ mod links;
 mod questions;
 mod reconcile;
 mod recovery;
+mod remote_binding;
 mod runner;
 pub(super) mod session_helpers;
 mod sessions;

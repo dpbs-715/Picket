@@ -6,6 +6,13 @@ use crate::{
 use std::{collections::BTreeSet, fs, path::Path};
 
 pub(super) fn format_git_error(output: &GitOutput) -> String {
+    format_git_error_without_address(output, None)
+}
+
+pub(super) fn format_git_error_without_address(
+    output: &GitOutput,
+    address: Option<&str>,
+) -> String {
     let stderr = String::from_utf8_lossy(&output.stderr);
     let stdout = String::from_utf8_lossy(&output.bytes);
     let combined = match (stderr.trim(), stdout.trim()) {
@@ -13,6 +20,10 @@ pub(super) fn format_git_error(output: &GitOutput) -> String {
         (err, "") => err.to_owned(),
         ("", out) => out.to_owned(),
         (err, out) => format!("{err}; {out}"),
+    };
+    let combined = match address {
+        Some(address) => combined.replace(address, "<confirmed remote>"),
+        None => combined,
     };
     let clean = combined.split_whitespace().collect::<Vec<_>>().join(" ");
     let mut chars = clean.chars();
@@ -128,7 +139,7 @@ impl RepositoryStore {
     ) -> Result<Vec<String>> {
         let output = self.inner.reader.run(root, &["remote"]).await?;
         if !output.success {
-            return Ok(Vec::new());
+            return Err("Cannot read the repository's configured remotes".into());
         }
         let text = parse::utf8(&output.bytes)?;
         Ok(text
@@ -139,7 +150,7 @@ impl RepositoryStore {
             .collect())
     }
 
-    pub(super) async fn branch_upstream_spec(
+    pub(in crate::repository) async fn branch_upstream_spec(
         &self,
         root: &Path,
         branch: &str,
@@ -147,36 +158,31 @@ impl RepositoryStore {
         if branch.is_empty() || branch == "(detached)" {
             return Ok(None);
         }
-        let reader = &self.inner.reader;
-        let remote_out = reader
-            .run(
-                root,
-                &["config", "--get", &format!("branch.{branch}.remote")],
-            )
-            .await?;
-        let merge_out = reader
-            .run(
-                root,
-                &["config", "--get", &format!("branch.{branch}.merge")],
-            )
-            .await?;
-        if !remote_out.success || !merge_out.success {
-            return Ok(None);
+        let branch_ref = format!("refs/heads/{branch}");
+        let refs = self.inner.reader.text(root, &[
+            "for-each-ref", "--format=%(refname)%09%(upstream)%09%(upstream:remotename)%09%(upstream:remoteref)",
+            &branch_ref,
+        ]).await?;
+        for entry in refs.lines() {
+            let mut fields = entry.split('\t');
+            let (Some(name), Some(tracking_ref), Some(remote), Some(merge)) =
+                (fields.next(), fields.next(), fields.next(), fields.next())
+            else {
+                continue;
+            };
+            if name != branch_ref || tracking_ref.is_empty() || remote.is_empty() || remote == "." {
+                continue;
+            }
+            if let Some(remote_branch) = merge.strip_prefix("refs/heads/") {
+                return Ok(Some(UpstreamSpec {
+                    display: format!("{remote}/{remote_branch}"),
+                    tracking_ref: tracking_ref.into(),
+                    remote: remote.into(),
+                    remote_branch: remote_branch.into(),
+                }));
+            }
         }
-        let remote = parse::utf8(&remote_out.bytes)?.trim().to_owned();
-        let merge_ref = parse::utf8(&merge_out.bytes)?.trim().to_owned();
-        let Some(remote_branch) = merge_ref.strip_prefix("refs/heads/") else {
-            return Ok(None);
-        };
-        if remote.is_empty() || remote == "." || remote_branch.is_empty() {
-            return Ok(None);
-        }
-        Ok(Some(UpstreamSpec {
-            display: format!("{remote}/{remote_branch}"),
-            tracking_ref: format!("refs/remotes/{remote}/{remote_branch}"),
-            remote,
-            remote_branch: remote_branch.to_owned(),
-        }))
+        Ok(None)
     }
 
     pub(super) async fn ref_oid(&self, root: &Path, rev: &str) -> Option<String> {

@@ -2,4 +2,4 @@
 import type { Branch } from "./Branch";
 import type { RemoteBranch } from "./RemoteBranch";
 
-export type RepositoryInfo = { id: string, name: string, branches: Array<Branch>, remoteBranches?: Array<RemoteBranch>, localKeepPaths?: Array<string>, };
+export type RepositoryInfo = { id: string, gitMetadataId?: string, name: string, branches: Array<Branch>, hasRemotes?: boolean, remoteBranches?: Array<RemoteBranch>, localKeepPaths?: Array<string>, };
