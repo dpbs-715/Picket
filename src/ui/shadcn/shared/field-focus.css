@@ -1,0 +1,13 @@
+/* Put the prompt's focus treatment on the whole field, not on its inner control. */
+:is([data-slot='input'], [data-slot='textarea']):not([data-field-focus='inner']):focus,
+:is([data-slot='select-trigger'], [data-slot='combobox-input']):is(:focus, [data-popup-open]),
+[data-slot='input-group']:has(> [data-slot='input-group-control']:focus),
+[data-field-focus='frame']:has([data-field-focus='inner']:focus),
+[data-field-focus='control']:focus {
+  border-color: var(--picket-field-focus-border);
+  box-shadow: 0 0 0 2px var(--picket-field-focus-halo);
+  outline: var(--picket-field-focus-outline, none);
+  outline-offset: -2px;
+}
+
+[data-field-focus='inner']:focus { outline: none; }

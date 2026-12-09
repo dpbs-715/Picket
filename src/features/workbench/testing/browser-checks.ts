@@ -3,12 +3,14 @@ import { runActionLinkChecks } from './checks/actionLinkChecks';
 import { runCompactModeChecks } from './checks/compactModeChecks';
 import { runCoreWorkbenchChecks } from './checks/coreWorkbenchChecks';
 import { runCustomActionsChecks } from './checks/customActionsChecks';
+import { runFormFocusChecks } from './checks/formFocusChecks';
 import { runGlassOverlayChecks } from './checks/glassOverlayChecks';
 import { createBrowserCheckHarness } from './checks/harness';
 import { runLocalKeepChecks } from './checks/localKeepChecks';
 import { runMessageDockTransitionChecks } from './checks/messageDockTransitionChecks';
 import { runRemoteBindingChecks } from './checks/remoteBindingChecks';
 import { runRepositoryAndWorkflowChecks } from './checks/repositoryAndWorkflowChecks';
+import { runRepositoryCloneChecks } from './checks/repositoryCloneChecks';
 import { runRepositoryCreationChecks } from './checks/repositoryCreationChecks';
 import { runRepositoryMenuChecks } from './checks/repositoryMenuChecks';
 import { runRunCommandsChecks } from './checks/runCommandsChecks';
@@ -24,10 +26,12 @@ const checkGroups = [
   runActionLinkChecks,
   runSubmitCleanupChecks,
   runMessageDockTransitionChecks,
+  runFormFocusChecks,
   runCoreWorkbenchChecks,
   runRepositoryAndWorkflowChecks,
   runWorktreeReadFeedbackChecks,
   runRepositoryCreationChecks,
+  runRepositoryCloneChecks,
   runRemoteBindingChecks,
   runRepositoryMenuChecks,
   runLocalKeepChecks,

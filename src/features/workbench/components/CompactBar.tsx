@@ -448,7 +448,7 @@ export function CompactBar(props: Props) {
           <Button
             className="compact-status compact-status-muted"
             data-expand-target="repo"
-            disabled={!!repositoryPicker.pending}
+            disabled={!!repositoryPicker.pending || repositoryPicker.locked}
             onClick={() => {
               if (props.repositoryReadsAvailable) {
                 repositoryPicker.pick('openRepository');

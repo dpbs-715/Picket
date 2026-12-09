@@ -15,12 +15,14 @@ import { CompactBar } from './components/CompactBar';
 import { ContextHeader, type WorkbenchMainView } from './components/ContextHeader';
 import { MessageDock } from './components/MessageDock';
 import { OperationNoticeBar } from './components/OperationNoticeBar';
+import { RepositoryCloneDock } from './components/RepositoryCloneDock';
 import { WorkbenchOverlays } from './components/WorkbenchOverlays';
 import { pendingRepositoryPicker } from './hooks/commandHandlers';
 import { useDockResize } from './hooks/useDockResize';
 import { useNoticeFeedback } from './hooks/useNoticeFeedback';
 import { useOpenActionLink } from './hooks/useOpenActionLink';
 import { useOpenGitHistory } from './hooks/useOpenGitHistory';
+import { useRepositoryClone } from './hooks/useRepositoryClone';
 import { useRepositoryMenuActions } from './hooks/useRepositoryMenuActions';
 import { useRemoteBinding } from './hooks/useRemoteBinding';
 import { useRunProcesses } from './hooks/useRunProcesses';
@@ -44,7 +46,7 @@ import {
   workbenchReducer,
   type WorkbenchState,
 } from './state/workbench';
-import type { ActionOverlayItem, ModelOverlayState, RepositoryPickerControls, RunOverlayState } from './types';
+import { WORKBENCH_NOTICE_KEY, type ActionOverlayItem, type ModelOverlayState, type RepositoryPickerControls, type RunOverlayState } from './types';
 import '../../ui/shadcn/shared/floating-glass.css';
 import './workbench.css';
 import './workbench-glass.css';
@@ -110,9 +112,10 @@ export function Workbench({
   }, [promptText, viewKey]);
 
   function handleTogglePrompt() {
-    if (hasExpandedDock && worktree) {
+    if (hasExpandedDock) {
+      repositoryClone.hide();
       remoteBinding.closeManual();
-      dispatch({ type: 'dock', worktreeId: worktree.worktreeId, expanded: false });
+      if (worktree) dispatch({ type: 'dock', worktreeId: worktree.worktreeId, expanded: false });
       promptFocusRequestedRef.current = true;
       setPromptOpen(true);
       return;
@@ -159,6 +162,7 @@ export function Workbench({
     setActionStack([]);
     setRunOverlay({ kind: 'closed' });
     remoteBinding.closeManual();
+    repositoryClone.hide();
   }
 
   function isEditingCommitInput(): boolean {
@@ -244,15 +248,43 @@ export function Workbench({
   });
 
   const refreshing = !!worktree && commands.pending.includes(`${worktree.repositoryId}:refresh`);
+  const repositoryClone = useRepositoryClone({
+    backend: backend.repositoryClone,
+    latestState,
+    pickerBlocked: () => !!pendingRepositoryPicker(commands.inFlight.current) || repositoryMenuActions?.removal?.kind === 'removing',
+    canFocus: () => windowMode.activeSurfaceRef.current === 'workbench' && !windowMode.pinInFlight.current
+      && !windowMode.settingsOpen && !modelOverlayOpen && !actionOverlayOpen && !runOverlayOpen
+      && document.visibilityState === 'visible' && document.hasFocus(),
+    onOpened(snapshot, focusAtRevision) {
+      dispatch({ type: 'repositoryCloneOpened', snapshot, focusAtRevision });
+      if (focusAtRevision !== undefined) setActiveMainView('git');
+      const copy = t.repositoryClone;
+      notify(focusAtRevision === undefined ? copy.completed(snapshot.repository.name) : copy.opened(snapshot.repository.name),
+        WORKBENCH_NOTICE_KEY, { tone: 'success', shortLabel: copy.receipt, showOverWorkspaceStatus: true });
+    },
+  });
   const repositoryPicker: RepositoryPickerControls = {
     pending: pendingRepositoryPicker(commands.pending),
-    pick: (kind) => void commands.execute({ kind, requestId: crypto.randomUUID(), locale: state.locale }),
+    locked: repositoryClone.locked,
+    pick: (kind) => {
+      if (!repositoryClone.isLocked()) void commands.execute({ kind, requestId: crypto.randomUUID(), locale: state.locale });
+    },
+    clone: backend.repositoryClone ? {
+      label: repositoryClone.stage.kind === 'cloning' ? t.repositoryClone.viewProgress
+        : repositoryClone.stage.kind === 'saved' ? t.repositoryClone.viewSaved : t.repositoryClone.menu,
+      open: () => {
+        if (windowMode.pinInFlight.current || !repositoryClone.open()) return;
+        remoteBinding.closeManual();
+        if (windowMode.presentation.surface === 'compact') void windowMode.expandFromCompact();
+      },
+    } : undefined,
   };
   const branchBusy = !!worktree && commands.pending.includes(`${worktree.repositoryId}:write`);
   const pullBusy = !!worktree && commands.pending.includes(`${worktree.repositoryId}:pull`);
   const actionBusy = !!worktree && commands.pending.includes(`${worktree.repositoryId}:action`);
   const localKeepBusy = !!worktree && commands.pending.some((key) => key.startsWith(`${worktree.repositoryId}:localKeep:`));
   const gitBusyForUpdate = repositoryPicker.pending === 'createLocalRepository'
+    || repositoryClone.stage.kind === 'cloning'
     || branchBusy
     || pullBusy
     || localKeepBusy
@@ -280,7 +312,7 @@ export function Workbench({
     execute: commands.execute,
   });
   const manualBindingOpen = remoteBinding.panel?.kind === 'bind';
-  const hasExpandedDock = manualBindingOpen || Boolean(worktree?.dockExpanded && worktree.messages.length > 0);
+  const hasExpandedDock = repositoryClone.visible || manualBindingOpen || Boolean(worktree?.dockExpanded && worktree.messages.length > 0);
   const hasCollapsedDockBar = !hasExpandedDock && Boolean(worktree?.messages.length);
 
   useLayoutEffect(() => {
@@ -294,11 +326,13 @@ export function Workbench({
       remoteBinding.closeManual();
       return;
     }
-    if (remoteBinding.openManual() && windowMode.presentation.surface === 'compact') {
-      void windowMode.expandFromCompact();
+    if (remoteBinding.openManual()) {
+      repositoryClone.hide();
+      if (windowMode.presentation.surface === 'compact') void windowMode.expandFromCompact();
     }
   }
   function handlePrimary() {
+    repositoryClone.hide();
     remoteBinding.closeManual();
     commands.primary();
   }
@@ -350,7 +384,7 @@ export function Workbench({
     handleDockResizeKeyDown,
   } = useDockResize({
     hasExpandedDock,
-    shortForm: manualBindingOpen,
+    formKind: repositoryClone.visible ? 'repositoryClone' : manualBindingOpen ? 'remoteBinding' : undefined,
     canMeasureDock,
     activeMainView: effectiveMainView,
     workbenchContentRef,
@@ -480,7 +514,10 @@ export function Workbench({
                   }}
                   onBranch={async (kind, branch) => worktree ? commands.execute({ kind, branch, branchToken: worktree.branchToken ?? '', target: targetOf(worktree), requestId: crypto.randomUUID(), locale: state.locale }) : false}
                   onPull={() => { if (worktree) void commands.execute({ kind: 'runRecovery', target: targetOf(worktree), requestId: crypto.randomUUID(), action: { kind: 'pullRebase' }, locale: state.locale, ...(model ? { modelId: model.id } : {}) }); }}
-                  onSelectMainView={setActiveMainView}
+                  onSelectMainView={(view) => {
+                    repositoryClone.hide();
+                    setActiveMainView(view);
+                  }}
                 />
                 {effectiveMainView === 'run' && worktree ? (
                   <RunServicesPanel
@@ -544,38 +581,50 @@ export function Workbench({
                     onEditAction={(action) => setActionStack([{ kind: 'edit', action }])}
                     dispatch={dispatch}
                   />
+                  {repositoryClone.visible && <RepositoryCloneDock
+                    clone={repositoryClone}
+                    focusAddress={windowMode.transitionKind === 'idle' && !windowMode.pinBusy}
+                    fullHeight={dockSplit.fullHeight}
+                    resizing={resizingDock}
+                    dockHeightPx={dockSplit.dockHeightPx}
+                    onResizeStart={handleDockResizeStart}
+                    onResizeDoubleClick={handleDockResizeDoubleClick}
+                    onResizeKeyDown={handleDockResizeKeyDown}
+                  />}
                   {worktree && (
-                    <MessageDock
-                      worktree={worktree}
-                      remoteBinding={remoteBinding.panel}
-                      focusRemoteAddress={windowMode.transitionKind === 'idle' && !windowMode.pinBusy}
-                      busy={dockBusy}
-                      editorShort={editorShort}
-                      fullHeight={dockSplit.fullHeight}
-                      resizing={resizingDock}
-                      dockHeightPx={dockSplit.dockHeightPx}
-                      onResizeStart={handleDockResizeStart}
-                      onResizeDoubleClick={handleDockResizeDoubleClick}
-                      onResizeKeyDown={handleDockResizeKeyDown}
-                      onExpanded={(expanded) => {
-                        if (!expanded && manualBindingOpen) remoteBinding.closeManual();
-                        else dispatch({ type: 'dock', worktreeId: worktree.worktreeId, expanded });
-                      }}
-                      onDismiss={(message) => {
-                        const dismissTarget = worktree.activeRun?.frozenTarget ?? targetOf(worktree);
-                        const dismissRunId = worktree.activeRun?.runId;
-                        dispatch({ type: 'dismissMessage', worktreeId: worktree.worktreeId, messageId: message.id });
-                        void backend.dismissSessionDone?.(dismissTarget, dismissRunId, message.id, state.locale).catch(() => {});
-                      }}
-                      onReply={(messageId, text) => dispatch({ type: 'reply', worktreeId: worktree.worktreeId, messageId, text })}
-                      onRespond={commands.respond}
-                      onOpenFile={commands.openFile}
-                      onOpenRepoPath={commands.openRepoPath}
-                      onOpenActionLink={actionLink.open}
-                      openingActionLinkUrl={actionLink.openingUrl}
-                      onCancelCustomAction={commands.cancelActiveCustomAction}
-                      onFollowUpCustomAction={(message, text) => commands.followUpCustomAction(message, text)}
-                    />
+                    <div className="worktree-message-dock" hidden={repositoryClone.visible} inert={repositoryClone.visible}>
+                      <MessageDock
+                        worktree={worktree}
+                        remoteBinding={remoteBinding.panel}
+                        focusRemoteAddress={!repositoryClone.visible && windowMode.transitionKind === 'idle' && !windowMode.pinBusy}
+                        busy={dockBusy}
+                        editorShort={editorShort}
+                        fullHeight={dockSplit.fullHeight}
+                        resizing={resizingDock}
+                        dockHeightPx={dockSplit.dockHeightPx}
+                        onResizeStart={handleDockResizeStart}
+                        onResizeDoubleClick={handleDockResizeDoubleClick}
+                        onResizeKeyDown={handleDockResizeKeyDown}
+                        onExpanded={(expanded) => {
+                          if (!expanded && manualBindingOpen) remoteBinding.closeManual();
+                          else dispatch({ type: 'dock', worktreeId: worktree.worktreeId, expanded });
+                        }}
+                        onDismiss={(message) => {
+                          const dismissTarget = worktree.activeRun?.frozenTarget ?? targetOf(worktree);
+                          const dismissRunId = worktree.activeRun?.runId;
+                          dispatch({ type: 'dismissMessage', worktreeId: worktree.worktreeId, messageId: message.id });
+                          void backend.dismissSessionDone?.(dismissTarget, dismissRunId, message.id, state.locale).catch(() => {});
+                        }}
+                        onReply={(messageId, text) => dispatch({ type: 'reply', worktreeId: worktree.worktreeId, messageId, text })}
+                        onRespond={commands.respond}
+                        onOpenFile={commands.openFile}
+                        onOpenRepoPath={commands.openRepoPath}
+                        onOpenActionLink={actionLink.open}
+                        openingActionLinkUrl={actionLink.openingUrl}
+                        onCancelCustomAction={commands.cancelActiveCustomAction}
+                        onFollowUpCustomAction={(message, text) => commands.followUpCustomAction(message, text)}
+                      />
+                    </div>
                   )}
                 </section>
                 <ActionFooter

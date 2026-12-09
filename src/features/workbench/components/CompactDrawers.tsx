@@ -68,7 +68,7 @@ export function CompactProjectsDrawer({
         state={state}
         actions={actions}
         repositoryPicker={{
-          pending: repositoryPicker.pending,
+          ...repositoryPicker,
           pick: (kind) => {
             if (kind === 'openRepository' && !repositoryReadsAvailable) onExpandTarget('repo');
             else repositoryPicker.pick(kind);

@@ -11,6 +11,7 @@ export async function runRemoteBindingChecks({ mount, checks, waitUntil, nextRea
   const t = getMessages('en');
   const requests: WorkbenchCommand[] = [];
   const address = 'git@example.test:team/project.git';
+  const invalidAddress = `Enter an HTTPS or SSH address. ${'Check the address and try again. '.repeat(24)}`;
   const noRemote = (mode: 'typing' | 'compact' = 'typing') => {
     const state = fixture(mode);
     state.repositories[0].hasRemotes = false;
@@ -41,7 +42,7 @@ export async function runRemoteBindingChecks({ mount, checks, waitUntil, nextRea
         return { protocolVersion: 1, requestId: command.requestId, target: command.target, snapshot: readback === 'available' ? snapshot(true) : null };
       }
       if (command.kind === 'bindRepositoryRemote') {
-        if (command.url !== address) throw new Error('Enter an HTTPS or SSH address.');
+        if (command.url !== address) throw new Error(invalidAddress);
         const reply = { protocolVersion: 1 as const, requestId: command.requestId, target: command.target };
         if (delayRemoteSave) return new Promise((resolve) => { finishSave = () => resolve({ ...reply, snapshot: null }); });
         return { ...reply, snapshot: snapshot(true) };
@@ -85,6 +86,7 @@ export async function runRemoteBindingChecks({ mount, checks, waitUntil, nextRea
   };
   const sheet = () => document.querySelector<HTMLElement>('.lower-workspace .d2-sheet');
   const form = () => sheet()?.querySelector<HTMLFormElement>('.remote-binding-form');
+  const actionSlot = () => sheet()?.querySelector<HTMLElement>('[data-slot="message-dock-actions"]');
   const field = () => form()?.querySelector<HTMLInputElement>('input');
   const settleStart = async () => {
     const finish = finishStart;
@@ -109,8 +111,10 @@ export async function runRemoteBindingChecks({ mount, checks, waitUntil, nextRea
       await clickElement(trigger);
       await waitUntil(() => !!sheet() && document.activeElement === field(), 'short binding sheet lays out and focuses the address');
       const bounds = sheet()!.getBoundingClientRect();
-      const actions = form()!.querySelector('.remote-binding-actions')!.getBoundingClientRect();
+      const actions = actionSlot()!.getBoundingClientRect();
       const submit = button(copy.bind);
+      assert(actionSlot()?.contains(submit) && submit.form === form() && !form()?.contains(submit),
+        'Binding actions belong to the separate sheet slot but still submit the native form');
       const action = submit.getBoundingClientRect();
       const changes = document.querySelector('.changes-panel')!.getBoundingClientRect();
       const footer = document.querySelector('.action-footer')!.getBoundingClientRect();
@@ -148,6 +152,12 @@ export async function runRemoteBindingChecks({ mount, checks, waitUntil, nextRea
   await click(t.remoteBinding.bind);
   assert(form()?.textContent?.includes('Enter an HTTPS or SSH address.') && field()?.value === 'not a remote',
     'Address rejection must stay in the lower sheet without clearing the input');
+  const formBody = form()!;
+  const pinnedBottom = actionSlot()!.getBoundingClientRect().bottom;
+  formBody.scrollTop = formBody.scrollHeight;
+  assert(formBody.scrollTop > 0 && actionSlot()!.getBoundingClientRect().bottom === pinnedBottom
+    && isPointerTarget(button(t.remoteBinding.bind)), 'Long errors scroll without moving the bottom-right actions');
+  formBody.scrollTop = 0;
   type(field()!, address);
   const bind = button(t.remoteBinding.bind);
   await act(async () => { bind.click(); bind.click(); });
@@ -189,7 +199,7 @@ export async function runRemoteBindingChecks({ mount, checks, waitUntil, nextRea
   await clickElement(document.querySelector<HTMLButtonElement>('[data-bind-remote]')!);
   await click(t.remoteBinding.refreshStatus);
   readback = 'failed';
-  const refreshButton = () => form()!.querySelector<HTMLButtonElement>('[type="submit"]')!;
+  const refreshButton = () => actionSlot()!.querySelector<HTMLButtonElement>('[type="submit"]')!;
   await clickElement(refreshButton());
   assert(form()?.textContent?.includes('Git status is unavailable.') && !field(), 'A failed status refresh cannot undo the saved receipt');
   readback = 'available';

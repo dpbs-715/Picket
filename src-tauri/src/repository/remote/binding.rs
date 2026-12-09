@@ -257,7 +257,10 @@ fn valid_ssh_part(part: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
 }
 
-fn validated_url(raw: &str, locale: LanguageKind) -> Result<String, AppError> {
+pub(in crate::repository) fn validated_url(
+    raw: &str,
+    locale: LanguageKind,
+) -> Result<String, AppError> {
     let value = raw.trim();
     let invalid = || invalid_target(i18n::repository::remote_invalid_binding_url(locale));
     if value.is_empty()

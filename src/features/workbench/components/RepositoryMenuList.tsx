@@ -28,7 +28,8 @@ export function RepositoryMenuList({ state, actions, repositoryPicker, onSwitch,
     if (hasRepositories) void requestTrayRefresh().catch(() => {});
   }, [hasRepositories]);
 
-  const pickerDisabled = !!repositoryPicker.pending || actions?.removal?.kind === 'removing';
+  const menuActionDisabled = !!repositoryPicker.pending || actions?.removal?.kind === 'removing';
+  const pickerDisabled = menuActionDisabled || repositoryPicker.locked;
   const rejection = actions?.removal?.kind === 'failed' ? actions.removal : undefined;
   const rejectedRepository = rejection && state.repositories.find((repo) => repo.id === rejection.repositoryId);
   return (
@@ -61,6 +62,13 @@ export function RepositoryMenuList({ state, actions, repositoryPicker, onSwitch,
           <Icon name="folder" />
           <span className="truncate">{t.header.openLocalRepository}</span>
         </Button>
+        {repositoryPicker.clone && (
+          <Button className="repository-menu-clone" disabled={menuActionDisabled}
+            onClick={() => { onClose(); repositoryPicker.clone?.open(); }}>
+            <Icon name="download" />
+            <span className="truncate">{repositoryPicker.clone.label}</span>
+          </Button>
+        )}
         <Button
           className="repository-menu-create"
           disabled={pickerDisabled}

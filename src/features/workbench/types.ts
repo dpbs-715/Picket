@@ -10,6 +10,8 @@ export type WorkbenchDispatch = Dispatch<Parameters<typeof workbenchReducer>[1]>
 
 export interface RepositoryPickerControls {
   pending: RepositoryPickerKind | undefined;
+  locked?: boolean;
+  clone?: { label: string; open(): void };
   pick(kind: RepositoryPickerKind): void;
 }
 

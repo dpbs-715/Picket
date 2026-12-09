@@ -106,10 +106,11 @@ export function ActionContextStrip({
       <Collapsible key={`prompt:${viewKey}`} open={showPromptBox}>
         <AnimatedCollapsibleContent id={promptPanelId}>
           <div className={`prompt-box-wrap ${activeCustomAction ? 'has-action-above' : ''}`}>
-            <div className="prompt-box">
+            <div className="prompt-box" data-field-focus="frame">
               <Textarea
                 ref={textareaRef}
                 className="prompt-textarea"
+                data-field-focus="inner"
                 aria-label={t.commit.promptLabel}
                 rows={2}
                 value={promptText}

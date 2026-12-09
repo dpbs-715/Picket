@@ -11,6 +11,7 @@ mod i18n;
 mod lifecycle;
 mod models;
 mod pi_runtime;
+mod process_group;
 #[cfg(test)]
 mod protocol_contract_tests;
 #[cfg(test)]
@@ -155,6 +156,10 @@ fn main() {
                 commands::updater::open_release_page,
                 commands::repository_picker::open_repository,
                 commands::repository_picker::create_local_repository,
+                commands::repository_clone::pick_clone_destination,
+                commands::repository_clone::clone_remote_repository,
+                commands::repository_clone::cancel_repository_clone,
+                commands::repository_clone::reopen_cloned_repository,
                 commands::repository_remote::bind_repository_remote,
                 commands::repository_menu::open_repository_in_finder,
                 commands::repository_menu::remove_repository,

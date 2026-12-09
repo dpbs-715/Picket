@@ -13,10 +13,6 @@
   transition: border-color var(--motion-fast, 0s) var(--ease-out, ease-out);
 }
 
-[data-slot='input-group']:focus-within {
-  border-color: var(--input-group-focus, var(--line-focus));
-}
-
 [data-slot='input-group-addon'] {
   display: flex;
   flex: none;

@@ -212,8 +212,8 @@ try {
     await readFullLayout();
     const layout = await evaluate(`(() => {
       const sheet = document.querySelector('.d2-sheet');
-      const header = sheet.querySelector('.d2-header').getBoundingClientRect();
-      const tray = sheet.querySelector('.d2-bottom');
+      const header = sheet.querySelector('[data-slot="message-dock-title"]').getBoundingClientRect();
+      const tray = sheet.querySelector('[data-slot="message-dock-actions"]');
       const trayBounds = tray.getBoundingClientRect();
       const prompt = tray.querySelector('.d2-question-prompt').getBoundingClientRect();
       const choices = tray.querySelector('.d2-option-list').getBoundingClientRect();

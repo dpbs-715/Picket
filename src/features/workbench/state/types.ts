@@ -234,6 +234,7 @@ export type WorkbenchAction =
   | { type: 'repositoryReadStarted'; key: string; requestId: string }
   | { type: 'repositoryReadFinished'; key: string; reply: GitReadReply }
   | { type: 'repositorySnapshotsSynced'; snapshots: GitRepositorySnapshot[] }
+  | { type: 'repositoryCloneOpened'; snapshot: GitRepositorySnapshot; focusAtRevision?: number }
   | { type: 'repositoryRemoved'; repositoryId: string }
   | { type: 'repositoryReadFailed'; key: string; requestId: string; failure?: { target: Target; issue: WorktreeReadIssue; readSequence?: number } }
   | { type: 'localKeepUpdated'; repositoryId: string; paths: string[]; keep: boolean }

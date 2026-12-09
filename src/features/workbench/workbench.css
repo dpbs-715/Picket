@@ -241,7 +241,7 @@ button { display: inline-flex; align-items: center; justify-content: center; gap
 button:hover:not(:disabled) { background: var(--fill-5); color: var(--text-strong); }
 button:active:not(:disabled):not(.file-open):not(.model-select):not(.d2-group-row):not(.d2-grab-zone):not(.local-keep-header):not(.run-group-header):not(.run-telemetry-output):not(.branch-item):not(.repository-menu-item):not(.repository-row-more):not(.message-collapsed):not(.remote-model-option) { transform: scale(0.98); }
 button:disabled { opacity: .38; cursor: default; }
-button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--indigo); outline-offset: 2px; }
+button:focus-visible { outline: 2px solid var(--indigo); outline-offset: 2px; }
 button[aria-pressed='true'] { background: var(--fill-8); color: var(--text-strong); }
 button.primary { background: var(--primary-bg); color: var(--primary-fg); font-weight: 500; }
 button.primary:hover:not(:disabled) { background: var(--primary-bg-hover); color: var(--primary-fg); }
@@ -511,9 +511,8 @@ p { font-size: 11.5px; line-height: 1.65; }
 .prompt-box-wrap { flex-shrink: 0; padding: 7px 8px 2px; border-top: 1px solid var(--line); background: var(--bg); }
 .prompt-box-wrap.has-action-above { border-top-color: var(--line-subtle); padding-top: 6px; }
 .prompt-box { flex-shrink: 0; display: flex; align-items: flex-start; gap: 4px; padding: 6px 6px 6px 10px; border-radius: 9px; border: 1px solid var(--line-strong); background: var(--surface-input); transition: border-color 140ms ease, box-shadow 140ms ease; }
-.prompt-box:has(.prompt-textarea:focus-visible) { border-color: var(--indigo-border-45); box-shadow: 0 0 0 2px var(--indigo-bg-12); }
 .prompt-box .icon-button { width: 22px; height: 22px; padding: 4px; color: var(--muted); margin-top: 0; }
-.prompt-textarea { flex: 1; min-width: 0; display: block; width: 100%; min-height: 36px; max-height: 76px; resize: none; border: 0; padding: 1px 0; color: var(--text-strong); background: transparent; font-size: 11.5px; line-height: 1.48; outline: none; }
+.prompt-textarea { flex: 1; min-width: 0; display: block; width: 100%; min-height: 36px; max-height: 76px; resize: none; border: 0; padding: 1px 0; color: var(--text-strong); background: transparent; font-size: 11.5px; line-height: 1.48; }
 .change-notice { display: flex; justify-content: space-between; align-items: center; gap: 4px; padding: 6px 12px; color: var(--amber); background: var(--amber-bg-subtle); border-bottom: 1px solid var(--amber-border-notice); font-size: 10.5px; flex-shrink: 0; }
 .change-notice button { padding: 0; font-size: 10.5px; white-space: nowrap; }
 .message-collapsed-wrap { flex-shrink: 0; display: flex; align-items: center; width: 100%; border-top: 1px solid var(--line); background: var(--surface); }
@@ -702,9 +701,7 @@ p { font-size: 11.5px; line-height: 1.65; }
 .d2-action-btn.is-loading:disabled { opacity: 1; cursor: progress; border-color: var(--indigo-border-55); background: var(--indigo-bg-14); }
 .d2-centered-btn { justify-content: center; font-weight: 500; min-height: 32px; }
 .d2-composer { display: flex; align-items: center; gap: 6px; padding: 3px 3px 3px 10px; border-radius: 9px; border: 1px solid var(--line-medium); background: var(--surface-input-deep); transition: border-color 120ms ease; }
-.d2-composer:focus-within { border-color: var(--indigo-border-45); }
-.d2-composer input { flex: 1; min-width: 0; height: 26px; padding: 0; border: 0; border-radius: 0; background: transparent; color: var(--text-title); font-size: 11.5px; outline: none; }
-.d2-composer input:focus-visible { outline: none; }
+.d2-composer input { flex: 1; min-width: 0; height: 26px; padding: 0; border: 0; border-radius: 0; background: transparent; color: var(--text-title); font-size: 11.5px; }
 .d2-send-btn { width: 26px; height: 26px; padding: 0; border-radius: 7px; border: 0; background: var(--fill-9); color: var(--text-title); flex-shrink: 0; }
 .d2-send-btn .icon { width: 13px; height: 13px; }
 .d2-send-btn:hover:not(:disabled) { background: var(--fill-16); color: var(--text-hover); }

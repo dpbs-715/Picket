@@ -1,7 +1,12 @@
-//! Low-level Unix process-group signaling / liveness checks and bounded, UTF-8-lossy
-//! line reading for managed Run commands and shell environment probes.
+//! Bounded, UTF-8-lossy line reading for managed Run commands and shell environment probes.
 
 use super::types::{MAX_LOG_LINE_BYTES, RunLogStream, strip_ansi_codes};
+pub(super) use crate::process_group::{
+    ProcessGroupKillGuard, is_process_group_alive, signal_pid_direct, signal_process_group,
+    terminate_process_group_hard,
+};
+#[cfg(unix)]
+pub(super) use crate::process_group::{SIGKILL, SIGTERM};
 use std::future::Future;
 use tokio::{
     io::{AsyncBufReadExt, AsyncRead, BufReader},
@@ -10,108 +15,6 @@ use tokio::{
 
 const LOG_READER_BUF_CAPACITY: usize = 8 * 1024;
 const TRUNCATED_LINE_SUFFIX: &str = " … [truncated]";
-
-#[cfg(unix)]
-unsafe extern "C" {
-    fn kill(pid: i32, sig: i32) -> i32;
-}
-
-#[cfg(unix)]
-pub(super) const SIGTERM: i32 = 15;
-#[cfg(unix)]
-pub(super) const SIGKILL: i32 = 9;
-#[cfg(unix)]
-const EPERM: i32 = 1;
-
-/// Sends a POSIX signal to the entire process group `-pgid`.
-#[cfg(unix)]
-pub(super) fn signal_process_group(pgid: u32, sig: i32) {
-    if let Ok(raw) = i32::try_from(pgid)
-        && raw > 0
-    {
-        // SAFETY: `pgid` was created via `process_group(0)` for a child owned by this process.
-        unsafe {
-            kill(-raw, sig);
-        }
-    }
-}
-
-#[cfg(not(unix))]
-pub(super) fn signal_process_group(_pgid: u32, _sig: i32) {}
-
-/// Sends a POSIX signal directly to a single un-reaped child PID as belt-and-suspenders
-/// alongside `signal_process_group` (e.g. if a child detached itself into a new process group
-/// before exiting). Callers must ONLY call this before `child.wait()` has reaped `pid`.
-#[cfg(unix)]
-pub(super) fn signal_pid_direct(pid: u32, sig: i32) {
-    if let Ok(raw) = i32::try_from(pid)
-        && raw > 0
-    {
-        // SAFETY: Caller guarantees `pid` is an un-reaped child owned by this process.
-        unsafe {
-            kill(raw, sig);
-        }
-    }
-}
-
-#[cfg(not(unix))]
-pub(super) fn signal_pid_direct(_pid: u32, _sig: i32) {}
-
-/// Returns `true` if ANY process still belongs to process group `pgid`.
-/// After the group leader has been reaped by `child.wait()`, this accurately detects
-/// surviving grandchildren that outlived the shell or ignored `SIGTERM`.
-#[cfg(unix)]
-pub(super) fn is_process_group_alive(pgid: u32) -> bool {
-    let Ok(raw) = i32::try_from(pgid) else {
-        return false;
-    };
-    if raw <= 0 {
-        return false;
-    }
-    // SAFETY: Signal 0 performs an existence check on process group `-raw` without delivering a signal.
-    let rc = unsafe { kill(-raw, 0) };
-    if rc == 0 {
-        return true;
-    }
-    std::io::Error::last_os_error().raw_os_error() == Some(EPERM)
-}
-
-#[cfg(not(unix))]
-pub(super) fn is_process_group_alive(_pgid: u32) -> bool {
-    false
-}
-
-/// Immediately sends `SIGKILL` to the entire process group `-pgid`.
-pub(super) fn terminate_process_group_hard(pgid: u32) {
-    #[cfg(unix)]
-    signal_process_group(pgid, SIGKILL);
-    #[cfg(not(unix))]
-    let _ = pgid;
-}
-
-/// RAII drop guard that force-kills a spawned process group if an async task is cancelled
-/// or times out before the child exits cleanly.
-pub(super) struct ProcessGroupKillGuard {
-    pgid: Option<u32>,
-}
-
-impl ProcessGroupKillGuard {
-    pub(super) fn new(pgid: Option<u32>) -> Self {
-        Self { pgid }
-    }
-
-    pub(super) fn disarm(&mut self) {
-        self.pgid = None;
-    }
-}
-
-impl Drop for ProcessGroupKillGuard {
-    fn drop(&mut self) {
-        if let Some(pgid) = self.pgid.take() {
-            terminate_process_group_hard(pgid);
-        }
-    }
-}
 
 /// Trims an incomplete valid multi-byte UTF-8 sequence at the tail of a byte buffer that was
 /// cut at a hard byte limit. Truly invalid bytes (e.g. `0xFF`) are preserved so

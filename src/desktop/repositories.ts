@@ -18,6 +18,7 @@ import {
   startDesktopAction,
 } from './actions';
 import { openDesktopGitHistoryWindow } from './gitHistory';
+import { desktopRepositoryClone } from './repositoryClone';
 import {
   cancelDesktopModelRequest,
   createDesktopProviderConnection,
@@ -65,6 +66,7 @@ function emitWorkbenchEvent(event: WorkbenchEvent) {
 export const desktopWorkbenchBackend: WorkbenchBackend = {
   ...disconnectedBackend,
   repositoryReadsAvailable: true,
+  repositoryClone: desktopRepositoryClone,
   setLiquidGlass: (enabled) => invokeDesktop<boolean>('set_liquid_glass', { enabled }),
   openGitHistoryWindow: openDesktopGitHistoryWindow,
   openRepositoryInFinder: (request) => invokeDesktop<void>('open_repository_in_finder', { request }),

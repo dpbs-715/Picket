@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { decodeActionSessionSnapshot, isMatchingActionTarget, type SessionRecoveryRequest } from './custom-action-protocol';
 import { decodeGitHistoryDetail, decodeGitHistoryPage, decodeToolsWindowSelection } from './git-history-protocol';
 import { decodeGitReadReply } from './git-read-protocol';
+import { decodeCloneDestination, decodeCloneProgress, decodeCloneReply } from './repository-clone-protocol';
 import type { TrayStateSnapshot } from './tray-protocol';
 import {
   decodeWorkbenchRestoreReply,
@@ -99,6 +100,21 @@ describe('Cross-language TS <-> Rust protocol golden contracts', () => {
       ...restored,
       navigationUsage: [{ repositoryId: 'repo-orders', visits: 0, branches: [], runCommands: [{ commandId: 'run-dev', starts: 0 }] }],
     })).toThrow();
+  });
+
+  it('validates clone destination tokens, progress, and completed downloads separately from opens', () => {
+    const fixture = readFixture('repository-clone.json') as Record<string, unknown>;
+    expect(decodeCloneDestination(fixture.pick, 'pick-1')).toEqual(fixture.pick);
+    expect(decodeCloneProgress(fixture.progress)).toEqual(fixture.progress);
+    expect(decodeCloneProgress({ phase: 'receiving', percent: 101 })).toBeUndefined();
+    expect(decodeCloneProgress({ phase: 'opening', percent: 75 })).toBeUndefined();
+    expect(decodeCloneReply(fixture.cancelled, 'clone-1')).toEqual(fixture.cancelled);
+    expect(decodeCloneReply(fixture.cloned, 'clone-1')).toEqual(fixture.cloned);
+    expect(() => decodeCloneReply(fixture.cloned, 'other-clone')).toThrow();
+    const snapshot = decodeGitReadReply(readFixture('repository-snapshot.json')).snapshot!;
+    expect(() => decodeCloneReply({ protocolVersion: 1, requestId: 'clone-1', outcome: {
+      kind: 'cloned', path: '/different/folder', snapshot,
+    } }, 'clone-1')).toThrow();
   });
 
   it('decodes the Git history scope, merge graph, and immutable diff metadata', () => {

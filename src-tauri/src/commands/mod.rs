@@ -4,6 +4,7 @@ pub mod actions;
 pub mod git_history;
 pub mod models;
 pub mod repository;
+pub mod repository_clone;
 pub mod repository_menu;
 pub mod repository_picker;
 pub mod repository_remote;

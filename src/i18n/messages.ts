@@ -3,6 +3,7 @@ import { commonEn, commonZh, type CommonMessages } from './catalog/common';
 import { desktopEn, desktopZh, type DesktopMessages } from './catalog/desktop';
 import { gitHistoryEn, gitHistoryZh, type GitHistoryMessages } from './catalog/gitHistory';
 import { remoteBindingEn, remoteBindingZh, type RemoteBindingMessages } from './catalog/remoteBinding';
+import { repositoryCloneEn, repositoryCloneZh, type RepositoryCloneMessages } from './catalog/repositoryClone';
 import { runnerEn, runnerZh, type RunnerMessages } from './catalog/runner';
 import { settingsEn, settingsZh, type SettingsMessages } from './catalog/settings';
 import { workbenchEn, workbenchZh, type WorkbenchMessages } from './catalog/workbench';
@@ -20,6 +21,7 @@ export type Messages = CommonMessages
   & DesktopMessages
   & GitHistoryMessages
   & RemoteBindingMessages
+  & RepositoryCloneMessages
   & RunnerMessages;
 
 const en: Messages = {
@@ -30,6 +32,7 @@ const en: Messages = {
   ...desktopEn,
   ...gitHistoryEn,
   ...remoteBindingEn,
+  ...repositoryCloneEn,
   ...runnerEn,
 };
 
@@ -41,6 +44,7 @@ const zh: Messages = {
   ...desktopZh,
   ...gitHistoryZh,
   ...remoteBindingZh,
+  ...repositoryCloneZh,
   ...runnerZh,
 };
 

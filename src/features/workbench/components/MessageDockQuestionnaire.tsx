@@ -275,6 +275,7 @@ export function MessageDockQuestionnaire({
 
         <form
           className="d2-composer"
+          data-field-focus="frame"
           onSubmit={(event) => {
             event.preventDefault();
             if (locked) return;
@@ -288,6 +289,7 @@ export function MessageDockQuestionnaire({
           }}
         >
           <Input
+            data-field-focus="inner"
             aria-label={t.dock.replyLabel}
             value={currentCustomText}
             disabled={locked}

@@ -2,6 +2,7 @@ pub mod ai_context;
 #[cfg(test)]
 mod branch_tests;
 mod branches;
+pub(crate) mod clone;
 mod commit;
 #[cfg(test)]
 mod commit_tests;
@@ -78,6 +79,7 @@ struct StoreInner {
     gates: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     branch_requests: Mutex<BoundedSet<String>>,
     commit_requests: Mutex<BoundedSet<String>>,
+    cloning: clone::CloneOperations,
     verified_remotes: Mutex<HashSet<(String, String)>>,
     local_keep: Mutex<HashMap<PathBuf, BTreeSet<String>>>,
     offline_local_keep: Mutex<HashMap<String, Vec<String>>>,
@@ -101,6 +103,7 @@ impl StoreInner {
             gates: Mutex::default(),
             branch_requests: Mutex::new(BoundedSet::with_capacity(MAX_DEDUP_REQUEST_IDS)),
             commit_requests: Mutex::new(BoundedSet::with_capacity(MAX_DEDUP_REQUEST_IDS)),
+            cloning: clone::CloneOperations::default(),
             verified_remotes: Mutex::default(),
             local_keep: Mutex::default(),
             offline_local_keep: Mutex::default(),
@@ -236,7 +239,7 @@ impl RepositoryStore {
     }
 
     pub async fn shutdown(&self) {
-        self.inner.reader.shutdown().await;
+        tokio::join!(self.inner.cloning.shutdown(), self.inner.reader.shutdown());
     }
 
     pub(crate) fn registered_roots(&self) -> Result<Vec<(String, PathBuf)>> {

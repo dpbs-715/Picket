@@ -44,7 +44,7 @@
 .repository-menu-row > button:focus-visible { outline-offset: -2px; }
 
 .repository-menu-item,
-:is(.repository-menu-open, .repository-menu-create) {
+:is(.repository-menu-open, .repository-menu-clone, .repository-menu-create) {
   display: grid;
   align-items: center;
   justify-content: stretch;
@@ -77,14 +77,14 @@
   border-top: 1px solid var(--line);
 }
 
-:is(.repository-menu-open, .repository-menu-create) {
+:is(.repository-menu-open, .repository-menu-clone, .repository-menu-create) {
   grid-template-columns: var(--repository-menu-leading-column) minmax(0, 1fr);
   width: 100%;
   min-height: 32px;
   font-weight: 500;
 }
 
-:is(.repository-menu-open, .repository-menu-create) > .icon { width: 12px; height: 12px; color: var(--text-muted); }
+:is(.repository-menu-open, .repository-menu-clone, .repository-menu-create) > .icon { width: 12px; height: 12px; color: var(--text-muted); }
 
 .repository-menu-row > .repository-row-more {
   flex: 0 0 28px;

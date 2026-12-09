@@ -35,7 +35,7 @@ export function WorktreeReadState({ issue, repositoryPicker, repositoryReadsAvai
       </EmptyHeader>
       {issue.kind === 'notInitialized' ? (
         repositoryReadsAvailable && (
-          <Button className="primary worktree-read-action" disabled={!!repositoryPicker.pending}
+          <Button className="primary worktree-read-action" disabled={!!repositoryPicker.pending || repositoryPicker.locked}
             aria-busy={opening} onClick={() => repositoryPicker.pick('openRepository')}>
             {opening && <Spinner />}{opening ? copy.openingRepo : copy.chooseFolder}
           </Button>

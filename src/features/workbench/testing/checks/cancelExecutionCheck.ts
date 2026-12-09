@@ -35,10 +35,11 @@ export async function checkCancelExecution({ mount, waitUntil, checks }: Browser
     },
   });
   await clickElement(document.querySelector<HTMLButtonElement>('.action-split-main')!);
-  const cancel = document.querySelector<HTMLButtonElement>('.message-expanded .d2-cancel-btn');
-  assert(activeId && cancel && !cancel.disabled, 'A running action must offer Cancel');
+  const actions = document.querySelector('.message-expanded [data-slot="message-dock-actions"]');
+  const cancel = actions?.querySelector<HTMLButtonElement>('.d2-cancel-btn');
+  assert(actions && activeId && cancel && !cancel.disabled, 'A running action must offer Cancel in the action slot');
   const buttonBounds = cancel.getBoundingClientRect();
-  const trayBounds = cancel.closest('.d2-bottom')!.getBoundingClientRect();
+  const trayBounds = actions.getBoundingClientRect();
   assert(buttonBounds.height >= 28 && buttonBounds.width < trayBounds.width / 2
     && buttonBounds.right < trayBounds.right && trayBounds.right - buttonBounds.right <= 16,
   'The glass sheet must give Cancel a compact trailing spot without shrinking its hit area');

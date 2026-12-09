@@ -93,24 +93,34 @@ async fn pick_repository_folder(
     action: PickAction,
     locale: LanguageKind,
 ) -> Result<Option<PathBuf>, AppError> {
-    let app = window.app_handle();
     #[cfg(feature = "smoke-harness")]
-    if action == PickAction::Open && app.state::<DesktopLifecycle>().ui_smoke {
-        let (root, editor_bin) = app
+    if action == PickAction::Open && window.state::<DesktopLifecycle>().ui_smoke {
+        let (root, editor_bin) = window
             .state::<crate::repository::smoke::SmokeState>()
             .path_and_editor_bin()
             .map_err(invalid_target)?;
-        app.state::<EditorLauncher>()
+        window
+            .state::<EditorLauncher>()
             .set_search_dirs(Some(vec![editor_bin]))
             .map_err(invalid_target)?;
         return Ok(Some(root));
     }
-    let (send, receive) = tokio::sync::oneshot::channel();
     let title = match action {
         PickAction::Open => i18n::desktop::select_folder_to_open_title(locale),
         PickAction::Create => i18n::desktop::select_local_repository_to_create_title(locale),
     };
-    app.dialog()
+    pick_local_folder(window, title, locale).await
+}
+
+pub(super) async fn pick_local_folder(
+    window: &tauri::WebviewWindow,
+    title: &str,
+    locale: LanguageKind,
+) -> Result<Option<PathBuf>, AppError> {
+    let (send, receive) = tokio::sync::oneshot::channel();
+    window
+        .app_handle()
+        .dialog()
         .file()
         .set_parent(window)
         .set_title(title)

@@ -1,6 +1,6 @@
 import { WINDOW_DIMENSIONS } from '../../../../shared/workbench-persistence-protocol';
 import { getMessages } from '../../../i18n/messages';
-import { recordWorktreeVisit } from './navigationUsage';
+import { recordRepositoryVisit, recordWorktreeVisit } from './navigationUsage';
 import { isCustomActionWorkbenchAction, reduceCustomAction } from './reducerCustomActions';
 import { isRunCommandWorkbenchAction, reduceRunCommands } from './reducerRunCommands';
 import { receiveEvent, updateWorktreeSelection } from './reducerEvents';
@@ -89,6 +89,13 @@ function reduceWorktreeLocal(worktree: Worktree, action: WorkbenchAction): Workt
 export function workbenchReducer(state: WorkbenchState, action: WorkbenchAction): WorkbenchState {
   if (action.type === 'workbenchHydrated') return hydrateWorkbench(state, action.restored);
   if (action.type === 'repositoryRemoved') return removeRepositoryFromWorkbench(state, action.repositoryId);
+  if (action.type === 'repositoryCloneOpened') {
+    const focus = action.focusAtRevision === state.navigationRevision;
+    const next = mergeSnapshot(state, action.snapshot, focus);
+    return focus && next.activeWorktreeId === action.snapshot.activeWorktreeId
+      ? recordRepositoryVisit({ ...next, navigationRevision: state.navigationRevision + 1 }, action.snapshot.repository.id)
+      : next;
+  }
   if (action.type === 'repositorySnapshotsSynced') {
     // A tray read can finish after a repository has been removed. Only an explicit open may add it back.
     return action.snapshots.reduce((acc, snap) => {

@@ -34,6 +34,9 @@ use crate::{
         SaveModelInput, SavedModelConfiguration, SavedProviderConnection, TestConnectionInput,
         UpdateProviderConnectionInput,
     },
+    repository::clone::types::{
+        CloneDestinationReply, CloneProgress, CloneRepositoryReply, CloneRepositoryRequest,
+    },
     repository::history::types::{
         GitHistoryDetail, GitHistoryDetailRequest, GitHistoryListRequest, GitHistoryPage,
         OpenGitHistoryDiffRequest, OpenGitHistoryRequest,
@@ -93,6 +96,10 @@ fn export_all_bindings(dir: &Path) {
     PersistedWindowPreferences::export_all(&cfg).unwrap();
     ReadTarget::export_all(&cfg).unwrap();
     PickRepositoryRequest::export_all(&cfg).unwrap();
+    CloneDestinationReply::export_all(&cfg).unwrap();
+    CloneProgress::export_all(&cfg).unwrap();
+    CloneRepositoryReply::export_all(&cfg).unwrap();
+    CloneRepositoryRequest::export_all(&cfg).unwrap();
     OpenRepositoryInFinderRequest::export_all(&cfg).unwrap();
     RemoveRepositoryRequest::export_all(&cfg).unwrap();
     RefreshRequest::export_all(&cfg).unwrap();

@@ -135,6 +135,17 @@ impl GitReader {
     pub fn cancelled(&self) -> bool {
         *self.inner.cancelled.borrow()
     }
+
+    pub(super) fn apply_config(&self, command: &mut Command, extra: &[(String, &str)]) {
+        command.env(
+            "GIT_CONFIG_COUNT",
+            (self.filter_settings.len() + extra.len()).to_string(),
+        );
+        for (i, (key, value)) in self.filter_settings.iter().chain(extra).enumerate() {
+            command.env(format!("GIT_CONFIG_KEY_{i}"), key);
+            command.env(format!("GIT_CONFIG_VALUE_{i}"), value);
+        }
+    }
     pub fn has_blocked_filters(&self) -> bool {
         !self.filter_settings.is_empty()
     }
@@ -430,15 +441,7 @@ impl GitReader {
                         .env("PICKET_PUSH_ADDRESS", address);
                 }
             }
-            let settings = self.filter_settings.iter().chain(&pinned);
-            command.env(
-                "GIT_CONFIG_COUNT",
-                (self.filter_settings.len() + pinned.len()).to_string(),
-            );
-            for (i, (key, value)) in settings.enumerate() {
-                command.env(format!("GIT_CONFIG_KEY_{i}"), key);
-                command.env(format!("GIT_CONFIG_VALUE_{i}"), value);
-            }
+            self.apply_config(&mut command, &pinned);
             command.env("LC_ALL", "C").env("GIT_LITERAL_PATHSPECS", "1");
         }
         if let Some(index) = index {

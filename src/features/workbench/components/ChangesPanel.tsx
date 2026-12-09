@@ -426,7 +426,7 @@ export function ChangesPanel(props: Props) {
             <div className="repository-empty-actions">
               <Button
                 className="primary repository-open-button"
-                disabled={!!props.repositoryPicker.pending}
+                disabled={!!props.repositoryPicker.pending || props.repositoryPicker.locked}
                 aria-busy={props.repositoryPicker.pending === 'openRepository'}
                 onClick={() => props.repositoryPicker.pick('openRepository')}
               >
@@ -434,7 +434,7 @@ export function ChangesPanel(props: Props) {
               </Button>
               <Button
                 className="secondary repository-create-button"
-                disabled={!!props.repositoryPicker.pending}
+                disabled={!!props.repositoryPicker.pending || props.repositoryPicker.locked}
                 aria-busy={props.repositoryPicker.pending === 'createLocalRepository'}
                 onClick={() => props.repositoryPicker.pick('createLocalRepository')}
               >

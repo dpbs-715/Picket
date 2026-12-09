@@ -58,7 +58,6 @@
 
 .git-history-search {
   --input-group-border: var(--logs-border);
-  --input-group-focus: var(--logs-indigo);
   --input-group-bg: var(--logs-bg);
   --input-group-muted: var(--logs-muted);
   --input-group-text: var(--logs-text);

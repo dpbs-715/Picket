@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent, RefObject } from 'react';
 import {
-  SHORT_FORM_DOCK_HEIGHT_PX,
+  FORM_DOCK_HEIGHT_PX,
+  type DockFormKind,
   computeDraggedDockPreference,
   readSavedDockSize,
   resolveDockSplit,
@@ -11,7 +12,7 @@ import {
 
 interface UseDockResizeParams {
   hasExpandedDock: boolean;
-  shortForm?: boolean;
+  formKind?: DockFormKind;
   canMeasureDock: boolean;
   activeMainView?: string;
   workbenchContentRef: RefObject<HTMLDivElement | null>;
@@ -20,17 +21,20 @@ interface UseDockResizeParams {
 
 export function useDockResize({
   hasExpandedDock,
-  shortForm = false,
+  formKind,
   canMeasureDock,
   activeMainView,
   workbenchContentRef,
   lowerWorkspaceRef,
 }: UseDockResizeParams) {
   const [dockSizePref, setDockSizePref] = useState<DockSizePreference>(() => readSavedDockSize());
-  // Resizing a short form must not replace the message height saved for workflow tasks.
-  const [shortFormSize, setShortFormSize] = useState<DockSizePreference>(null);
-  const sizePreference = shortForm ? shortFormSize ?? SHORT_FORM_DOCK_HEIGHT_PX : dockSizePref;
-  const setSizePreference = shortForm ? setShortFormSize : setDockSizePref;
+  // Form sizes are separate from each other and from the saved workflow sheet size.
+  const [formSizes, setFormSizes] = useState<Partial<Record<DockFormKind, DockSizePreference>>>({});
+  const sizePreference = formKind ? formSizes[formKind] ?? FORM_DOCK_HEIGHT_PX[formKind] : dockSizePref;
+  function setSizePreference(preference: DockSizePreference) {
+    if (formKind) setFormSizes((previous) => ({ ...previous, [formKind]: preference }));
+    else setDockSizePref(preference);
+  }
   const [dockAvailableHeight, setDockAvailableHeight] = useState(0);
   const [resizingDock, setResizingDock] = useState(false);
   const cleanupDockResizeRef = useRef<(() => void) | null>(null);
@@ -58,7 +62,7 @@ export function useDockResize({
 
   useEffect(() => () => {
     cleanupDockResizeRef.current?.();
-  }, [shortForm]);
+  }, [formKind]);
 
   useEffect(() => {
     if (!canMeasureDock) {
@@ -80,10 +84,10 @@ export function useDockResize({
     const observer = new ResizeObserver(() => syncAvailable());
     observer.observe(contentEl);
     return () => observer.disconnect();
-  }, [canMeasureDock, activeMainView, shortForm]);
+  }, [canMeasureDock, activeMainView, formKind]);
 
   function saveSizePreference(preference: DockSizePreference) {
-    if (!shortForm) writeSavedDockSize(preference);
+    if (!formKind) writeSavedDockSize(preference);
   }
 
   function handleDockResizeStart(event: ReactPointerEvent<HTMLDivElement>) {
@@ -150,7 +154,7 @@ export function useDockResize({
 
   function handleDockResizeDoubleClick() {
     if (!hasExpandedDock) return;
-    const expand = shortForm ? sizePreference !== 'full' : dockSizePref === null;
+    const expand = formKind ? sizePreference !== 'full' : dockSizePref === null;
     const next = expand ? 'full' : null;
     setSizePreference(next);
     saveSizePreference(next);

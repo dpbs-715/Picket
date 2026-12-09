@@ -70,6 +70,8 @@
   --indigo: rgb(var(--picket-accent-ink));
   --indigo-text: #a5b4fc;
   --indigo-text-bright: #c7d2fe;
+  --picket-field-focus-border: rgb(var(--picket-accent-ink) / 45%);
+  --picket-field-focus-halo: rgb(var(--picket-accent-ink) / 12%);
   --primary-bg: var(--text-strong);
   --primary-bg-hover: var(--text-hover);
   --primary-fg: var(--bg);
@@ -156,6 +158,8 @@
   --amber-text: #92400e;
   --indigo-text: #4338ca;
   --indigo-text-bright: #3730a3;
+  --picket-field-focus-border: rgb(var(--picket-accent-ink) / 42%);
+  --picket-field-focus-halo: rgb(var(--picket-accent-ink) / 11%);
   --primary-bg: #18181b;
   --primary-bg-hover: #27272a;
   --primary-fg: var(--surface);
@@ -171,4 +175,12 @@
   --picket-reader-warning: var(--amber-text);
   --picket-reader-accent: var(--indigo);
   --picket-tray-panel: var(--surface);
+}
+
+@media (prefers-contrast: more) {
+  :root[data-picket-theme] { --picket-field-focus-outline: 2px solid var(--indigo); }
+}
+
+@media (forced-colors: active) {
+  :root[data-picket-theme] { --picket-field-focus-outline: 2px solid Highlight; }
 }

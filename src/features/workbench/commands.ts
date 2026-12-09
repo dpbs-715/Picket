@@ -28,7 +28,10 @@ import type {
   UpdateProviderConnectionInput,
 } from '../../../shared/model-protocol';
 import type { GitLocalKeepReply, GitReadReply } from '../../../shared/git-read-protocol';
-import type { OpenRepositoryInFinderRequest, RemoveRepositoryRequest } from '../../../shared/generated';
+import type {
+  CloneDestination, CloneOutcome, CloneProgress, CloneRepositoryRequest,
+  OpenRepositoryInFinderRequest, PickRepositoryRequest, RemoveRepositoryRequest,
+} from '../../../shared/generated';
 import type {
   DiscoverRunCommandsProgressEvent,
   DiscoverRunCommandsReply,
@@ -102,8 +105,16 @@ export type WorkbenchCommandReply =
   | ActionCommandReply
   | void;
 
+export interface RepositoryCloneBackend {
+  pickDestination(request: PickRepositoryRequest): Promise<CloneDestination | null>;
+  start(request: CloneRepositoryRequest, receive: (progress: CloneProgress) => void): Promise<CloneOutcome>;
+  cancel(request: PickRepositoryRequest): Promise<boolean>;
+  reopen(request: PickRepositoryRequest): Promise<CloneOutcome>;
+}
+
 export interface WorkbenchBackend {
   repositoryReadsAvailable?: boolean;
+  repositoryClone?: RepositoryCloneBackend;
   setLiquidGlass?(enabled: boolean): Promise<boolean>;
   execute(command: WorkbenchCommand): Promise<WorkbenchCommandReply>;
   openGitHistoryWindow?(request: OpenGitHistoryRequest): Promise<void>;

@@ -9,20 +9,24 @@ import { Spinner } from '../../../ui/shadcn/spinner';
 import type { RemoteBindingPanel } from '../hooks/useRemoteBinding';
 import './remote-binding-form.css';
 
-export function RemoteBindingForm({ panel, busy, focusAddress, secondary }: {
+interface BindingFormProps {
+  formId: string;
   panel: RemoteBindingPanel;
   busy: boolean;
-  focusAddress?: boolean;
-  secondary?: { label: string; busy?: boolean; activate(): void };
-}) {
-  const { t } = useI18n();
-  const text = t.remoteBinding;
+}
+
+function bindingFormState(panel: RemoteBindingPanel, busy: boolean) {
   const saved = panel.phase === 'saved' || panel.phase === 'refreshing';
   const saving = panel.phase === 'saving' || panel.phase === 'refreshing';
+  return { saved, saving, submitDisabled: busy || saving || (!saved && !panel.address.trim()) };
+}
+
+export function RemoteBindingForm({ formId, panel, busy, focusAddress }: BindingFormProps & { focusAddress?: boolean }) {
+  const { t } = useI18n();
+  const text = t.remoteBinding;
+  const { saved, saving, submitDisabled } = bindingFormState(panel, busy);
   const { error } = panel;
   const addressHelp = panel.kind === 'bind' ? text.addressHelp : panel.hasRemote ? text.existingRemoteHelp : undefined;
-  const submitLabel = saved ? text.refreshStatus
-    : panel.kind === 'bind' ? text.bind : panel.hasRemote ? text.confirmAndPush : text.bindAndPush;
   const addressId = useId();
   const errorId = useId();
   const addressRef = useRef<HTMLInputElement>(null);
@@ -35,8 +39,9 @@ export function RemoteBindingForm({ panel, busy, focusAddress, secondary }: {
   }, [focusAddress]);
 
   return (
-    <form className="remote-binding-form" aria-busy={saving || undefined}
-      onSubmit={(event) => { event.preventDefault(); if (!busy && !saving) panel.submit(); }}>
+    <form id={formId} className="d2-form-content remote-binding-form scroll-area"
+      data-after-message={panel.kind === 'push' || undefined} aria-busy={saving || undefined}
+      onSubmit={(event) => { event.preventDefault(); if (!submitDisabled) panel.submit(); }}>
       {panel.kind === 'push' && <p className="muted remote-binding-branch">{text.pushBranch(panel.branch)}</p>}
       {saved ? <Alert>{text.savedRefresh}</Alert> : (
         <>
@@ -63,15 +68,26 @@ export function RemoteBindingForm({ panel, busy, focusAddress, secondary }: {
         </>
       )}
       {error && <Alert id={errorId} className="remote-binding-error">{error}</Alert>}
-      <div className="remote-binding-actions">
-        {secondary && <Button className="secondary" type="button" disabled={saving || busy}
-          aria-busy={secondary.busy || undefined} onClick={secondary.activate}>
-          {secondary.busy && <Spinner />}{secondary.label}
-        </Button>}
-        <Button className="primary" type="submit" disabled={saving || busy || (!saved && !panel.address.trim())}>
-          {saving && <Spinner />}{submitLabel}
-        </Button>
-      </div>
     </form>
+  );
+}
+
+export function RemoteBindingActions({ formId, panel, busy, secondary }: BindingFormProps & {
+  secondary?: { label: string; busy?: boolean; activate(): void };
+}) {
+  const { t: { remoteBinding: text } } = useI18n();
+  const { saved, saving, submitDisabled } = bindingFormState(panel, busy);
+  const submitLabel = saved ? text.refreshStatus
+    : panel.kind === 'bind' ? text.bind : panel.hasRemote ? text.confirmAndPush : text.bindAndPush;
+  return (
+    <>
+      {secondary && <Button className="secondary" disabled={saving || busy}
+        aria-busy={secondary.busy || undefined} onClick={secondary.activate}>
+        {secondary.busy && <Spinner />}{secondary.label}
+      </Button>}
+      <Button className="primary" form={formId} type="submit" disabled={submitDisabled} aria-busy={saving || undefined}>
+        {saving && <Spinner />}{submitLabel}
+      </Button>
+    </>
   );
 }

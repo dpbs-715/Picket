@@ -1,0 +1,7 @@
+{
+  "pick": { "protocolVersion": 1, "requestId": "pick-1", "destination": { "token": "selected-folder-token", "path": "/projects" } },
+  "request": { "requestId": "clone-1", "destinationToken": "selected-folder-token", "url": "git@example.test:team/project.git", "folderName": "project", "locale": "zh" },
+  "progress": { "phase": "receiving", "percent": 42 },
+  "cancelled": { "protocolVersion": 1, "requestId": "clone-1", "outcome": { "kind": "cancelled" } },
+  "cloned": { "protocolVersion": 1, "requestId": "clone-1", "outcome": { "kind": "cloned", "path": "/projects/project", "snapshot": null } }
+}

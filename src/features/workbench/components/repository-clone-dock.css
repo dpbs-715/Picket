@@ -1,0 +1,66 @@
+.d2-sheet .d2-form-content.clone-dock-form {
+  --clone-field-height: 30px;
+  container: clone-fields / inline-size;
+  gap: 7px;
+  padding-block: 8px 4px;
+}
+
+.clone-dock-field { display: grid; min-width: 0; gap: 4px; }
+.clone-dock-field > :is(label, .clone-dock-label) {
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.3;
+}
+
+.clone-dock-field > :is(.clone-dock-address, [data-slot='input']) {
+  height: var(--clone-field-height);
+  border-radius: 7px;
+  background: var(--surface-input);
+}
+
+.clone-dock-address {
+  --input-group-border: var(--line-medium);
+  --input-group-muted: var(--text-muted);
+  --input-group-text: var(--text-strong);
+  --input-group-font-size: 12px;
+}
+
+.clone-dock-destination {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: 8px;
+}
+
+@container clone-fields (inline-size < 330px) {
+  .clone-dock-destination { grid-template-columns: minmax(0, 1fr); }
+}
+
+.clone-dock-location {
+  justify-content: flex-start;
+  min-width: 0;
+  height: var(--clone-field-height);
+  padding: 0 8px;
+  border: 1px solid var(--line-medium);
+  border-radius: 7px;
+  background: var(--surface-input);
+  text-align: start;
+}
+
+.clone-dock-form .clone-dock-location:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--surface-input), var(--surface-hover-chip));
+}
+
+.clone-dock-location > .icon { width: 12px; height: 12px; color: var(--text-muted); }
+.clone-dock-location-value { flex: 1; font-size: 11.5px; }
+.clone-dock-location-action {
+  flex: none;
+  padding-inline-start: 6px;
+  border-inline-start: 1px solid var(--line-medium);
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.clone-dock-path, .clone-dock-error { margin: 0; overflow-wrap: anywhere; }
+.clone-dock-form .clone-dock-path { line-height: 1.4; }
+.clone-dock-status { color: var(--text-strong); font-size: 12px; }

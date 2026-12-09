@@ -35,6 +35,54 @@ const TRAY_STATE_FIXTURE: &str = include_str!("../../shared/fixtures/tray-state.
 const WORKBENCH_SAVE_FIXTURE: &str = include_str!("../../shared/fixtures/workbench-save.json");
 
 #[test]
+fn repository_clone_matches_shared_golden_contract() {
+    use crate::repository::clone::types::*;
+    let fixture: Value =
+        serde_json::from_str(include_str!("../../shared/fixtures/repository-clone.json")).unwrap();
+    let request: CloneRepositoryRequest =
+        serde_json::from_value(fixture["request"].clone()).unwrap();
+    assert_eq!(request.locale, LanguageKind::Zh);
+    assert_eq!(request.folder_name, "project");
+    let pick = CloneDestinationReply {
+        protocol_version: 1,
+        request_id: "pick-1".into(),
+        destination: Some(CloneDestination {
+            token: request.destination_token,
+            path: "/projects".into(),
+        }),
+    };
+    assert_eq!(serde_json::to_value(pick).unwrap(), fixture["pick"]);
+    let progress = CloneProgress {
+        phase: ClonePhase::Receiving,
+        percent: Some(42),
+    };
+    assert_eq!(serde_json::to_value(progress).unwrap(), fixture["progress"]);
+    for (outcome, key) in [
+        (CloneOutcome::Cancelled, "cancelled"),
+        (
+            CloneOutcome::Cloned {
+                path: "/projects/project".into(),
+                snapshot: None,
+            },
+            "cloned",
+        ),
+    ] {
+        assert_eq!(
+            serde_json::to_value(CloneRepositoryReply {
+                protocol_version: 1,
+                request_id: "clone-1".into(),
+                outcome
+            })
+            .unwrap(),
+            fixture[key]
+        );
+    }
+    let mut request = fixture["request"].clone();
+    request["path"] = Value::String("/not-native-picked".into());
+    assert!(serde_json::from_value::<CloneRepositoryRequest>(request).is_err());
+}
+
+#[test]
 fn repository_menu_accepts_only_scoped_request_fields() {
     let fixture: Value =
         serde_json::from_str(include_str!("../../shared/fixtures/repository-menu.json")).unwrap();

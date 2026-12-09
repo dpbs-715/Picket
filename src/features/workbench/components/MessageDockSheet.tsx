@@ -6,6 +6,7 @@ import { MOTION_DURATION, MOTION_EASE, m, useInstantMotion } from '../../../ui/m
 import { Button } from '../../../ui/shadcn/button';
 import { Spinner } from '../../../ui/shadcn/spinner';
 import type { Message } from '../state/workbench';
+import './message-dock-sheet.css';
 
 export interface MessageDockResizeControls {
   fullHeight: boolean;
@@ -19,17 +20,20 @@ export interface MessageDockResizeControls {
 /** The one lower-workspace sheet frame, independent of the content it displays. */
 export function MessageDockSheet({
   kind, tone, icon, spin, title, subtitle, fullHeight, resizing, dockHeightPx,
-  onResizeStart, onResizeDoubleClick, onResizeKeyDown, onCollapse, onDismiss, children,
+  onResizeStart, onResizeDoubleClick, onResizeKeyDown, onCollapse, onDismiss,
+  content, actions, actionLayout = 'stack',
 }: MessageDockResizeControls & {
   kind: Message['kind'];
   tone: MessageTone;
   icon: IconName;
   spin?: boolean;
-  title: string;
-  subtitle: string;
+  title: ReactNode;
+  subtitle?: ReactNode;
   onCollapse(): void;
   onDismiss?(): void;
-  children: ReactNode;
+  content?: ReactNode;
+  actions?: ReactNode;
+  actionLayout?: 'stack' | 'row';
 }) {
   const { t } = useI18n();
   const instant = useInstantMotion();
@@ -57,7 +61,7 @@ export function MessageDockSheet({
         >
           <span className="d2-grab" aria-hidden="true" />
         </div>
-        <header className="d2-header">
+        <header className="d2-header" data-slot="message-dock-title">
           <div className={`d2-squircle tone-${tone}`} aria-hidden="true">
             {spin ? <Spinner /> : <Icon name={icon} />}
           </div>
@@ -78,7 +82,13 @@ export function MessageDockSheet({
             )}
           </div>
         </header>
-        {children}
+        {content}
+        {actions != null && (
+          <div className={`d2-bottom ${actionLayout === 'row' ? 'd2-form-actions' : 'scroll-area'}`}
+            data-slot="message-dock-actions">
+            {actions}
+          </div>
+        )}
       </section>
     </m.div>
   );

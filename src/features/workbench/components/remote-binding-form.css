@@ -1,11 +1,5 @@
-.d2-bottom.remote-binding-tray { max-height: 72%; }
-.d2-bottom.remote-binding-tray.is-local-form { flex: 1; min-height: 0; max-height: none; border-top: 0; background: transparent; }
-.remote-binding-form { display: flex; flex-direction: column; gap: 6px; }
-.is-local-form .remote-binding-form { flex: 1 0 auto; }
 .remote-binding-label { font-size: 11.5px; }
-.remote-binding-address { --input-group-focus: var(--indigo-border-45); flex-shrink: 0; }
+.remote-binding-address { flex-shrink: 0; }
 .remote-binding-address[data-invalid] { --input-group-border: var(--amber-callout-border); }
 .remote-binding-branch { font-size: 11px; overflow-wrap: anywhere; }
 .remote-binding-form .remote-binding-error { font-size: 11px; color: var(--amber); overflow-wrap: anywhere; }
-.remote-binding-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
-.is-local-form .remote-binding-actions { margin-top: auto; padding-top: 4px; }

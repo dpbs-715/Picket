@@ -232,8 +232,12 @@ export async function verifyGitHistory({ send, evaluate, navigate, capture }) {
     clear.focus();
     clear.click();
   })()`);
-  assert(await evaluate(`document.activeElement.matches('${searchInput}') && document.activeElement.value === ''`),
-    'Clearing the Git Log query should return focus to the search input');
+  assert(await evaluate(`(() => {
+    const input = document.activeElement;
+    const inner = getComputedStyle(input);
+    return input.matches('${searchInput}') && input.value === '' && getComputedStyle(input.parentElement).boxShadow !== 'none'
+      && inner.boxShadow === 'none' && inner.outlineStyle === 'none';
+  })()`), 'Clearing the Git Log query should return focus to the search input and show only the shared group halo');
   await waitFor(`document.querySelectorAll('.git-history-commit').length === 2`, 'Clearing the query must restore the current branch results');
   const search = 'bound payment';
   await searchHistory(search);
@@ -259,6 +263,13 @@ export async function verifyGitHistory({ send, evaluate, navigate, capture }) {
     trigger.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
   })()`);
   await waitFor(`document.querySelectorAll('[data-history-ref]').length === 4`, 'The narrow branch menu should open with the keyboard');
+  assert(await evaluate(`(() => {
+    const trigger = document.querySelector('.git-history-branch-select');
+    const selected = getComputedStyle(trigger);
+    const halo = selected.boxShadow;
+    const contrastMode = matchMedia('(prefers-contrast: more), (forced-colors: active)').matches;
+    return trigger.matches('[data-popup-open]') && halo !== 'none' && (contrastMode || selected.outlineStyle === 'none');
+  })()`), 'The narrow branch selector must keep its field highlight while the list is open');
   assert(await evaluate(`(() => {
     const menu = document.querySelector('[data-slot="select-content"]');
     const solid = matchMedia('(prefers-reduced-transparency: reduce), (prefers-contrast: more)').matches;

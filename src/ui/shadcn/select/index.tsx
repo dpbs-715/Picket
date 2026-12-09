@@ -4,6 +4,7 @@ import { Select as SelectPrimitive } from '@base-ui/react/select';
 import { useContext } from 'react';
 import { Icon } from '../../controls';
 import { OverlayPortalContext } from '../../overlayPortal';
+import '../shared/field-focus.css';
 import './select.css';
 
 export const Select = SelectPrimitive.Root;

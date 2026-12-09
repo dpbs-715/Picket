@@ -4,6 +4,7 @@ import { Combobox as ComboboxPrimitive } from '@base-ui/react/combobox';
 import { useContext, type ReactNode } from 'react';
 import { Icon } from '../../controls';
 import { OverlayPortalContext } from '../../overlayPortal';
+import '../shared/field-focus.css';
 import './combobox.css';
 
 export const Combobox = ComboboxPrimitive.Root;
