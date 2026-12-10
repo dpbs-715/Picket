@@ -215,6 +215,17 @@ export async function verifyGitHistory({ send, evaluate, navigate, capture }) {
   const lastListRequest = await evaluate(`window.historyFixture.requests.filter(({ command }) => command === 'list_git_history').at(-1).request`);
   assert.deepEqual(lastListRequest.scope, { kind: 'branch', name: 'refs/heads/retry' });
   assert.deepEqual(lastListRequest.target, fixture.page.target);
+  const { x, y } = await evaluate(`(() => {
+    const { left, top, width, height } = document.querySelector('.git-history-branch-group .git-history-branch-item[title="main"]').getBoundingClientRect();
+    return { x: left + width / 2, y: top + height / 2 };
+  })()`);
+  await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
+  await waitFor(`(() => {
+    const hovered = document.querySelector('.git-history-branch-group .git-history-branch-item[title="main"]');
+    const selected = document.querySelector('.git-history-branch-item[title="retry"][aria-pressed="true"]');
+    return selected && hovered.matches(':hover') && getComputedStyle(hovered).backgroundColor !== 'rgba(0, 0, 0, 0)'
+      && selected.getBoundingClientRect().top - hovered.getBoundingClientRect().bottom >= 1.5;
+  })()`, 'The hovered and selected Git Log branches must have space between their backgrounds');
 
   const searchInput = '.git-history-search[data-slot="input-group"] > [data-slot="input-group-control"]';
   const searchHistory = (query) => evaluate(`(() => {

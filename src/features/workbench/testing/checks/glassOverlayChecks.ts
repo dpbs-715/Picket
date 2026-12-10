@@ -1,3 +1,4 @@
+import { act } from 'react';
 import desktopCanvas from '../../../../../shared/desktop-canvas.json';
 import { getMessages } from '../../../../i18n/messages';
 import { disconnectedBackend } from '../../commands';
@@ -48,12 +49,25 @@ export async function runGlassOverlayChecks({ checks, mount, setInstantMotion, w
       && getComputedStyle(option).backgroundColor !== 'rgba(0, 0, 0, 0)',
     'The current action needs a check and its own selection tint');
   };
+  const expectSeparatedRows = (picker: HTMLElement, selector: string) => {
+    const rows = [...picker.querySelectorAll<HTMLButtonElement>(selector)];
+    assert(rows.length >= 2 && rows.slice(1).every((row, index) =>
+      row.getBoundingClientRect().top - rows[index].getBoundingClientRect().bottom >= 1.5),
+    `${picker.className} must leave space between adjacent row highlights`);
+    return rows;
+  };
+  const review = { id: 'review', label: 'Review', prompt: 'Check the changes' };
+  const pickerFixture = (scenario: 'typing' | 'compact', theme: 'dark' | 'light') => {
+    const state = fixture(scenario);
+    state.repositorySettings.orders = { ...state.repositorySettings.orders, customActions: [review] };
+    return { ...state, liquidGlass: true, theme };
+  };
   const dark = `rgb(${desktopCanvas.dark.join(', ')})`;
   const light = `rgb(${desktopCanvas.light.join(', ')})`;
 
   setInstantMotion(false);
   try {
-    await mount({ ...fixture('typing'), liquidGlass: true, theme: 'dark' });
+    await mount(pickerFixture('typing', 'dark'));
     await clickElement(document.querySelector<HTMLElement>('.repository-button')!);
     const projectMenu = await expectFrosted('.repository-menu');
     const projectSelection = getComputedStyle(projectMenu.querySelector('[data-current]')!).backgroundColor;
@@ -67,6 +81,7 @@ export async function runGlassOverlayChecks({ checks, mount, setInstantMotion, w
     assert(getComputedStyle(currentModel).backgroundColor === projectSelection
       && getComputedStyle(currentModel.querySelector('.icon')!).color === projectMark,
     'The current project and model must share the same selection styling');
+    expectSeparatedRows(modelMenu, ':scope > button[aria-pressed]');
     await pressKey(modelMenu, 'Escape');
     await waitUntil(() => !document.querySelector('.model-menu'), 'glass model menu closed');
 
@@ -93,7 +108,13 @@ export async function runGlassOverlayChecks({ checks, mount, setInstantMotion, w
       'The workbench must be visible again after closing Settings');
 
     await click(t.footer.switchActionAriaLabel);
-    expectCurrentAction(await expectFrosted('.action-switcher-menu'), '[aria-current="true"]');
+    const actionMenu = await expectFrosted('.action-switcher-menu');
+    const [currentAction, nextAction] = expectSeparatedRows(actionMenu, '.action-picker-choice');
+    await act(async () => { currentAction.focus(); });
+    await pressKey(currentAction, 'ArrowDown');
+    await waitUntil(() => nextAction.hasAttribute('data-highlighted') && getComputedStyle(nextAction).backgroundColor !== transparent,
+      'highlight the neighboring action without changing the current selection');
+    expectCurrentAction(actionMenu, '[aria-current="true"]');
     await click(t.footer.manageActionsMenuItem);
     const manager = await expectPage(t.actions.manageModalTitle, dark);
     await click(t.actions.modeManual);
@@ -107,12 +128,11 @@ export async function runGlassOverlayChecks({ checks, mount, setInstantMotion, w
     await click(t.run.addManualButton);
     expectSolidField(await expectPage(t.run.modalNewTitle, dark), 'textarea');
 
-    const withAction = { ...fixture('typing'), liquidGlass: true, theme: 'dark' as const };
+    const withAction = pickerFixture('typing', 'dark');
     const [tree] = withAction.worktrees;
     tree.files = tree.files.map((file, index) => index === 0 ? { ...file, localKeep: true } : file);
-    const review = { id: 'review', label: 'Review', prompt: 'Check the changes' };
     withAction.repositorySettings[tree.repositoryId] = {
-      ...withAction.repositorySettings[tree.repositoryId], customActions: [review], activeActionId: review.id,
+      ...withAction.repositorySettings[tree.repositoryId], activeActionId: review.id,
     };
     await mount(withAction);
     const keep = document.querySelector<HTMLElement>('.local-keep-section')!;
@@ -168,7 +188,7 @@ export async function runGlassOverlayChecks({ checks, mount, setInstantMotion, w
       && getComputedStyle(document.querySelector('.d2-composer')!).backgroundColor.startsWith('rgb('),
     'The question sheet must follow the theme and keep a solid input surface');
 
-    await mount({ ...fixture('compact'), liquidGlass: true, theme: 'light' }, disconnectedBackend, createControlledWindow().controller);
+    await mount(pickerFixture('compact', 'light'), disconnectedBackend, createControlledWindow().controller);
     const projectTrigger = document.querySelector<HTMLElement>('.compact-repo-button')!;
     await clickElement(projectTrigger);
     const projectDrawer = await expectFrosted('.compact-projects-drawer');
@@ -178,7 +198,9 @@ export async function runGlassOverlayChecks({ checks, mount, setInstantMotion, w
     await clickElement(projectTrigger);
     await waitUntil(() => !document.querySelector('.compact-projects-drawer'), 'Compact project picker closed');
     await click(t.footer.switchActionAriaLabel);
-    expectCurrentAction(await expectFrosted('.compact-actions-drawer'), '[aria-pressed="true"]');
+    const actionDrawer = await expectFrosted('.compact-actions-drawer');
+    expectCurrentAction(actionDrawer, '[aria-pressed="true"]');
+    expectSeparatedRows(actionDrawer, '.compact-action-item');
     await click(t.footer.switchActionAriaLabel);
     await waitUntil(() => !document.querySelector('.compact-actions-drawer'), 'Compact action picker closed');
     await click(t.header.settings);

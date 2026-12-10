@@ -261,6 +261,8 @@ export async function runSkillsAndSyncChecks(harness: BrowserCheckHarness) {
         && saveSubmitButton().textContent?.trim() === 'Save & Sync (1)',
       `Checking 1 of 2 repos must set Select All indeterminate and update submit button (text=${saveSubmitButton().textContent})`,
     );
+    assert(webRow().getBoundingClientRect().top - cliRow().getBoundingClientRect().bottom >= 1.5,
+      'The selected sync repository must have a gap before its neighbor');
 
     // Clicking Select All selects both and marks picket-web as Will overwrite:
     await clickElement(selectAllInput());

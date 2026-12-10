@@ -102,6 +102,11 @@ export async function runLocalKeepChecks(harness: BrowserCheckHarness) {
       && localKeepOpenCalls.length === 0,
     'Single click must select only the clicked file row without opening IDE',
   );
+  const highlightStyle = getComputedStyle(nestedFile);
+  assert(highlightStyle.backgroundClip === 'padding-box'
+    && highlightStyle.borderBlockStartWidth === '1px' && highlightStyle.borderBlockEndWidth === '1px'
+    && nestedFile.getBoundingClientRect().height === ROW_HEIGHT_LIST_FILE_PX,
+  'File row highlights must leave a gap without changing the list row height');
   await clickRowWithMods('src/utils/retry.ts', { shiftKey: true });
   assert(
     rowByPath('src/service/Order.ts').classList.contains('is-selected')

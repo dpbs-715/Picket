@@ -23,4 +23,3 @@
 
 [data-slot='floating-surface'][data-closed] { pointer-events: none; }
 [data-slot='floating-positioner'][data-anchor-hidden] { visibility: hidden; }
-[data-slot='dropdown-menu-item'][data-highlighted] { background: var(--fill-5); color: var(--text-strong); }

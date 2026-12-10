@@ -164,6 +164,8 @@
   text-align: start;
 }
 
+.git-history-branch-item + .git-history-branch-item { margin-block-start: 2px; }
+
 .git-history-branch-item .icon {
   width: 13px;
   height: 13px;
