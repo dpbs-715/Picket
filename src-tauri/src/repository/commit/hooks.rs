@@ -28,6 +28,7 @@ impl RepositoryStore {
                 current.status != pre_hook_state.status
                     || current.index != pre_hook_state.index
                     || current.working != pre_hook_state.working
+                    || current.working_gitlinks != pre_hook_state.working_gitlinks
             }
             Err(_) => true,
         };
@@ -147,6 +148,7 @@ impl RepositoryStore {
             || post_hook_state.status != pre_hook_state.status
             || post_hook_state.index != pre_hook_state.index
             || post_hook_state.working != pre_hook_state.working
+            || post_hook_state.working_gitlinks != pre_hook_state.working_gitlinks
         {
             return Err(i18n::repository::commit_hook_mutated_content_error(locale).into());
         }

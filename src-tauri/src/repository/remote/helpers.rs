@@ -356,7 +356,15 @@ impl RepositoryStore {
             .reader
             .bytes(
                 root,
-                &["diff", "--name-only", "-z", "--find-renames", rev_a, rev_b],
+                &[
+                    "diff",
+                    "--name-only",
+                    "-z",
+                    "--no-renames",
+                    "--ignore-submodules=none",
+                    rev_a,
+                    rev_b,
+                ],
             )
             .await?;
         let mut set = BTreeSet::new();
@@ -364,35 +372,5 @@ impl RepositoryStore {
             set.insert(parse::utf8(entry)?);
         }
         Ok(set)
-    }
-
-    pub(super) async fn diff_touches_submodule(
-        &self,
-        root: &Path,
-        rev_a: &str,
-        rev_b: &str,
-    ) -> Result<bool> {
-        let bytes = self
-            .inner
-            .reader
-            .bytes(
-                root,
-                &["diff-tree", "-r", "-z", "--no-renames", rev_a, rev_b],
-            )
-            .await?;
-        let fields: Vec<&[u8]> = bytes.split(|b| *b == 0).filter(|r| !r.is_empty()).collect();
-        for pair in fields.as_chunks::<2>().0 {
-            let header = parse::utf8(pair[0])?;
-            let Some(rest) = header.strip_prefix(':') else {
-                continue;
-            };
-            let mut parts = rest.split_whitespace();
-            let old_mode = parts.next();
-            let new_mode = parts.next();
-            if old_mode == Some("160000") || new_mode == Some("160000") {
-                return Ok(true);
-            }
-        }
-        Ok(false)
     }
 }

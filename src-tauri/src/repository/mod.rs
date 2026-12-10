@@ -27,6 +27,7 @@ mod runner;
 #[cfg(any(test, feature = "smoke-harness"))]
 pub mod smoke;
 mod snapshot;
+mod submodule;
 #[cfg(test)]
 mod tests;
 pub mod types;

@@ -1,8 +1,8 @@
 use super::{
     ExecutionRecord,
     registration::{
-        AuthorizedFile, CommitRegistration, collect_unit_stage_entries, ensure_safe_repo_path,
-        gitlink_entries_from_stage, stage_entries_by_path,
+        AuthorizedFile, AuthorizedGitlink, CommitRegistration, collect_unit_stage_entries,
+        ensure_safe_repo_path, gitlink_entries_from_stage, stage_entries_by_path,
     },
 };
 use crate::{
@@ -11,7 +11,7 @@ use crate::{
     repository::{
         Registration, RepositoryStore, Result,
         branches::BranchState,
-        parse,
+        parse::{self, GitlinkChange},
         runner::GitReader,
         staged,
         types::{CommitResult, CommitSelection, ReadTarget},
@@ -404,7 +404,7 @@ impl RepositoryStore {
         let submodule_paths = parse::changed_submodule_paths(&live_status.entries);
         let gitlinks = gitlink_entries_from_stage(&live_state.index).map_err(map_git)?;
         if selected_files.iter().any(|file| {
-            !file.submodule
+            file.gitlink.is_none()
                 && file.unit_paths().iter().any(|path| {
                     gitlinks
                         .keys()
@@ -472,8 +472,17 @@ impl RepositoryStore {
                 .flatten();
             let live_stage_entries =
                 collect_unit_stage_entries(&live_stage_map, &authorized.unit_paths());
+            let gitlink_matches = match &authorized.gitlink {
+                Some(AuthorizedGitlink::Staged) => {
+                    live_entry.gitlink == Some(GitlinkChange::Staged)
+                }
+                Some(AuthorizedGitlink::Checkout(oid)) => {
+                    live_state.working_gitlinks.get(&authorized.path) == Some(oid)
+                }
+                None => live_entry.gitlink.is_none(),
+            };
             if live_staged != authorized.staged
-                || live_entry.staged_gitlink != authorized.submodule
+                || !gitlink_matches
                 || live_kind != authorized.range_kind
                 || live_previous != authorized.previous_path
                 || live_stage_entries != authorized.stage_entries
@@ -483,7 +492,7 @@ impl RepositoryStore {
                     i18n::repository::commit_scope_changed_error(locale),
                 ));
             }
-            if authorized.submodule {
+            if authorized.gitlink.is_some() {
                 let expected_oid =
                     (!live_entry.xy.starts_with('D')).then_some(&live_entry.index_oid);
                 if gitlinks.get(&authorized.path) != expected_oid
@@ -496,6 +505,7 @@ impl RepositoryStore {
                 }
             }
             if !authorized.staged
+                && authorized.gitlink.is_none()
                 && working_map.get(authorized.path.as_str()).copied()
                     != authorized.working_hash.as_deref()
             {

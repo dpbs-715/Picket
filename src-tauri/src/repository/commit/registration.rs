@@ -1,6 +1,6 @@
 use crate::repository::{
     Result, hash,
-    parse::{self, StatusEntry},
+    parse::{self, GitlinkChange, StatusEntry},
     runner::GitOutput,
     staged,
     types::Change,
@@ -16,13 +16,19 @@ pub(in crate::repository) struct CommitRegistration {
 }
 
 #[derive(Clone)]
+pub(in crate::repository) enum AuthorizedGitlink {
+    Staged,
+    Checkout(String),
+}
+
+#[derive(Clone)]
 pub(in crate::repository) struct AuthorizedFile {
     pub path: String,
     pub previous_path: Option<String>,
     pub staged: bool,
     pub range_kind: String,
     pub conflicted: bool,
-    pub submodule: bool,
+    pub gitlink: Option<AuthorizedGitlink>,
     pub stage_entries: Vec<u8>,
     pub working_hash: Option<String>,
     pub token: String,
@@ -143,6 +149,7 @@ impl CommitRegistration {
         entries: &[StatusEntry],
         changes: &mut [Change],
         working_hashes: &HashMap<String, String>,
+        working_gitlinks: &BTreeMap<String, String>,
         index_bytes: &[u8],
     ) -> Result<Self> {
         let stage_map = stage_entries_by_path(index_bytes)?;
@@ -158,7 +165,15 @@ impl CommitRegistration {
                 unit_paths.insert(previous.clone());
             }
             let stage_entries = collect_unit_stage_entries(&stage_map, &unit_paths);
-            let working_hash = if is_staged {
+            let checkout_oid = working_gitlinks.get(&entry.path);
+            let gitlink = match entry.gitlink {
+                Some(GitlinkChange::Staged) => Some(AuthorizedGitlink::Staged),
+                Some(GitlinkChange::Checkout) => {
+                    checkout_oid.cloned().map(AuthorizedGitlink::Checkout)
+                }
+                None => None,
+            };
+            let working_hash = if is_staged || gitlink.is_some() {
                 None
             } else {
                 Some(
@@ -181,10 +196,10 @@ impl CommitRegistration {
                 is_staged,
                 &change.range.kind,
                 entry.conflicted,
-                entry.staged_gitlink,
+                gitlink.is_some(),
                 change.local_keep,
                 &stage_entries,
-                &working_hash,
+                checkout_oid.or(working_hash.as_ref()),
             ))
             .map_err(|error| error.to_string())?;
             let token = hash(payload);
@@ -197,7 +212,7 @@ impl CommitRegistration {
                     staged: is_staged,
                     range_kind: change.range.kind.clone(),
                     conflicted: entry.conflicted,
-                    submodule: entry.staged_gitlink,
+                    gitlink,
                     stage_entries,
                     working_hash,
                     token,

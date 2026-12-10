@@ -187,7 +187,26 @@ pub const fn remote_branch_fallback(locale: LanguageKind) -> &'static str {
 pub const fn remote_rebase_submodule_error(locale: LanguageKind) -> &'static str {
     tr(
         locale,
-        "Upstream or local commits modify submodule revisions; pull and rebase in Git / IDE so submodule checkouts stay in sync",
-        "远端或本地提交包含子模块指针变更，暂不自动变基以免子模块目录不同步；请在 Git / IDE 中处理",
+        "The upstream changes a submodule pointer, or a local commit adds, removes, or replaces a submodule. Picket paused to keep submodule checkouts intact; continue in Git / IDE.",
+        "远端修改了子模块指针，或本地提交新增、删除或替换了子模块。为保留子模块目录，Picket 已暂停，请在 Git 或 IDE 中处理。",
+    )
+}
+
+pub fn remote_rebase_local_submodule_error(locale: LanguageKind, path: &str) -> String {
+    match locale {
+        LanguageKind::En => format!(
+            "Cannot safely rebase with the current changes at {path}. Picket can keep an unstaged submodule version change only when the submodule has no file changes."
+        ),
+        LanguageKind::Zh => format!(
+            "暂不能带着 {path} 的当前变更自动变基。Picket 只能保留尚未暂存的子模块版本变化，且子模块内不能有未提交的文件改动。"
+        ),
+    }
+}
+
+pub const fn remote_rebase_scope_changed_error(locale: LanguageKind) -> &'static str {
+    tr(
+        locale,
+        "The current branch or local changes changed while checking the remote; no rebase was started. Refresh and try again.",
+        "检查远端期间，当前分支或本地变更发生了变化。未开始变基，请刷新后重试。",
     )
 }

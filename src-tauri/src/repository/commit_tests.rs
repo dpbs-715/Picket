@@ -2,6 +2,8 @@ use super::smoke::{Fixture, git};
 use super::*;
 use std::os::unix::fs::PermissionsExt;
 
+mod working_gitlinks;
+
 fn active(snapshot: &RepositorySnapshot) -> &WorktreeSnapshot {
     snapshot
         .worktrees
@@ -1333,10 +1335,13 @@ async fn allows_normal_commits_with_untouched_submodules_and_unrelated_hidden_fl
         ))
         .await
         .unwrap();
-    assert_eq!(
-        active(&after_sub_dirty).submodule_changes,
-        ["vendor/skill-sub"]
-    );
+    let changed = active(&after_sub_dirty);
+    assert!(changed.submodule_changes.is_empty());
+    assert!(changed.files.iter().any(|file| {
+        file.path == "vendor/skill-sub"
+            && file.submodule == Some(true)
+            && file.range.kind == "unstaged"
+    }));
     assert_eq!(text(&sub_dir, &["rev-parse", "HEAD"]), sub_v2);
     assert_eq!(
         text(&fixture.root, &["ls-tree", "HEAD", "vendor/skill-sub"]),

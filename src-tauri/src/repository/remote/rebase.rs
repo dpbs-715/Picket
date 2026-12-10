@@ -1,11 +1,12 @@
 use super::{
     RebaseSyncOutcome,
     helpers::{format_git_error, validate_remote_name},
+    rebase_submodules::{replayed_gitlinks, run_parent_rebase, upstream_changes_gitlinks},
 };
 use crate::{
     i18n::{self, LanguageKind},
     repository::{
-        RepositoryStore, Result, parse,
+        RepositoryStore, Result, parse, submodule,
         types::{ReadTarget, RepositorySnapshot},
     },
 };
@@ -75,8 +76,15 @@ impl RepositoryStore {
             .bytes(&root, parse::WORKTREE_STATUS_ARGS)
             .await?;
         let parsed = parse::status_with_locale(&status_bytes, locale)?;
-        if !parse::changed_submodule_paths(&parsed.entries).is_empty() {
-            return Err(i18n::repository::commit_submodule_error(locale).into());
+        let checkout_gitlinks =
+            submodule::working_gitlinks(&worktree_reader, &root, &parsed.entries).await?;
+        if let Some(path) = parse::changed_submodule_paths(&parsed.entries)
+            .into_iter()
+            .find(|path| !checkout_gitlinks.contains_key(*path))
+        {
+            return Err(i18n::repository::remote_rebase_local_submodule_error(
+                locale, path,
+            ));
         }
         if parsed.branch == "(detached)" {
             return Err(i18n::repository::commit_detached_head_error(locale).into());
@@ -106,7 +114,14 @@ impl RepositoryStore {
         let fetch_out = reader
             .remote(
                 &root,
-                &["fetch", "--no-tags", "--quiet", "--", &spec.remote],
+                &[
+                    "fetch",
+                    "--no-tags",
+                    "--quiet",
+                    "--no-recurse-submodules",
+                    "--",
+                    &spec.remote,
+                ],
             )
             .await?;
         if !fetch_out.success {
@@ -127,7 +142,7 @@ impl RepositoryStore {
         };
 
         let (ahead, behind) = self
-            .compute_ahead_behind(&root, &head, &spec.tracking_ref)
+            .compute_ahead_behind(&root, &head, &new_upstream_oid)
             .await?;
         if behind == 0 {
             let snapshot = self.read_repository_locked(&root, locale).await?;
@@ -149,16 +164,10 @@ impl RepositoryStore {
             });
         }
 
-        if ahead > 0 {
+        let local_commits = if ahead > 0 {
+            let local_range = format!("{new_upstream_oid}..{head}");
             let merges = reader
-                .text(
-                    &root,
-                    &[
-                        "rev-list",
-                        "--merges",
-                        &format!("{}..{head}", spec.tracking_ref),
-                    ],
-                )
+                .text(&root, &["rev-list", "--merges", &local_range])
                 .await?;
             if !merges.trim().is_empty() {
                 let snapshot = self.read_repository_locked(&root, locale).await?;
@@ -169,12 +178,7 @@ impl RepositoryStore {
                 });
             }
 
-            let local_oids_raw = reader
-                .text(
-                    &root,
-                    &["rev-list", &format!("{}..{head}", spec.tracking_ref)],
-                )
-                .await?;
+            let local_oids_raw = reader.text(&root, &["rev-list", &local_range]).await?;
             for oid in local_oids_raw
                 .lines()
                 .map(str::trim)
@@ -210,11 +214,14 @@ impl RepositoryStore {
                     });
                 }
             }
-        }
+            local_oids_raw
+        } else {
+            String::new()
+        };
 
         // Dirty-worktree safety check (`R06`):
         let merge_base = reader
-            .text(&root, &["merge-base", &head, &spec.tracking_ref])
+            .text(&root, &["merge-base", &head, &new_upstream_oid])
             .await
             .map(|s| s.trim().to_owned())
             .map_err(|_| {
@@ -222,22 +229,14 @@ impl RepositoryStore {
                     .to_string()
             })?;
 
-        if self
-            .diff_touches_submodule(&root, &merge_base, &spec.tracking_ref)
-            .await?
-            || (ahead > 0
-                && self
-                    .diff_touches_submodule(&root, &merge_base, &head)
-                    .await?)
-        {
-            return Err(i18n::repository::remote_rebase_submodule_error(locale).into());
-        }
-
         let mut incoming_or_replayed = self
-            .diff_touched_paths(&root, &merge_base, &spec.tracking_ref)
+            .diff_touched_paths(&root, &merge_base, &new_upstream_oid)
             .await?;
         if ahead > 0 {
             incoming_or_replayed.extend(self.diff_touched_paths(&root, &merge_base, &head).await?);
+            // Even a replayed pointer change that was later reverted can touch a checkout path.
+            incoming_or_replayed
+                .extend(replayed_gitlinks(&reader, &root, &local_commits, locale).await?);
         }
 
         let dirty_paths: BTreeSet<String> = parsed
@@ -247,8 +246,14 @@ impl RepositoryStore {
             .collect();
 
         let overlapping: Vec<String> = dirty_paths
-            .intersection(&incoming_or_replayed)
-            .cloned()
+            .into_iter()
+            .filter(|path| {
+                incoming_or_replayed.contains(path)
+                    || checkout_gitlinks.contains_key(path)
+                        && incoming_or_replayed
+                            .iter()
+                            .any(|incoming| parse::path_conflicts_with_submodule(incoming, path))
+            })
             .collect();
         if !overlapping.is_empty() {
             let snapshot = self.read_repository_locked(&root, locale).await?;
@@ -259,27 +264,51 @@ impl RepositoryStore {
             });
         }
 
-        // Disjoint dirty files can be backed up & restored with 100% staged/unstaged fidelity:
+        if upstream_changes_gitlinks(&reader, &root, &merge_base, &new_upstream_oid).await? {
+            return Err(i18n::repository::remote_rebase_submodule_error(locale).into());
+        }
+
+        // A fetch can take long enough for an external Git client to change the checkout.
+        let live_status = worktree_reader
+            .bytes(&root, parse::WORKTREE_STATUS_ARGS)
+            .await?;
+        let live = parse::status_with_locale(&live_status, locale)?;
+        if live.branch != parsed.branch
+            || live.head != parsed.head
+            || live.upstream != parsed.upstream
+            || live.entries != parsed.entries
+            || submodule::working_gitlinks(&worktree_reader, &root, &live.entries).await?
+                != checkout_gitlinks
+        {
+            return Err(i18n::repository::remote_rebase_scope_changed_error(locale).into());
+        }
+
+        // The backup handles parent files only. A gitlink checkout is left exactly where it is.
+        let parent_changes: Vec<_> = parsed
+            .entries
+            .into_iter()
+            .filter(|entry| !checkout_gitlinks.contains_key(&entry.path))
+            .collect();
         let had_backup = self
-            .create_dirty_backup(&root, &parsed.branch, &head, &parsed.entries)
+            .create_dirty_backup(&root, &parsed.branch, &head, &parent_changes)
             .await?
             .is_some();
 
-        let rebase_out = reader.write(&root, &["rebase", &spec.tracking_ref]).await?;
+        let rebase_out = run_parent_rebase(&reader, &root, &new_upstream_oid).await?;
 
         if rebase_out.success {
             if had_backup {
                 self.restore_dirty_backup(&root).await?;
             }
             let (new_ahead, _) = self
-                .compute_ahead_behind(&root, "HEAD", &spec.tracking_ref)
+                .compute_ahead_behind(&root, "HEAD", &new_upstream_oid)
                 .await
                 .unwrap_or((0, 0));
             let rebased_commits = if new_ahead > 0 {
                 self.list_commits_in_range(
                     &root,
                     &parsed.branch,
-                    &format!("{}..HEAD", spec.tracking_ref),
+                    &format!("{new_upstream_oid}..HEAD"),
                     locale,
                 )
                 .await?
@@ -304,7 +333,7 @@ impl RepositoryStore {
                     snapshot,
                 });
             }
-            let _ = reader.write(&root, &["rebase", "--abort"]).await;
+            let _ = run_parent_rebase(&reader, &root, "--abort").await;
         }
         if had_backup {
             let _ = self.restore_dirty_backup(&root).await;
@@ -332,7 +361,7 @@ impl RepositoryStore {
         let _write_guard = self.track_write();
         let reader = self.inner.reader.with_locale(locale);
         if self.rebase_in_progress(&root).await? {
-            let out = reader.write(&root, &["rebase", "--abort"]).await?;
+            let out = run_parent_rebase(&reader, &root, "--abort").await?;
             if !out.success {
                 return Err(format!(
                     "Failed to abort rebase ({})",

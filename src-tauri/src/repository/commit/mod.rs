@@ -178,7 +178,7 @@ impl RepositoryStore {
             .await?;
         let unstaged_paths: Vec<String> = selected_files
             .iter()
-            .filter(|file| !file.staged)
+            .filter(|file| !file.staged && file.gitlink.is_none())
             .map(|file| file.path.clone())
             .collect::<BTreeSet<_>>()
             .into_iter()

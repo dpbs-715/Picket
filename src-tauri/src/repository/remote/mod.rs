@@ -9,6 +9,7 @@ mod first_push;
 mod helpers;
 mod push;
 mod rebase;
+mod rebase_submodules;
 mod status;
 
 use super::types::RepositorySnapshot;

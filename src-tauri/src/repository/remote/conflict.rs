@@ -1,6 +1,7 @@
 use super::{
     ExtractedConflictBatch, ExtractedConflictFile, RebaseContinueOutcome, ResolvedConflictFile,
     helpers::{format_git_error, line_has_conflict_markers},
+    rebase_submodules::run_parent_rebase,
 };
 use crate::{
     i18n::{self, LanguageKind},
@@ -247,7 +248,7 @@ impl RepositoryStore {
             .map(|u| u.display.clone())
             .unwrap_or_else(|| i18n::repository::remote_branch_fallback(locale).into());
 
-        let cont_out = reader.write(&root, &["rebase", "--continue"]).await?;
+        let cont_out = run_parent_rebase(&reader, &root, "--continue").await?;
         if cont_out.success && !self.rebase_in_progress(&root).await? {
             let _ = self.restore_dirty_backup(&root).await?;
             let rebased_commits = if let Some(spec) = &spec_opt {

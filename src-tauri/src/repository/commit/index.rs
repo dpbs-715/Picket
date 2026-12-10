@@ -1,6 +1,6 @@
 use super::registration::{
-    AuthorizedFile, CommitRegistration, gitlink_entries_from_stage, output_detail,
-    stage_entries_by_path,
+    AuthorizedFile, AuthorizedGitlink, CommitRegistration, gitlink_entries_from_stage,
+    output_detail, stage_entries_by_path,
 };
 use crate::{
     error::{AppError, AppErrorCode, CommitGuardError},
@@ -140,13 +140,25 @@ pub(super) async fn build_isolated_commit_tree(
         .map_err(map_commit_err)?;
         BTreeMap::new()
     };
-    for file in selected_files.iter().filter(|file| file.submodule) {
-        expected_gitlinks.remove(&file.path);
-        if let Some(oid) = gitlink_entries_from_stage(&file.stage_entries)
-            .map_err(map_commit_err)?
-            .remove(&file.path)
-        {
-            expected_gitlinks.insert(file.path.clone(), oid);
+    let mut selected_index_info = Vec::new();
+    for file in selected_files {
+        match &file.gitlink {
+            Some(AuthorizedGitlink::Staged) => {
+                expected_gitlinks.remove(&file.path);
+                if let Some(oid) = gitlink_entries_from_stage(&file.stage_entries)
+                    .map_err(map_commit_err)?
+                    .remove(&file.path)
+                {
+                    expected_gitlinks.insert(file.path.clone(), oid);
+                }
+            }
+            Some(AuthorizedGitlink::Checkout(oid)) => {
+                expected_gitlinks.insert(file.path.clone(), oid.clone());
+                // Record the authorized commit, not whatever `git add` would read from the directory now.
+                selected_index_info
+                    .extend_from_slice(format!("160000 {oid} 0\t{}\0", file.path).as_bytes());
+            }
+            None => {}
         }
     }
     for batch in unstaged_paths.chunks(128) {
@@ -164,7 +176,6 @@ pub(super) async fn build_isolated_commit_tree(
         .map_err(map_commit_err)?;
     }
     let mut staged_unit_paths = BTreeSet::new();
-    let mut staged_index_info = Vec::new();
     let mut staged_by_unit_path = BTreeMap::<String, Vec<u8>>::new();
     let initial_stage_map = stage_entries_by_path(initial_live_index).map_err(map_commit_err)?;
     for file in selected_files.iter().filter(|file| file.staged) {
@@ -192,20 +203,20 @@ pub(super) async fn build_isolated_commit_tree(
         .await
         .map_err(map_commit_err)?;
         for records in staged_by_unit_path.values() {
-            staged_index_info.extend_from_slice(records);
+            selected_index_info.extend_from_slice(records);
         }
-        if !staged_index_info.is_empty() {
-            run_index_checked(
-                worktree_reader,
-                root,
-                &["update-index", "-z", "--index-info"],
-                selected_index,
-                Some(&staged_index_info),
-                "Failed to apply selected staged entries",
-            )
-            .await
-            .map_err(map_commit_err)?;
-        }
+    }
+    if !selected_index_info.is_empty() {
+        run_index_checked(
+            worktree_reader,
+            root,
+            &["update-index", "-z", "--index-info"],
+            selected_index,
+            Some(&selected_index_info),
+            "Failed to apply selected index entries",
+        )
+        .await
+        .map_err(map_commit_err)?;
     }
     let selected_stage = run_index_checked(
         worktree_reader,

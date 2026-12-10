@@ -289,6 +289,14 @@ try {
   const modules = output.filter((entry) => entry.type === 'chunk').flatMap((chunk) => chunk.moduleIds);
   assert(!modules.some((path) => /\/testing\/|\.test\.|\/Foundation\.tsx/.test(path)), 'Development fixtures or Foundation diagnostic page leaked into production build');
   assert(!output.some((entry) => entry.fileName === 'dev.html'), 'dev.html leaked into production build');
+  // When stylesheets are concatenated, a stray heredoc terminator joins the next selector.
+  for (const asset of output) {
+    if (asset.type !== 'asset' || !asset.fileName.endsWith('.css')) continue;
+    assert(
+      !/(?:^|})\s*EOF\b/.test(Buffer.from(asset.source).toString('utf8')),
+      `Stray EOF marker changes the next selector in ${asset.fileName}`,
+    );
+  }
   console.log(JSON.stringify({ productionModules: modules.length, developmentFixturesExcluded: true, productionBuildWritten: false }));
   if (screenshotDestination) {
     const destination = screenshotDestination;

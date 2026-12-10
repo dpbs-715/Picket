@@ -21,15 +21,21 @@ pub fn relative(path: &str) -> Result<(), String> {
     }
     Ok(())
 }
-#[derive(Clone, Debug)]
-pub struct StatusEntry {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum GitlinkChange {
+    Staged,
+    Checkout,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct StatusEntry {
     pub path: String,
     pub previous: Option<String>,
     pub xy: String,
     pub index_oid: String,
     pub mode: String,
     pub conflicted: bool,
-    pub staged_gitlink: bool,
+    pub gitlink: Option<GitlinkChange>,
 }
 
 impl StatusEntry {
@@ -110,7 +116,7 @@ pub fn status_with_locale(bytes: &[u8], locale: LanguageKind) -> Result<Status, 
                 index_oid: String::new(),
                 mode: "100644".into(),
                 conflicted: false,
-                staged_gitlink: false,
+                gitlink: None,
             });
         } else if line.starts_with("1 ") || line.starts_with("2 ") || line.starts_with("u ") {
             let count = if line.starts_with("1 ") {
@@ -144,13 +150,22 @@ pub fn status_with_locale(bytes: &[u8], locale: LanguageKind) -> Result<Status, 
                 } else {
                     fields[3..=5].contains(&"160000")
                 };
-            let staged_gitlink = fields[0] == "1"
-                && matches!(
-                    (fields[1].as_bytes().first(), fields[3], fields[4]),
-                    (Some(b'A'), "000000", "160000")
-                        | (Some(b'M'), "160000", "160000")
-                        | (Some(b'D'), "160000", "000000")
-                );
+            let gitlink = if fields[0] != "1" {
+                None
+            } else if matches!(
+                (fields[1].as_bytes().first(), fields[3], fields[4]),
+                (Some(b'A'), "000000", "160000")
+                    | (Some(b'M'), "160000", "160000")
+                    | (Some(b'D'), "160000", "000000")
+            ) {
+                Some(GitlinkChange::Staged)
+            } else if fields[1..6] == [".M", "SC..", "160000", "160000", "160000"]
+                && fields[6] == fields[7]
+            {
+                Some(GitlinkChange::Checkout)
+            } else {
+                None
+            };
             parsed.entries.push(StatusEntry {
                 path,
                 previous,
@@ -166,7 +181,7 @@ pub fn status_with_locale(bytes: &[u8], locale: LanguageKind) -> Result<Status, 
                     fields[4].into()
                 },
                 conflicted: fields[0] == "u",
-                staged_gitlink,
+                gitlink,
             });
         } else if !line.starts_with("# ") && !line.starts_with("! ") {
             return Err("Unrecognized Git status record format".into());
@@ -180,8 +195,14 @@ pub fn status_with_locale(bytes: &[u8], locale: LanguageKind) -> Result<Status, 
         if let Some(previous) = unique.get_mut(&entry.path) {
             if entry.xy == "??" && previous.xy != "??" && !previous.conflicted {
                 previous.xy = format!("{}?", &previous.xy[..1]);
+                if previous.gitlink == Some(GitlinkChange::Checkout) {
+                    previous.gitlink = None;
+                }
             } else if previous.xy == "??" && entry.xy != "??" && !entry.conflicted {
                 entry.xy = format!("{}?", &entry.xy[..1]);
+                if entry.gitlink == Some(GitlinkChange::Checkout) {
+                    entry.gitlink = None;
+                }
                 unique.insert(entry.path.clone(), entry);
             } else {
                 return Err(

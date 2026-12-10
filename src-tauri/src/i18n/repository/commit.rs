@@ -213,8 +213,8 @@ pub const fn commit_sparse_or_hidden_flag_error(locale: LanguageKind) -> &'stati
 pub const fn commit_submodule_error(locale: LanguageKind) -> &'static str {
     tr(
         locale,
-        "Submodule changes are not supported for commit writes yet; handle submodules in Git / IDE",
-        "暂不支持提交子模块变更或对含未提交子模块改动的仓库写入，请在 Git / IDE 中处理子模块",
+        "This selection includes a submodule change that cannot safely be recorded as a pointer. Refresh the selection or handle the submodule in Git / IDE.",
+        "所选范围包含无法安全记录为指针的子模块变更。请刷新后重新勾选，或在 Git / IDE 中处理子模块。",
     )
 }
 

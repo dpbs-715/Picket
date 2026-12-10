@@ -108,6 +108,8 @@ pub(super) async fn read_change_raw_patch(
                 "-p",
                 "--no-ext-diff",
                 "--no-textconv",
+                "--submodule=short",
+                "--ignore-submodules=none",
                 unified_flag,
                 "--",
                 &change.path,

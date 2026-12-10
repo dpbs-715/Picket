@@ -16,19 +16,20 @@ export async function runRepositoryAndWorkflowChecks(harness: BrowserCheckHarnes
   // 12. Repository reads, pre-open prompt migration, focus refresh, read error recovery, and late refresh isolation:
   let refreshCount = 0, failRefresh = false;
   let hasSubmoduleChanges = true;
-  let pointerVersion = 'staged-test';
+  let pointerVersion = 'checkout-v1';
   const reads: WorkbenchBackend = { ...disconnectedBackend, repositoryReadsAvailable: true, async execute(command) {
     if (command.kind !== 'openRepository' && command.kind !== 'refresh') return disconnectedBackend.execute(command);
     if (command.kind === 'refresh') { refreshCount++; if (failRefresh) throw new Error('Working directory temporarily unreadable'); }
     const reply = repositoryReply(command.requestId, nextReadSequence());
     if (hasSubmoduleChanges) {
       const tree = reply.snapshot!.worktrees[0];
-      tree.submoduleChanges = ['vendor/unstaged'];
+      tree.submoduleChanges = ['vendor/dirty'];
       for (const [path, submodule] of [['.gitmodules', false], ['vendor/impeccable', true], ['vendor/other', true]] as const) {
+        const checkoutOnly = path === 'vendor/impeccable';
         tree.files.push({
-          id: path, path, submodule, status: 'A', gitStatus: 'A.',
-          range: { kind: 'staged', added: 1, removed: 0 }, binary: false, ignoredForReview: false,
-          commitToken: `test-${path}`, contentVersion: path === 'vendor/impeccable' ? pointerVersion : 'staged-test',
+          id: path, path, submodule, status: checkoutOnly ? 'M' : 'A', gitStatus: checkoutOnly ? '.M' : 'A.',
+          range: { kind: checkoutOnly ? 'unstaged' : 'staged', added: 1, removed: 0 }, binary: false, ignoredForReview: false,
+          commitToken: `test-${path}`, contentVersion: checkoutOnly ? pointerVersion : 'staged-test',
         });
       }
     }
@@ -53,16 +54,16 @@ export async function runRepositoryAndWorkflowChecks(harness: BrowserCheckHarnes
   );
   await clickElement(document.querySelector<HTMLButtonElement>('.submodule-changes-toggle')!);
   const submodules = document.querySelector('.submodule-changes')!;
-  assert(submodules.textContent?.includes('vendor/unstaged') && !submodules.querySelector('[role="checkbox"]'), 'Unstaged submodule change became selectable');
+  assert(submodules.textContent?.includes('vendor/dirty') && !submodules.querySelector('[role="checkbox"]'), 'Changes inside a submodule must remain read-only in the parent');
   const metadata = document.querySelector<HTMLElement>('[aria-label="Select .gitmodules"]')!;
   const impeccable = document.querySelector<HTMLElement>('[aria-label="Select vendor/impeccable"]')!;
   const otherSubmodule = document.querySelector<HTMLElement>('[aria-label="Select vendor/other"]')!;
-  assert(checkboxState(metadata) === 'true' && checkboxState(impeccable) === 'false' && checkboxState(otherSubmodule) === 'false', 'Staged pointers should begin unchecked');
+  assert(checkboxState(metadata) === 'true' && checkboxState(impeccable) === 'false' && checkboxState(otherSubmodule) === 'false', 'Both staged and checkout-only pointers should begin unchecked');
   await act(async () => { metadata.click(); impeccable.click(); });
   assert(checkboxState(impeccable) === 'true' && checkboxState(otherSubmodule) === 'false' && checkboxState(metadata) === 'false' && !button('C-Push').disabled, 'Selecting one submodule affected another change');
-  pointerVersion = 'updated-staged-test';
+  pointerVersion = 'checkout-v2';
   await click('Refresh Changes');
-  assert(checkboxState(impeccable) === 'false', 'Refreshing a different staged pointer must clear its previous selection');
+  assert(checkboxState(impeccable) === 'false', 'Refreshing a different submodule version must clear its previous selection');
   await act(async () => { document.querySelector<HTMLInputElement>('[aria-label="Select src/api/pay.ts"]')!.click(); });
   promptArea.focus(); promptArea.setSelectionRange(1, 5);
   hasSubmoduleChanges = false;
@@ -70,7 +71,7 @@ export async function runRepositoryAndWorkflowChecks(harness: BrowserCheckHarnes
   assert(refreshCount === 2 && document.activeElement === promptArea && promptArea.selectionStart === 1 && promptArea.selectionEnd === 5, 'Window focus refresh did not run or stole focus/selection');
   assert(promptArea.value === 'Instruction written prior to opening repo' && checkboxState(document.querySelector('[aria-label="Select src/api/pay.ts"]')) === 'false', 'Refresh overwrote prompt or manually unchecked selection');
   assert(!document.querySelector('.submodule-changes'), 'Refresh kept resolved submodule changes visible');
-  checks.push('Staged submodule pointers have independent checkboxes; unstaged changes are read-only');
+  checks.push('Staged and checkout-only submodule pointers have independent checkboxes; submodule file changes stay read-only');
   checks.push('Open repository receipt, initial prompt migration, default normal-file auto-selection, and window focus refresh');
 
   failRefresh = true; await click('Refresh Changes');

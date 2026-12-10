@@ -24,6 +24,8 @@ use std::{
     path::{Path, PathBuf},
 };
 
+mod submodule_rebase;
+
 struct BareRemotePair {
     _dir: tempfile::TempDir,
     bare: PathBuf,

@@ -484,6 +484,15 @@ export async function runSettingsUpdaterMotionChecks(harness: BrowserCheckHarnes
       && !button('Cancel').disabled,
     'A known update size must set the progress value and keep the Cancel button available',
   );
+  const track = downloadProgress()?.querySelector('[data-slot="progress-track"]');
+  const fill = track?.querySelector('[data-slot="progress-indicator"]');
+  assert(track && fill, 'A known-size update must render its progress track and fill');
+  await waitUntil(() => {
+    const trackRect = track.getBoundingClientRect();
+    const fillRect = fill.getBoundingClientRect();
+    return trackRect.height > 0 && fillRect.height === trackRect.height
+      && fillRect.width > 0 && Math.abs(fillRect.width - trackRect.width / 2) <= 1;
+  }, '50% update download progress fills half the visible track');
   await click('Cancel');
   await tick();
   assert(cancelledDownloadCount === 1 && !!button('Update & Restart'), 'Cancelling update download must restore available state cleanly');
@@ -518,7 +527,7 @@ export async function runSettingsUpdaterMotionChecks(harness: BrowserCheckHarnes
   await click('Close Settings');
   await tick();
   assert(!!document.querySelector('.compact-bar'), 'Closing Settings opened from Compact Mode after inspecting updates must return to Compact Mode');
-  checks.push('In-app updater UI: preparation without fake progress, known and unknown download sizes, cancel, Settings badge, blocker fallback, and compact return');
+  checks.push('In-app updater UI: preparation without fake progress, visible known-size progress, unknown download size, cancel, Settings badge, blocker fallback, and compact return');
 
   // 31. Real DOM motion system: sliding Settings tab indicator, overlay sheet/drill exit animations, popover/collapse/rotating chevrons, dock expand/collapse, and zero-flash compact Settings with animations enabled:
   setInstantMotion(false);

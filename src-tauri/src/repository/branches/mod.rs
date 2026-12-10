@@ -5,7 +5,7 @@ mod guards;
 
 use super::*;
 use crate::i18n::{self, LanguageKind};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub(super) fn split_remote_branch(
     short_name: &str,
@@ -37,18 +37,25 @@ pub(super) struct BranchState {
     pub head: Option<String>,
     pub index: Vec<u8>,
     pub working: Vec<(String, String)>,
+    pub working_gitlinks: BTreeMap<String, String>,
 }
 
 impl BranchState {
     pub fn token(&self) -> Result<String> {
         Ok(hash(
-            serde_json::to_vec(&(&self.status, &self.index, &self.working))
-                .map_err(|error| error.to_string())?,
+            serde_json::to_vec(&(
+                &self.status,
+                &self.index,
+                &self.working,
+                &self.working_gitlinks,
+            ))
+            .map_err(|error| error.to_string())?,
         ))
     }
 
     fn preserves_changes(&self, next: &Self) -> bool {
         self.working == next.working
+            && self.working_gitlinks == next.working_gitlinks
             && if self.head == next.head {
                 self.index == next.index
             } else {
@@ -93,7 +100,6 @@ impl RepositoryStore {
             .await
             .map_err(map_git)?;
         let parsed = parse::status_with_locale(&status, locale).map_err(map_git)?;
-        // Submodule evidence stays in the parent Git status and index.
         let submodule_paths = parse::changed_submodule_paths(&parsed.entries);
         let index = reader
             .bytes(root, &["ls-files", "--stage", "-z"])
@@ -116,6 +122,9 @@ impl RepositoryStore {
                 self.working_file(root, path).map_err(map_git)?,
             ));
         }
+        let working_gitlinks = submodule::working_gitlinks(&reader, root, &parsed.entries)
+            .await
+            .map_err(map_git)?;
         if reader
             .bytes(root, parse::WORKTREE_STATUS_ARGS)
             .await
@@ -132,6 +141,7 @@ impl RepositoryStore {
             status,
             index,
             working,
+            working_gitlinks,
             branch: parsed.branch,
             head: parsed.head,
         })
