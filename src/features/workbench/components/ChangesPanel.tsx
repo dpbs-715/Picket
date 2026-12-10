@@ -16,6 +16,7 @@ import {
 } from '../state/workbench';
 import type { RepositoryPickerControls } from '../types';
 import { ChangeFileRow, TriStateCheckbox } from './ChangeFileRow';
+import { ChangesEmptyState } from './ChangesEmptyState';
 import { ChangesPanelOverlays } from './ChangesPanelOverlays';
 import { SubmoduleChanges } from './SubmoduleChanges';
 import { WorktreeReadState } from './WorktreeReadState';
@@ -92,9 +93,8 @@ export function ChangesPanel(props: Props) {
   const [localKeepExpanded, setLocalKeepExpanded] = useState(false);
 
   const worktree = props.worktree;
-  const summary = scopeSummary(worktree, locale);
-  const pendingPush = worktree && !worktree.files.length ? pendingPushText(worktree, locale) : undefined;
   const hasChanges = !!worktree && !worktree.readError && worktree.files.length > 0;
+  const hasSubmoduleChanges = Boolean(worktree?.submoduleChanges?.length);
   const normal = useMemo(() => (worktree ? normalChanges(worktree) : []), [worktree]);
   const kept = useMemo(() => (worktree ? localKeepChanges(worktree) : []), [worktree]);
   const selectedKept = useMemo(() => (worktree ? selectedLocalKeepChanges(worktree) : []), [worktree]);
@@ -113,6 +113,10 @@ export function ChangesPanel(props: Props) {
     () => kept.reduce((count, file) => (file.status === 'U' ? count + 1 : count), 0),
     [kept],
   );
+  const emptyKind = normal.length === 0 && !hasSubmoduleChanges
+    ? (kept.length > 0 ? 'local-keep-only' : 'clean') : undefined;
+  const summary = emptyKind === 'local-keep-only' && selectedKept.length === 0 && keptConflictCount === 0
+    ? undefined : scopeSummary(worktree, locale);
   const normalTreeKey = `${worktree?.worktreeId ?? ''}:normal`;
   const keepTreeKey = `${worktree?.worktreeId ?? ''}:keep`;
   const normalTree = useMemo(
@@ -451,15 +455,7 @@ export function ChangesPanel(props: Props) {
             refreshing={props.refreshing}
             onRefresh={props.onRefresh}
           />
-        ) : !worktree.files.length ? !worktree.submoduleChanges?.length && (
-          <Empty className="empty-state changes-clean-state">
-            <EmptyMedia className="empty-badge success"><Icon name="check" /></EmptyMedia>
-            <EmptyHeader className="empty-copy">
-              <EmptyTitle className="empty-title">{t.changes.workingTreeClean}</EmptyTitle>
-              {pendingPush && <span className="changes-pending-push muted small">{pendingPush}</span>}
-            </EmptyHeader>
-          </Empty>
-        ) : (
+        ) : (hasChanges || !hasSubmoduleChanges) && (
           <div
             className={`normal-changes-zone ${activeTargetZone === 'normal-changes' ? 'drop-zone-ready' : ''} ${dragState?.overZone === 'normal-changes' ? 'drop-zone-over' : ''}`}
             data-drop-zone="normal-changes"
@@ -468,8 +464,8 @@ export function ChangesPanel(props: Props) {
             {dragState?.overZone === 'normal-changes' && (
               <div className="drop-zone-banner accent">{t.changes.dropToChangesHint}</div>
             )}
-            {normal.length === 0 ? (
-              <EmptyDescription className="normal-changes-empty muted help">{t.changes.noNormalChanges}</EmptyDescription>
+            {emptyKind ? (
+              <ChangesEmptyState kind={emptyKind} inline={layoutMode === 'peek'} pendingPush={pendingPushText(worktree, locale)} />
             ) : normalWindow.virtualized ? (
               renderVirtualRows(
                 normalRows,

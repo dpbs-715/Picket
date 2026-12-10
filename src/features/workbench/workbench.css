@@ -384,7 +384,6 @@ p { font-size: 11.5px; line-height: 1.65; }
 .normal-changes-zone { flex: 1 0 auto; transition: background-color 120ms ease, box-shadow 120ms ease; }
 .normal-changes-zone.drop-zone-ready { box-shadow: inset 0 0 0 1px var(--indigo-border-24); }
 .normal-changes-zone.drop-zone-over { background: var(--indigo-bg-8); box-shadow: inset 0 0 0 1px var(--indigo-border-58); }
-.normal-changes-empty { padding: 12px 14px; font-size: 11px; }
 .submodule-changes { padding: 8px 12px; font-size: 11px; }
 .submodule-changes-heading { display: flex; align-items: center; gap: 6px; }
 .submodule-changes-toggle { justify-content: flex-start; gap: 4px; padding: 0; border: 0; color: inherit; font: inherit; }
@@ -484,9 +483,6 @@ p { font-size: 11.5px; line-height: 1.65; }
 .empty-badge.accent { color: var(--indigo); background: var(--indigo-bg-8); border-color: var(--indigo-border-18); }
 .empty-copy { gap: 4px; max-width: 272px; }
 .empty-copy > .empty-title { color: var(--text-strong); font-size: 12.5px; font-weight: 500; line-height: 1.35; }
-.changes-clean-state .empty-copy { position: relative; width: 100%; }
-.changes-pending-push { position: absolute; inset: calc(100% + 4px) 0 auto; }
-.changes-heading + .changes-list > .empty-state { padding-top: 10px; padding-bottom: 22px; }
 .repository-empty { gap: 12px; }
 .repository-empty-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
 .repository-empty-actions > button { height: 30px; padding: 0 14px; font-size: 11.5px; }
@@ -1106,7 +1102,6 @@ label:is(.d2-opt-btn, .option-card) { cursor: pointer; }
 .compact-remote-drawer { padding: 8px 12px; gap: 2px; }
 .compact-pull-button { width: 100%; justify-content: center !important; height: 28px; }
 .compact-files-drawer { padding: 2px 0; }
-.compact-files-empty { padding: 8px 12px; font-size: 11px; }
 .compact-file-row { display: flex; align-items: center; gap: 7px; min-height: 26px; padding: 0 12px; cursor: pointer; }
 .compact-file-row:hover { background: var(--fill-4); }
 .compact-file-row .file-name { flex: 0 1 auto; font-size: 11px; line-height: 1.3; }

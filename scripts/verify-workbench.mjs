@@ -196,6 +196,18 @@ try {
   assert(pressedDiff.active, 'Editor diff button should be active while the mouse is down');
   assert(Math.abs(pressedDiff.y - y) < 1, `Editor diff button shifted on press from y=${y} to y=${pressedDiff.y}`);
 
+  await navigate('scenario=local-keep-only&liquid-glass');
+  await readFullLayout();
+  const localKeepEmptyFits = await evaluate(`(() => {
+    const status = document.querySelector('[data-changes-empty="local-keep-only"]');
+    const badge = status?.querySelector('[data-slot="empty-icon"]').getBoundingClientRect();
+    const title = status?.querySelector('[data-slot="empty-title"]').getBoundingClientRect();
+    const list = document.querySelector('.changes-list').getBoundingClientRect();
+    const keep = document.querySelector('.local-keep-section').getBoundingClientRect();
+    return badge && title && badge.top >= list.top && badge.bottom < title.top && title.bottom < keep.top;
+  })()`);
+  assert(localKeepEmptyFits, 'The centered Local Keep status must fit above the group at the 400x480 minimum size');
+
   await navigate('scenario=question');
   const minHeightDockCheck = await readFullLayout();
   assert(
@@ -300,7 +312,7 @@ try {
   console.log(JSON.stringify({ productionModules: modules.length, developmentFixturesExcluded: true, productionBuildWritten: false }));
   if (screenshotDestination) {
     const destination = screenshotDestination;
-    for (const scenario of ['empty', 'clean', 'running', 'question', 'typing', 'done', 'rich-card', 'push-failed', 'conflict', 'manual', 'resolved', 'no-model', 'single', 'long-paths']) {
+    for (const scenario of ['empty', 'clean', 'local-keep-only', 'running', 'question', 'typing', 'done', 'rich-card', 'push-failed', 'conflict', 'manual', 'resolved', 'no-model', 'single', 'long-paths']) {
       await navigate(`scenario=${scenario}`);
       await evaluate(`new Promise(resolve => {
         const inspect = () => { if (document.querySelector('.workbench')) { requestAnimationFrame(() => requestAnimationFrame(resolve)); return true; } };
@@ -327,6 +339,10 @@ try {
     detail = await send('Page.captureScreenshot', { format: 'png' });
     writeFileSync(join(destination, 'add-model.png'), Buffer.from(detail.data, 'base64'));
     await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+    await send('Emulation.setDeviceMetricsOverride', { width: 400, height: 480, deviceScaleFactor: 2, mobile: false });
+    await navigate('scenario=local-keep-only&liquid-glass');
+    await readFullLayout();
+    await capture('local-keep-only-glass.png');
     for (const [width, height, appearance, suffix] of [[400, 480, '', 'dark'], [640, 560, '&light', 'light']]) {
       await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 2, mobile: false });
       await navigate(`scenario=worktree-feedback&issue=not-initialized${appearance}`);

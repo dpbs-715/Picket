@@ -109,22 +109,7 @@ export async function runCoreWorkbenchChecks(harness: BrowserCheckHarness) {
   assert(document.querySelector<HTMLTextAreaElement>('.prompt-textarea')?.value === 'Extra instruction written before opening repository', 'Opening and closing Settings must preserve extra instructions');
   await click('Clear Extra Instructions');
   assert(!document.querySelector('.prompt-textarea') && button('+ Prompt').getAttribute('aria-expanded') === 'false', 'Clearing extra instructions via × must clear and collapse prompt box');
-  const cleanWithLocalCommits = fixture('clean');
-  cleanWithLocalCommits.worktrees[0].remote = { kind: 'tracked', branch: 'upstream/feat/pay', ahead: 2, behind: 0, localOnly: true };
-  await mount(cleanWithLocalCommits);
-  const cleanHeading = document.querySelector<HTMLElement>('.changes-heading');
-  const cleanRefresh = cleanHeading?.querySelector<HTMLButtonElement>('[aria-label="Refresh Changes"]');
-  assert(
-    cleanHeading && cleanRefresh
-      && !cleanHeading.querySelector('.changes-summary, [role="checkbox"], [aria-label="Switch to directory tree view"]')
-      && document.querySelector('.changes-clean-state .empty-title')?.textContent === 'No uncommitted changes',
-    'A clean worktree should show its status only in the empty state and keep Refresh without selection controls',
-  );
-  const toolbarRight = cleanHeading.getBoundingClientRect().right - Number.parseFloat(getComputedStyle(cleanHeading).paddingRight);
-  assert(Math.abs(cleanRefresh.getBoundingClientRect().right - toolbarRight) < 1, 'Refresh should stay right-aligned without the scope summary');
-  assert(document.querySelector('.changes-panel .empty-state')?.textContent?.includes('2 commits to push · Based on local records') && button('C-Push').disabled, 'The empty changes panel should distinguish local commits waiting to push from uncommitted changes without offering a new push action');
   checks.push('Default English zero-model empty state, extra instructions box, Configure Model guidance, and cancel return');
-  checks.push('Clean Git view: one status message, right-aligned Refresh, and pending pushes still visible');
 
   // 2. App Language switching ('en' -> 'zh' -> 'en') and locale forwarding:
   const localeCommands: WorkbenchCommand[] = [];

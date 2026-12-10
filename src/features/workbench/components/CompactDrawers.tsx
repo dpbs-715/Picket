@@ -9,7 +9,7 @@ import { useI18n } from '../../../i18n';
 import { Badge } from '../../../ui/shadcn/badge';
 import { Button } from '../../../ui/shadcn/button';
 import { Checkbox } from '../../../ui/shadcn/checkbox';
-import { Empty, EmptyDescription } from '../../../ui/shadcn/empty';
+import { Empty } from '../../../ui/shadcn/empty';
 import { FieldLabel } from '../../../ui/shadcn/field';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../../../ui/shadcn/collapsible';
 import { Icon, IconButton, RotatingChevron } from '../../../ui/controls';
@@ -28,6 +28,7 @@ import {
 } from '../state/workbench';
 import type { RepositoryPickerControls } from '../types';
 import { FileName } from './ChangeFileRow';
+import { ChangesEmptyState } from './ChangesEmptyState';
 import { RemoteStatusDetails } from './RemoteStatusDetails';
 import { RepositoryMenuList } from './RepositoryMenuList';
 import { SubmoduleChanges } from './SubmoduleChanges';
@@ -156,8 +157,8 @@ export function CompactFilesDrawer({
       transition={{ duration: MOTION_DURATION.fast, ease: MOTION_EASE }}
     >
       <SubmoduleChanges paths={worktree.submoduleChanges} />
-      {normalFiles.length === 0 && (!worktree.submoduleChanges?.length || keptFiles.length > 0) && (
-        <EmptyDescription className="muted compact-files-empty">{t.changes.noNormalChanges}</EmptyDescription>
+      {normalFiles.length === 0 && keptFiles.length > 0 && !worktree.submoduleChanges?.length && (
+        <ChangesEmptyState kind="local-keep-only" inline />
       )}
       {normalFiles.map((file) => {
         const { directory, name } = splitPath(file.path);

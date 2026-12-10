@@ -1,0 +1,46 @@
+.normal-changes-zone:has(> .changes-empty-state) {
+  display: flex;
+  flex-direction: column;
+}
+
+.normal-changes-zone > .changes-empty-state {
+  flex: 1;
+  height: auto;
+}
+
+.normal-changes-zone > .changes-empty-state.empty-state {
+  padding-block: 10px 22px;
+}
+
+.changes-empty-state .empty-copy {
+  position: relative;
+  width: 100%;
+}
+
+/* The push count may disappear after sync; keep the badge and title in place. */
+.changes-pending-push {
+  position: absolute;
+  inset: calc(100% + 4px) 0 auto;
+}
+
+.changes-empty-state.changes-empty-state-inline {
+  flex-direction: row;
+  justify-content: center;
+  gap: 6px;
+  padding: 2px 8px;
+}
+
+.changes-empty-state-inline .empty-badge {
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+}
+
+.changes-empty-state-inline .empty-badge .icon {
+  width: 12px;
+  height: 12px;
+}
+
+.changes-empty-state-inline .empty-copy { width: auto; gap: 1px; }
+.changes-empty-state-inline .empty-copy > .empty-title { font-size: 11px; }
+.changes-empty-state-inline .changes-pending-push { position: static; }

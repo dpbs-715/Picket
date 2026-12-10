@@ -162,7 +162,7 @@ async function checkCPushCompletion(harness: BrowserCheckHarness, locale: AppLoc
   await act(async () => {
     receiveEvent!({ type: 'actionProgress', progress: { protocolVersion: 2, session: pushing, repositorySnapshot: pushingSnapshot } });
   });
-  assert(document.querySelector('.changes-list > .empty-state'), 'C-Push fixture must show a clean worktree while pushing');
+  assert(document.querySelector('[data-changes-empty="clean"]'), 'C-Push fixture must show a clean worktree while pushing');
   assert(
     document.querySelector('.changes-pending-push')?.textContent === t.header.basedOnLocalRecords(t.header.commitsToPush(1))
       && !footer.querySelector('.action-split-toggle'),

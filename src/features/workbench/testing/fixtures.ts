@@ -1,7 +1,7 @@
 import { emptyWorkbench } from '../state/workbench';
 import type { Change, Message, WorkbenchState, Worktree } from '../state/workbench';
 
-export const scenarios = ['empty', 'compact', 'running', 'question', 'write-confirmation', 'typing', 'done', 'rich-card', 'push-failed', 'conflict', 'manual', 'resolved', 'terminal-done', 'no-model', 'single', 'clean', 'unselected', 'remote-error', 'long-paths'] as const;
+export const scenarios = ['empty', 'compact', 'running', 'question', 'write-confirmation', 'typing', 'done', 'rich-card', 'push-failed', 'conflict', 'manual', 'resolved', 'terminal-done', 'no-model', 'single', 'clean', 'local-keep-only', 'unselected', 'remote-error', 'long-paths'] as const;
 export type Scenario = typeof scenarios[number];
 
 export function sampleFiles(): Change[] {
@@ -362,6 +362,13 @@ export function fixture(scenario: Scenario = 'typing'): WorkbenchState {
       tree.files = [];
       tree.selectedIds = [];
       tree.unselectedIds = [];
+      break;
+    case 'local-keep-only':
+      tree.files = tree.files.filter((file) => file.id === 'release').map((file) => ({ ...file, localKeep: true }));
+      tree.selectedIds = [];
+      tree.unselectedIds = [];
+      tree.prompt = { text: '', revision: 0 };
+      tree.remote = { kind: 'tracked', branch: 'upstream/feat/pay', ahead: 0, behind: 0 };
       break;
     case 'unselected':
       tree.selectedIds = [];

@@ -1,5 +1,6 @@
 import type { Root } from 'react-dom/client';
 import { runActionLinkChecks } from './checks/actionLinkChecks';
+import { runChangesEmptyChecks } from './checks/changesEmptyChecks';
 import { runCompactModeChecks } from './checks/compactModeChecks';
 import { runCoreWorkbenchChecks } from './checks/coreWorkbenchChecks';
 import { runCustomActionsChecks } from './checks/customActionsChecks';
@@ -28,6 +29,7 @@ const checkGroups = [
   runMessageDockTransitionChecks,
   runFormFocusChecks,
   runCoreWorkbenchChecks,
+  runChangesEmptyChecks,
   runRepositoryAndWorkflowChecks,
   runWorktreeReadFeedbackChecks,
   runRepositoryCreationChecks,
