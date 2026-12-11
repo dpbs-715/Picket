@@ -5,7 +5,8 @@ export async function verifyBranchMenuFocus({ send, evaluate, navigate, capture 
   const waitFor = (condition, message) => evaluate(`new Promise((resolve, reject) => {
     const deadline = performance.now() + 4000;
     function inspect() {
-      if (${condition}) resolve(true);
+      const ready = (${condition});
+      if (ready) resolve(ready);
       else if (performance.now() >= deadline) {
         const active = document.activeElement;
         reject(new Error(${JSON.stringify(message)} + '; active: ' + active.tagName + '.' + active.className
@@ -16,11 +17,15 @@ export async function verifyBranchMenuFocus({ send, evaluate, navigate, capture 
     inspect();
   })`, message);
   const click = async (selector) => {
-    const { x, y } = await evaluate(`(() => {
+    const { x, y } = await waitFor(`(() => {
       const button = document.querySelector(${JSON.stringify(selector)});
+      if (!button) return null;
       const { left, top, width, height } = button.getBoundingClientRect();
-      return { x: left + width / 2, y: top + height / 2 };
-    })()`);
+      if (!width || !height) return null;
+      const x = left + width / 2;
+      const y = top + height / 2;
+      return button.contains(document.elementFromPoint(x, y)) ? { x, y } : null;
+    })()`, `Expected pointer input to reach ${selector}`);
     await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
     await send('Input.dispatchMouseEvent', { type: 'mousePressed', button: 'left', clickCount: 1, x, y });
     await send('Input.dispatchMouseEvent', { type: 'mouseReleased', button: 'left', clickCount: 1, x, y });
@@ -55,7 +60,8 @@ export async function verifyBranchMenuFocus({ send, evaluate, navigate, capture 
     );
     const waitForGroup = (group) => waitFor(`(() => {
       const panel = document.querySelector('${surface} .motion-collapse:has([data-branch-group="${group}"])');
-      return panel && !panel.hasAttribute('data-starting-style') && panel.getAnimations().every(animation => animation.playState === 'finished');
+      return panel && !panel.hasAttribute('data-starting-style') && !panel.hasAttribute('data-ending-style')
+        && panel.getAnimations().every(animation => animation.playState === 'finished');
     })()`, `${mode}: the ${group} group finishes expanding`);
     const assertPointerFocus = async (message) => {
       await afterFocus();
@@ -146,6 +152,8 @@ export async function verifyBranchMenuFocus({ send, evaluate, navigate, capture 
     await expectKeyboardOutline(localGroup);
     await press('Tab', 9);
     await expectKeyboardOutline(selected);
+    // Keyboard focus can reach a row before the expanding panel reveals it to the pointer.
+    await waitForGroup('local');
     await click(selected);
     await waitForActions(true);
     await waitForOpen(true);
