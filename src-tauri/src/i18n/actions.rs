@@ -349,6 +349,16 @@ pub(crate) fn action_tool_rejection_reason(locale: LanguageKind, code: &str) -> 
             "The requested project does not match a configured remote",
             "请求的项目与仓库远端地址不匹配",
         ),
+        "missing_head_sha_guard" => tr(
+            locale,
+            "The reviewed commit SHA is missing. Use --sha for GitLab or --match-head-commit for GitHub.",
+            "缺少已审查提交的 SHA。GitLab 用 --sha，GitHub 用 --match-head-commit。",
+        ),
+        "invalid_head_sha_guard" => tr(
+            locale,
+            "Use the full 40-character SHA of the reviewed commit, not a short SHA or branch name.",
+            "请使用已审查提交的完整 40 位 SHA，不要使用短 SHA 或分支名。",
+        ),
         "submit_group_scope" => tr(
             locale,
             "The isolated worktree contains files outside the selected group",
@@ -374,6 +384,61 @@ pub(crate) fn action_tool_rejection_reason(locale: LanguageKind, code: &str) -> 
             "Picket blocked the operation by policy",
             "Picket 按操作规则拦截了此步骤",
         ),
+    }
+}
+
+pub(crate) fn action_gitlab_resume_project_unverified(
+    locale: LanguageKind,
+    iid: Option<u64>,
+) -> String {
+    let mr = iid.map(|iid| format!(" !{iid}")).unwrap_or_default();
+    match locale {
+        LanguageKind::En => format!(
+            "Could not match the recorded GitLab MR{mr} to a project remote. Action not resumed. Check the project's remote address and try again."
+        ),
+        LanguageKind::Zh => format!(
+            "无法将记录中的 GitLab MR{mr} 与项目远端地址匹配。动作未续跑，请检查远端地址后重试。"
+        ),
+    }
+}
+
+pub(crate) fn action_gitlab_resume_mr_unavailable(locale: LanguageKind, iid: u64) -> String {
+    match locale {
+        LanguageKind::En => format!(
+            "Could not verify the current state of GitLab MR !{iid}. Action not resumed. Check GitLab access and try again."
+        ),
+        LanguageKind::Zh => format!(
+            "无法核实 GitLab MR !{iid} 的当前状态。动作未续跑，请确认能访问 GitLab 后重试。"
+        ),
+    }
+}
+
+pub(crate) fn action_gitlab_resume_mr_changed(locale: LanguageKind, iid: u64) -> String {
+    match locale {
+        LanguageKind::En => format!(
+            "GitLab MR !{iid} no longer matches the recorded submission. Action not resumed. Check the MR's branches and head commit before continuing."
+        ),
+        LanguageKind::Zh => {
+            format!("GitLab MR !{iid} 与记录的提交不符。动作未续跑，请先检查 MR 的分支和最新提交。")
+        }
+    }
+}
+
+pub(crate) fn action_gitlab_resume_mr_pending(locale: LanguageKind, iid: u64) -> String {
+    match locale {
+        LanguageKind::En => format!(
+            "GitLab MR !{iid} is waiting to merge automatically. Action not resumed. Try again after GitLab has processed the merge."
+        ),
+        LanguageKind::Zh => {
+            format!("GitLab MR !{iid} 正在等待自动合并。动作未续跑，请在 GitLab 处理完合并后重试。")
+        }
+    }
+}
+
+pub(crate) fn action_gitlab_resume_mrs_checked(locale: LanguageKind, count: usize) -> String {
+    match locale {
+        LanguageKind::En => format!("Checked {count} recorded GitLab merge requests"),
+        LanguageKind::Zh => format!("已核对 {count} 个记录中的 GitLab MR"),
     }
 }
 

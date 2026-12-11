@@ -31,7 +31,8 @@ pub(super) use questions::SessionAuthGrants;
 
 use super::types::*;
 use crate::{
-    bounded_cache::BoundedMap, repo_lock::RepoWriteCoordinator, runner::user_env::UserEnvCache,
+    bounded_cache::BoundedMap, pi_runtime::PiSupervisor, repo_lock::RepoWriteCoordinator,
+    runner::user_env::UserEnvCache,
 };
 use questions::PendingQuestion;
 use std::{
@@ -97,19 +98,21 @@ impl Drop for ActiveOperationGuard {
     }
 }
 
-pub(super) struct ActivePiRequestGuard {
+pub(super) struct ActivePiRequestGuard<'a> {
     inner: Arc<CoordinatorInner>,
+    supervisor: &'a PiSupervisor,
     run_id: String,
     pi_request_id: String,
 }
 
-impl Drop for ActivePiRequestGuard {
+impl Drop for ActivePiRequestGuard<'_> {
     fn drop(&mut self) {
         if let Ok(mut map) = self.inner.active_pi_requests.lock()
             && map.get(&self.run_id).map(String::as_str) == Some(self.pi_request_id.as_str())
         {
             map.remove(&self.run_id);
         }
+        self.supervisor.clear_pre_cancelled(&self.pi_request_id);
     }
 }
 
@@ -131,28 +134,32 @@ impl CustomActionCoordinator {
         }
     }
 
-    pub(super) fn register_active_pi_request(
+    pub(super) fn register_active_pi_request<'a>(
         &self,
+        supervisor: &'a PiSupervisor,
         run_id: &str,
         pi_request_id: &str,
-    ) -> ActivePiRequestGuard {
+    ) -> ActivePiRequestGuard<'a> {
         if let Ok(mut map) = self.inner.active_pi_requests.lock() {
             map.insert(run_id.to_owned(), pi_request_id.to_owned());
         }
         ActivePiRequestGuard {
             inner: Arc::clone(&self.inner),
+            supervisor,
             run_id: run_id.to_owned(),
             pi_request_id: pi_request_id.to_owned(),
         }
     }
 
-    pub fn resolve_active_pi_request_id(&self, run_id: &str) -> String {
-        self.inner
-            .active_pi_requests
-            .lock()
-            .ok()
-            .and_then(|map| map.get(run_id).cloned())
-            .unwrap_or_else(|| run_id.to_owned())
+    pub fn cancel_pi_request(&self, supervisor: &PiSupervisor, run_id: &str) -> Result<(), String> {
+        if let Ok(map) = self.inner.active_pi_requests.lock()
+            && let Some(request_id) = map.get(run_id)
+        {
+            // A resumed action may still be checking its remote state before Pi starts.
+            supervisor.cancel_or_pre_cancel(request_id);
+            return Ok(());
+        }
+        supervisor.cancel(run_id)
     }
 
     pub(super) fn worktree_gate(

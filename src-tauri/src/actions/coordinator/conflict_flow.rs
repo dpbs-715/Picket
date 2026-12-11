@@ -425,7 +425,8 @@ impl CustomActionCoordinator {
         let tool_target = session.read_target();
         let locale = session.locale;
 
-        let _pi_cancel_guard = self.register_active_pi_request(&session.run_id, &pi_request_id);
+        let _pi_cancel_guard =
+            self.register_active_pi_request(supervisor, &session.run_id, &pi_request_id);
         let outcome = supervisor
             .run_task_with_tools(
                 paths,

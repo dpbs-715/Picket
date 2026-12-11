@@ -465,11 +465,12 @@ impl CustomActionCoordinator {
             .filter(|s| !s.is_empty())
             .map(str::to_owned);
 
-        let super::checkpoint::ActionCheckpoint {
-            summary: previous_checkpoint,
-            ledger: initial_ledger,
-            edited_hashes: initial_edited_hashes,
-        } = if is_cpush {
+        let remotes = if is_cpush {
+            Vec::new()
+        } else {
+            detect_repo_remotes(&worktree_root).await
+        };
+        let mut checkpoint = if is_cpush {
             Default::default()
         } else {
             super::checkpoint::load(
@@ -488,6 +489,22 @@ impl CustomActionCoordinator {
             )
         };
 
+        let _pi_cancel_guard = self.register_active_pi_request(supervisor, &run_id, &run_id);
+        // Leave the prior session untouched if a recorded GitLab MR cannot be verified.
+        // In that case no model is started and no previous write can be replayed.
+        let rechecked_mrs = checkpoint
+            .recheck_recorded_gitlab_mrs(
+                &worktree_root,
+                &remotes,
+                self.override_cli_dirs().as_deref(),
+                locale,
+            )
+            .await?;
+        let super::checkpoint::PreparedCheckpoint {
+            summary: previous_checkpoint,
+            ledger: initial_ledger,
+            edited_hashes: initial_edited_hashes,
+        } = checkpoint.prepare();
         let push_authorized = request.push.unwrap_or(profile.commit_auto_push_default);
         let (initial_timeline, initial_msg) = if is_cpush {
             let badge = scope_badge(locale, &frozen_files);
@@ -519,10 +536,19 @@ impl CustomActionCoordinator {
             };
             (tl, msg)
         } else {
-            let tl = vec![WorkflowTimelineItem {
-                state: "active".into(),
-                label: i18n::actions::action_preparing_label(locale, &action_label),
-            }];
+            let mut tl = Vec::new();
+            if rechecked_mrs > 0 {
+                push_timeline_step(
+                    &mut tl,
+                    "done",
+                    i18n::actions::action_gitlab_resume_mrs_checked(locale, rechecked_mrs),
+                );
+            }
+            push_timeline_step(
+                &mut tl,
+                "active",
+                i18n::actions::action_preparing_label(locale, &action_label),
+            );
             let msg = WorkflowUiMessage {
                 id: format!("progress-{run_id}"),
                 kind: "progress".into(),
@@ -736,11 +762,6 @@ impl CustomActionCoordinator {
             skill_overrides: skill_snapshot.catalog_option(),
         };
 
-        let remotes = if is_cpush {
-            Vec::new()
-        } else {
-            detect_repo_remotes(&worktree_root).await
-        };
         let grants = Arc::new(Mutex::new(SessionAuthGrants::default()));
         let tool_ctx = Arc::new(ActionToolContext {
             coordinator: self.clone(),
@@ -769,7 +790,6 @@ impl CustomActionCoordinator {
             approval_mode: request.approval_mode,
         });
 
-        let _pi_cancel_guard = self.register_active_pi_request(&run_id, &run_id);
         let outcome = supervisor
             .run_task_with_tools(
                 paths,

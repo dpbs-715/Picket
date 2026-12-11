@@ -152,7 +152,9 @@ fn glab_body_value_flag(args: &[String]) -> Option<&'static str> {
     let operand = args.get(2).map(String::as_str);
     match (command, operation, operand) {
         (Some("issue" | "mr"), Some("create" | "new"), _) => Some("--description"),
-        (Some("mr"), Some("note"), Some("create")) => Some("--message"),
+        (Some("issue"), Some("note"), _) | (Some("mr"), Some("note"), Some("create")) => {
+            Some("--message")
+        }
         (Some("mr"), Some("note"), Some(iid)) if iid.parse::<u64>().is_ok_and(|iid| iid > 0) => {
             Some("--message")
         }
@@ -564,6 +566,18 @@ echo "https://github.com/dpbs-715/Picket/actions/runs/424242"
             (
                 &["mr", "create"],
                 "--description",
+                Some("--description-file"),
+            ),
+            (&["issue", "note", "9"], "--message", None),
+            (
+                &[
+                    "issue",
+                    "note",
+                    "9",
+                    "--repo",
+                    "https://gitlab.example.test/team/app",
+                ],
+                "--message",
                 Some("--description-file"),
             ),
             (&["mr", "note", "9"], "--message", None),

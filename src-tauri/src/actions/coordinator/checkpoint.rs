@@ -1,23 +1,90 @@
 //! Selects which saved Action state can be carried into a new run.
 
+mod gitlab;
+
 use super::tools_workspace::hydrate_verified_edited_hashes;
 use crate::{
     actions::{
         session_store::{self, SubmitSessionLedger},
-        types::{ActionSessionStatus, StartActionRequest, StoredActionSession},
+        types::{ActionSessionStatus, RemoteRepoIdentity, StartActionRequest, StoredActionSession},
     },
+    error::{AppError, AppErrorCode},
+    i18n::{LanguageKind, actions as copy},
     repository::ai_context::FrozenCPushFile,
 };
 use std::{
     collections::{HashMap, HashSet},
-    path::Path,
+    path::{Path, PathBuf},
 };
 
 #[derive(Default)]
 pub(super) struct ActionCheckpoint {
+    previous: Option<StoredActionSession>,
+    historical_only: bool,
+    edited_hashes: HashMap<String, String>,
+}
+
+pub(super) struct PreparedCheckpoint {
     pub(super) summary: Option<String>,
     pub(super) ledger: SubmitSessionLedger,
     pub(super) edited_hashes: HashMap<String, String>,
+}
+
+impl ActionCheckpoint {
+    pub(super) async fn recheck_recorded_gitlab_mrs(
+        &mut self,
+        root: &Path,
+        remotes: &[RemoteRepoIdentity],
+        cli_dirs: Option<&[PathBuf]>,
+        locale: LanguageKind,
+    ) -> Result<usize, AppError> {
+        let Some(prior) = self
+            .previous
+            .as_mut()
+            .filter(|prior| !self.historical_only && is_interrupted(prior.status))
+        else {
+            return Ok(0);
+        };
+        gitlab::refresh_recorded_mrs(&mut prior.submit_ledger, root, remotes, cli_dirs)
+            .await
+            .map_err(|error| {
+                let message = match error {
+                    gitlab::UnverifiedGitLabMr::Project(iid) => {
+                        copy::action_gitlab_resume_project_unverified(locale, iid)
+                    }
+                    gitlab::UnverifiedGitLabMr::Lookup(iid) => {
+                        copy::action_gitlab_resume_mr_unavailable(locale, iid)
+                    }
+                    gitlab::UnverifiedGitLabMr::Changed(iid) => {
+                        copy::action_gitlab_resume_mr_changed(locale, iid)
+                    }
+                    gitlab::UnverifiedGitLabMr::AutoMergePending(iid) => {
+                        copy::action_gitlab_resume_mr_pending(locale, iid)
+                    }
+                };
+                AppError::action(AppErrorCode::ActionFailed, message)
+            })
+    }
+
+    pub(super) fn prepare(self) -> PreparedCheckpoint {
+        let summary = self.previous.as_ref().map(|prior| {
+            let summary = session_store::format_resume_checkpoint_for_prompt(prior);
+            if self.historical_only {
+                format!("Historical context only; do not reuse this run's submit state.\n{summary}")
+            } else {
+                summary
+            }
+        });
+        PreparedCheckpoint {
+            summary,
+            ledger: self
+                .previous
+                .filter(|_| !self.historical_only)
+                .map(|prior| prior.submit_ledger)
+                .unwrap_or_default(),
+            edited_hashes: self.edited_hashes,
+        }
+    }
 }
 
 pub(super) struct CheckoutScope<'a> {
@@ -83,6 +150,15 @@ fn matches_submission(
             }))
 }
 
+fn is_interrupted(status: ActionSessionStatus) -> bool {
+    matches!(
+        status,
+        ActionSessionStatus::Interrupted
+            | ActionSessionStatus::Failed
+            | ActionSessionStatus::Cancelled
+    )
+}
+
 fn can_resume_automatically(
     prior: &StoredActionSession,
     request: &StartActionRequest,
@@ -90,12 +166,7 @@ fn can_resume_automatically(
     prompt_hash: &str,
     scope: &CheckoutScope<'_>,
 ) -> bool {
-    let interrupted = matches!(
-        prior.status,
-        ActionSessionStatus::Interrupted
-            | ActionSessionStatus::Failed
-            | ActionSessionStatus::Cancelled
-    );
+    let interrupted = is_interrupted(prior.status);
     let done = prior.status == ActionSessionStatus::Done;
     if records_submission(&prior.submit_ledger) {
         return prior.action_id == action_id
@@ -164,32 +235,23 @@ pub(super) fn load(
     }) else {
         return ActionCheckpoint::default();
     };
-    let summary = session_store::format_resume_checkpoint_for_prompt(&prior);
     let ledger = &prior.submit_ledger;
     let finished = prior.status == ActionSessionStatus::Done
         && ledger.cleanup.is_some()
         && !has_pending_worktree(ledger);
-    if records_submission(ledger)
+    let historical_only = records_submission(ledger)
         && (prior.action_id != action.id
             || !matches_submission(&prior, request, &scope)
-            || finished)
-    {
-        return ActionCheckpoint {
-            summary: Some(format!(
-                "Historical context only; do not reuse this run's submit state.\n{summary}"
-            )),
-            ..Default::default()
-        };
-    }
-
+            || finished);
+    let edited_hashes = if historical_only {
+        HashMap::new()
+    } else {
+        hydrate_verified_edited_hashes(root, &prior.edited_file_hashes, local_keep_paths)
+    };
     ActionCheckpoint {
-        summary: Some(summary),
-        ledger: prior.submit_ledger,
-        edited_hashes: hydrate_verified_edited_hashes(
-            root,
-            &prior.edited_file_hashes,
-            local_keep_paths,
-        ),
+        previous: Some(prior),
+        historical_only,
+        edited_hashes,
     }
 }
 

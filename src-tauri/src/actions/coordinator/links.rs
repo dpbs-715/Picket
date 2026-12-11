@@ -104,7 +104,7 @@ impl CustomActionCoordinator {
     }
 }
 
-fn gitlab_remote_destination(
+pub(super) fn gitlab_remote_destination(
     link: &Url,
     project_path: &str,
     remotes: &[RemoteRepoIdentity],

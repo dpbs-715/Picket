@@ -154,9 +154,8 @@ pub fn cancel_action(
     request_id: String,
 ) -> Result<(), AppError> {
     actions.cancel_pending_questions_for_run(&request_id);
-    let active_pi_request_id = actions.resolve_active_pi_request_id(&request_id);
-    supervisor
-        .cancel(&active_pi_request_id)
+    actions
+        .cancel_pi_request(&supervisor, &request_id)
         .map_err(|msg| AppError::action(AppErrorCode::ActionFailed, msg))
 }
 

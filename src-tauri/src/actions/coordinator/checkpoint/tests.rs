@@ -88,7 +88,7 @@ fn checkpoint(
     branch: &str,
     head: &str,
     files: &[FrozenCPushFile],
-) -> ActionCheckpoint {
+) -> PreparedCheckpoint {
     load(
         dir,
         request,
@@ -103,6 +103,7 @@ fn checkpoint(
         dir,
         &HashSet::new(),
     )
+    .prepare()
 }
 
 #[test]
@@ -191,5 +192,75 @@ fn interrupted_submit_resumes_only_the_same_checkout_and_selected_changes() {
     assert!(
         next.summary.is_none(),
         "do not retarget an explicit follow-up"
+    );
+}
+
+#[tokio::test]
+async fn a_resumed_action_passes_the_live_mr_state_to_the_model_not_the_saved_open_state() {
+    use crate::actions::cli_env::parse_remote_url;
+    use std::{fs, os::unix::fs::PermissionsExt};
+
+    let dir = tempfile::tempdir().unwrap();
+    let mut previous = saved_submit(dir.path(), ActionSessionStatus::Failed);
+    let project = "https://gitlab.example.test/team/orders";
+    let url = format!("{project}/-/merge_requests/51");
+    let group = &mut previous.submit_ledger.groups[0];
+    group.pr_number = Some("51".into());
+    group.pr_url = Some(url);
+    group.pr_state = Some("open".into());
+    upsert_session(dir.path(), previous.clone()).unwrap();
+    let glab = dir.path().join("glab");
+    fs::write(
+        &glab,
+        format!(
+            r#"#!/bin/sh
+[ "$*" = 'mr view 51 --repo {project} --output json' ] || exit 99
+printf '%s\n' '{{"iid":51,"state":"merged","source_branch":"dev","target_branch":"main"}}'
+"#
+        ),
+    )
+    .unwrap();
+    fs::set_permissions(&glab, fs::Permissions::from_mode(0o700)).unwrap();
+    let current = request("old.ts");
+    let mut checkpoint = load(
+        dir.path(),
+        &current,
+        "same-action",
+        CheckoutScope {
+            git_metadata_id: None,
+            branch: "old-branch",
+            head: Some("old-head"),
+            files: &previous.frozen_files,
+            clean: false,
+        },
+        dir.path(),
+        &HashSet::new(),
+    );
+    let remotes = [parse_remote_url("origin", project).unwrap()];
+    let cli_dirs = [dir.path().to_owned()];
+    assert_eq!(
+        checkpoint
+            .recheck_recorded_gitlab_mrs(dir.path(), &remotes, Some(&cli_dirs), LanguageKind::En)
+            .await
+            .unwrap(),
+        1
+    );
+    let prepared = checkpoint.prepare();
+    let summary = prepared.summary.unwrap();
+    assert!(summary.contains("state=Some(\"merged\")"));
+    assert!(!summary.contains("state=Some(\"open\")"));
+    assert_eq!(
+        prepared.ledger.groups[0].pr_state.as_deref(),
+        Some("merged")
+    );
+    assert_eq!(
+        session_store::find_session_by_run_id(dir.path(), "repo", "same-worktree", "old-run")
+            .unwrap()
+            .submit_ledger
+            .groups[0]
+            .pr_state
+            .as_deref(),
+        Some("open"),
+        "a new run must not rewrite the prior session",
     );
 }

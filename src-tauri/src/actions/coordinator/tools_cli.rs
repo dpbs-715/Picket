@@ -1,6 +1,8 @@
 //! Read-only inspection, CLI environment, installation, interactive question, and controlled
 //! Git / platform CLI tool handlers for Custom Actions.
 
+mod diagnostics;
+
 use super::{
     context::{
         ActionToolContext, Tier2RiskLevel, WriteConfirmation, append_unique_links,
@@ -25,6 +27,7 @@ use crate::{
     i18n,
     pi_runtime::PiToolExecutionResult,
 };
+use diagnostics::cli_result_label;
 use serde_json::{Value, json};
 use std::{
     collections::HashSet,
@@ -32,42 +35,6 @@ use std::{
     sync::Arc,
     time::Instant,
 };
-
-fn cli_failure_category(stderr: &str) -> Option<&'static str> {
-    let stderr = stderr.to_ascii_lowercase();
-    [
-        ("unknown flag", "unsupported_flag"),
-        ("authentication failed", "authentication_failed"),
-        ("permission denied", "permission_denied"),
-        ("could not resolve host", "host_resolution_failed"),
-        ("no such host", "host_resolution_failed"),
-        ("timed out", "timeout"),
-    ]
-    .into_iter()
-    .find_map(|(message, category)| stderr.contains(message).then_some(category))
-}
-
-fn cli_result_label(
-    label: &str,
-    started: Instant,
-    result: &Result<ControlledCliOutput, String>,
-) -> String {
-    let mut label = format!("{label} · {} ms", started.elapsed().as_millis());
-    let category = match result {
-        Ok(out) if out.success => return label,
-        Ok(out) => {
-            if let Some(code) = out.exit_code {
-                label.push_str(&format!(" · exit {code}"));
-            }
-            cli_failure_category(&out.stderr)
-        }
-        Err(err) => Some(cli_failure_category(err).unwrap_or("execution_error")),
-    };
-    if let Some(reason) = category {
-        label.push_str(&format!(" · {reason}"));
-    }
-    label
-}
 
 fn resolve_authorized_git_cwd(
     storage_dir: &Path,
