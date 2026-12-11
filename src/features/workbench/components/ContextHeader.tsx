@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import type { GitBranchAction } from '../../../../shared/git-branch-protocol';
 import { useI18n } from '../../../i18n';
 import { Icon, IconButton, RotatingChevron, handleDragRegionDoubleClick } from '../../../ui/controls';
@@ -15,6 +15,7 @@ import { isActiveSession, isProtected, orderedMessages } from '../state/workbenc
 import type { Repository, WorkbenchState, Worktree } from '../state/workbench';
 import type { RepositoryPickerControls } from '../types';
 import { BranchMenuItem } from './BranchMenuItem';
+import { branchPickerFocusEvents, restoreBranchTriggerFocus } from './branchPickerFocus';
 import { RemoteBindingTrigger } from './RemoteBindingTrigger';
 import { RemoteBranchTree } from './RemoteBranchTree';
 import { RemoteStatusDetails } from './RemoteStatusDetails';
@@ -55,6 +56,8 @@ interface Props {
 export function ContextHeader(props: Props) {
   const { locale, t } = useI18n();
   const [menu, setMenu] = useState<Menu>(null);
+  const branchTriggerRef = useRef<HTMLButtonElement>(null);
+  const [returnBranchFocus, setReturnBranchFocus] = useState(true);
   const [expandedSections, setExpandedSections] = useState<Record<BranchSection, boolean>>({
     local: true,
     remote: false,
@@ -145,10 +148,25 @@ export function ContextHeader(props: Props) {
     </div>
     <div className="context-row context-bottom">
       <div className="row context-path">
-        {!missingGit && <div className="menu-anchor branch-anchor">
-          <Popover open={menu === 'branch' && !!worktree} onOpenChange={(open) => changeMenu('branch', open)}
+        {!missingGit && <div className="menu-anchor branch-anchor" {...branchPickerFocusEvents}
+          onPointerDownCapture={(event) => {
+            branchPickerFocusEvents.onPointerDownCapture(event);
+            setReturnBranchFocus(false);
+          }}
+          onClickCapture={(event) => setReturnBranchFocus(event.detail === 0)}>
+          <Popover open={menu === 'branch' && !!worktree} onOpenChange={(open, { reason }) => {
+            if (!open && reason === 'escape-key') {
+              // Return focus before the closing animation can unmount the focused row.
+              restoreBranchTriggerFocus(branchTriggerRef.current, 'escape');
+            } else if (!open && reason === 'outside-press') {
+              setReturnBranchFocus(false);
+            }
+            changeMenu('branch', open);
+          }}
             title={t.header.branchesTitle} className="branch-menu" disabled={!worktree}
-            trigger={<Button className="context-button">
+            initialFocus={(interaction) => interaction === 'keyboard'}
+            finalFocus={returnBranchFocus}
+            trigger={<Button ref={branchTriggerRef} className="context-button">
               {worktree && <span className={`status-dot status-${worktree.sessionStatus}`} />}
               <Icon name="branch" />
               <span className="mono truncate">{worktree?.detached ? t.common.detachedHead : worktree?.branch ?? t.header.noBranchSelected}</span>

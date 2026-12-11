@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, type RefCallback } from 'react';
 import type { GitBranchAction } from '../../../../shared/git-branch-protocol';
 import { useI18n } from '../../../i18n';
 import { Icon, RotatingChevron } from '../../../ui/controls';
@@ -9,11 +9,14 @@ import { EmptyDescription } from '../../../ui/shadcn/empty';
 import { sortLocalBranchesByUsage } from '../state/navigationUsage';
 import { isProtected, type Repository, type WorkbenchState, type Worktree } from '../state/workbench';
 import { BranchMenuItem } from './BranchMenuItem';
+import { branchPickerFocusEvents } from './branchPickerFocus';
 import { RemoteBranchTree } from './RemoteBranchTree';
 
 export type BranchSection = 'local' | 'remote' | 'worktree';
 
 interface CompactBranchesDrawerProps {
+  id: string;
+  firstGroupRef: RefCallback<HTMLButtonElement>;
   state: WorkbenchState;
   repository?: Repository;
   worktree: Worktree;
@@ -27,6 +30,8 @@ interface CompactBranchesDrawerProps {
 }
 
 export function CompactBranchesDrawer({
+  id,
+  firstGroupRef,
   state,
   repository,
   worktree,
@@ -47,6 +52,8 @@ export function CompactBranchesDrawer({
   return (
     <m.div
       key="drawer-branches"
+      {...branchPickerFocusEvents}
+      id={id}
       className="compact-drawer compact-branches-drawer scroll-area"
       role="region"
       aria-label={t.header.branchesTitle}
@@ -55,7 +62,7 @@ export function CompactBranchesDrawer({
       transition={{ duration: MOTION_DURATION.fast, ease: MOTION_EASE }}
     >
       <Collapsible className="branch-group-section" open={expandedSections.local} onOpenChange={() => onToggleSection('local')}>
-        <CollapsibleTrigger className="branch-group-toggle">
+        <CollapsibleTrigger ref={firstGroupRef} className="branch-group-toggle">
           <span className="row"><RotatingChevron open={expandedSections.local} /><span>{t.header.localBranches}</span></span>
           <span className="branch-group-count muted small">{localBranches.length}</span>
         </CollapsibleTrigger>

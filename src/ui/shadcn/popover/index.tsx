@@ -14,16 +14,20 @@ export function Popover({
   side = 'bottom',
   align = 'start',
   disabled,
+  initialFocus,
+  finalFocus,
   children,
 }: {
   open: boolean;
-  onOpenChange(open: boolean): void;
+  onOpenChange: NonNullable<PopoverPrimitive.Root.Props['onOpenChange']>;
   trigger: ReactElement;
   title: string;
   className?: string;
   side?: 'top' | 'bottom';
   align?: 'start' | 'end';
   disabled?: boolean;
+  initialFocus?: PopoverPrimitive.Popup.Props['initialFocus'];
+  finalFocus?: PopoverPrimitive.Popup.Props['finalFocus'];
   children: ReactNode;
 }) {
   const host = useContext(OverlayPortalContext);
@@ -40,6 +44,8 @@ export function Popover({
             data-instant-motion={instant || undefined}
             className={`popover ${className ?? ''}`.trim()}
             aria-label={title}
+            initialFocus={initialFocus}
+            finalFocus={finalFocus}
           >
             {children}
           </PopoverPrimitive.Popup>
