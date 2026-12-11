@@ -392,14 +392,14 @@ async function checkReadOnlyRepository() {
   }
   document.querySelector<HTMLButtonElement>('.branch-anchor > button')!.click();
   await waitForUi(() => !!document.querySelector('.branch-menu'));
-  [...document.querySelectorAll<HTMLButtonElement>('[data-branch-group="local"] button')].find((button) => button.textContent?.includes('feat/linked'))!.click();
+  await chooseLocalBranchAction('feat/linked', 'open-worktree');
   await waitForUi(() => document.querySelector('.branch-anchor > button')?.textContent?.includes('feat/linked') === true);
   if (document.querySelector<HTMLTextAreaElement>('.prompt-textarea')?.value === 'read-proof: keep extra instruction') {
     throw new Error('Prompt crossed worktrees');
   }
   document.querySelector<HTMLButtonElement>('.branch-anchor > button')!.click();
   await waitForUi(() => !!document.querySelector('.branch-menu'));
-  [...document.querySelectorAll<HTMLButtonElement>('[data-branch-group="local"] button')].find((button) => button.textContent?.includes('feat/read-proof'))!.click();
+  await chooseLocalBranchAction('feat/read-proof', 'open-worktree');
   await waitForUi(() => document.querySelector<HTMLTextAreaElement>('.prompt-textarea')?.value === 'read-proof: keep extra instruction');
   await waitForUi(() => !document.querySelector<HTMLButtonElement>('button[aria-label="Refresh Changes"]')!.disabled, 'read-switch-refresh-settled');
   const partRow = fileCheckbox('part.txt')!.closest<HTMLElement>('.file-row')!;
@@ -461,12 +461,21 @@ async function checkReadOnlyRepository() {
   await invoke('verify_repository_ide_smoke');
 }
 
+async function chooseLocalBranchAction(name: string, action: 'checkout' | 'open-worktree') {
+  const row = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-branch-group="local"] .branch-item')).find((button) => button.title === name);
+  if (!row) throw new Error(`Missing local branch ${name}`);
+  row.click();
+  const selector = `.branch-inline-actions [data-branch-action="${action}"], .branch-action-menu[data-open] [data-branch-action="${action}"]`;
+  await waitForUi(() => !!document.querySelector(selector), `branch-action-${action}`);
+  document.querySelector<HTMLButtonElement>(selector)!.click();
+}
+
 async function checkBranchOperations() {
   document.querySelector<HTMLButtonElement>('.branch-anchor > button')!.click();
   await waitForUi(() => !!document.querySelector('.branch-menu'), 'branch-menu-open');
-  const menuText = document.querySelector('.branch-menu')!.textContent ?? '';
-  if (menuText.includes('New Branch') || menuText.includes('New Worktree')) {
-    throw new Error('Branch menu still renders removed branch/worktree creation items');
+  if (!document.querySelector('.branch-picker-toolbar [data-branch-shortcut="newBranch"]')
+    || !document.querySelector('.branch-picker-toolbar [data-branch-shortcut="newWorktree"]')) {
+    throw new Error('Branch menu does not expose both local creation actions');
   }
   const remoteToggle = [...document.querySelectorAll<HTMLButtonElement>('.branch-menu .branch-group-toggle')]
     .find((button) => button.textContent?.includes('Remote Branches'));
@@ -487,6 +496,12 @@ async function checkBranchOperations() {
     throw new Error('Remote branch tree did not render its leaf name');
   }
   remoteCheckoutBtn.click();
+  const checkoutAction = '.branch-inline-actions [data-branch-action="checkout"], .branch-action-menu[data-open] [data-branch-action="checkout"]';
+  await waitForUi(() => !!document.querySelector(checkoutAction), 'remote-branch-actions');
+  if (document.querySelector('.branch-anchor > button')?.textContent?.includes('feat/remote-checkout')) {
+    throw new Error('Opening remote branch actions switched the branch');
+  }
+  document.querySelector<HTMLButtonElement>(checkoutAction)!.click();
   await waitForUi(() => document.querySelector('.branch-anchor > button')?.textContent?.includes('feat/remote-checkout') === true, 'remote-branch-checked-out');
   if (document.querySelector<HTMLTextAreaElement>('.prompt-textarea')?.value !== 'read-proof: keep extra instruction'
     || checkboxState(findExtraUntrackedCheckbox()) === 'true') {
@@ -495,21 +510,17 @@ async function checkBranchOperations() {
 
   document.querySelector<HTMLButtonElement>('.branch-anchor > button')!.click();
   await waitForUi(() => !!document.querySelector('.branch-menu'), 'branch-menu-open-local');
-  const targetBranchBtn = [...document.querySelectorAll<HTMLButtonElement>('[data-branch-group="local"] button')]
-    .find((button) => button.textContent?.includes('feat/branch-proof'));
-  if (!targetBranchBtn) throw new Error('Missing existing branch feat/branch-proof in branch menu');
-  targetBranchBtn.click();
+  await chooseLocalBranchAction('feat/branch-proof', 'checkout');
   await waitForUi(() => document.querySelector('.branch-anchor > button')?.textContent?.includes('feat/branch-proof') === true, 'branch-switched');
   if (document.querySelector<HTMLTextAreaElement>('.prompt-textarea')?.value !== 'read-proof: keep extra instruction'
     || checkboxState(findExtraUntrackedCheckbox()) === 'true') {
     throw new Error('Switching branch lost prompt or selection');
   }
 
-  // Click occupied branch `feat/linked` in branch menu -> jumps to existing linked worktree:
+  // Go to the directory already using feat/linked, without checking it out again:
   document.querySelector<HTMLButtonElement>('.branch-anchor > button')!.click();
   await waitForUi(() => !!document.querySelector('.branch-menu'), 'branch-menu-reopen');
-  [...document.querySelectorAll<HTMLButtonElement>('[data-branch-group="local"] button')]
-    .find((button) => button.textContent?.includes('feat/linked'))!.click();
+  await chooseLocalBranchAction('feat/linked', 'open-worktree');
   await waitForUi(() => document.querySelector('.branch-anchor > button')?.textContent?.includes('feat/linked') === true, 'occupied-worktree-jumped');
   if (document.querySelector<HTMLTextAreaElement>('.prompt-textarea')?.value === 'read-proof: keep extra instruction'
     || fileCheckbox('part.txt')) {
@@ -517,11 +528,50 @@ async function checkBranchOperations() {
   }
   document.querySelector<HTMLButtonElement>('.branch-anchor > button')!.click();
   await waitForUi(() => !!document.querySelector('.branch-menu'), 'worktree-menu-open');
-  [...document.querySelectorAll<HTMLButtonElement>('[data-branch-group="local"] button')]
-    .find((button) => button.textContent?.includes('feat/branch-proof'))!.click();
+  await chooseLocalBranchAction('feat/branch-proof', 'open-worktree');
   await waitForUi(() => document.querySelector<HTMLTextAreaElement>('.prompt-textarea')?.value === 'read-proof: keep extra instruction', 'worktree-switched-back');
   await waitForUi(() => !document.querySelector<HTMLButtonElement>('button[aria-label="Refresh Changes"]')!.disabled, 'worktree-switch-refresh-settled');
+  await checkWorktreeMessageDockLifecycle();
   await invoke('verify_repository_branch_smoke');
+}
+
+async function checkWorktreeMessageDockLifecycle() {
+  const name = 'picket-worktree-smoke';
+  const trigger = '.branch-anchor > button';
+  document.querySelector<HTMLButtonElement>(trigger)!.click();
+  const newWorktree = '.branch-menu[data-open] [data-branch-shortcut="newWorktree"]';
+  await waitForUi(() => !!document.querySelector(newWorktree), 'worktree-dock-create-entry');
+  document.querySelector<HTMLButtonElement>(newWorktree)!.click();
+  const formSelector = '.lower-workspace .d2-sheet [data-local-git-form="newWorktree"]';
+  await waitForUi(() => !!document.querySelector(formSelector), 'worktree-dock-form');
+  const form = document.querySelector<HTMLFormElement>(formSelector)!;
+  if (form.querySelector('[data-slot="select-trigger"]')?.textContent?.trim() !== 'feat/branch-proof') {
+    throw new Error('New Worktree does not default to the active branch');
+  }
+  const branchName = form.querySelector<HTMLInputElement>('input[aria-label="Branch name"]')!;
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(branchName, name);
+  branchName.dispatchEvent(new Event('input', { bubbles: true }));
+  form.querySelector<HTMLButtonElement>('.local-git-location')!.click();
+  const confirm = () => document.querySelector<HTMLButtonElement>('.lower-workspace [data-local-git-confirm]');
+  await waitForUi(() => Boolean(confirm() && !confirm()!.disabled && form.querySelector('.local-git-path')?.textContent?.endsWith(`/${name}`)), 'worktree-dock-ready');
+  confirm()!.click();
+  await waitForUi(() => document.querySelector(trigger)?.textContent?.includes(name) === true, 'worktree-dock-created');
+  document.querySelector<HTMLButtonElement>(trigger)!.click();
+  const group = () => [...document.querySelectorAll<HTMLButtonElement>('.branch-menu[data-open] .branch-group-toggle')]
+    .find((button) => button.textContent?.includes('Worktrees'));
+  await waitForUi(() => !!group(), 'worktree-dock-list');
+  if (group()?.getAttribute('aria-expanded') !== 'true') group()?.click();
+  const row = () => document.querySelector<HTMLButtonElement>(`.branch-worktree-row button[aria-label="Actions for worktree ${name}"]`);
+  await waitForUi(() => !!row(), 'worktree-dock-remove-entry');
+  row()!.click();
+  const remove = () => [...document.querySelectorAll<HTMLButtonElement>('.repository-row-actions[data-open] button')]
+    .find((button) => button.textContent?.trim() === 'Remove Worktree…');
+  await waitForUi(() => !!remove(), 'worktree-dock-remove-menu');
+  remove()!.click();
+  const removal = () => document.querySelector('.lower-workspace [data-local-git-form="removeWorktree"]');
+  await waitForUi(() => !!removal()?.textContent?.includes(`/${name}`) && Boolean(confirm() && !confirm()!.disabled), 'worktree-dock-remove-ready');
+  confirm()!.click();
+  await waitForUi(() => !removal() && document.querySelector(trigger)?.textContent?.includes('feat/branch-proof') === true, 'worktree-dock-removed');
 }
 
 async function checkPersistenceOperations() {

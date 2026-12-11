@@ -74,6 +74,7 @@ function verifyReleaseBundleNoSmokeBackdoors(bundleDir, distDir) {
     'verify_cpush_m4_smoke',
     'verify_m5_conflict_smoke',
     'verify_tray_smoke',
+    'picket-worktree-smoke',
     'verify_git_history_motion_smoke',
     'read_smoke_titlebar_button_centers',
     'picket:git-history-motion-smoke',
@@ -234,8 +235,8 @@ try {
     }
     const children = events.filter((event) => event.type === 'uiSmokeChild');
     const branches = events.find((event) => event.type === 'uiSmokeBranchProof');
-    if (!branches?.branchSwitchVerified || !branches.worktreeSwitchVerified || !branches.stagingAndDraftsPreserved) {
-      throw new Error('Real Git branch/worktree switching and draft preservation did not pass');
+    if (!branches?.branchSwitchVerified || !branches.worktreeSwitchVerified || !branches.stagingAndDraftsPreserved || !branches.worktreeMessageDockLifecycleVerified) {
+      throw new Error('Real Git branch/worktree switching, Message Dock lifecycle or draft preservation did not pass');
     }
     const commit = events.find((event) => event.type === 'uiSmokeCommitProof');
     if (!commit?.localCommitVerified || !commit.partialStagingCommittedOnlyStaged || !commit.unstagedAndUnselectedPreserved) {
@@ -296,6 +297,7 @@ try {
       worktreeDraftIsolationVerified: true,
       realBranchSwitchVerified: true,
       realWorktreeSwitchVerified: true,
+      realWorktreeMessageDockLifecycleVerified: true,
       branchStagingAndDraftsPreserved: true,
       realLocalCommitVerified: true,
       partialStagingCommittedOnlyStaged: true,

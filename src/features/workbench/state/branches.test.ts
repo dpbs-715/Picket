@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { GitBranchReply } from '../../../../shared/git-branch-protocol';
+import type { LocalGitReply } from '../../../../shared/local-git-protocol';
 import { repositoryReply } from '../testing/repository-fixture';
 import { emptyWorkbench, targetOf, workbenchReducer } from './workbench';
 import type { WorkbenchState } from './workbench';
@@ -22,7 +23,7 @@ function reply(state: WorkbenchState, jumpToOtherWorktree = false): GitBranchRep
   }
   return { protocolVersion: 1, kind: 'branch', requestId: 'branch', target: targetOf(source(state)), action: 'switchBranch', outcome: 'completed', snapshot };
 }
-function finish(state: WorkbenchState, result = reply(state)) { return workbenchReducer(state, { type: 'repositoryBranchFinished', repositoryId: 'orders', reply: result }); }
+function finish(state: WorkbenchState, result: GitBranchReply | LocalGitReply = reply(state)) { return workbenchReducer(state, { type: 'repositoryBranchFinished', repositoryId: 'orders', reply: result }); }
 
 describe('Branch switching merged with local prompts and view state', () => {
   it('applies Git snapshot on switch, preserves latest prompt and selection, and updates scopeVersion', () => {
@@ -90,6 +91,23 @@ describe('Branch switching merged with local prompts and view state', () => {
     state = workbenchReducer(state, { type: 'repositoryReadFinished', key: 'orders', reply: newer });
     state = finish(state, old); expect(source(state).branch).toBe('feat/newer');
     expect(state.navigationUsage[0].branches).toEqual([]);
+  });
+
+  it('drops the explicitly removed directory and falls back without moving its draft', () => {
+    let state = workbenchReducer(initial(), { type: 'switch', worktreeId: 'fix-tree' });
+    state = workbenchReducer(state, { type: 'prompt', worktreeId: 'fix-tree', text: 'keep separately' });
+    state = started(state);
+    const snapshot = repositoryReply('branch', 2).snapshot!;
+    snapshot.worktrees = snapshot.worktrees.filter((tree) => tree.worktreeId !== 'fix-tree');
+    snapshot.repository.branches = snapshot.repository.branches.map((branch) => branch.worktreeId === 'fix-tree' ? { name: branch.name } : branch);
+    const removed: LocalGitReply = { protocolVersion: 1, kind: 'localGit', requestId: 'branch',
+      target: targetOf(state.worktrees.find((tree) => tree.worktreeId === 'fix-tree')!), outcome: 'completed', snapshot, removedWorktreeId: 'fix-tree' };
+    const next = finish(state, removed);
+    expect(next.worktrees.some((tree) => tree.worktreeId === 'fix-tree')).toBe(false);
+    expect(next.activeWorktreeId).toBe('pay-tree');
+    expect(next.unopenedPrompts?.['fix-tree']).toBe('keep separately');
+    expect(source(next).prompt).toEqual(source(state).prompt);
+    expect(next.repositories[0].branches.some((branch) => branch.name === 'fix/npe')).toBe(true);
   });
 
   it('honors newer openRepository navigation revision over earlier branch switch', () => {

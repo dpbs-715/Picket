@@ -445,20 +445,26 @@ fn repository_read_reply_matches_shared_golden_contract() {
                 git_metadata_id: Some("fixture-common-dir".into()),
                 name: "orders".into(),
                 has_remotes: Some(true),
+                remotes: Some(vec!["origin".into(), "mirror".into()]),
                 branches: vec![
                     Branch {
                         name: "feat/pay".into(),
                         worktree_id: Some("wt-orders-main".into()),
+                        head: None,
+                        upstream: Some("origin/feat/pay".into()),
                     },
                     Branch {
                         name: "main".into(),
                         worktree_id: None,
+                        head: None,
+                        upstream: None,
                     },
                 ],
                 remote_branches: vec![RemoteBranch {
                     name: "origin/main".into(),
                     remote: "origin".into(),
                     local_name: "main".into(),
+                    head: Some("1".repeat(40)),
                 }],
                 local_keep_paths: vec!["config/local.dev.yaml".into()],
             },
@@ -474,6 +480,9 @@ fn repository_read_reply_matches_shared_golden_contract() {
                 status_version: "sv-101".into(),
                 branch_token: Some("bt-contract-1".into()),
                 read_error: None,
+                can_remove: None,
+                merge_in_progress: None,
+                pending_merge: None,
                 remote: Remote::Tracked {
                     branch: "origin/feat/pay".into(),
                     ahead: 1,

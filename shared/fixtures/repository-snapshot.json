@@ -13,12 +13,13 @@
       "gitMetadataId": "fixture-common-dir",
       "name": "orders",
       "hasRemotes": true,
+      "remotes": ["origin", "mirror"],
       "branches": [
-        { "name": "feat/pay", "worktreeId": "wt-orders-main" },
+        { "name": "feat/pay", "worktreeId": "wt-orders-main", "upstream": "origin/feat/pay" },
         { "name": "main" }
       ],
       "remoteBranches": [
-        { "name": "origin/main", "remote": "origin", "localName": "main" }
+        { "name": "origin/main", "remote": "origin", "localName": "main", "head": "1111111111111111111111111111111111111111" }
       ],
       "localKeepPaths": ["config/local.dev.yaml"]
     },

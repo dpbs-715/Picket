@@ -53,7 +53,7 @@ impl BranchState {
         ))
     }
 
-    fn preserves_changes(&self, next: &Self) -> bool {
+    pub(super) fn preserves_changes(&self, next: &Self) -> bool {
         self.working == next.working
             && self.working_gitlinks == next.working_gitlinks
             && if self.head == next.head {
@@ -190,7 +190,7 @@ impl RepositoryStore {
         Ok((root, common))
     }
 
-    async fn validate_branch_name(&self, root: &Path, branch: &str) -> Result<()> {
+    pub(super) async fn validate_branch_name(&self, root: &Path, branch: &str) -> Result<()> {
         if branch.is_empty()
             || branch.starts_with('-')
             || branch.trim() != branch
@@ -302,10 +302,15 @@ impl RepositoryStore {
                             "Invalid remote branch name; select a specific remote branch".into(),
                         );
                     }
-                    let remotes = self.list_remotes_unlocked(&root).await.unwrap_or_default();
-                    let (remote_name, local_branch) =
-                        split_remote_branch(&request.branch, &remotes)
-                            .ok_or("Invalid remote branch name; select a specific remote branch")?;
+                    let remotes = self.list_remotes_unlocked(&root).await?;
+                    let (remote_name, local_branch) = split_remote_branch(
+                        &request.branch,
+                        &remotes,
+                    )
+                    .filter(|(remote, _)| remotes.contains(remote))
+                    .ok_or(
+                        "Invalid remote branch name; select a branch from a configured remote",
+                    )?;
                     self.validate_branch_name(&root, &local_branch).await?;
                     let remote_ref = format!("refs/remotes/{}", request.branch);
                     if reader
@@ -327,6 +332,26 @@ impl RepositoryStore {
                         .map_err(|_| {
                             "Selected remote branch does not exist in local tracking refs; sync or refresh first"
                         })?;
+                    if (entries.iter().any(|entry| entry.branch == local_branch)
+                        || reader
+                            .run(
+                                &root,
+                                &[
+                                    "show-ref",
+                                    "--verify",
+                                    "--quiet",
+                                    &format!("refs/heads/{local_branch}"),
+                                ],
+                            )
+                            .await?
+                            .success)
+                        && self
+                            .branch_upstream_spec(&root, &local_branch)
+                            .await?
+                            .is_none_or(|upstream| upstream.tracking_ref != remote_ref)
+                    {
+                        return Err(i18n::repository::remote_checkout_name_in_use(locale).into());
+                    }
                     if let Some(entry) = entries.iter().find(|entry| entry.branch == local_branch) {
                         let destination = fs::canonicalize(&entry.path).map_err(|_| {
                             "Worktree occupied by target branch is inaccessible; repair that worktree first"

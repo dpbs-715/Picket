@@ -626,6 +626,14 @@ impl RepositoryStore {
             return Err(i18n::repository::repo_changed_during_read_error(locale).into());
         }
         let worktree_id = identity("wt", root);
+        let branch_token = branch_state.token()?;
+        let (merge_in_progress, pending_merge) = self.repository_merge_state(
+            &worktree_id,
+            &metadata,
+            &branch_state,
+            &branch_token,
+            locale,
+        );
         let commit_state = commit::CommitRegistration::build(
             repository_id,
             &worktree_id,
@@ -656,8 +664,11 @@ impl RepositoryStore {
                 detached,
                 head: status.head,
                 status_version: hash(version),
-                branch_token: Some(branch_state.token()?),
+                branch_token: Some(branch_token),
                 read_error: None,
+                can_remove: None,
+                merge_in_progress,
+                pending_merge,
                 remote,
                 files,
                 submodule_changes,

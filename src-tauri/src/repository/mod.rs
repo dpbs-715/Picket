@@ -13,6 +13,7 @@ pub mod editor;
 mod editor_tests;
 pub mod history;
 mod init;
+pub(crate) mod local_git;
 mod local_keep;
 mod metadata;
 mod parse;
@@ -81,6 +82,7 @@ struct StoreInner {
     branch_requests: Mutex<BoundedSet<String>>,
     commit_requests: Mutex<BoundedSet<String>>,
     cloning: clone::CloneOperations,
+    local_git: local_git::LocalGitState,
     verified_remotes: Mutex<HashSet<(String, String)>>,
     local_keep: Mutex<HashMap<PathBuf, BTreeSet<String>>>,
     offline_local_keep: Mutex<HashMap<String, Vec<String>>>,
@@ -105,6 +107,7 @@ impl StoreInner {
             branch_requests: Mutex::new(BoundedSet::with_capacity(MAX_DEDUP_REQUEST_IDS)),
             commit_requests: Mutex::new(BoundedSet::with_capacity(MAX_DEDUP_REQUEST_IDS)),
             cloning: clone::CloneOperations::default(),
+            local_git: local_git::LocalGitState::default(),
             verified_remotes: Mutex::default(),
             local_keep: Mutex::default(),
             offline_local_keep: Mutex::default(),

@@ -166,6 +166,8 @@ fn main() {
                 commands::repository::refresh_repository,
                 commands::repository::set_repository_local_keep,
                 commands::repository::change_repository_branch,
+                commands::local_git::manage_local_git,
+                commands::local_git::pick_worktree_parent,
                 commands::repository::open_in_editor,
                 commands::git_history::open_git_history_window,
                 commands::git_history::list_git_history,

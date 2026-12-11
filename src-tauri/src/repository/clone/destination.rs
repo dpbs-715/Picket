@@ -37,7 +37,7 @@ impl DirectoryIdentity {
 }
 
 #[derive(Clone)]
-pub(super) struct SelectedDirectory {
+pub(in crate::repository) struct SelectedDirectory {
     pub path: PathBuf,
     identity: DirectoryIdentity,
 }
@@ -58,6 +58,10 @@ impl SelectedDirectory {
             return Err(io::Error::from(io::ErrorKind::NotADirectory));
         }
         Ok(directory)
+    }
+
+    pub fn is_current(&self) -> bool {
+        self.open().is_ok()
     }
 
     pub fn verify(&self, locale: LanguageKind) -> Result<(), AppError> {

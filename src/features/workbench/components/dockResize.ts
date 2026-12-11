@@ -2,7 +2,7 @@ export type DockSizePreference = null | 'full' | number;
 
 export const DOCK_SIZE_STORAGE_KEY = 'picket.dockHeight';
 export const DOCK_MIN_HEIGHT_PX = 180;
-export const FORM_DOCK_HEIGHT_PX = { remoteBinding: 204, repositoryClone: 262 } as const;
+export const FORM_DOCK_HEIGHT_PX = { remoteBinding: 204, repositoryClone: 262, branchManagement: 230, worktreeCreation: 300 } as const;
 export type DockFormKind = keyof typeof FORM_DOCK_HEIGHT_PX;
 export const DOCK_FULL_SNAP_MARGIN_PX = 44;
 

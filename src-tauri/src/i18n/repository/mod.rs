@@ -7,6 +7,7 @@ mod commit;
 mod core;
 mod editor;
 mod history;
+pub(crate) mod local_git;
 mod remote;
 
 pub use ai_context::*;

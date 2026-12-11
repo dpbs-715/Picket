@@ -15,7 +15,7 @@ use std::{
     path::{Component, Path, PathBuf},
 };
 
-const CHECKOUT_HOOK_NAMES: [&str; 2] = ["post-checkout", "reference-transaction"];
+const CHECKOUT_HOOK_NAMES: &[&str] = &["post-checkout", "reference-transaction"];
 
 fn normalize_lexical_path(path: &Path) -> PathBuf {
     let mut normalized = PathBuf::new();
@@ -151,7 +151,7 @@ async fn diff_paths_between_commits(
 }
 
 impl RepositoryStore {
-    pub(super) async fn ensure_branch_base_write_allowed(
+    pub(in crate::repository) async fn ensure_branch_base_write_allowed(
         &self,
         root: &Path,
         locale: LanguageKind,
@@ -190,7 +190,7 @@ impl RepositoryStore {
         Ok(())
     }
 
-    pub(super) async fn ensure_branch_target_write_allowed(
+    pub(in crate::repository) async fn ensure_branch_target_write_allowed(
         &self,
         root: &Path,
         common: &Path,
@@ -250,7 +250,7 @@ impl RepositoryStore {
         }
 
         // 3. Checkout-triggered Git hooks (`post-checkout`, `reference-transaction`) on disk and in target tree:
-        self.ensure_checkout_hooks_allowed(&reader, root, target_head, locale)
+        self.ensure_git_hooks_allowed(&reader, root, target_head, CHECKOUT_HOOK_NAMES, locale)
             .await?;
 
         // 4. External Git filters scoped to paths differing between HEAD and target plus any dirty paths:
@@ -267,11 +267,12 @@ impl RepositoryStore {
         Ok(())
     }
 
-    async fn ensure_checkout_hooks_allowed(
+    pub(in crate::repository) async fn ensure_git_hooks_allowed(
         &self,
         reader: &GitReader,
         root: &Path,
         target_head: &str,
+        hook_names: &[&str],
         locale: LanguageKind,
     ) -> Result<()> {
         // Query without the read runner's hooksPath override. The write runner
@@ -301,8 +302,8 @@ impl RepositoryStore {
                 return Err(i18n::repository::branch_custom_hooks_path_error(locale).into());
             }
 
-            // Check live disk for checkout-triggered hooks.
-            for hook_name in CHECKOUT_HOOK_NAMES {
+            // Check live disk for hooks that the operation can trigger.
+            for hook_name in hook_names {
                 check_hook_file_executable(&resolved.join(hook_name), locale, true)?;
             }
 
@@ -352,7 +353,7 @@ impl RepositoryStore {
                         }
                     }
                 }
-                let hook_candidates: Vec<String> = CHECKOUT_HOOK_NAMES
+                let hook_candidates: Vec<String> = hook_names
                     .iter()
                     .map(|hook_name| {
                         if prefix.is_empty() {
@@ -395,13 +396,13 @@ impl RepositoryStore {
         }
         let hooks = parse::utf8_with_locale(&hooks.bytes, locale)?;
         let hooks_dir = PathBuf::from(hooks.strip_suffix('\n').unwrap_or(&hooks));
-        for hook_name in CHECKOUT_HOOK_NAMES {
+        for hook_name in hook_names {
             check_hook_file_executable(&hooks_dir.join(hook_name), locale, false)?;
         }
         Ok(())
     }
 
-    async fn ensure_checkout_filters_allowed(
+    pub(in crate::repository) async fn ensure_checkout_filters_allowed(
         &self,
         root: &Path,
         target_head: &str,

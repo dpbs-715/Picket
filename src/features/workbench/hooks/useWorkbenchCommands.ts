@@ -80,7 +80,7 @@ export function useWorkbenchCommands({
       const readKey = command.kind === 'refresh' ? command.target.repositoryId : 'open';
       dispatch({ type: 'repositoryReadStarted', key: readKey, requestId: command.requestId });
     }
-    if (command.kind === 'switchBranch' || command.kind === 'checkoutRemoteBranch') {
+    if (command.kind === 'switchBranch' || command.kind === 'checkoutRemoteBranch' || command.kind === 'localGit') {
       dispatch({ type: 'repositoryBranchStarted', repositoryId: command.target.repositoryId, requestId: command.requestId });
     }
 
@@ -98,8 +98,9 @@ export function useWorkbenchCommands({
       return accepted;
     } catch (error) {
       observers?.onReject?.(error);
-      if (observers?.onReject && command.kind !== 'refresh') return false;
+      if (observers?.onReject && command.kind !== 'refresh' && command.kind !== 'localGit') return false;
       applyCommandError(command, error, targetKey, {
+        showInlineError: !!observers?.onReject,
         latestState,
         backend,
         dispatch,
@@ -297,6 +298,10 @@ function resolveSessionRecoveryAction(
       } else {
         dispatch({ type: 'dock', worktreeId: worktree.worktreeId, expanded: true });
       }
+      return;
+    }
+    if (worktree.mergeInProgress) {
+      notify(t.localGit.mergePaused, viewKey, { tone: 'warning' });
       return;
     }
     if (activeCustomAction) {

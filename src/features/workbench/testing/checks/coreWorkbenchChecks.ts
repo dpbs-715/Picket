@@ -360,9 +360,7 @@ export async function runCoreWorkbenchChecks(harness: BrowserCheckHarness) {
     groupToggles.length === 2
       && groupToggles[0].textContent?.includes('Local Branches') && groupToggles[0].getAttribute('aria-expanded') === 'true'
       && groupToggles[1].textContent?.includes('Remote Branches') && groupToggles[1].getAttribute('aria-expanded') === 'false'
-      && document.querySelector('.branch-menu .branch-tag')?.textContent === 'Protected'
-      && !text().includes('New Branch')
-      && !text().includes('New Worktree'),
+      && document.querySelector('.branch-menu .branch-tag')?.textContent === 'Protected',
     'Single-worktree branch menu should render IDEA-style Local/Remote collapsible sections and Protected badge',
   );
   await act(async () => { groupToggles[1].click(); });

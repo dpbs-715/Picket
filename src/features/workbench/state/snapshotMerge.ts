@@ -1,4 +1,5 @@
 import type { GitBranchReply } from '../../../../shared/git-branch-protocol';
+import type { LocalGitReply } from '../../../../shared/local-git-protocol';
 import { isValidRepoRelativePath } from '../../../../shared/git-read-protocol';
 import type { GitLocalKeepReply, GitReadReply, GitRepositorySnapshot, GitWorktree } from '../../../../shared/git-read-protocol';
 import { getMessages } from '../../../i18n/messages';
@@ -82,6 +83,9 @@ export function projectWorktree(
     readError: incoming.readError ? { kind: 'readFailed', detail: incoming.readError } : null,
     readIssueSequence: undefined,
     submoduleChanges: incoming.submoduleChanges,
+    canRemove: incoming.canRemove,
+    mergeInProgress: incoming.mergeInProgress,
+    pendingMerge: incoming.pendingMerge,
     sessionId: previous?.sessionId ?? crypto.randomUUID(), scopeVersion: previous?.scopeVersion ?? incoming.statusVersion,
     selectedIds,
     unselectedIds,
@@ -189,7 +193,7 @@ export function mergeSnapshot(state: WorkbenchState, snapshot: GitRepositorySnap
         const looksUpAnotherRepository = (branch: (typeof repo.branches)[number]) =>
           branch.worktreeId && liveOwners.has(branch.worktreeId) && liveOwners.get(branch.worktreeId) !== repo.id;
         return repo.branches.some(looksUpAnotherRepository)
-          ? { ...repo, branches: repo.branches.map((branch) => looksUpAnotherRepository(branch) ? { name: branch.name } : branch) }
+          ? { ...repo, branches: repo.branches.map((branch) => looksUpAnotherRepository(branch) ? { ...branch, worktreeId: undefined } : branch) }
           : repo;
       }),
     worktrees: [...otherWorktrees, ...worktrees, ...missing],
@@ -290,16 +294,22 @@ export function finishRepositoryLocalKeep(
   return mergeSnapshot(state, reply.snapshot, false);
 }
 
-export function finishRepositoryBranch(state: WorkbenchState, repositoryId: string, reply: GitBranchReply): WorkbenchState {
+export function finishRepositoryBranch(state: WorkbenchState, repositoryId: string, reply: GitBranchReply | LocalGitReply): WorkbenchState {
   const request = state.repositoryBranches?.[repositoryId];
   if (!request || request.requestId !== reply.requestId) return state;
   const repositoryBranches = { ...state.repositoryBranches }; delete repositoryBranches[repositoryId];
-  const next = { ...state, repositoryBranches };
+  let next = { ...state, repositoryBranches };
   const { snapshot } = reply;
   if (!snapshot || snapshot.repository.id !== repositoryId) return next;
-  const focus = request.navigationRevision === state.navigationRevision;
-  const merged = mergeSnapshot(next, snapshot, focus);
   const lastRead = state.repositories.find((repo) => repo.id === repositoryId)?.readSequence;
+  const removedId = reply.kind === 'localGit' && (lastRead ?? -1) < snapshot.readSequence ? reply.removedWorktreeId : undefined;
+  const removedTree = removedId && state.worktrees.find((tree) => tree.worktreeId === removedId && tree.repositoryId === repositoryId);
+  if (removedTree && !snapshot.worktrees.some((tree) => tree.worktreeId === removedId)) {
+    next = { ...next, worktrees: next.worktrees.filter((tree) => tree !== removedTree),
+      ...(removedTree.prompt.text.trim() ? { unopenedPrompts: { ...next.unopenedPrompts, [removedTree.worktreeId]: removedTree.prompt.text } } : {}) };
+  }
+  const focus = request.navigationRevision === state.navigationRevision || (removedTree && removedId === state.activeWorktreeId) === true;
+  const merged = mergeSnapshot(next, snapshot, focus);
   if (!focus || (lastRead ?? -1) >= snapshot.readSequence) return merged;
   const destination = merged.worktrees.find((tree) => tree.worktreeId === snapshot.activeWorktreeId && tree.repositoryId === repositoryId);
   const previous = state.worktrees.find((tree) => tree.worktreeId === state.activeWorktreeId);

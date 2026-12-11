@@ -43,8 +43,9 @@ function sortSiblings(nodes: RemoteBranchTreeNodes, compareUsage?: CompareBranch
   }
 }
 
-export function buildRemoteBranchTree(branches: readonly GitRemoteBranch[], compareUsage?: CompareBranchUsage): RemoteBranchTreeNodes {
+export function buildRemoteBranchTree(branches: readonly GitRemoteBranch[], compareUsage?: CompareBranchUsage, remotes?: readonly string[]): RemoteBranchTreeNodes {
   const roots: RemoteBranchTreeNodes = new Map();
+  for (const remote of remotes ?? []) getFolder(roots, remote);
   for (const branch of branches) {
     // Git already resolved the remote name, which can itself contain a slash.
     let folder = getFolder(roots, branch.remote);

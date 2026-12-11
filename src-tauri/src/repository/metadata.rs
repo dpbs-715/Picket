@@ -10,6 +10,7 @@ use std::{
 
 pub(super) struct CheckoutMetadata {
     pub common: PathBuf,
+    pub git_dir: PathBuf,
     pub id: String,
 }
 
@@ -60,7 +61,11 @@ impl RepositoryStore {
         } else {
             hash(format!("{common_id}\0{}", git_directory_id(&git_dir)?))
         };
-        Ok(CheckoutMetadata { common, id })
+        Ok(CheckoutMetadata {
+            common,
+            git_dir,
+            id,
+        })
     }
 }
 

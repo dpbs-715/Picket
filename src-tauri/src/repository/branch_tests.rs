@@ -647,11 +647,14 @@ async fn lists_remote_branches_without_head_symref_and_checks_out_tracking_branc
         snapshot.repository.remote_branches
     );
     assert!(
-        snapshot.repository.remote_branches.contains(&RemoteBranch {
-            name: "origin/feat/remote-checkout".into(),
-            remote: "origin".into(),
-            local_name: "feat/remote-checkout".into(),
-        }),
+        snapshot
+            .repository
+            .remote_branches
+            .iter()
+            .any(|branch| branch.name == "origin/feat/remote-checkout"
+                && branch.remote == "origin"
+                && branch.local_name == "feat/remote-checkout"
+                && branch.head.as_deref() == active(&snapshot).head.as_deref()),
         "missing origin/feat/remote-checkout in {:?}",
         snapshot.repository.remote_branches
     );

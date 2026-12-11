@@ -154,7 +154,13 @@ impl Fixture {
             .parent()
             .ok_or("Missing fixture parent")?
             .join("linked worktree");
-        if git(&self.root, &["symbolic-ref", "--short", "HEAD"])? != b"feat/branch-proof\n"
+        let parent = self.root.parent().ok_or("Missing fixture parent")?;
+        if parent.join("picket-worktree-smoke").exists()
+            || git(
+                &self.root,
+                &["rev-parse", "refs/heads/picket-worktree-smoke"],
+            )? != self.head
+            || git(&self.root, &["symbolic-ref", "--short", "HEAD"])? != b"feat/branch-proof\n"
             || git(
                 &self.root,
                 &["config", "--get", "branch.feat/remote-checkout.remote"],
@@ -179,7 +185,7 @@ impl Fixture {
                 != b"first=1\nsecond=1\n"
         {
             return Err(
-                "Branch/worktree switch proof changed staging, drafts, HEAD, or linked worktree"
+                "Branch/worktree lifecycle proof did not keep the branch, staging, drafts, HEAD or other worktrees"
                     .into(),
             );
         }

@@ -100,7 +100,7 @@ function RepositoryMenuItem({ state, repository, actions, onSwitch, onClose }: {
   );
 
   return (
-    <div className="repository-menu-row" data-current={isCurrent || undefined}>
+    <RepositoryRowActions current={isCurrent} repository={repository} worktree={target} actions={actions} onClose={onClose} row={
       <Button
         className="repository-menu-item"
         aria-pressed={isCurrent}
@@ -120,13 +120,7 @@ function RepositoryMenuItem({ state, repository, actions, onSwitch, onClose }: {
           <span className="repository-menu-dirty status-dot" role="img" aria-label={t.header.repositoryHasChanges} title={t.header.repositoryHasChanges} />
         )}
       </Button>
-      {actions && <RepositoryRowActions
-        repository={repository}
-        worktree={target}
-        actions={actions}
-        onClose={onClose}
-      />}
-    </div>
+    } />
   );
 }
 

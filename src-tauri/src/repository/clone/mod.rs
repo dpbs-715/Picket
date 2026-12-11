@@ -1,6 +1,6 @@
 //! Clone an explicitly approved remote into a new local checkout, with a separate read-back step.
 
-mod destination;
+pub(super) mod destination;
 mod operations;
 mod process;
 pub(crate) mod types;

@@ -41,6 +41,7 @@ use crate::{
         GitHistoryDetail, GitHistoryDetailRequest, GitHistoryListRequest, GitHistoryPage,
         OpenGitHistoryDiffRequest, OpenGitHistoryRequest,
     },
+    repository::local_git::types::{LocalGitReply, LocalGitRequest, WorktreeParentReply},
     repository::types::{
         BindRepositoryRemoteRequest, Branch, BranchAction, BranchReply, BranchRequest, Change,
         CommitSelection, EditorKind, LocalKeepReply, LocalKeepRequest, OpenFileAction,
@@ -109,6 +110,9 @@ fn export_all_bindings(dir: &Path) {
     BranchAction::export_all(&cfg).unwrap();
     BranchRequest::export_all(&cfg).unwrap();
     BranchReply::export_all(&cfg).unwrap();
+    LocalGitRequest::export_all(&cfg).unwrap();
+    LocalGitReply::export_all(&cfg).unwrap();
+    WorktreeParentReply::export_all(&cfg).unwrap();
     CommitSelection::export_all(&cfg).unwrap();
     OpenFileRequest::export_all(&cfg).unwrap();
     OpenFileAction::export_all(&cfg).unwrap();

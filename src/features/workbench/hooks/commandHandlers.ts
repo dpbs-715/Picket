@@ -29,6 +29,7 @@ export interface CommandErrorContext {
   dispatch: WorkbenchDispatch;
   notify: NotifyFn;
   triggerRefresh: (target: Extract<WorkbenchCommand, { target: unknown }>['target']) => void;
+  showInlineError?: boolean;
 }
 
 const repositoryPickerKeys: Record<RepositoryPickerKind, string> = {
@@ -45,7 +46,7 @@ export function pendingRepositoryPicker(keys: Iterable<string>): RepositoryPicke
 }
 
 export function commandInFlightKey(command: WorkbenchCommand, targetKey: string): string {
-  if (command.kind === 'switchBranch' || command.kind === 'checkoutRemoteBranch' || command.kind === 'bindRepositoryRemote') {
+  if (command.kind === 'switchBranch' || command.kind === 'checkoutRemoteBranch' || command.kind === 'bindRepositoryRemote' || command.kind === 'localGit') {
     return `${command.target.repositoryId}:write`;
   }
   if (command.kind === 'runRecovery' && command.action.kind === 'pullRebase') {
@@ -195,6 +196,28 @@ export function applyCommandReply(
     return true;
   }
 
+  if (command.kind === 'localGit') {
+    if (!reply || !('kind' in reply) || reply.kind !== 'localGit' || reply.requestId !== command.requestId) {
+      throw new Error(getMessages(commandLocale).desktop.branchReplyMismatch);
+    }
+    dispatch({ type: 'repositoryBranchFinished', repositoryId: command.target.repositoryId, reply });
+    const copy = getMessages(latestState.current.locale).localGit;
+    if (reply.outcome === 'mergePending') {
+      notify('', targetKey);
+      return true;
+    }
+    const op = command.operation;
+    const message = reply.outcome === 'alreadyMerged' ? copy.alreadyMerged
+      : op.kind === 'createBranch' ? copy.branchCreated(op.name)
+      : op.kind === 'deleteBranch' ? copy.branchDeleted(op.tip.name)
+      : op.kind === 'createWorktree' ? copy.worktreeCreated
+      : op.kind === 'removeWorktree' ? copy.worktreeRemoved
+      : op.kind === 'fetchRemote' ? copy.fetchedRemote(op.remote)
+      : op.kind === 'abortMerge' ? copy.mergeAborted : copy.merged;
+    notify(message, reply.snapshot.activeWorktreeId, { tone: 'success', shortLabel: message });
+    return true;
+  }
+
   if (isRepositoryPickerCommand(command) || command.kind === 'refresh') {
     const readKey = command.kind === 'refresh' ? command.target.repositoryId : 'open';
     if (!reply || ('kind' in reply && reply.kind !== undefined) || !('requestId' in reply) || reply.requestId !== command.requestId) {
@@ -269,6 +292,12 @@ export function applyCommandError(
       tone: 'warning',
       title: getMessages(latestState.current.locale).workbench.branchSwitchIncomplete,
     });
+    return;
+  }
+  if (command.kind === 'localGit') {
+    dispatch({ type: 'repositoryBranchFailed', repositoryId: command.target.repositoryId, requestId: command.requestId });
+    if (backend.repositoryReadsAvailable) triggerRefresh(command.target);
+    if (!ctx.showInlineError) notify(message, targetKey, { tone: 'warning', title: getMessages(latestState.current.locale).localGit.failure });
     return;
   }
   if (command.kind === 'setLocalKeep' && backend.repositoryReadsAvailable) {

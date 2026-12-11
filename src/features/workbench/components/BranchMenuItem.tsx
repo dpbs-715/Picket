@@ -1,11 +1,11 @@
-import type { ButtonHTMLAttributes, ReactNode } from 'react';
+import type { ComponentPropsWithRef, ReactNode } from 'react';
 import { Icon, RotatingChevron } from '../../../ui/controls';
 import { Badge } from '../../../ui/shadcn/badge';
 import { Button } from '../../../ui/shadcn/button';
 import { treeIndentPx } from './changesPanelTree';
 
-interface BranchMenuItemProps extends Pick<ButtonHTMLAttributes<HTMLButtonElement>,
-  'aria-label' | 'aria-pressed' | 'className' | 'disabled' | 'onClick' | 'title'
+interface BranchMenuItemProps extends Pick<ComponentPropsWithRef<'button'>,
+  'aria-label' | 'aria-expanded' | 'aria-pressed' | 'aria-haspopup' | 'className' | 'disabled' | 'onClick' | 'title' | 'ref'
 > {
   label: string;
   depth?: number;
@@ -22,7 +22,7 @@ export function BranchMenuItem({ label, depth = 0, expanded, badge, children, cl
       className={className ? `branch-item ${className}` : 'branch-item'}
       style={{ paddingInlineStart: treeIndentPx(depth) }}
       title={title}
-      aria-expanded={expanded}
+      aria-expanded={expanded ?? buttonProps['aria-expanded']}
     >
       <span className="branch-menu-label min-width-zero branch-item-main">
         {isFolder && <RotatingChevron open={expanded} />}

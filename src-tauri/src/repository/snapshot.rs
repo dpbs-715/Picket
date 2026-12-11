@@ -22,7 +22,7 @@ use std::{
 };
 
 pub(super) enum OpenDirectory {
-    Opened(RepositorySnapshot),
+    Opened(Box<RepositorySnapshot>),
     NoRepositoryFound(PathBuf),
 }
 
@@ -45,7 +45,7 @@ impl RepositoryStore {
         locale: LanguageKind,
     ) -> Result<RepositorySnapshot> {
         match self.open_if_initialized(directory, locale).await? {
-            OpenDirectory::Opened(snapshot) => Ok(snapshot),
+            OpenDirectory::Opened(snapshot) => Ok(*snapshot),
             OpenDirectory::NoRepositoryFound(folder) => Err(
                 i18n::repository::open_not_git_repo_error(locale, &label(&folder, locale)),
             ),
@@ -101,7 +101,7 @@ impl RepositoryStore {
             .map_err(|_| "Git working directory is inaccessible".to_string())?;
         self.read_repository(&root, locale)
             .await
-            .map(OpenDirectory::Opened)
+            .map(|snapshot| OpenDirectory::Opened(Box::new(snapshot)))
     }
 
     #[cfg(test)]
@@ -286,7 +286,11 @@ impl RepositoryStore {
         let mut worktrees = Vec::new();
         let mut paths = HashMap::new();
         let mut commit_states = HashMap::new();
-        for mut entry in entries.into_iter().filter(|entry| !entry.bare) {
+        for (index, mut entry) in entries
+            .into_iter()
+            .enumerate()
+            .filter(|(_, entry)| !entry.bare)
+        {
             // Canonicalize live paths to keep symlink-opened and worktree-list
             // identities identical; retain missing paths as visibly unavailable.
             if let Ok(path) = fs::canonicalize(&entry.path) {
@@ -300,7 +304,9 @@ impl RepositoryStore {
                 .read_worktree(&repository_id, &entry, &keep_set, locale)
                 .await
             {
-                Ok((tree, commit_state)) => {
+                Ok((mut tree, commit_state)) => {
+                    tree.can_remove =
+                        Some(index > 0 && !entry.locked && !tree.detached && tree.head.is_some());
                     commit_states.insert(id.clone(), commit_state);
                     tree
                 }
@@ -317,6 +323,9 @@ impl RepositoryStore {
                     status_version: String::new(),
                     branch_token: None,
                     read_error: Some(error.clone()),
+                    can_remove: Some(false),
+                    merge_in_progress: None,
+                    pending_merge: None,
                     remote: Remote::Error { reason: error },
                     files: vec![],
                     submodule_changes: vec![],
@@ -331,17 +340,29 @@ impl RepositoryStore {
         let branch_output = reader
             .bytes(
                 root,
-                &["for-each-ref", "--format=%(refname)%00", "refs/heads/"],
+                &[
+                    "for-each-ref",
+                    "--format=%(refname)%09%(objectname)%09%(upstream)%00",
+                    "refs/heads/",
+                ],
             )
             .await?;
         let mut branches = Vec::new();
         for record in branch_output.split(|byte| *byte == 0) {
             let record = parse::utf8_with_locale(record, locale)?;
-            let Some(name) = record.trim_start_matches('\n').strip_prefix("refs/heads/") else {
+            let Some(branch) = record.trim_start_matches('\n').strip_prefix("refs/heads/") else {
+                continue;
+            };
+            let mut fields = branch.splitn(3, '\t');
+            let (Some(name), Some(head), Some(upstream)) =
+                (fields.next(), fields.next(), fields.next())
+            else {
                 continue;
             };
             branches.push(Branch {
                 name: name.into(),
+                head: Some(head.into()),
+                upstream: upstream.strip_prefix("refs/remotes/").map(str::to_owned),
                 worktree_id: worktrees
                     .iter()
                     .find(|tree| tree.branch == name && !tree.detached)
@@ -353,6 +374,8 @@ impl RepositoryStore {
                 branches.push(Branch {
                     name: tree.branch.clone(),
                     worktree_id: Some(tree.worktree_id.clone()),
+                    head: None,
+                    upstream: None,
                 });
             }
         }
@@ -362,7 +385,7 @@ impl RepositoryStore {
                 root,
                 &[
                     "for-each-ref",
-                    "--format=%(symref)%09%(refname)%00",
+                    "--format=%(symref)%09%(refname)%09%(objectname)%00",
                     "refs/remotes/",
                 ],
             )
@@ -370,11 +393,10 @@ impl RepositoryStore {
         let mut remote_branches = Vec::new();
         for record in remote_output.split(|byte| *byte == 0) {
             let record = parse::utf8_with_locale(record, locale)?;
-            let record = record.trim_start_matches('\n');
-            if record.is_empty() {
-                continue;
-            }
-            let Some((symref, full_ref)) = record.split_once('\t') else {
+            let mut fields = record.trim_start_matches('\n').splitn(3, '\t');
+            let (Some(symref), Some(full_ref), Some(head)) =
+                (fields.next(), fields.next(), fields.next())
+            else {
                 continue;
             };
             if !symref.is_empty() {
@@ -393,6 +415,7 @@ impl RepositoryStore {
                 name: short_name.to_owned(),
                 remote: remote_name,
                 local_name,
+                head: Some(head.into()),
             });
         }
         let name = if common.file_name().is_some_and(|name| name == ".git") {
@@ -412,6 +435,7 @@ impl RepositoryStore {
                 has_remotes: configured_remotes
                     .as_ref()
                     .map(|remotes| !remotes.is_empty()),
+                remotes: configured_remotes,
                 remote_branches,
                 local_keep_paths: keep_set.iter().cloned().collect(),
             },

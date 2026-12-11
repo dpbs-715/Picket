@@ -457,13 +457,13 @@ export function primaryAction(
       label: activeCustomAction.label,
       configureModel: false,
       resume: false,
-      disabled: !worktree || !!worktree.readError,
+      disabled: !worktree || !!worktree.readError || !!worktree.mergeInProgress,
     };
   }
   return {
     label: labels.cPush,
     configureModel: false,
     resume: false,
-    disabled: !worktree || !!worktree.readError || selectedFiles(worktree).length === 0,
+    disabled: !worktree || !!worktree.readError || !!worktree.mergeInProgress || selectedFiles(worktree).length === 0,
   };
 }

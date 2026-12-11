@@ -289,7 +289,7 @@ try {
     const screenshot = await send('Page.captureScreenshot', { format: 'png' });
     writeFileSync(join(screenshotDestination, name), Buffer.from(screenshot.data, 'base64'));
   } : undefined;
-  await verifyBranchMenuFocus({ send, evaluate, navigate });
+  await verifyBranchMenuFocus({ send, evaluate, navigate, capture });
   const progressHoverAppearanceCases = await verifyProgressButton({ send, evaluate, navigate, capture });
   await verifyRunLogTabs({ send, evaluate, navigate, capture });
   await verifyGitHistory({ send, evaluate, navigate, capture });

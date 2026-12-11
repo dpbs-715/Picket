@@ -11,6 +11,8 @@ import type {
   WorkflowTimelineItem,
 } from '../../../../shared/custom-action-protocol';
 import type { GitBranchReply } from '../../../../shared/git-branch-protocol';
+import type { LocalGitReply, PendingLocalMerge } from '../../../../shared/local-git-protocol';
+import type { Branch } from '../../../../shared/generated';
 import type { GitLocalKeepReply, GitReadReply, GitReadTarget, GitRemoteBranch, GitRepositorySnapshot } from '../../../../shared/git-read-protocol';
 import type { AppLocale, CommitLanguage } from '../../../../shared/language-protocol';
 import type { RunCommandConfig, RunEnvEntry } from '../../../../shared/run-protocol';
@@ -88,6 +90,9 @@ export interface Worktree extends Target {
   detached?: boolean;
   statusVersion?: string;
   branchToken?: string | null;
+  canRemove?: boolean;
+  mergeInProgress?: boolean;
+  pendingMerge?: PendingLocalMerge;
   gitMetadataId?: string;
   readError?: WorktreeReadIssue | null;
   readIssueSequence?: number;
@@ -109,7 +114,8 @@ export interface Repository {
   gitMetadataId?: string;
   name: string;
   hasRemotes?: boolean;
-  branches: { name: string; worktreeId?: string }[];
+  remotes?: string[];
+  branches: Branch[];
   remoteBranches?: GitRemoteBranch[];
   localKeepPaths?: string[];
   readSequence?: number;
@@ -229,7 +235,7 @@ export type WorkbenchAction =
   | { type: 'deleteRunCommand'; repositoryId: string; commandId: string }
   | { type: 'setRunSharedEnv'; repositoryId: string; env: RunEnvEntry[] }
   | { type: 'repositoryBranchStarted'; repositoryId: string; requestId: string }
-  | { type: 'repositoryBranchFinished'; repositoryId: string; reply: GitBranchReply }
+  | { type: 'repositoryBranchFinished'; repositoryId: string; reply: GitBranchReply | LocalGitReply }
   | { type: 'repositoryBranchFailed'; repositoryId: string; requestId: string }
   | { type: 'repositoryReadStarted'; key: string; requestId: string }
   | { type: 'repositoryReadFinished'; key: string; reply: GitReadReply }

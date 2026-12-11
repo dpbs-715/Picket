@@ -354,6 +354,7 @@ pub struct WorktreeEntry {
     pub branch: String,
     pub head: Option<String>,
     pub bare: bool,
+    pub locked: bool,
 }
 pub fn worktrees(bytes: &[u8]) -> Result<Vec<WorktreeEntry>, String> {
     let mut entries = Vec::new();
@@ -372,6 +373,7 @@ pub fn worktrees(bytes: &[u8]) -> Result<Vec<WorktreeEntry>, String> {
                 branch: "(detached)".into(),
                 head: None,
                 bare: false,
+                locked: false,
             });
         } else if let Some(entry) = current.as_mut() {
             if let Some(branch) = line.strip_prefix("branch refs/heads/") {
@@ -380,6 +382,8 @@ pub fn worktrees(bytes: &[u8]) -> Result<Vec<WorktreeEntry>, String> {
                 entry.head = (!head.bytes().all(|byte| byte == b'0')).then(|| head.into());
             } else if line == "bare" {
                 entry.bare = true;
+            } else if line == "locked" || line.starts_with("locked ") {
+                entry.locked = true;
             }
         }
     }

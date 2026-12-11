@@ -10,6 +10,7 @@ import { disconnectedBackend, type WorkbenchBackend } from './commands';
 import { RunServicesPanel } from '../runner/RunServicesPanel';
 import { ActionContextStrip } from './components/ActionContextStrip';
 import { ActionFooter } from './components/ActionFooter';
+import { BranchManagementDock } from './components/BranchManagementDock';
 import { ChangesPanel } from './components/ChangesPanel';
 import { CompactBar } from './components/CompactBar';
 import { ContextHeader, type WorkbenchMainView } from './components/ContextHeader';
@@ -29,6 +30,8 @@ import { useRunProcesses } from './hooks/useRunProcesses';
 import { useSettingsServices } from './hooks/useSettingsServices';
 import { useWindowMode } from './hooks/useWindowMode';
 import { useWorkbenchCommands } from './hooks/useWorkbenchCommands';
+import { useBranchManagementDock } from './hooks/useBranchManagementDock';
+import type { BranchManagementIntent } from './state/branchManagement';
 import { useWorkbenchSync } from './hooks/useWorkbenchSync';
 import { compareRunCommandsByUsage } from './state/navigationUsage';
 import {
@@ -115,6 +118,7 @@ export function Workbench({
     if (hasExpandedDock) {
       repositoryClone.hide();
       remoteBinding.closeManual();
+      localGit.hide();
       if (worktree) dispatch({ type: 'dock', worktreeId: worktree.worktreeId, expanded: false });
       promptFocusRequestedRef.current = true;
       setPromptOpen(true);
@@ -163,6 +167,7 @@ export function Workbench({
     setRunOverlay({ kind: 'closed' });
     remoteBinding.closeManual();
     repositoryClone.hide();
+    localGit.hide();
   }
 
   function isEditingCommitInput(): boolean {
@@ -206,6 +211,9 @@ export function Workbench({
     openConfigureModelFromCompact: windowMode.openConfigureModelFromCompact,
     expandFromCompact: windowMode.expandFromCompact,
   });
+
+  const localGit = useBranchManagementDock({ backend, state, latestState, worktree, execute: commands.execute });
+  const localGitPicking = localGit.panel?.phase === 'picking';
 
   const services = useSettingsServices({
     backend,
@@ -251,7 +259,7 @@ export function Workbench({
   const repositoryClone = useRepositoryClone({
     backend: backend.repositoryClone,
     latestState,
-    pickerBlocked: () => !!pendingRepositoryPicker(commands.inFlight.current) || repositoryMenuActions?.removal?.kind === 'removing',
+    pickerBlocked: () => localGitPicking || !!pendingRepositoryPicker(commands.inFlight.current) || repositoryMenuActions?.removal?.kind === 'removing',
     canFocus: () => windowMode.activeSurfaceRef.current === 'workbench' && !windowMode.pinInFlight.current
       && !windowMode.settingsOpen && !modelOverlayOpen && !actionOverlayOpen && !runOverlayOpen
       && document.visibilityState === 'visible' && document.hasFocus(),
@@ -265,9 +273,9 @@ export function Workbench({
   });
   const repositoryPicker: RepositoryPickerControls = {
     pending: pendingRepositoryPicker(commands.pending),
-    locked: repositoryClone.locked,
+    locked: repositoryClone.locked || localGitPicking,
     pick: (kind) => {
-      if (!repositoryClone.isLocked()) void commands.execute({ kind, requestId: crypto.randomUUID(), locale: state.locale });
+      if (!localGitPicking && !repositoryClone.isLocked()) void commands.execute({ kind, requestId: crypto.randomUUID(), locale: state.locale });
     },
     clone: backend.repositoryClone ? {
       label: repositoryClone.stage.kind === 'cloning' ? t.repositoryClone.viewProgress
@@ -275,6 +283,7 @@ export function Workbench({
       open: () => {
         if (windowMode.pinInFlight.current || !repositoryClone.open()) return;
         remoteBinding.closeManual();
+        localGit.hide();
         if (windowMode.presentation.surface === 'compact') void windowMode.expandFromCompact();
       },
     } : undefined,
@@ -299,8 +308,9 @@ export function Workbench({
   const dockBusy = hasLivePendingQuestion
     ? commands.pending.includes(`${worktree!.worktreeId}:respondActionQuestion`)
     : busy;
-  const bindRemoteDisabled = branchBusy || pullBusy || actionBusy || windowMode.pinBusy
+  const repoGitBusy = branchBusy || pullBusy || actionBusy
     || state.worktrees.some((tree) => tree.repositoryId === repository?.id && isActiveSession(tree));
+  const bindRemoteDisabled = repoGitBusy || windowMode.pinBusy;
   const remoteBinding = useRemoteBinding({
     repository,
     worktree,
@@ -312,8 +322,12 @@ export function Workbench({
     execute: commands.execute,
   });
   const manualBindingOpen = remoteBinding.panel?.kind === 'bind';
-  const hasExpandedDock = repositoryClone.visible || manualBindingOpen || Boolean(worktree?.dockExpanded && worktree.messages.length > 0);
-  const hasCollapsedDockBar = !hasExpandedDock && Boolean(worktree?.messages.length);
+  const workflowDockExpanded = manualBindingOpen || Boolean(worktree?.dockExpanded && worktree.messages.length > 0);
+  const showBranchDock = !repositoryClone.visible && !!localGit.panel
+    && (localGit.expanded || (!workflowDockExpanded && !!worktree && !isActiveSession(worktree)));
+  const branchDockExpanded = showBranchDock && localGit.expanded;
+  const hasExpandedDock = repositoryClone.visible || branchDockExpanded || workflowDockExpanded;
+  const hasCollapsedDockBar = !hasExpandedDock && (showBranchDock || Boolean(worktree?.messages.length));
 
   useLayoutEffect(() => {
     if (!promptFocusRequestedRef.current) return;
@@ -328,12 +342,21 @@ export function Workbench({
     }
     if (remoteBinding.openManual()) {
       repositoryClone.hide();
+      localGit.hide();
       if (windowMode.presentation.surface === 'compact') void windowMode.expandFromCompact();
     }
+  }
+  function handleBranchManagement(intent: BranchManagementIntent): boolean {
+    if (windowMode.pinInFlight.current || !localGit.open(intent)) return false;
+    repositoryClone.hide();
+    remoteBinding.closeManual();
+    if (windowMode.presentation.surface === 'compact') void windowMode.expandFromCompact();
+    return true;
   }
   function handlePrimary() {
     repositoryClone.hide();
     remoteBinding.closeManual();
+    localGit.hide();
     commands.primary();
   }
 
@@ -384,7 +407,9 @@ export function Workbench({
     handleDockResizeKeyDown,
   } = useDockResize({
     hasExpandedDock,
-    formKind: repositoryClone.visible ? 'repositoryClone' : manualBindingOpen ? 'remoteBinding' : undefined,
+    formKind: repositoryClone.visible ? 'repositoryClone'
+      : branchDockExpanded ? localGit.panel?.intent.kind === 'newWorktree' ? 'worktreeCreation' : 'branchManagement'
+        : manualBindingOpen ? 'remoteBinding' : undefined,
     canMeasureDock,
     activeMainView: effectiveMainView,
     workbenchContentRef,
@@ -439,7 +464,8 @@ export function Workbench({
                 activeRunCount={runner.activeCountForWorktree}
                 repositoryPicker={repositoryPicker}
                 branchBusy={branchBusy}
-                pullBusy={pullBusy}
+                branchManagement={localGit.enabled ? handleBranchManagement : undefined}
+                pullBusy={pullBusy || !!worktree?.mergeInProgress}
                 bindRemoteDisabled={remoteBinding.manualDisabled}
                 bindRemoteAwaitingStatus={remoteBinding.manualAwaitingStatus}
                 onBindRemote={remoteBinding.showManual ? handleBindRemote : undefined}
@@ -498,7 +524,8 @@ export function Workbench({
                   activeRunCount={runner.activeCountForWorktree}
                   repositoryPicker={repositoryPicker}
                   branchBusy={branchBusy}
-                  pullBusy={pullBusy}
+                  branchManagement={localGit.enabled ? handleBranchManagement : undefined}
+                  pullBusy={pullBusy || !!worktree?.mergeInProgress}
                   bindRemoteDisabled={remoteBinding.manualDisabled}
                   bindRemoteAwaitingStatus={remoteBinding.manualAwaitingStatus}
                   bindRemoteOpen={manualBindingOpen}
@@ -591,8 +618,22 @@ export function Workbench({
                     onResizeDoubleClick={handleDockResizeDoubleClick}
                     onResizeKeyDown={handleDockResizeKeyDown}
                   />}
+                  {showBranchDock && worktree && localGit.panel && <BranchManagementDock
+                    key={localGit.panel.id} panel={localGit.panel} worktree={worktree} worktrees={state.worktrees} repository={repository}
+                    stale={localGit.stale} expanded={branchDockExpanded} mayFocus={windowMode.transitionKind === 'idle' && !windowMode.pinBusy}
+                    repoBusy={repoGitBusy} refreshing={refreshing} fullHeight={dockSplit.fullHeight} resizing={resizingDock}
+                    dockHeightPx={dockSplit.dockHeightPx} onResizeStart={handleDockResizeStart}
+                    onResizeDoubleClick={handleDockResizeDoubleClick} onResizeKeyDown={handleDockResizeKeyDown}
+                    onShow={() => localGit.panel && localGit.show(localGit.panel)} onCollapse={localGit.hide}
+                    onDismiss={() => { if (localGit.panel) localGit.discard(localGit.panel); }}
+                    onEdit={(patch) => { if (localGit.panel) localGit.edit(localGit.panel, patch); }}
+                    onPickParent={() => { if (localGit.panel) void localGit.pickParent(localGit.panel); }}
+                    onSubmit={(operation) => { if (localGit.panel) void localGit.submit(localGit.panel, operation); }}
+                    onConfirmRecovery={(intent) => localGit.open(intent, true)} onOpenConflict={commands.openFile}
+                    onRefresh={() => void commands.execute({ kind: 'refresh', target: targetOf(worktree), requestId: crypto.randomUUID(), locale: state.locale })}
+                  />}
                   {worktree && (
-                    <div className="worktree-message-dock" hidden={repositoryClone.visible} inert={repositoryClone.visible}>
+                    <div className="worktree-message-dock" hidden={repositoryClone.visible || showBranchDock} inert={repositoryClone.visible || showBranchDock}>
                       <MessageDock
                         worktree={worktree}
                         remoteBinding={remoteBinding.panel}

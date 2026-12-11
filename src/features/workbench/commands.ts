@@ -10,6 +10,7 @@ import type {
   SessionRecoveryAction,
 } from '../../../shared/custom-action-protocol';
 import type { GitBranchReply } from '../../../shared/git-branch-protocol';
+import type { LocalGitReply, LocalGitRequest, WorktreeParent } from '../../../shared/local-git-protocol';
 import type { OpenGitHistoryRequest } from '../../../shared/git-history-protocol';
 import type { GitOpenFileReply } from '../../../shared/ide-protocol';
 import type { AppLocale, CommitLanguage } from '../../../shared/language-protocol';
@@ -30,7 +31,7 @@ import type {
 import type { GitLocalKeepReply, GitReadReply } from '../../../shared/git-read-protocol';
 import type {
   CloneDestination, CloneOutcome, CloneProgress, CloneRepositoryRequest,
-  OpenRepositoryInFinderRequest, PickRepositoryRequest, RemoveRepositoryRequest,
+  OpenRepositoryInFinderRequest, PickRepositoryRequest, RefreshRequest, RemoveRepositoryRequest,
 } from '../../../shared/generated';
 import type {
   DiscoverRunCommandsProgressEvent,
@@ -61,6 +62,7 @@ export type WorkbenchCommand =
   | { kind: 'bindRepositoryRemote'; target: Target; requestId: string; gitMetadataId: string; url: string; locale?: AppLocale }
   | { kind: 'setLocalKeep'; target: Target; requestId: string; paths: string[]; keep: boolean; locale?: AppLocale }
   | { kind: 'switchBranch' | 'checkoutRemoteBranch'; target: Target; requestId: string; branch: string; branchToken: string; locale?: AppLocale }
+  | ({ kind: 'localGit' } & LocalGitRequest)
   | { kind: 'openFile'; target: Target; requestId: string; fileId?: string; path?: string; editor: EditorId; line?: number; locale?: AppLocale }
   | {
       kind: 'startAction';
@@ -100,6 +102,7 @@ export type WorkbenchCommandReply =
   | GitReadReply
   | GitLocalKeepReply
   | GitBranchReply
+  | LocalGitReply
   | GitOpenFileReply
   | ModelMutateReply
   | ActionCommandReply
@@ -115,6 +118,7 @@ export interface RepositoryCloneBackend {
 export interface WorkbenchBackend {
   repositoryReadsAvailable?: boolean;
   repositoryClone?: RepositoryCloneBackend;
+  pickWorktreeParent?(request: RefreshRequest): Promise<WorktreeParent | null>;
   setLiquidGlass?(enabled: boolean): Promise<boolean>;
   execute(command: WorkbenchCommand): Promise<WorkbenchCommandReply>;
   openGitHistoryWindow?(request: OpenGitHistoryRequest): Promise<void>;

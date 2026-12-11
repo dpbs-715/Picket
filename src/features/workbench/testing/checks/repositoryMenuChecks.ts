@@ -168,6 +168,18 @@ export async function runRepositoryMenuChecks({ mount, checks, waitUntil, nextRe
       'Repository actions must separate removal from the other actions');
     await click(menu.openInFinder);
     assert(opened[0]?.target.worktreeId === 'fix-tree', 'Finder must use the currently displayed linked worktree');
+    await openSwitcher();
+    const otherRow = [...document.querySelectorAll<HTMLButtonElement>('.repository-menu-item')].find((item) => item.textContent?.includes(cli))!;
+    const bounds = otherRow.getBoundingClientRect();
+    await act(async () => { otherRow.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: bounds.left + 12, clientY: bounds.top + 10 })); });
+    const byRightClick = Array.from(document.querySelectorAll<HTMLElement>('.repository-row-actions[data-open]'))
+      .find((element) => element.getAttribute('aria-label') === menu.actions(cli));
+    assert(byRightClick && byRightClick.textContent?.includes(menu.copyPath) && byRightClick.textContent.includes(menu.remove)
+      && document.querySelector('.repository-button')?.textContent?.includes(orders), 'Right-click must show the same actions for the clicked repository without switching');
+    await pressKey(byRightClick, 'Escape');
+    await waitUntil(() => !document.querySelector('.repository-row-actions[data-open]'), 'right-click menu closes on Escape');
+    assert(document.querySelector('.repository-button')?.getAttribute('aria-expanded') === 'true', 'Escape closes only the row action menu');
+    await clickElement(document.querySelector<HTMLButtonElement>('.repository-button')!);
     document.documentElement.classList.add('native-titlebar');
     try {
       await openSwitcher();

@@ -8,6 +8,7 @@ import { runFormFocusChecks } from './checks/formFocusChecks';
 import { runGlassOverlayChecks } from './checks/glassOverlayChecks';
 import { createBrowserCheckHarness } from './checks/harness';
 import { runLocalKeepChecks } from './checks/localKeepChecks';
+import { runLocalGitManagementChecks } from './checks/localGitManagementChecks';
 import { runMessageDockTransitionChecks } from './checks/messageDockTransitionChecks';
 import { runRemoteBindingChecks } from './checks/remoteBindingChecks';
 import { runRepositoryAndWorkflowChecks } from './checks/repositoryAndWorkflowChecks';
@@ -36,6 +37,7 @@ const checkGroups = [
   runRepositoryCloneChecks,
   runRemoteBindingChecks,
   runRepositoryMenuChecks,
+  runLocalGitManagementChecks,
   runLocalKeepChecks,
   runCompactModeChecks,
   runSettingsUpdaterMotionChecks,

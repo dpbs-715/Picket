@@ -476,6 +476,9 @@ pub struct RepositoryInfo {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub has_remotes: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub remotes: Option<Vec<String>>,
     #[cfg_attr(test, ts(as = "Option<Vec<RemoteBranch>>", optional))]
     pub remote_branches: Vec<RemoteBranch>,
     #[cfg_attr(test, ts(as = "Option<Vec<String>>", optional))]
@@ -488,14 +491,20 @@ pub struct Branch {
     pub name: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub worktree_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub head: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub upstream: Option<String>,
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, derive(ts_rs::TS), ts(optional_fields))]
 #[serde(rename_all = "camelCase")]
 pub struct RemoteBranch {
     pub name: String,
     pub remote: String,
     pub local_name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub head: Option<String>,
 }
 #[derive(Clone, Debug, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
@@ -514,6 +523,15 @@ pub struct WorktreeSnapshot {
     pub status_version: String,
     pub branch_token: Option<String>,
     pub read_error: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub can_remove: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub merge_in_progress: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub pending_merge: Option<super::local_git::types::PendingLocalMerge>,
     pub remote: Remote,
     pub files: Vec<Change>,
     #[serde(skip_serializing_if = "Vec::is_empty")]

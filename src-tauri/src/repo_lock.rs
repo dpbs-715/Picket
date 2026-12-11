@@ -19,6 +19,7 @@ pub enum RepoWriteKind {
     PullRebase,
     CustomAction,
     BranchSwitch,
+    LocalGit,
     CreateLocalRepository,
     CloneRepository,
     BindRemote,
@@ -98,6 +99,7 @@ fn busy_error_message(
                     .into()
             }
         },
+        (_, RepoWriteKind::LocalGit) => i18n::repository::local_git::message(locale, i18n::repository::local_git::Text::Busy).into(),
         (_, RepoWriteKind::CreateLocalRepository | RepoWriteKind::CloneRepository) => {
             i18n::desktop::picker_busy(locale).into()
         }

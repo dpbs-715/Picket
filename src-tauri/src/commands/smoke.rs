@@ -285,6 +285,7 @@ pub fn verify_repository_branch_smoke(app: tauri::AppHandle) -> Result<(), Strin
             "type": "uiSmokeBranchProof",
             "branchSwitchVerified": true,
             "worktreeSwitchVerified": true,
+            "worktreeMessageDockLifecycleVerified": true,
             "stagingAndDraftsPreserved": true
         })
     );

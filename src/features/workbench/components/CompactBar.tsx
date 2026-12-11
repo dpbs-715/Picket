@@ -34,7 +34,9 @@ import {
 } from '../state/workbench';
 import type { NoticeItem, RepositoryPickerControls } from '../types';
 import { branchPickerFocusEvents, restoreBranchTriggerFocus } from './branchPickerFocus';
-import { CompactBranchesDrawer, type BranchSection } from './CompactBranchesDrawer';
+import { CompactBranchesDrawer } from './CompactBranchesDrawer';
+import type { BranchManagementIntent } from '../state/branchManagement';
+import type { BranchSection } from './BranchPickerGroup';
 import {
   CompactActionsDrawer,
   CompactFilesDrawer,
@@ -62,6 +64,7 @@ interface Props {
   activeRunCount?: number;
   repositoryPicker: RepositoryPickerControls;
   branchBusy: boolean;
+  branchManagement?(intent: BranchManagementIntent): boolean;
   pullBusy: boolean;
   bindRemoteDisabled?: boolean;
   bindRemoteAwaitingStatus?: boolean;
@@ -101,7 +104,7 @@ export function CompactBar(props: Props) {
   const { locale, t } = useI18n();
   const barRef = useRef<HTMLDivElement>(null);
   const branchTriggerRef = useRef<HTMLButtonElement>(null);
-  const focusBranchGroupOnOpen = useRef(false);
+  const focusBranchSearchOnOpen = useRef(false);
   const branchDrawerId = useId();
   const lastReportedHeightRef = useRef<{ height: number; transientExpanded: boolean } | null>(null);
   const [drawer, setDrawer] = useState<CompactDrawer>('none');
@@ -156,14 +159,14 @@ export function CompactBar(props: Props) {
   const selectAllIndeterminate = selectedNormalCount > 0 && selectedNormalCount < normalFiles.length;
   const totalSelectable = normalFiles.length + selectedKeptFiles.length;
 
-  function toggleSection(section: BranchSection) {
-    setExpandedSections((previous) => ({ ...previous, [section]: !previous[section] }));
+  function setSection(section: BranchSection, open: boolean) {
+    setExpandedSections((previous) => ({ ...previous, [section]: open }));
   }
 
-  const focusFirstBranchGroup = useCallback((group: HTMLButtonElement | null) => {
-    if (!group || !focusBranchGroupOnOpen.current) return;
-    focusBranchGroupOnOpen.current = false;
-    group.focus({ preventScroll: true });
+  const focusBranchSearch = useCallback((input: HTMLInputElement | null) => {
+    if (!input || !focusBranchSearchOnOpen.current) return;
+    focusBranchSearchOnOpen.current = false;
+    input.focus({ preventScroll: true });
   }, []);
 
   const closeBranchesDrawer = useCallback((reason: 'escape' | 'selection') => {
@@ -312,11 +315,12 @@ export function CompactBar(props: Props) {
                 onMouseDown={(event) => event.preventDefault()}
                 onClick={(event) => {
                   const opening = effectiveDrawer !== 'branches';
-                  focusBranchGroupOnOpen.current = opening && event.detail === 0;
+                  focusBranchSearchOnOpen.current = opening && event.detail === 0;
                   setDrawer(opening ? 'branches' : 'none');
                 }}
-                title={branchLabel}
+                title={worktree.mergeInProgress ? `${branchLabel} · ${t.localGit.mergePaused}` : branchLabel}
               >
+                {worktree.mergeInProgress && <span className="status-dot status-conflict" />}
                 <span className="compact-branch mono truncate">{branchLabel}</span>
                 <RotatingChevron open={effectiveDrawer === 'branches'} direction="down-up" className="compact-chevron" />
               </Button>
@@ -382,17 +386,19 @@ export function CompactBar(props: Props) {
       {effectiveDrawer === 'branches' && worktree && (
         <CompactBranchesDrawer
           id={branchDrawerId}
-          firstGroupRef={focusFirstBranchGroup}
+          searchInputRef={focusBranchSearch}
           state={state}
           repository={repository}
           worktree={worktree}
           repoWorktrees={repoWorktrees}
           branchDisabled={branchDisabled}
           expandedSections={expandedSections}
-          onToggleSection={toggleSection}
-          onCloseDrawer={() => closeBranchesDrawer('selection')}
-          onSwitchWorktree={props.onSwitchWorktree}
+          onSetSection={setSection}
+          onClose={() => closeBranchesDrawer('selection')}
+          onSwitchWorktree={(id) => { closeBranchesDrawer('selection'); props.onSwitchWorktree(id); }}
           onSubmitBranch={submitBranch}
+          management={props.branchManagement}
+          directoryActions={props.repositoryMenuActions}
         />
       )}
 

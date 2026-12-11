@@ -33,6 +33,9 @@ export type {
 function record(value: unknown): value is Record<string, unknown> { return !!value && typeof value === 'object' && !Array.isArray(value); }
 function string(value: unknown): value is string { return typeof value === 'string'; }
 function count(value: unknown) { return Number.isSafeInteger(value) && (value as number) >= 0; }
+export function isGitObjectId(value: unknown): value is string {
+  return string(value) && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(value);
+}
 
 export function isValidRepoRelativePath(value: unknown): value is string {
   if (typeof value !== 'string' || value.length === 0 || value.length > 4096 || value.includes('\0') || value.startsWith('/')) {
@@ -51,10 +54,15 @@ export function decodeGitReadReply(value: unknown): GitReadReply {
   if (!record(snapshot) || !count(snapshot.readSequence) || !string(snapshot.activeWorktreeId) || !record(snapshot.repository)
     || !string(snapshot.repository.id) || !string(snapshot.repository.name) || !Array.isArray(snapshot.repository.branches) || !Array.isArray(snapshot.worktrees)) return fail();
   if (snapshot.repository.hasRemotes !== undefined && typeof snapshot.repository.hasRemotes !== 'boolean') return fail();
+  if (snapshot.repository.remotes !== undefined && (!Array.isArray(snapshot.repository.remotes)
+    || !snapshot.repository.remotes.every((name) => string(name) && !!name))) return fail();
   if (snapshot.repository.gitMetadataId !== undefined && (!string(snapshot.repository.gitMetadataId) || !snapshot.repository.gitMetadataId)) return fail();
-  if (!snapshot.repository.branches.every((branch) => record(branch) && string(branch.name) && (branch.worktreeId === undefined || string(branch.worktreeId)))) return fail();
+  if (!snapshot.repository.branches.every((branch) => record(branch) && string(branch.name)
+    && (branch.worktreeId === undefined || string(branch.worktreeId)) && (branch.head === undefined || isGitObjectId(branch.head))
+    && (branch.upstream === undefined || string(branch.upstream) && !!branch.upstream))) return fail();
   if (snapshot.repository.remoteBranches !== undefined && (!Array.isArray(snapshot.repository.remoteBranches)
-    || !snapshot.repository.remoteBranches.every((branch) => record(branch) && string(branch.name) && string(branch.remote) && string(branch.localName)))) return fail();
+    || !snapshot.repository.remoteBranches.every((branch) => record(branch) && string(branch.name) && string(branch.remote) && string(branch.localName)
+      && (branch.head === undefined || isGitObjectId(branch.head))))) return fail();
   if (snapshot.repository.localKeepPaths !== undefined && (!Array.isArray(snapshot.repository.localKeepPaths)
     || !snapshot.repository.localKeepPaths.every(isValidRepoRelativePath))) return fail();
   const ids = new Set<string>();
@@ -63,6 +71,11 @@ export function decodeGitReadReply(value: unknown): GitReadReply {
       || tree.repositoryId !== snapshot.repository.id || ids.has(tree.worktreeId as string) || typeof tree.detached !== 'boolean'
       || !(tree.head === null || string(tree.head)) || !(tree.branchToken === null || string(tree.branchToken)) || !(tree.readError === null || string(tree.readError)) || !record(tree.remote) || !Array.isArray(tree.files)) return fail();
     ids.add(tree.worktreeId as string);
+    if ((tree.canRemove !== undefined && typeof tree.canRemove !== 'boolean')
+      || (tree.mergeInProgress !== undefined && typeof tree.mergeInProgress !== 'boolean')) return fail();
+    const pending = tree.pendingMerge;
+    if (pending !== undefined && (tree.mergeInProgress !== true || !record(pending) || !string(pending.id) || !pending.id
+      || !string(pending.source) || !pending.source || typeof pending.canContinue !== 'boolean' || typeof pending.canAbort !== 'boolean')) return fail();
     if (tree.gitMetadataId !== undefined && (!string(tree.gitMetadataId) || !tree.gitMetadataId)) return fail();
     if (tree.submoduleChanges !== undefined && (!Array.isArray(tree.submoduleChanges)
       || !tree.submoduleChanges.every(isValidRepoRelativePath))) return fail();

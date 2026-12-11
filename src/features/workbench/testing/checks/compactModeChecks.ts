@@ -284,6 +284,13 @@ export async function runCompactModeChecks(harness: BrowserCheckHarness) {
       && document.querySelector('.compact-branches-drawer .remote-branch-leaf[title="upstream/feat/reconcile"] .mono')?.textContent === 'reconcile',
     'Compact Branches Drawer must share the remote tree and reveal the current branch prefix',
   );
+  const remoteLeaf = document.querySelector<HTMLButtonElement>('.compact-branches-drawer .remote-branch-leaf[title="upstream/feat/reconcile"]')!;
+  const beforeRemoteClick = compactCommands.length;
+  await clickElement(remoteLeaf);
+  assert(compactCommands.length === beforeRemoteClick
+    && document.querySelector('.branch-inline-actions [data-branch-action="checkout"]')?.textContent === 'Checkout',
+    'Compact remote branches should also open an action menu without checking out');
+  await clickElement(document.querySelector<HTMLButtonElement>('.branch-inline-actions .branch-back-button')!);
   const localBranchItems = [...document.querySelectorAll<HTMLButtonElement>('.compact-branches-drawer [data-branch-group="local"] .branch-item')];
   assert(localBranchItems.length > 1 && localBranchItems.slice(1).every((item, index) =>
     item.getBoundingClientRect().top - localBranchItems[index].getBoundingClientRect().bottom >= 1.5),
@@ -298,7 +305,16 @@ export async function runCompactModeChecks(harness: BrowserCheckHarness) {
     }),
     'Compact local branches should also align with the remote root icon and label columns',
   );
+  const branchDrawer = document.querySelector<HTMLElement>('.compact-branches-drawer')!;
+  const branchListHeight = branchDrawer.getBoundingClientRect().height;
+  const branchWindowHeight = winMock2.getSize().height;
   await clickElement(fixBranchItem);
+  await tick();
+  const branchActionsHeight = branchDrawer.getBoundingClientRect().height;
+  assert(Math.abs(branchActionsHeight - branchListHeight) < 1 && winMock2.getSize().height === branchWindowHeight,
+    `Opening a branch action list must keep the Compact frame and drawer height (${branchListHeight} → ${branchActionsHeight})`);
+  assert(document.querySelector('.compact-branch')?.textContent !== 'fix/npe', 'Opening a branch action list must not switch worktrees');
+  await clickElement(document.querySelector<HTMLButtonElement>('.branch-inline-actions [data-branch-action="open-worktree"]')!);
   await tick();
   assert(
     !document.querySelector('.compact-drawer')
@@ -314,6 +330,7 @@ export async function runCompactModeChecks(harness: BrowserCheckHarness) {
   const payBranchItem = [...document.querySelectorAll<HTMLButtonElement>('.compact-branches-drawer [data-branch-group="local"] .branch-item')]
     .find((item) => item.textContent?.includes('feat/pay'))!;
   await clickElement(payBranchItem);
+  await clickElement(document.querySelector<HTMLButtonElement>('.branch-inline-actions [data-branch-action="open-worktree"]')!);
   await tick();
   assert((document.querySelector('.compact-branch')?.textContent ?? '') === 'feat/pay', 'Did not switch back to feat/pay');
 
@@ -705,6 +722,7 @@ export async function runCompactModeChecks(harness: BrowserCheckHarness) {
     const failingBranchBtn = [...document.querySelectorAll<HTMLButtonElement>('.compact-branches-drawer [data-branch-group="local"] .branch-item')]
       .find((item) => item.textContent?.includes('feat/branch-1'))!;
     await clickElement(failingBranchBtn);
+    await clickElement(document.querySelector<HTMLButtonElement>('.branch-inline-actions [data-branch-action="checkout"]')!);
     await tick();
     const warning = compactBottomEl().querySelector<HTMLElement>('.compact-notice-status.operation-notice-warning');
     const detailsTrigger = warning?.querySelector<HTMLButtonElement>('.compact-notice-trigger');

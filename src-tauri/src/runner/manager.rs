@@ -349,13 +349,31 @@ impl RunProcessManager {
         &self,
         repository_id: &str,
     ) -> Result<bool, AppError> {
+        self.has_active_process(repository_id, None)
+    }
+
+    pub(crate) fn has_active_process_for_worktree(
+        &self,
+        repository_id: &str,
+        worktree_id: &str,
+    ) -> Result<bool, AppError> {
+        self.has_active_process(repository_id, Some(worktree_id))
+    }
+
+    fn has_active_process(
+        &self,
+        repository_id: &str,
+        worktree_id: Option<&str>,
+    ) -> Result<bool, AppError> {
         let processes = self
             .inner
             .processes
             .lock()
             .map_err(|_| AppError::internal("Run process registry lock is unavailable"))?;
         Ok(processes.values().any(|entry| {
-            entry.snapshot.repository_id == repository_id && entry.snapshot.status.is_active()
+            entry.snapshot.repository_id == repository_id
+                && entry.snapshot.status.is_active()
+                && worktree_id.is_none_or(|id| entry.snapshot.worktree_id == id)
         }))
     }
 

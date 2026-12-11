@@ -1,5 +1,6 @@
 import { invokeDesktop } from './errors';
 import { decodeGitBranchReply } from '../../shared/git-branch-protocol';
+import { decodeLocalGitReply, decodeWorktreeParentReply } from '../../shared/local-git-protocol';
 import { decodeGitOpenFileReply } from '../../shared/ide-protocol';
 import { decodeGitLocalKeepReply, decodeGitReadReply, decodeGitRepositoryPickerReply, type BindRepositoryRemoteRequest, type GitRepositoryPickerRequest } from '../../shared/git-read-protocol';
 import { decodeWorkbenchRestoreReply } from '../../shared/workbench-persistence-protocol';
@@ -67,6 +68,9 @@ export const desktopWorkbenchBackend: WorkbenchBackend = {
   ...disconnectedBackend,
   repositoryReadsAvailable: true,
   repositoryClone: desktopRepositoryClone,
+  async pickWorktreeParent(request) {
+    return decodeWorktreeParentReply(await invokeDesktop('pick_worktree_parent', { request }), request).parent;
+  },
   setLiquidGlass: (enabled) => invokeDesktop<boolean>('set_liquid_glass', { enabled }),
   openGitHistoryWindow: openDesktopGitHistoryWindow,
   openRepositoryInFinder: (request) => invokeDesktop<void>('open_repository_in_finder', { request }),
@@ -235,6 +239,10 @@ export const desktopWorkbenchBackend: WorkbenchBackend = {
         throw new Error(t.branchReplyMismatch);
       }
       return reply;
+    }
+    if (command.kind === 'localGit') {
+      const { kind: _kind, ...request } = command;
+      return decodeLocalGitReply(await invokeDesktop('manage_local_git', { request }), request);
     }
     if (command.kind === 'setLocalKeep') {
       const request = {

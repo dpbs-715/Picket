@@ -49,6 +49,7 @@ impl RepositoryStore {
             head: None,
             branch: String::new(),
             bare: false,
+            locked: false,
         };
         let (live_tree, live_commit_state) = self
             .read_worktree(&target.repository_id, &entry, &keep_set, locale)

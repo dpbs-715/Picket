@@ -35,6 +35,17 @@ pub fn branch_switched_read_failed_error(locale: LanguageKind, error: &str) -> S
     }
 }
 
+pub const fn remote_checkout_name_in_use(locale: LanguageKind) -> &'static str {
+    match locale {
+        LanguageKind::En => {
+            "A local branch already uses that name but does not track the selected remote branch. Create a local branch with a different name from the selected remote branch."
+        }
+        LanguageKind::Zh => {
+            "已有同名本地分支，但它不跟踪所选远程分支。请从所选远程分支新建一个不同名称的本地分支。"
+        }
+    }
+}
+
 pub const fn branch_token_stale_error(locale: LanguageKind) -> &'static str {
     tr(
         locale,

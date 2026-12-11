@@ -70,7 +70,7 @@ impl RepositoryStore {
             .await
             .map_err(|message| AppError::repository(AppErrorCode::GitFailed, message))?
         {
-            OpenDirectory::Opened(snapshot) => Ok(Some(snapshot)),
+            OpenDirectory::Opened(snapshot) => Ok(Some(*snapshot)),
             OpenDirectory::NoRepositoryFound(path) => {
                 let folder = InitFolder::capture(&path, locale)?;
                 let reader = self.inner.reader.with_locale(locale);

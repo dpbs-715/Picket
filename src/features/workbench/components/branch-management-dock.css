@@ -1,0 +1,46 @@
+.d2-sheet .local-git-dock-content {
+  container: local-git-fields / inline-size;
+  gap: 7px;
+  padding-block: 8px 4px;
+}
+.local-git-dock-content:focus { outline: none; }
+.local-git-field { display: grid; min-width: 0; gap: 4px; }
+.local-git-field > :is(label, .local-git-field-label), .local-git-new-branch > label {
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.3;
+}
+.local-git-new-branch { display: flex; align-items: center; gap: 5px; }
+.local-git-field > :is([data-slot='input'], [data-slot='select-trigger'], .local-git-location) {
+  min-width: 0;
+  height: 30px;
+  border-radius: 7px;
+  background: var(--surface-input);
+}
+.local-git-field > [data-slot='input']:disabled { opacity: .6; }
+.local-git-location {
+  justify-content: flex-start;
+  gap: 6px;
+  padding: 0 8px;
+  border: 1px solid var(--line-medium);
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  text-align: start;
+}
+.local-git-location:hover:not(:disabled) { background: color-mix(in srgb, var(--surface-input), var(--surface-hover-chip)); }
+.local-git-location > .icon { width: 12px; height: 12px; color: var(--text-muted); }
+.local-git-location > .truncate { flex: 1; }
+.local-git-location-action { flex: none; padding-inline-start: 6px; border-inline-start: 1px solid var(--line-medium); }
+.local-git-dock-content p { margin: 0; overflow-wrap: anywhere; }
+.local-git-path { color: var(--text-muted); }
+.local-git-direction { color: var(--text-strong); font-weight: 600; }
+.local-git-error { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--amber); }
+.d2-form-actions > .local-git-danger { border: 1px solid var(--line-medium); color: var(--red); }
+.local-git-conflicts { display: grid; gap: 4px; list-style: none; margin: 0; padding: 0; }
+.local-git-conflicts > li > button { display: flex; min-width: 0; width: 100%; justify-content: flex-start; gap: 6px; }
+.local-git-conflicts > li > button > .truncate { flex: 1; text-align: start; }
+@container local-git-fields (inline-size >= 328px) {
+  .local-git-field { grid-template-columns: 110px minmax(0, 1fr); align-items: center; gap: 8px; }
+  .local-git-dock-content .local-git-path.small { margin-inline-start: 118px; }
+}

@@ -51,6 +51,11 @@ it('sorts remote roots and each level by name, with folders first and numeric su
   expect(labels(buildRemoteBranchTree(branches.toReversed()))).toEqual(expected);
 });
 
+it('includes configured remotes before any tracking branches have been fetched', () => {
+  expect(labels(buildRemoteBranchTree([{ name: 'origin/main', remote: 'origin', localName: 'main' }], undefined, ['mirror', 'origin'])))
+    .toEqual([['mirror', []], ['origin', [['main', 'origin/main']]]]);
+});
+
 it('ranks sibling branches using their local names without moving remote roots or folders', () => {
   const branches = [
     ['origin', 'develop'], ['origin', 'main'], ['origin', 'alpha/one'],

@@ -1,23 +1,22 @@
-import { useMemo, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import type { GitBranchAction } from '../../../../shared/git-branch-protocol';
 import { useI18n } from '../../../i18n';
 import { Icon, IconButton, RotatingChevron, handleDragRegionDoubleClick } from '../../../ui/controls';
 import { Badge } from '../../../ui/shadcn/badge';
 import { Button } from '../../../ui/shadcn/button';
-import { AnimatedCollapsibleContent, Collapsible, CollapsibleTrigger } from '../../../ui/shadcn/collapsible';
 import { EmptyDescription } from '../../../ui/shadcn/empty';
 import { Popover } from '../../../ui/shadcn/popover';
 import { ToggleGroup, ToggleGroupItem } from '../../../ui/shadcn/toggle-group';
 import type { RepositoryMenuActions } from '../hooks/useRepositoryMenuActions';
-import { sortLocalBranchesByUsage } from '../state/navigationUsage';
 import { describeRemoteStatus } from '../state/remoteStatus';
-import { isActiveSession, isProtected, orderedMessages } from '../state/workbench';
+import { isActiveSession, orderedMessages } from '../state/workbench';
 import type { Repository, WorkbenchState, Worktree } from '../state/workbench';
 import type { RepositoryPickerControls } from '../types';
-import { BranchMenuItem } from './BranchMenuItem';
+import type { BranchManagementIntent } from '../state/branchManagement';
 import { branchPickerFocusEvents, restoreBranchTriggerFocus } from './branchPickerFocus';
+import { BranchPickerContent } from './BranchPickerContent';
+import type { BranchSection } from './BranchPickerGroup';
 import { RemoteBindingTrigger } from './RemoteBindingTrigger';
-import { RemoteBranchTree } from './RemoteBranchTree';
 import { RemoteStatusDetails } from './RemoteStatusDetails';
 import { RepositoryMenuList } from './RepositoryMenuList';
 import { WindowPinButton } from './WindowPinButton';
@@ -25,7 +24,6 @@ import { WindowPinButton } from './WindowPinButton';
 export type WorkbenchMainView = 'git' | 'run';
 
 type Menu = 'repository' | 'history' | 'branch' | 'remote' | null;
-type BranchSection = 'local' | 'remote' | 'worktree';
 
 interface Props {
   state: WorkbenchState;
@@ -38,6 +36,7 @@ interface Props {
   hasUpdate?: boolean;
   repositoryPicker: RepositoryPickerControls;
   branchBusy: boolean;
+  branchManagement?(intent: BranchManagementIntent): boolean;
   pullBusy?: boolean;
   bindRemoteDisabled?: boolean;
   bindRemoteOpen?: boolean;
@@ -56,7 +55,9 @@ interface Props {
 export function ContextHeader(props: Props) {
   const { locale, t } = useI18n();
   const [menu, setMenu] = useState<Menu>(null);
+  const [branchPickerVisit, setBranchPickerVisit] = useState(0);
   const branchTriggerRef = useRef<HTMLButtonElement>(null);
+  const branchLayerActive = useRef(false);
   const [returnBranchFocus, setReturnBranchFocus] = useState(true);
   const [expandedSections, setExpandedSections] = useState<Record<BranchSection, boolean>>({
     local: true,
@@ -71,9 +72,6 @@ export function ContextHeader(props: Props) {
   const remoteStatus = worktree ? describeRemoteStatus(worktree, locale) : undefined;
   const trackedRemote = remoteStatus?.tracked;
   const repoWorktrees = state.worktrees.filter((tree) => tree.repositoryId === repository?.id);
-  const branchUsage = state.navigationUsage.find((entry) => entry.repositoryId === repository?.id)?.branches;
-  const localBranches = useMemo(() => sortLocalBranchesByUsage(repository?.branches, branchUsage), [repository?.branches, branchUsage]);
-  const remoteBranches = repository?.remoteBranches ?? [];
   const pending = state.worktrees.some(isActiveSession);
   const branchDisabled = props.branchBusy || !!worktree?.readError || repoWorktrees.some(isActiveSession);
   const activeView: WorkbenchMainView = props.activeMainView ?? 'git';
@@ -85,13 +83,16 @@ export function ContextHeader(props: Props) {
     return accepted;
   }
   function changeMenu(name: NonNullable<Menu>, open: boolean) {
+    if (name === 'branch' || open) branchLayerActive.current = false;
+    // The popup stays mounted during its exit. A quick reopen still starts at the list.
+    if (name === 'branch' && open && menu !== 'branch') setBranchPickerVisit((visit) => visit + 1);
     setMenu((current) => open ? name : current === name ? null : current);
   }
   function setSectionOpen(section: BranchSection, open: boolean) {
     setExpandedSections((previous) => ({ ...previous, [section]: open }));
   }
   function switchTree(id: string, expand = false) { props.onSwitch(id, expand); setMenu(null); }
-  const close = () => setMenu(null);
+  const close = () => { branchLayerActive.current = false; setMenu(null); };
 
   return <header className="context-header">
     <div
@@ -154,7 +155,19 @@ export function ContextHeader(props: Props) {
             setReturnBranchFocus(false);
           }}
           onClickCapture={(event) => setReturnBranchFocus(event.detail === 0)}>
-          <Popover open={menu === 'branch' && !!worktree} onOpenChange={(open, { reason }) => {
+          <Popover open={menu === 'branch' && !!worktree} onOpenChange={(open, details) => {
+            const { reason, event } = details;
+            const withinAction = (target: EventTarget | null) => target instanceof Element && !!target.closest('[data-branch-picker-child]');
+            // Action popups live outside the scrollable picker so they can open beside it.
+            // Inside an action level, Escape returns to the list before closing the picker.
+            const withinLayer = event.target instanceof Element && !!event.target.closest('[data-branch-picker-layer]');
+            const clearingSearch = event.target instanceof HTMLInputElement && !!event.target.value && !!event.target.closest('.branch-picker-search');
+            if (!open && ((reason === 'outside-press' || reason === 'escape-key') && withinAction(event.target)
+              || reason === 'escape-key' && (withinLayer || clearingSearch)
+              || reason === 'focus-out' && (branchLayerActive.current || event instanceof FocusEvent && withinAction(event.relatedTarget)))) {
+              details.cancel();
+              return;
+            }
             if (!open && reason === 'escape-key') {
               // Return focus before the closing animation can unmount the focused row.
               restoreBranchTriggerFocus(branchTriggerRef.current, 'escape');
@@ -166,73 +179,21 @@ export function ContextHeader(props: Props) {
             title={t.header.branchesTitle} className="branch-menu" disabled={!worktree}
             initialFocus={(interaction) => interaction === 'keyboard'}
             finalFocus={returnBranchFocus}
-            trigger={<Button ref={branchTriggerRef} className="context-button">
-              {worktree && <span className={`status-dot status-${worktree.sessionStatus}`} />}
+            trigger={<Button ref={branchTriggerRef} className="context-button" title={worktree?.mergeInProgress ? t.localGit.mergePaused : undefined}>
+              {worktree && <span className={`status-dot status-${worktree.mergeInProgress ? 'conflict' : worktree.sessionStatus}`} />}
               <Icon name="branch" />
               <span className="mono truncate">{worktree?.detached ? t.common.detachedHead : worktree?.branch ?? t.header.noBranchSelected}</span>
               {worktree && <RotatingChevron open={menu === 'branch'} direction="down-up" />}
             </Button>}>
-            {worktree && <>
-              <Collapsible className="branch-group-section" open={expandedSections.local} onOpenChange={(open) => setSectionOpen('local', open)}>
-                <CollapsibleTrigger className="branch-group-toggle">
-                  <span className="row"><RotatingChevron open={expandedSections.local} /><span>{t.header.localBranches}</span></span>
-                  <span className="branch-group-count muted small">{localBranches.length}</span>
-                </CollapsibleTrigger>
-                <AnimatedCollapsibleContent>
-                  <div className="branch-group-list" data-branch-group="local">
-                    {localBranches.length ? localBranches.map((branch) => (
-                      <BranchMenuItem
-                        key={branch.name}
-                        label={branch.name}
-                        badge={isProtected(branch.name) ? t.common.protectedBranch : undefined}
-                        disabled={!branch.worktreeId && branchDisabled}
-                        aria-pressed={!worktree.detached && branch.name === worktree.branch}
-                        onClick={() => {
-                          if (branch.worktreeId) switchTree(branch.worktreeId);
-                          else void submitBranch('switchBranch', branch.name);
-                        }}
-                      >
-                        {branch.worktreeId && branch.worktreeId !== worktree.worktreeId ? (
-                          <span className="branch-item-meta truncate">
-                            {t.header.jumpToWorktree(state.worktrees.find((tree) => tree.worktreeId === branch.worktreeId)?.label ?? '')}
-                          </span>
-                        ) : !worktree.detached && branch.name === worktree.branch && <Icon name="check" />}
-                      </BranchMenuItem>
-                    )) : <EmptyDescription className="muted menu-note">{t.header.noLocalBranches}</EmptyDescription>}
-                  </div>
-                </AnimatedCollapsibleContent>
-              </Collapsible>
-              <Collapsible className="branch-group-section" open={expandedSections.remote} onOpenChange={(open) => setSectionOpen('remote', open)}>
-                <CollapsibleTrigger className="branch-group-toggle">
-                  <span className="row"><RotatingChevron open={expandedSections.remote} /><span>{t.header.remoteBranches}</span></span>
-                  <span className="branch-group-count muted small">{remoteBranches.length}</span>
-                </CollapsibleTrigger>
-                <AnimatedCollapsibleContent>
-                  <RemoteBranchTree
-                    repository={repository}
-                    branchUsage={branchUsage}
-                    worktree={worktree}
-                    repoWorktrees={repoWorktrees}
-                    branchDisabled={branchDisabled}
-                    onSwitchWorktree={switchTree}
-                    onSubmitBranch={submitBranch}
-                  />
-                </AnimatedCollapsibleContent>
-              </Collapsible>
-              {repoWorktrees.length > 1 && <Collapsible className="branch-group-section" open={expandedSections.worktree} onOpenChange={(open) => setSectionOpen('worktree', open)}>
-                <CollapsibleTrigger className="branch-group-toggle">
-                  <span className="row"><RotatingChevron open={expandedSections.worktree} /><span>{t.header.worktrees}</span></span>
-                  <span className="branch-group-count muted small">{repoWorktrees.length}</span>
-                </CollapsibleTrigger>
-                <AnimatedCollapsibleContent>
-                  <div className="branch-group-list" data-branch-group="worktree">
-                    {repoWorktrees.map((tree) => <Button className="branch-item" key={tree.worktreeId} aria-pressed={tree.worktreeId === worktree.worktreeId} onClick={() => switchTree(tree.worktreeId)}>
-                      <span className="row min-width-zero branch-item-main"><span className={`status-dot status-${tree.sessionStatus}`} /><span className="mono truncate">{tree.label}</span><span className="mono muted small truncate">{tree.detached ? t.common.detachedHead : tree.branch}</span></span><span className="branch-item-meta">{tree.readError ? t.header.worktreeUnavailable : tree.files.length ? t.header.worktreeChangesCount(tree.files.length) : t.header.worktreeClean}</span>
-                    </Button>)}
-                  </div>
-                </AnimatedCollapsibleContent>
-              </Collapsible>}
-            </>}
+            {worktree && <BranchPickerContent key={branchPickerVisit} state={state} worktree={worktree} repository={repository} repoWorktrees={repoWorktrees}
+              expandedSections={expandedSections} onSetSection={setSectionOpen} branchDisabled={branchDisabled}
+              onClose={close} onSwitchWorktree={switchTree} onSubmitBranch={submitBranch}
+              management={props.branchManagement && ((intent) => {
+                const opened = props.branchManagement!(intent);
+                if (opened) setReturnBranchFocus(false);
+                return opened;
+              })} directoryActions={props.repositoryMenuActions}
+              onLayerActiveChange={(active) => { branchLayerActive.current = active; }} />}
           </Popover>
         </div>}
         {!missingGit && <div className="menu-anchor remote-anchor">

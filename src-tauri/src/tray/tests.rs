@@ -226,6 +226,7 @@ fn rust_authoritative_tray_snapshot_picks_most_urgent_worktree_and_counts_local_
             name: "picket".into(),
             branches: vec![],
             has_remotes: Some(true),
+            remotes: None,
             remote_branches: vec![],
             local_keep_paths: vec!["src/keep.ts".into()],
         },
@@ -242,6 +243,9 @@ fn rust_authoritative_tray_snapshot_picks_most_urgent_worktree_and_counts_local_
                 status_version: "s1".into(),
                 branch_token: Some("bt1".into()),
                 read_error: None,
+                can_remove: None,
+                merge_in_progress: None,
+                pending_merge: None,
                 remote: Remote::Tracked {
                     branch: "origin/main".into(),
                     ahead: 0,
@@ -263,6 +267,9 @@ fn rust_authoritative_tray_snapshot_picks_most_urgent_worktree_and_counts_local_
                 status_version: "s2".into(),
                 branch_token: Some("bt2".into()),
                 read_error: None,
+                can_remove: None,
+                merge_in_progress: None,
+                pending_merge: None,
                 remote: Remote::Tracked {
                     branch: "origin/feat/tray".into(),
                     ahead: 2,

@@ -142,16 +142,25 @@ export async function runRepositoryAndWorkflowChecks(harness: BrowserCheckHarnes
     branchCallCount++; branchResponse.command = command;
     return new Promise<GitBranchReply>((resolve) => { branchResponse.finish = resolve; });
   } };
+  const localRow = async (name: string) => {
+    const selector = `.branch-menu[data-open] [data-branch-group="local"] button[title="${name}"]`;
+    await harness.waitUntil(() => !!document.querySelector(selector), `Local branch ${name} is visible`);
+    await clickElement(document.querySelector<HTMLButtonElement>(selector)!);
+  };
+  const localAction = async (action: string) => {
+    const selector = `.branch-inline-actions [data-branch-action="${action}"], .branch-action-menu[data-open] [data-branch-action="${action}"]`;
+    await harness.waitUntil(() => !!document.querySelector(selector), `Open local branch actions: ${action}`);
+    return document.querySelector<HTMLButtonElement>(selector)!;
+  };
   await mount(fixture('empty'), branches); await click('Open Local Repository…');
   await click('+ Prompt');
   promptArea = document.querySelector<HTMLTextAreaElement>('.prompt-textarea')!;
   type(promptArea, 'Instruction during branch operation'); await tick();
   await act(async () => { document.querySelector<HTMLInputElement>('[aria-label="Select src/api/pay.ts"]')!.click(); document.querySelector<HTMLButtonElement>('.branch-anchor > button')!.click(); });
-  assert(!text().includes('New Branch') && !text().includes('New Worktree'), 'Branch menu must not render removed New Branch/Worktree items');
-  await act(async () => {
-    const targetBtn = [...document.querySelectorAll<HTMLButtonElement>('[data-branch-group="local"] button')].find((btn) => btn.textContent?.includes('feat/invoice'))!;
-    targetBtn.click(); targetBtn.click();
-  });
+  await localRow('feat/invoice');
+  assert((branchCallCount as number) === 0, 'Clicking a local branch must only open its action menu');
+  const checkout = await localAction('checkout');
+  await act(async () => { checkout.click(); checkout.click(); });
   assert(branchCallCount === 1 && branchResponse.command?.kind === 'switchBranch' && branchResponse.command.branch === 'feat/invoice' && branchResponse.command.branchToken, 'switchBranch duplicated or omitted branchToken');
   assert(document.querySelector('.branch-anchor > button')?.textContent?.includes('feat/pay'), 'UI faked branch switch before Git reply');
   type(promptArea, 'Newer instruction typed while waiting for Git'); await tick();
@@ -171,6 +180,9 @@ export async function runRepositoryAndWorkflowChecks(harness: BrowserCheckHarnes
   await clickElement(document.querySelector<HTMLButtonElement>('[data-branch-group="remote"] .remote-branch-folder[title="feat"]')!);
   assert(branchCallCount === 1, 'Expanding a remote branch prefix must not submit a Git command');
   await click('mirror/feat/reconcile');
+  assert((branchCallCount as number) === 1 && document.querySelector('.branch-anchor > button')?.textContent?.includes('feat/invoice'),
+    'Clicking a remote branch must open its actions without switching or creating a local branch');
+  await clickElement(await localAction('checkout'));
   const remoteCmd = branchResponse.command as Extract<WorkbenchCommand, { kind: 'switchBranch' | 'checkoutRemoteBranch' }> | undefined;
   assert((branchCallCount as number) === 2 && remoteCmd?.kind === 'checkoutRemoteBranch' && remoteCmd.branch === 'mirror/feat/reconcile', 'Clicking remote branch did not dispatch checkoutRemoteBranch');
   const remoteCheckoutSnapshot = repositoryReply(remoteCmd.requestId, nextReadSequence()).snapshot!;
@@ -183,21 +195,21 @@ export async function runRepositoryAndWorkflowChecks(harness: BrowserCheckHarnes
   await act(async () => { document.querySelector<HTMLButtonElement>('.branch-anchor > button')!.click(); });
   assert(document.querySelector('.branch-menu [data-branch-group="local"] .branch-menu-name')?.textContent === 'feat/reconcile',
     'Full branch menu must break equal usage counts in favor of the newest checkout');
-  await act(async () => {
-    [...document.querySelectorAll<HTMLButtonElement>('[data-branch-group="local"] button')].find((btn) => btn.textContent?.includes('fix/npe'))!.click();
-  });
-  assert((branchCallCount as number) === 2 && document.querySelector('.branch-anchor > button')?.textContent?.includes('fix/npe'), 'Clicking occupied branch did not jump to existing worktree');
+  await localRow('fix/npe');
+  await clickElement(await localAction('open-worktree'));
+  assert((branchCallCount as number) === 2 && document.querySelector('.branch-anchor > button')?.textContent?.includes('fix/npe'), 'Go to worktree did not open the existing checkout');
   checks.push('Switch local branch, checkout remote tracking branch, preserve prompt/selection, and jump to occupied worktree');
 
   branchCallCount = 0;
   await mount(fixture('empty'), branches); await click('Open Local Repository…');
   await act(async () => { document.querySelector<HTMLButtonElement>('.branch-anchor > button')!.click(); });
-  await act(async () => {
-    [...document.querySelectorAll<HTMLButtonElement>('[data-branch-group="local"] button')].find((btn) => btn.textContent?.includes('feat/invoice'))!.click();
-  });
-  await act(async () => {
-    [...document.querySelectorAll<HTMLButtonElement>('[data-branch-group="local"] button')].find((btn) => btn.textContent?.includes('fix/npe'))!.click();
-  });
+  await localRow('feat/invoice');
+  await clickElement(await localAction('checkout'));
+  const backToBranches = document.querySelector<HTMLButtonElement>('.branch-inline-actions .branch-back-button');
+  if (backToBranches) await clickElement(backToBranches);
+  await harness.waitUntil(() => !document.querySelector('.branch-inline-actions, .branch-action-menu[data-open]'), 'The list is accessible while the Git request is pending');
+  await localRow('fix/npe');
+  await clickElement(await localAction('open-worktree'));
   const lateBranchSnapshot = repositoryReply(branchResponse.command!.requestId, nextReadSequence()).snapshot!;
   lateBranchSnapshot.worktrees[0].branch = 'feat/invoice';
   await act(async () => { branchResponse.finish!({ protocolVersion: 1, kind: 'branch', requestId: branchResponse.command!.requestId, target: branchResponse.command!.target, action: 'switchBranch', outcome: 'completed', snapshot: lateBranchSnapshot }); });
@@ -219,8 +231,8 @@ export async function runRepositoryAndWorkflowChecks(harness: BrowserCheckHarnes
   await click('Open Local Repository…');
   await clickElement(document.querySelector<HTMLButtonElement>('.local-keep-header')!);
   await clickElement(document.querySelector<HTMLButtonElement>('.branch-anchor > button')!);
-  await clickElement([...document.querySelectorAll<HTMLButtonElement>('[data-branch-group="local"] button')]
-    .find((btn) => btn.textContent?.includes('feat/invoice'))!);
+  await localRow('feat/invoice');
+  await clickElement(await localAction('checkout'));
   const branchWarning = document.querySelector<HTMLButtonElement>('.action-footer [data-notice-tone="warning"] .footer-notice-trigger');
   const keptFile = document.querySelector<HTMLElement>('.local-keep-section [data-file-path=".env.dev"]');
   assert(branchWarning && branchWarning.textContent?.includes('Branch switch did not complete') && !document.querySelector('.footer-notice-details'),
