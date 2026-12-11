@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { access, chmod, copyFile, mkdir, readFile, readdir, realpath, writeFile } from 'node:fs/promises';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { prepareRipgrep } from './prepare-ripgrep.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const pkg = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
@@ -14,6 +15,7 @@ const triple = 'aarch64-apple-darwin';
 const generated = join(root, 'src-tauri/resources/generated');
 const binaries = join(root, 'src-tauri/binaries');
 await Promise.all([mkdir(generated, { recursive: true }), mkdir(binaries, { recursive: true })]);
+await prepareRipgrep({ binaries, generated, triple });
 const runtimeSource = await realpath(process.execPath);
 const runtimeTarget = join(binaries, `picket-node-${triple}`);
 const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');

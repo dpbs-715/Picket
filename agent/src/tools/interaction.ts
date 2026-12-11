@@ -2,10 +2,15 @@ import type { AgentTool } from '@earendil-works/pi-agent-core';
 import {
   formatMessageUserResponseForModel,
   hasMessageQuestions,
+  type MessageFindingSeverity,
   type MessageUserRequest,
   type MessageUserResponse,
 } from '../../../shared/message-user-protocol';
 import type { ToolBridge } from './bridge';
+
+const FINDING_SEVERITIES = Object.keys({
+  high: true, medium: true, low: true, info: true,
+} satisfies Record<MessageFindingSeverity, true>);
 
 type MessageUserToolDetails =
   | MessageUserResponse
@@ -31,7 +36,7 @@ export function createMessageUserTool(bridge: ToolBridge): AgentTool<any, Messag
         tone: {
           type: 'string',
           enum: ['info', 'success', 'warning', 'error'],
-          description: 'Visual status tone for the card header icon (default: info).',
+          description: 'Status tone for the whole card (default info). Use error here, not as the severity of a finding item.',
         },
         blocks: {
           type: 'array',
@@ -70,8 +75,17 @@ export function createMessageUserTool(bridge: ToolBridge): AgentTool<any, Messag
               },
               items: {
                 type: 'array',
-                description: 'Structured items for `facts` ({label, value, tone?, mono?}), `findings` ({severity, tag?, title, detail, path?, line?}), `checklist` ({status, label, detail?}), or `files` ({path, line?, badge?}).',
-                items: { type: 'object' },
+                description: 'Structured items for `facts` ({label, value, tone?, mono?}), `findings` ({severity, tag?, title, detail, path?, line?}), `checklist` ({status, label, detail?}), or `files` ({path, line?, badge?}). Finding severity must be high, medium, low, or info. For pass/fail test results use a checklist or facts.',
+                items: {
+                  type: 'object',
+                  properties: {
+                    severity: {
+                      type: 'string',
+                      enum: FINDING_SEVERITIES,
+                      description: 'Required only in a findings item. The card-level error tone is not a finding severity.',
+                    },
+                  },
+                },
               },
             },
           },

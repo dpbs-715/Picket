@@ -26,8 +26,8 @@ use crate::{
     i18n,
     models::store::ModelStore,
     pi_runtime::{
-        CustomActionRunMode, PiCommand, PiPaths, PiPlanFileEntry, PiSupervisor, PiTaskOutcome,
-        PiToolExecutionResult, RequestContext,
+        CustomActionRunMode, OutputReviewIntent, PiCommand, PiPaths, PiPlanFileEntry, PiSupervisor,
+        PiTaskOutcome, PiToolExecutionResult, RequestContext,
     },
     repository::{self, RepositoryStore, ai_context::FrozenCPushFile, types::Remote},
     skills::RuntimeSkillSnapshot,
@@ -148,6 +148,10 @@ async fn dispatch_action_tool(
         "write_repo_file" => tools_workspace::handle_write_repo_file(&ctx, &call_id, &args).await,
         "run_repo_command" => {
             tools_command::handle_run_repo_command(&ctx, &call_id, &args, status_label).await
+        }
+        #[cfg(target_os = "macos")]
+        "run_project_shell" => {
+            super::tools_shell::handle_run_project_shell(&ctx, &call_id, args).await
         }
         "commit_exact_scope" => {
             tools_commit::handle_commit_exact_scope(&ctx, &call_id, &args).await
@@ -731,6 +735,18 @@ impl CustomActionCoordinator {
             scope_version: request.target.scope_version.clone(),
         };
 
+        let output_reviewer = (!is_cpush && request.approval_mode == ActionApprovalMode::Auto)
+            .then(|| super::output_review::OutputReviewer {
+                supervisor: supervisor.clone(),
+                paths: paths.clone(),
+                model: spec.to_pi_spec(),
+                context: context.clone(),
+                intent: OutputReviewIntent {
+                    action_prompt: action_prompt.clone(),
+                    extra_prompt: request.extra_prompt.clone(),
+                    follow_up_prompt: follow_up_prompt.clone(),
+                },
+            });
         let command = PiCommand::RunCustomAction {
             mode: if is_cpush {
                 Some(CustomActionRunMode::Cpush)
@@ -775,6 +791,7 @@ impl CustomActionCoordinator {
             root: worktree_root,
             storage_dir: storage_dir.to_path_buf(),
             bundled_node_path: paths.node.clone(),
+            output_reviewer,
             remotes,
             frozen_selections: effective_frozen_selections,
             live_changes,

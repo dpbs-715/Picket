@@ -17,6 +17,7 @@ const env = {
 function ensureSidecarResourcesForTauriBuild() {
   const required = [
     join(root, 'src-tauri/binaries/picket-node-aarch64-apple-darwin'),
+    join(root, 'src-tauri/binaries/picket-rg-aarch64-apple-darwin'),
     join(root, 'src-tauri/resources/generated/manifest.json'),
   ];
   if (required.every((filePath) => existsSync(filePath))) return;

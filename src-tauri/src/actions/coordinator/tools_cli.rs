@@ -26,6 +26,7 @@ use crate::{
     },
     i18n,
     pi_runtime::PiToolExecutionResult,
+    repository::read_tools::ReadToolScope,
 };
 use diagnostics::cli_result_label;
 use serde_json::{Value, json};
@@ -145,9 +146,32 @@ pub(super) async fn handle_read_repo_tool(
     args: &Value,
     status_label: String,
 ) -> PiToolExecutionResult {
+    let custom_action = ctx.profile.kind == ActionProfileKind::CustomAction;
+    let unselected_kept_paths: HashSet<_> = if tool_name == "search_repo" && !custom_action {
+        ctx.local_keep_paths
+            .iter()
+            .filter(|path| {
+                !ctx.live_changes.iter().any(|change| {
+                    &change.path == *path
+                        && ctx
+                            .frozen_selections
+                            .iter()
+                            .any(|selection| selection.file_id == change.id)
+                })
+            })
+            .cloned()
+            .collect()
+    } else {
+        HashSet::new()
+    };
+    let scope = ReadToolScope {
+        include_untracked: custom_action,
+        excluded_search_paths: (!custom_action).then_some(&unselected_kept_paths),
+        local_keep_paths: custom_action.then_some(&ctx.local_keep_paths),
+    };
     match ctx
         .store
-        .execute_read_tool(&ctx.target, tool_name, args, ctx.locale)
+        .execute_read_tool_in_scope(&ctx.target, tool_name, args, scope, ctx.locale)
         .await
     {
         Ok(content) => {

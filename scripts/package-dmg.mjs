@@ -292,10 +292,11 @@ function main() {
       ? join(stagedApp, 'Contents/MacOS/Picket')
       : join(stagedApp, 'Contents/MacOS/picket');
     const nodeBinary = join(stagedApp, 'Contents/MacOS/picket-node');
+    const rgBinary = join(stagedApp, 'Contents/MacOS/picket-rg');
     const sidecarScript = join(stagedApp, 'Contents/Resources/sidecar/pi-sidecar.mjs');
     const infoPlist = join(stagedApp, 'Contents/Info.plist');
 
-    for (const requiredPath of [mainBinary, nodeBinary, sidecarScript, infoPlist]) {
+    for (const requiredPath of [mainBinary, nodeBinary, rgBinary, sidecarScript, infoPlist]) {
       if (!existsSync(requiredPath)) {
         throw new Error(`Expected packaged file is missing: ${requiredPath}`);
       }
@@ -303,6 +304,7 @@ function main() {
 
     const mainMachO = inspectMachOBinary(mainBinary, minimumSystemVersion);
     const nodeMachO = inspectMachOBinary(nodeBinary, minimumSystemVersion);
+    inspectMachOBinary(rgBinary, minimumSystemVersion);
 
     // Internal test build: apply clean ad-hoc signatures (with V8 JIT entitlements for picket-node,
     // without get-task-allow) so the bundle passes strict macOS signature verification on disk.
@@ -314,6 +316,7 @@ function main() {
       nodeEntitlementsPath,
       nodeBinary,
     ]);
+    runCommand('/usr/bin/codesign', ['--force', '--sign', '-', rgBinary]);
     runCommand('/usr/bin/codesign', ['--force', '--sign', '-', stagedApp]);
     runCommand('/usr/bin/codesign', ['--verify', '--deep', '--strict', stagedApp]);
 

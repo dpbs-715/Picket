@@ -9,6 +9,7 @@ mod conflict_flow;
 mod context;
 mod generator;
 mod links;
+mod output_review;
 mod questions;
 mod reconcile;
 mod recovery;
@@ -21,6 +22,8 @@ mod tools_cli;
 mod tools_command;
 mod tools_commit;
 mod tools_finalize_submit;
+#[cfg(target_os = "macos")]
+mod tools_shell;
 mod tools_submit;
 mod tools_sync;
 mod tools_workspace;

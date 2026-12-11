@@ -7,11 +7,11 @@ export function createEditRepoFileTool(
   return {
     name: 'edit_repo_file',
     label: 'Edit Repository File',
-    description: 'Apply an exact, unique text replacement to an existing UTF-8 text file inside the active repository worktree. Refuses `.git`, sensitive files (e.g. `.env`/keys), symlinks, `Local Keep`, and pre-existing unselected dirty drafts. Picket handles write approval according to the selected mode and records the edited file path so it can be committed via `commit_exact_scope({ editedPaths, message })`.',
+    description: 'Apply one or more exact, disjoint text replacements to an existing UTF-8 project file in one edit. Use `edits` for multiple replacements against the original file. Preserves CRLF and refuses protected files, staged or unselected drafts, and ambiguous targets. Picket records allowed edits for `commit_exact_scope({ editedPaths, message })`.',
     parameters: {
       type: 'object',
       additionalProperties: false,
-      required: ['path', 'oldText', 'newText'],
+      required: ['path'],
       properties: {
         path: {
           type: 'string',
@@ -25,25 +25,27 @@ export function createEditRepoFileTool(
           type: 'string',
           description: 'Exact replacement text to substitute for `oldText`.',
         },
+        edits: {
+          type: 'array', minItems: 1, maxItems: 16,
+          description: 'Non-overlapping replacements against the original file. Omit top-level oldText and newText when using this list.',
+          items: {
+            type: 'object', additionalProperties: false, required: ['oldText', 'newText'],
+            properties: { oldText: { type: 'string' }, newText: { type: 'string' } },
+          },
+        },
       },
     },
     executionMode: 'sequential',
     async execute(_toolCallId, params, signal) {
-      const path = typeof params?.path === 'string' ? params.path.trim() : '';
-      const oldText = typeof params?.oldText === 'string' ? params.oldText : '';
-      const newText = typeof params?.newText === 'string' ? params.newText : '';
-      if (!path || !oldText) {
+      const path = typeof params?.path === 'string' ? params.path : '';
+      if (!path || (params.edits === undefined && (typeof params.oldText !== 'string' || typeof params.newText !== 'string'))) {
         return {
-          content: [{ type: 'text', text: 'edit_repo_file requires non-empty `path` and `oldText` strings.' }],
+          content: [{ type: 'text', text: 'Supply `path` and either `edits` or an `oldText`/`newText` pair.' }],
           details: { path },
           isError: true,
         };
       }
-      const response = await bridge.invokeHostTool(
-        'edit_repo_file',
-        { path, oldText, newText },
-        signal,
-      );
+      const response = await bridge.invokeHostTool('edit_repo_file', { ...params, path }, signal);
       return {
         content: [{ type: 'text', text: response.content }],
         details: { path },
@@ -58,8 +60,8 @@ export function createWriteRepoFileTool(
 ): AgentTool<any, { path: string }> {
   return {
     name: 'write_repo_file',
-    label: 'Create Repository File',
-    description: 'Create a brand-new UTF-8 text file inside the active repository worktree (never overwrites existing files; use `edit_repo_file` for existing files). Refuses `.git`, sensitive files (e.g. `.env`/keys), symlinked parent directories, and `Local Keep`. Picket handles write approval according to the selected mode and records the created path so it can be committed via `commit_exact_scope({ editedPaths, message })`.',
+    label: 'Write Repository File',
+    description: 'Create a new UTF-8 project file without overwriting existing files. For an existing Git-ignored output (such as a report), set replaceOutput to request an overwrite; Picket reviews it in Auto or asks if it cannot verify the intent. The output is not eligible for this action’s commit. Use edit_repo_file for targeted changes to existing source files.',
     parameters: {
       type: 'object',
       additionalProperties: false,
@@ -67,17 +69,21 @@ export function createWriteRepoFileTool(
       properties: {
         path: {
           type: 'string',
-          description: 'Repository-relative path of the new UTF-8 text file to create (parent directories inside the worktree are created automatically; must not already exist).',
+          description: 'Repository-relative path. Creates parent directories for a new file. Existing files are refused unless this is an eligible ignored output and replaceOutput is true.',
         },
         content: {
           type: 'string',
-          description: 'Complete UTF-8 text content for the new file (up to 256 KB, no NUL bytes).',
+          description: 'Complete UTF-8 text content (up to 256 KB, no NUL bytes).',
+        },
+        replaceOutput: {
+          type: 'boolean',
+          description: 'Optional; request approval to replace an existing ignored text output. Does not authorize changes to an unselected draft or Local Keep.',
         },
       },
     },
     executionMode: 'sequential',
     async execute(_toolCallId, params, signal) {
-      const path = typeof params?.path === 'string' ? params.path.trim() : '';
+      const path = typeof params?.path === 'string' ? params.path : '';
       const content = typeof params?.content === 'string' ? params.content : null;
       if (!path || content === null) {
         return {
@@ -88,7 +94,7 @@ export function createWriteRepoFileTool(
       }
       const response = await bridge.invokeHostTool(
         'write_repo_file',
-        { path, content },
+        { path, content, ...(params.replaceOutput === true ? { replaceOutput: true } : {}) },
         signal,
       );
       return {

@@ -7,6 +7,7 @@ import type {
   PiTaskRequest,
   PiToolResultCommand,
   ProbeEvent,
+  ReviewIgnoredOutputCommand,
   RunCustomActionCommand,
   TestConnectionRequest,
 } from '../../../shared/pi-protocol';
@@ -27,6 +28,7 @@ import {
   buildDiscoverRunCommandsPrompts,
   parseDiscoveredRunCommands,
 } from './discover-run';
+import { buildOutputReviewPrompts } from './output-review';
 import {
   resolveAgentExecutionProfile,
   type AgentExecutionProfileId,
@@ -37,11 +39,14 @@ import {
 } from './tool-guard';
 
 const TEST_CONNECTION_HTTP_TIMEOUT_MS = 45_000;
+const OUTPUT_REVIEW_HTTP_TIMEOUT_MS = 18_000;
+const OUTPUT_REVIEW_MAX_TOKENS = 512;
 const TASK_HTTP_CEILING_TIMEOUT_MS = 600_000;
 const ACTIVITY_HEARTBEAT_INTERVAL_MS = 1_000;
 
 type AgentTaskCommand =
   | TestConnectionRequest
+  | ReviewIgnoredOutputCommand
   | RunCustomActionCommand
   | GenerateCustomActionCommand
   | DiscoverRunCommandsCommand;
@@ -61,6 +66,13 @@ async function prepareAgentTaskConfig(
   tools: AgentTool<any>[];
   guardPolicy: ToolLoopGuardPolicy;
 }> {
+  if (command.type === 'reviewIgnoredOutput') {
+    return {
+      prompts: buildOutputReviewPrompts(command),
+      tools: [],
+      guardPolicy: { kind: 'fixed', maxCalls: 0 },
+    };
+  }
   let profileId: AgentExecutionProfileId;
   let prompts: { systemPrompt: string; userPrompt: string };
 
@@ -130,6 +142,7 @@ function runAgentTask(
         }
         const { models, model } = createIsolatedModelRuntime(command.model, locale);
         const isTest = command.type === 'testConnection';
+        const isOutputReview = command.type === 'reviewIgnoredOutput';
 
         const overrideCatalog = command.type === 'runCustomAction'
           || command.type === 'generateCustomAction'
@@ -166,16 +179,17 @@ function runAgentTask(
           finishTurn: async () => (cancelled || bridge.getSettledOutcome() ? { action: 'end' as const } : undefined),
           streamFn: (targetModel, context, options) => models.streamSimple(targetModel, context, {
             ...options,
-            maxTokens: isTest
-              ? Math.min(MODEL_GLOBAL_DEFAULTS.testConnectionMaxOutputTokens, targetModel.maxTokens)
-              : targetModel.maxTokens,
+            maxTokens: isOutputReview ? Math.min(OUTPUT_REVIEW_MAX_TOKENS, targetModel.maxTokens)
+              : isTest ? Math.min(MODEL_GLOBAL_DEFAULTS.testConnectionMaxOutputTokens, targetModel.maxTokens)
+                : targetModel.maxTokens,
             ...(targetModel.api === 'openai-responses'
               && /(?:kimi|k2|k3|\bo1\b|\bo3\b|\bo4\b|gpt-5|reasoner|codex)/i.test(targetModel.id)
               ? { samplingParams: { reasoning: { effort: 'low' } } }
               : {}),
-            temperature: isTest ? 0.2 : 0.1,
-            maxRetries: isTest ? 0 : 1,
-            timeoutMs: isTest ? TEST_CONNECTION_HTTP_TIMEOUT_MS : TASK_HTTP_CEILING_TIMEOUT_MS,
+            temperature: isOutputReview ? 0 : isTest ? 0.2 : 0.1,
+            maxRetries: isTest || isOutputReview ? 0 : 1,
+            timeoutMs: isOutputReview ? OUTPUT_REVIEW_HTTP_TIMEOUT_MS
+              : isTest ? TEST_CONNECTION_HTTP_TIMEOUT_MS : TASK_HTTP_CEILING_TIMEOUT_MS,
             cacheRetention: 'none',
             disableContinuation: true,
             onResponse: () => {
@@ -257,7 +271,9 @@ function runAgentTask(
           return;
         }
 
-        if (command.type === 'testConnection') {
+        if (command.type === 'reviewIgnoredOutput') {
+          emit({ ...envelope, type: 'completed', text: firstTurn.stopReason === 'stop' ? firstTurn.rawText : '' });
+        } else if (command.type === 'testConnection') {
           emit({ ...envelope, type: 'completed', text: firstTurn.rawText.trim() || 'OK' });
         } else if (command.type === 'runCustomAction') {
           const result = parseCustomActionResult(firstTurn.rawText, locale);

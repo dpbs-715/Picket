@@ -47,7 +47,7 @@ export function createReadRepoFileTool(bridge: ToolBridge): AgentTool<any, { pat
   return {
     name: 'read_repo_file',
     label: 'Read Repository File',
-    description: 'Read a bounded line slice from a repository-relative text file in the active worktree (or at a Git revision such as `HEAD`). Use this to inspect surrounding code, callers, types, or tests.',
+    description: 'Read a line slice from a repository-relative text file in the active worktree (or at a Git revision such as `HEAD`). The result says which startLine to use to continue. A Local Keep label marks a file you can reference without gaining permission to edit or commit it.',
     parameters: {
       type: 'object',
       additionalProperties: false,
@@ -75,7 +75,7 @@ export function createReadRepoFileTool(bridge: ToolBridge): AgentTool<any, { pat
     },
     executionMode: 'parallel',
     async execute(_toolCallId, params, signal): Promise<AgentToolResult<{ path: string; rev?: string }>> {
-      const path = typeof params?.path === 'string' ? params.path.trim() : '';
+      const path = typeof params?.path === 'string' ? params.path : '';
       if (!path) {
         return {
           content: [{ type: 'text', text: 'Missing required `path` argument.' }],
@@ -156,63 +156,39 @@ export function createReadScopeDiffTool(bridge: ToolBridge): AgentTool<any, { pa
   };
 }
 
-export function createSearchRepoTool(bridge: ToolBridge): AgentTool<any, { query: string; pathPrefix?: string }> {
+export function createSearchRepoTool(bridge: ToolBridge): AgentTool<any, { mode: string }> {
   return {
     name: 'search_repo',
     label: 'Search Repository',
-    description: 'Search tracked repository files for a symbol name, call site, type definition, or text pattern (fixed-string by default; capped results).',
+    description: 'Find paths or search text across the current project. Custom Actions include non-ignored untracked files and mark Local Keep hits with localKeep: true. A hit does not authorize edits or commits. Restricted workflows search tracked files. Results include the scope and `truncated`; narrow the search if true. A textLossy hit is valid, but its snippet contains replacement characters for non-UTF-8 bytes.',
     parameters: {
       type: 'object',
       additionalProperties: false,
-      required: ['query'],
       properties: {
-        query: {
-          type: 'string',
-          description: 'Non-empty text or regex pattern to search for.',
-        },
-        pathPrefix: {
-          type: 'string',
-          description: 'Optional repository-relative file or directory prefix to narrow the search.',
-        },
-        isRegex: {
-          type: 'boolean',
-          description: 'Interpret `query` as an extended regular expression instead of a literal string (default false).',
-        },
-        caseSensitive: {
-          type: 'boolean',
-          description: 'Use case-sensitive matching (default true).',
-        },
-        maxResults: {
-          type: 'integer',
-          minimum: 1,
-          maximum: 50,
-          description: 'Maximum matching lines to return (default 30, max 50).',
-        },
+        mode: { type: 'string', enum: ['content', 'files'], description: 'Use "files" to find paths (optionally with glob), or "content" (default) to search text.' },
+        query: { type: 'string', description: 'Text to search for, required in content mode and omitted in files mode.' },
+        pathPrefix: { type: 'string', description: 'Optional repository-relative file or directory; use `/` separators.' },
+        glob: { type: 'string', maxLength: 256, description: 'Optional repository-relative path filter. Use "**/*{test,spec}*.ts" for alternatives or "!legacy/**" to exclude a directory. Works in both modes; omit query in files mode.' },
+        output: { type: 'string', enum: ['matches', 'paths'], description: 'For content search, return lines (default) or only the matching paths.' },
+        isRegex: { type: 'boolean', description: 'Use ripgrep regular expressions instead of literal text (default false).' },
+        caseSensitive: { type: 'boolean', description: 'Use case-sensitive content matching (default true).' },
+        maxResults: { type: 'integer', minimum: 1, maximum: 50, description: 'Maximum paths or matching lines to return (default 30).' },
       },
     },
     executionMode: 'parallel',
-    async execute(_toolCallId, params, signal): Promise<AgentToolResult<{ query: string; pathPrefix?: string }>> {
-      const query = typeof params?.query === 'string' ? params.query : '';
-      if (!query.trim()) {
+    async execute(_toolCallId, params, signal) {
+      const mode = params?.mode ?? 'content';
+      if (mode === 'content' && (typeof params?.query !== 'string' || !params.query.trim())) {
         return {
-          content: [{ type: 'text', text: 'Missing required non-empty `query` argument.' }],
-          details: { query: '' },
+          content: [{ type: 'text', text: 'Content search requires a non-empty `query`. Use `mode: "files"` to find paths.' }],
+          details: { mode },
           isError: true,
         };
       }
-      const args: Record<string, unknown> = { query };
-      if (typeof params?.pathPrefix === 'string' && params.pathPrefix.trim()) {
-        args.pathPrefix = params.pathPrefix.trim();
-      }
-      if (typeof params?.isRegex === 'boolean') args.isRegex = params.isRegex;
-      if (typeof params?.caseSensitive === 'boolean') args.caseSensitive = params.caseSensitive;
-      if (typeof params?.maxResults === 'number' && Number.isFinite(params.maxResults)) {
-        args.maxResults = Math.min(50, Math.max(1, Math.trunc(params.maxResults)));
-      }
-      const response = await bridge.invokeHostTool('search_repo', args, signal);
+      const response = await bridge.invokeHostTool('search_repo', { ...params, mode }, signal);
       return {
         content: [{ type: 'text', text: response.content }],
-        details: { query, ...(typeof args.pathPrefix === 'string' ? { pathPrefix: args.pathPrefix } : {}) },
+        details: { mode },
         isError: response.isError || !response.ok,
       };
     },

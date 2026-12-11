@@ -239,6 +239,7 @@ impl CustomActionCoordinator {
             root,
             storage_dir: storage_dir.into(),
             bundled_node_path: Default::default(),
+            output_reviewer: None,
             remotes: Vec::new(),
             frozen_selections: Vec::new(),
             live_changes: Vec::new(),

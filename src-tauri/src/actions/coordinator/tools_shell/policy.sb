@@ -1,0 +1,37 @@
+(version 1)
+(deny default)
+
+(define data-tools
+  (require-any
+    (literal "/bin/bash")
+    (literal "/bin/cat")
+    (literal "/bin/ls")
+    (literal "/bin/mkdir")
+    (literal "/bin/sleep")
+    (literal "/usr/bin/awk")
+    (literal "/usr/bin/cut")
+    (literal "/usr/bin/diff")
+    (literal "/usr/bin/grep")
+    (literal "/usr/bin/head")
+    (literal "/usr/bin/sed")
+    (literal "/usr/bin/sort")
+    (literal "/usr/bin/tail")
+    (literal "/usr/bin/tee")
+    (literal "/usr/bin/tr")
+    (literal "/usr/bin/uniq")
+    (literal "/usr/bin/wc")))
+
+(allow process-fork)
+(allow process-exec data-tools)
+(allow sysctl-read)
+(allow file-read*
+  data-tools
+  (literal "/")
+  (literal "/dev/null")
+  (subpath "/usr/lib")
+  (subpath "/System/Library")
+  (subpath "/System/Cryptexes/OS/System/Library/dyld")
+  (subpath "/System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld")
+  (subpath (param "PROJECT_COPY"))
+  (subpath (param "SCRATCH")))
+(allow file-write* (literal "/dev/null") (subpath (param "SCRATCH")))

@@ -3,6 +3,9 @@
 //! `editedPaths`), verifying Tier-2 confirmation + prompt-hash trust, Local Keep & unselected
 //! draft protection, tamper detection, and exact-scope Git commits.
 
+mod file_and_shell;
+mod output_safety;
+
 use super::{
     CustomActionCoordinator, SessionAuthGrants,
     context::{ActionRunState, ActionToolContext},
@@ -226,6 +229,7 @@ echo "versionVerified=true tag=$1"
         root: root.clone(),
         storage_dir: storage.clone(),
         bundled_node_path: mock_bin.join("picket-node"),
+        output_reviewer: None,
         remotes: Vec::new(),
         frozen_selections: Vec::new(), // Simulates clicking release button with 0 pre-selected files
         live_changes: tree.files.clone(),
@@ -567,6 +571,7 @@ async fn release_commits_do_not_reuse_request_ids_after_restart() {
             root: root.clone(),
             storage_dir: storage.clone(),
             bundled_node_path: storage.join("picket-node"),
+            output_reviewer: None,
             remotes: Vec::new(),
             frozen_selections: Vec::new(),
             live_changes: Vec::new(),
@@ -686,6 +691,7 @@ echo "formatted"
         root: root.clone(),
         storage_dir: storage.clone(),
         bundled_node_path: mock_bin.join("picket-node"),
+        output_reviewer: None,
         remotes: Vec::new(),
         frozen_selections: Vec::new(),
         live_changes: tree.files.clone(),
@@ -973,6 +979,7 @@ async fn custom_action_supports_read_scope_diff_multigroup_commit_and_no_unreque
         root: root.clone(),
         storage_dir: storage.clone(),
         bundled_node_path: storage.join("picket-node"),
+        output_reviewer: None,
         remotes: Vec::new(),
         frozen_selections: selections.clone(),
         live_changes: tree.files.clone(),
@@ -1169,6 +1176,7 @@ esac
         root: root.clone(),
         storage_dir: temp.path().to_path_buf(),
         bundled_node_path: temp.path().join("picket-node"),
+        output_reviewer: None,
         remotes: vec![parse_remote_url("origin", project).unwrap()],
         frozen_selections: selections,
         live_changes: tree.files.clone(),
@@ -1351,6 +1359,7 @@ async fn custom_action_agent_first_recovery_handoff_and_zero_token_retry_push() 
         root: root.clone(),
         storage_dir: storage.clone(),
         bundled_node_path: storage.join("picket-node"),
+        output_reviewer: None,
         remotes: Vec::new(),
         frozen_selections: selections,
         live_changes: tree.files.clone(),
@@ -1670,6 +1679,7 @@ async fn action_approval_modes_enforce_ask_auto_allow_all_and_preserve_redlines(
         root: root.clone(),
         storage_dir: storage.clone(),
         bundled_node_path: mock_bin.join("picket-node"),
+        output_reviewer: None,
         remotes: Vec::new(),
         frozen_selections: Vec::new(),
         live_changes: tree.files.clone(),
@@ -1898,6 +1908,7 @@ async fn edit_repo_file_rejects_staged_files_and_multigroup_commit_detects_exter
         root: root.clone(),
         storage_dir: storage.clone(),
         bundled_node_path: storage.join("picket-node"),
+        output_reviewer: None,
         remotes: Vec::new(),
         frozen_selections: selections,
         live_changes: tree.files.clone(),

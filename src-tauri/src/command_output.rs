@@ -1,5 +1,8 @@
 //! Bounded capture for short-lived commands with piped output (not managed Run services).
 
+#[cfg(target_os = "macos")]
+mod process_session;
+
 use std::{io, process::ExitStatus, time::Duration};
 use tokio::{
     io::{AsyncRead, AsyncReadExt, AsyncWriteExt},
@@ -39,7 +42,39 @@ pub(crate) fn capture_command_output<'a>(
     cancel: impl Future<Output = ()> + Send + 'a,
 ) -> impl Future<Output = Result<CommandOutput, CaptureError>> + Send + 'a {
     // Keep pipe and process state off the stack of deeply nested Git workflows.
-    Box::pin(capture(command, input, output_limit, deadline, cancel))
+    Box::pin(capture(
+        command,
+        input,
+        output_limit,
+        deadline,
+        cancel,
+        CaptureScope::Child,
+    ))
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn capture_isolated_session_output<'a>(
+    mut command: Command,
+    input: Option<&'a [u8]>,
+    output_limit: u64,
+    deadline: Duration,
+) -> impl Future<Output = Result<CommandOutput, CaptureError>> + Send + 'a {
+    process_session::configure(&mut command);
+    Box::pin(capture(
+        command,
+        input,
+        output_limit,
+        deadline,
+        std::future::pending(),
+        CaptureScope::Session,
+    ))
+}
+
+#[derive(Clone, Copy)]
+enum CaptureScope {
+    Child,
+    #[cfg(target_os = "macos")]
+    Session,
 }
 
 async fn capture(
@@ -48,13 +83,21 @@ async fn capture(
     output_limit: u64,
     deadline: Duration,
     cancel: impl Future<Output = ()>,
+    scope: CaptureScope,
 ) -> Result<CommandOutput, CaptureError> {
-    // Dropping the future cancels the pipe reads and kills an unreaped direct child.
-    // Do not signal background jobs intentionally launched by an already-exited child.
+    // Ordinary commands retain their existing child-only behavior. Isolated shell
+    // commands also reap their session when this future is cancelled or completes.
     let mut child = command
         .kill_on_drop(true)
         .spawn()
         .map_err(CaptureError::Spawn)?;
+    let _session = match scope {
+        CaptureScope::Child => None,
+        #[cfg(target_os = "macos")]
+        CaptureScope::Session => child.id().map(process_session::ProcessSession::new),
+    };
+    #[cfg(not(target_os = "macos"))]
+    let _: Option<()> = _session;
     let stdout = child.stdout.take();
     let stderr = child.stderr.take();
     let stdin = child.stdin.take();

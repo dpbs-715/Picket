@@ -65,6 +65,15 @@ pub struct PiConflictFileSummary {
 }
 
 #[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OutputReviewIntent {
+    pub action_prompt: String,
+    pub extra_prompt: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub follow_up_prompt: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize)]
 #[serde(
     tag = "type",
     rename_all = "camelCase",
@@ -80,6 +89,14 @@ pub enum PiCommand {
         request_id: String,
         context: RequestContext,
         model: PiProviderSpec,
+        locale: LanguageKind,
+    },
+    ReviewIgnoredOutput {
+        request_id: String,
+        context: RequestContext,
+        model: Box<PiProviderSpec>,
+        path: String,
+        intent: OutputReviewIntent,
         locale: LanguageKind,
     },
     RunCustomAction {
@@ -160,6 +177,7 @@ impl PiCommand {
     pub const fn locale(&self) -> LanguageKind {
         match self {
             Self::TestConnection { locale, .. }
+            | Self::ReviewIgnoredOutput { locale, .. }
             | Self::RunCustomAction { locale, .. }
             | Self::GenerateCustomAction { locale, .. }
             | Self::DiscoverRunCommands { locale, .. } => *locale,

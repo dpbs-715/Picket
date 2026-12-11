@@ -1,12 +1,17 @@
 //! Controlled repository file editing (`edit_repo_file`) and creation (`write_repo_file`)
 //! handlers for Custom Actions, plus verified hash hydration across resumed runs.
 
+mod edits;
+mod output;
+
 use super::context::{ActionToolContext, Tier2RiskLevel, WriteConfirmation, push_timeline_step};
 use crate::{
     actions::executor::exec_controlled_git,
     i18n,
     pi_runtime::PiToolExecutionResult,
-    repository::{ai_context::is_sensitive_local_file, read_tools::validate_safe_repo_path},
+    repository::{
+        WorkspaceRevision, ai_context::is_sensitive_local_file, read_tools::validate_safe_repo_path,
+    },
 };
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -93,8 +98,10 @@ fn resolve_editable_worktree_file(root: &Path, path: &str) -> Result<std::path::
         .ok_or_else(|| format!("Invalid parent directory for `{path}`"))?;
     let canon_parent = fs::canonicalize(parent)
         .map_err(|_| format!("Cannot verify parent directory for `{path}`"))?;
-    if !canon_parent.starts_with(&canon_root) {
-        return Err(format!("Path escapes active worktree boundary: `{path}`"));
+    if canon_parent != parent {
+        return Err(format!(
+            "Refused to edit `{path}` through a symlinked parent directory."
+        ));
     }
     if meta.len() > MAX_EDIT_FILE_BYTES {
         return Err(format!("File `{path}` exceeds the 4 MB edit safety limit."));
@@ -106,8 +113,10 @@ async fn live_porcelain_status_for_path(root: &Path, path: &str) -> Result<Optio
     let out = exec_controlled_git(
         root,
         &[
+            "--literal-pathspecs".into(),
             "status".into(),
             "--porcelain=v1".into(),
+            "--untracked-files=all".into(),
             "-z".into(),
             "--".into(),
             path.into(),
@@ -128,6 +137,81 @@ async fn live_porcelain_status_for_path(root: &Path, path: &str) -> Result<Optio
         .find(|segment| !segment.is_empty())
         .map(str::to_owned);
     Ok(entry)
+}
+
+async fn workspace_revision(
+    ctx: &ActionToolContext,
+    path: &str,
+) -> Result<WorkspaceRevision, String> {
+    let revision = ctx
+        .store
+        .workspace_revision(&ctx.target, path, ctx.locale)
+        .await?;
+    if fs::canonicalize(&ctx.root).ok().as_ref() != Some(&revision.root)
+        || ctx
+            .run_state
+            .lock()
+            .map_err(|_| "Action run state lock is unavailable")?
+            .git_metadata_id
+            .as_deref()
+            .is_some_and(|id| id != revision.metadata_id)
+    {
+        return Err("The action worktree changed; no file was written.".into());
+    }
+    Ok(revision)
+}
+
+async fn ensure_same_revision(
+    ctx: &ActionToolContext,
+    path: &str,
+    expected: &WorkspaceRevision,
+) -> Result<(), String> {
+    if workspace_revision(ctx, path).await? != *expected {
+        return Err(i18n::actions::action_workspace_revision_changed(ctx.locale).into());
+    }
+    Ok(())
+}
+
+async fn editable_status(
+    ctx: &ActionToolContext,
+    path: &str,
+    previously_edited: bool,
+) -> Result<Option<String>, String> {
+    let initial = ctx.live_changes.iter().find(|change| change.path == path);
+    if !previously_edited && let Some(change) = initial {
+        if !ctx
+            .frozen_selections
+            .iter()
+            .any(|selection| selection.file_id == change.id)
+        {
+            return Err(format!(
+                "Refused to edit `{path}` because it already had unselected local modifications before this action started. Never overwrite unselected user drafts."
+            ));
+        }
+        if matches!(change.range.kind.as_str(), "partial" | "staged") {
+            return Err(format!(
+                "Refused to edit `{path}` because it is already staged or partially staged. Editing it could diverge from the selected content."
+            ));
+        }
+    }
+    let live = live_porcelain_status_for_path(&ctx.root, path).await?;
+    if let Some(entry) = &live {
+        if entry
+            .as_bytes()
+            .first()
+            .is_some_and(|&b| b != b' ' && b != b'?')
+        {
+            return Err(format!(
+                "Refused to edit `{path}` because it has staged changes."
+            ));
+        }
+        if !previously_edited && initial.is_none() {
+            return Err(format!(
+                "Refused to edit `{path}` because it has uncommitted local modifications that were not present or selected when the action started."
+            ));
+        }
+    }
+    Ok(live)
 }
 
 fn write_file_atomically(full: &Path, bytes: &[u8]) -> Result<(), String> {
@@ -172,33 +256,21 @@ pub(super) async fn handle_edit_repo_file(
         ));
     }
 
-    let Some(old_text) = args.get("oldText").and_then(Value::as_str) else {
-        return PiToolExecutionResult::error(
-            "Missing required `oldText` string for `edit_repo_file`.",
-        );
+    let edits = match edits::parse_edits(args) {
+        Ok(edits) => edits,
+        Err(err) => return PiToolExecutionResult::error(err),
     };
-    let Some(new_text) = args.get("newText").and_then(Value::as_str) else {
-        return PiToolExecutionResult::error(
-            "Missing required `newText` string for `edit_repo_file`.",
-        );
+    let revision = match workspace_revision(ctx, &path).await {
+        Ok(revision) => revision,
+        Err(err) => return PiToolExecutionResult::error(err),
     };
-    if old_text.is_empty() {
-        return PiToolExecutionResult::error(
-            "`oldText` must be a non-empty exact snippet to replace.",
-        );
+    match output::is_ignored(ctx, &path).await {
+        Ok(true) => {
+            return output::edit_ignored_output(ctx, call_id, &path, &edits, revision).await;
+        }
+        Ok(false) => {}
+        Err(err) => return PiToolExecutionResult::error(err),
     }
-    if old_text.contains('\0') || new_text.contains('\0') {
-        return PiToolExecutionResult::error("`oldText` and `newText` cannot contain NUL bytes.");
-    }
-    if old_text.len() > MAX_EDIT_TEXT_BYTES || new_text.len() > MAX_EDIT_TEXT_BYTES {
-        return PiToolExecutionResult::error("Replacement text exceeds the 256 KB per-edit limit.");
-    }
-    if old_text == new_text {
-        return PiToolExecutionResult::error(
-            "`newText` is identical to `oldText`; no edit needed.",
-        );
-    }
-
     let full = match resolve_editable_worktree_file(&ctx.root, &path) {
         Ok(f) => f,
         Err(err) => return PiToolExecutionResult::error(err),
@@ -210,50 +282,10 @@ pub(super) async fn handle_edit_repo_file(
         .ok()
         .and_then(|st| st.action_edited_hashes.get(&path).cloned());
 
-    // Protect pre-existing unselected user edits, partial staging, and concurrent external changes.
-    if prior_action_hash.is_none() {
-        if let Some(initial_change) = ctx.live_changes.iter().find(|c| c.path == path) {
-            let was_selected = ctx
-                .frozen_selections
-                .iter()
-                .any(|sel| sel.file_id == initial_change.id);
-            if !was_selected {
-                return PiToolExecutionResult::error(format!(
-                    "Refused to edit `{path}` because it already had unselected local modifications before this action started. Never overwrite unselected user drafts."
-                ));
-            }
-            if initial_change.range.kind == "partial" {
-                return PiToolExecutionResult::error(format!(
-                    "Refused to edit `{path}` because it is partially staged; editing the working tree would risk corrupting unstaged drafts."
-                ));
-            }
-            if initial_change.range.kind == "staged" {
-                return PiToolExecutionResult::error(format!(
-                    "Refused to edit `{path}` because it is already staged; editing the working tree would diverge from the staged index."
-                ));
-            }
-            if let Ok(Some(live_entry)) = live_porcelain_status_for_path(&ctx.root, &path).await {
-                let xy = live_entry.as_bytes();
-                let is_staged = xy.first().is_some_and(|&b| b != b' ' && b != b'?');
-                if is_staged && initial_change.range.kind == "unstaged" {
-                    return PiToolExecutionResult::error(format!(
-                        "Refused to edit `{path}` because its Git staging state changed since the action started."
-                    ));
-                }
-            }
-        } else {
-            match live_porcelain_status_for_path(&ctx.root, &path).await {
-                Ok(Some(_)) => {
-                    return PiToolExecutionResult::error(format!(
-                        "Refused to edit `{path}` because it has uncommitted local modifications that were not present or selected when the action started."
-                    ));
-                }
-                Ok(None) => {}
-                Err(err) => return PiToolExecutionResult::error(err),
-            }
-        }
-    }
-
+    let initial_status = match editable_status(ctx, &path, prior_action_hash.is_some()).await {
+        Ok(status) => status,
+        Err(err) => return PiToolExecutionResult::error(err),
+    };
     let original_bytes = match fs::read(&full) {
         Ok(bytes) => bytes,
         Err(err) => return PiToolExecutionResult::error(format!("Cannot read `{path}`: {err}")),
@@ -277,18 +309,10 @@ pub(super) async fn handle_edit_repo_file(
         }
     };
 
-    let occurrences = original_text.matches(old_text).count();
-    if occurrences == 0 {
-        return PiToolExecutionResult::error(format!(
-            "Exact `oldText` was not found in `{path}`. Read the file with `read_repo_file` and supply exact matching lines."
-        ));
-    }
-    if occurrences > 1 {
-        return PiToolExecutionResult::error(format!(
-            "`oldText` matched {occurrences} locations in `{path}`. Include more surrounding context so the replacement target is unique."
-        ));
-    }
-
+    let prepared = match edits::prepare_edits(&original_text, &path, &edits) {
+        Ok(prepared) => prepared,
+        Err(err) => return PiToolExecutionResult::error(err),
+    };
     if let Err(err_result) = ctx
         .confirm_write(
             call_id,
@@ -301,7 +325,23 @@ pub(super) async fn handle_edit_repo_file(
         return err_result;
     }
 
-    // TOCTOU re-check: verify the file on disk did not change while waiting for confirmation.
+    // Recheck the approved checkout and file before applying the batch.
+    if let Err(err) = ensure_same_revision(ctx, &path, &revision).await {
+        return PiToolExecutionResult::error(err);
+    }
+    match editable_status(ctx, &path, prior_action_hash.is_some()).await {
+        Ok(status) if status == initial_status => {}
+        Ok(_) => {
+            return PiToolExecutionResult::error(format!(
+                "Git status for `{path}` changed while waiting for confirmation."
+            ));
+        }
+        Err(err) => return PiToolExecutionResult::error(err),
+    }
+    let full = match resolve_editable_worktree_file(&ctx.root, &path) {
+        Ok(full) => full,
+        Err(err) => return PiToolExecutionResult::error(err),
+    };
     let current_bytes = match fs::read(&full) {
         Ok(bytes) => bytes,
         Err(err) => return PiToolExecutionResult::error(format!("Cannot re-read `{path}`: {err}")),
@@ -312,8 +352,7 @@ pub(super) async fn handle_edit_repo_file(
         ));
     }
 
-    let updated_text = original_text.replacen(old_text, new_text, 1);
-    let updated_bytes = updated_text.as_bytes();
+    let updated_bytes = prepared.content.as_bytes();
     if let Err(err) = write_file_atomically(&full, updated_bytes) {
         return PiToolExecutionResult::error(err);
     }
@@ -342,7 +381,8 @@ pub(super) async fn handle_edit_repo_file(
         json!({
             "edited": true,
             "path": path,
-            "preview": format_edit_preview(&path, &original_text, old_text, new_text),
+            "editCount": edits.len(),
+            "preview": prepared.preview,
         })
         .to_string(),
     )
@@ -493,6 +533,13 @@ pub(super) async fn handle_write_repo_file(
         );
     }
 
+    let revision = match workspace_revision(ctx, &path).await {
+        Ok(revision) => revision,
+        Err(err) => return PiToolExecutionResult::error(err),
+    };
+    if args.get("replaceOutput").and_then(Value::as_bool) == Some(true) {
+        return output::replace_ignored_output(ctx, call_id, &path, content, revision).await;
+    }
     if let Err(err) = resolve_creatable_worktree_file(&ctx.root, &path) {
         return PiToolExecutionResult::error(err);
     }
@@ -509,7 +556,10 @@ pub(super) async fn handle_write_repo_file(
         return err_result;
     }
 
-    // TOCTOU re-check after confirmation.
+    // Recheck the checkout and path after confirmation.
+    if let Err(err) = ensure_same_revision(ctx, &path, &revision).await {
+        return PiToolExecutionResult::error(err);
+    }
     let full = match resolve_creatable_worktree_file(&ctx.root, &path) {
         Ok(f) => f,
         Err(err) => return PiToolExecutionResult::error(err),

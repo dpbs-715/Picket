@@ -3,30 +3,141 @@
 //! Strictly enforces registered worktree boundaries, blocks `.git` internals and symlinks
 //! escaping the worktree, redacts or blocks local secret/credential files, and caps output size.
 
+mod search;
+mod verified;
+
 use super::{RepositoryStore, ai_context::is_sensitive_local_file, parse, types::ReadTarget};
 use crate::i18n::LanguageKind;
 use serde_json::Value;
-use std::fs;
+use std::{
+    collections::HashSet,
+    fs,
+    io::Read,
+    path::{Path, PathBuf},
+};
 
 const MAX_READ_LINES: usize = 250;
 const MAX_READ_BYTES: usize = 24 * 1024;
 const MAX_SOURCE_FILE_BYTES: u64 = 1024 * 1024;
-const MAX_SEARCH_RESULTS: usize = 50;
-const MAX_SEARCH_BYTES: usize = 24 * 1024;
+
+#[derive(Default, Clone, Copy)]
+pub(crate) struct ReadToolScope<'a> {
+    pub(crate) include_untracked: bool,
+    pub(crate) excluded_search_paths: Option<&'a HashSet<String>>,
+    pub(crate) local_keep_paths: Option<&'a HashSet<String>>,
+}
+
+struct FileRead<'a> {
+    path: &'a str,
+    start_line: Option<usize>,
+    end_line: Option<usize>,
+    rev: Option<&'a str>,
+}
+
+pub(crate) struct ProjectText {
+    pub(crate) text: String,
+    pub(crate) local_keep: bool,
+}
 
 pub(crate) fn validate_safe_repo_path(raw: &str) -> Result<String, String> {
-    let trimmed = raw.trim();
-    if trimmed.is_empty() {
+    if raw.is_empty() {
         return Err("Missing required repository-relative path".into());
     }
-    parse::relative(trimmed)?;
-    if trimmed
-        .split('/')
-        .any(|segment| segment.eq_ignore_ascii_case(".git"))
+    // The tool contract uses Git's slash-separated paths on every OS. Reject drive
+    // prefixes even on Unix and alternate data stream syntax on Windows.
+    if raw.contains(['\\', '\0'])
+        || (raw.as_bytes().get(1) == Some(&b':') && raw.as_bytes()[0].is_ascii_alphabetic())
+        || (cfg!(windows) && raw.contains(':'))
     {
+        return Err("Use a repository-relative path with `/` separators".into());
+    }
+    if raw.split('/').any(|part| matches!(part, "" | "." | "..")) {
+        return Err("Directory traversal or an empty path component is not allowed".into());
+    }
+    parse::relative(raw)?;
+    if raw.split('/').any(|part| part.eq_ignore_ascii_case(".git")) {
         return Err("Reading internal `.git` files is not allowed".into());
     }
-    Ok(trimmed.to_owned())
+    Ok(raw.to_owned())
+}
+
+fn protected_read_path(path: &str) -> bool {
+    is_sensitive_local_file(path)
+        || Path::new(path).components().any(|part| {
+            [".git", ".picket", ".ssh", ".gnupg", ".aws"]
+                .iter()
+                .any(|directory| part.as_os_str().eq_ignore_ascii_case(directory))
+        })
+}
+
+fn resolve_readable_file(root: &Path, path: &str) -> Result<PathBuf, String> {
+    let path = validate_safe_repo_path(path)?;
+    if protected_read_path(&path) {
+        return Err(format!(
+            "Refused to read sensitive local credential/environment file: {path}"
+        ));
+    }
+    let resolved = fs::canonicalize(root.join(&path))
+        .map_err(|_| format!("File not found in worktree: {path}"))?;
+    let relative = resolved
+        .strip_prefix(root)
+        .map_err(|_| format!("Path escapes worktree boundary: {path}"))?;
+    // Check the resolved target as well; a harmless-looking link must not expose
+    // Git internals or a credential file in the same project.
+    if relative.to_str().is_none_or(protected_read_path) {
+        return Err(format!("Refused to read a protected target: {path}"));
+    }
+    Ok(resolved)
+}
+
+pub(crate) fn read_project_text(root: &Path, path: &str) -> Result<String, String> {
+    read_project_text_with_local_keep(root, path, None).map(|file| file.text)
+}
+
+pub(crate) fn read_project_text_with_local_keep(
+    root: &Path,
+    path: &str,
+    local_keep_paths: Option<&HashSet<String>>,
+) -> Result<ProjectText, String> {
+    let full = resolve_readable_file(root, path)?;
+    let relative_path = full
+        .strip_prefix(root)
+        .map_err(|_| format!("Path escapes worktree boundary: {path}"))?;
+    let file = verified::VerifiedWorktree::open(root)
+        .and_then(|worktree| worktree.regular_file(relative_path))
+        .map_err(|err| format!("Cannot open verified project file `{path}`: {err}"))?
+        .ok_or_else(|| format!("Target path is not a regular file: {path}"))?;
+    let metadata = file
+        .metadata()
+        .map_err(|err| format!("Cannot read file metadata for `{path}`: {err}"))?;
+    let local_keep = local_keep_paths.is_some_and(|paths| {
+        paths.contains(path)
+            || full
+                .strip_prefix(root)
+                .ok()
+                .and_then(Path::to_str)
+                .is_some_and(|relative| {
+                    paths.contains(relative)
+                        || (cfg!(windows) && paths.contains(&relative.replace('\\', "/")))
+                })
+    });
+    let too_large = || format!("File `{path}` exceeds the 1 MB read limit");
+    if metadata.len() > MAX_SOURCE_FILE_BYTES {
+        return Err(too_large());
+    }
+    let mut bytes = Vec::new();
+    file.take(MAX_SOURCE_FILE_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|_| format!("Cannot read file: {path}"))?;
+    if bytes.len() as u64 > MAX_SOURCE_FILE_BYTES {
+        return Err(too_large());
+    }
+    if bytes.contains(&0) {
+        return Err(format!("Binary file cannot be read as text: {path}"));
+    }
+    let text =
+        String::from_utf8(bytes).map_err(|_| format!("File is not valid UTF-8 text: {path}"))?;
+    Ok(ProjectText { text, local_keep })
 }
 
 fn validate_safe_git_rev(rev: &str) -> Result<String, String> {
@@ -51,226 +162,106 @@ fn slice_lines_bounded(content: &str, start_line: usize, end_line: usize) -> Str
     if total == 0 {
         return "(empty file)".into();
     }
-    let start = start_line.max(1).min(total);
+    let start = start_line.max(1);
+    if start > total {
+        return format!("End of file: requested line {start}, file has {total} lines.");
+    }
     let clamped_end = end_line
         .max(start)
         .min(start.saturating_add(MAX_READ_LINES - 1))
         .min(total);
-
     let mut out = String::new();
-    let mut actual_end = start.saturating_sub(1);
-    let mut byte_truncated = false;
+    let mut actual_end = start - 1;
     for (offset, line) in lines[start - 1..clamped_end].iter().enumerate() {
         let lineno = start + offset;
-        let formatted = format!("{lineno}: {line}\n");
-        if out.len() + formatted.len() > MAX_READ_BYTES && !out.is_empty() {
-            byte_truncated = true;
+        let prefix = format!("{lineno}: ");
+        if out.len() + prefix.len() + line.len() < MAX_READ_BYTES {
+            out.push_str(&prefix);
+            out.push_str(line);
+            out.push('\n');
+            actual_end = lineno;
+        } else {
+            if out.is_empty() {
+                // Progress past a single long line without exceeding the output budget.
+                let suffix = "… [line truncated]\n";
+                let cut = line.floor_char_boundary(MAX_READ_BYTES - prefix.len() - suffix.len());
+                out = format!("{prefix}{}{suffix}", &line[..cut]);
+                actual_end = lineno;
+            }
             break;
         }
-        out.push_str(&formatted);
-        actual_end = lineno;
     }
-
     let mut header = format!("Lines {start}-{actual_end} of {total}");
-    if byte_truncated {
-        header.push_str(" (truncated at byte budget)");
-    } else if clamped_end < total {
-        header.push_str(&format!(" ({} more lines below)", total - clamped_end));
+    if actual_end < total {
+        header.push_str(&format!(". Continue with startLine={}", actual_end + 1));
     }
     format!("{header}\n{out}")
 }
 
 impl RepositoryStore {
-    pub async fn read_repo_file(
+    async fn read_repo_file(
         &self,
         target: &ReadTarget,
-        raw_path: &str,
-        start_line: Option<usize>,
-        end_line: Option<usize>,
-        rev: Option<&str>,
+        request: FileRead<'_>,
+        local_keep_paths: Option<&HashSet<String>>,
         locale: LanguageKind,
     ) -> Result<String, String> {
-        let path = validate_safe_repo_path(raw_path)?;
-        if is_sensitive_local_file(&path) {
+        let path = validate_safe_repo_path(request.path)?;
+        if protected_read_path(&path) {
             return Err(format!(
                 "Refused to read sensitive local credential/environment file: {path}"
             ));
         }
 
         let (_, root) = self.registered_worktree_root(target, locale).await?;
-        let start = start_line.unwrap_or(1).max(1);
-        let end = end_line
+        let start = request.start_line.unwrap_or(1).max(1);
+        let end = request
+            .end_line
             .unwrap_or_else(|| start.saturating_add(MAX_READ_LINES - 1))
             .max(start);
 
-        if let Some(raw_rev) = rev.map(str::trim).filter(|s| !s.is_empty()) {
-            let safe_rev = validate_safe_git_rev(raw_rev)?;
-            let reader = self
-                .inner
-                .reader
-                .with_locale(locale)
-                .for_worktree(&root)
-                .await?;
-            let spec = format!("{safe_rev}:{path}");
-            let output = reader.run(&root, &["show", &spec]).await?;
-            if !output.success {
-                return Err(format!("File not found at revision `{safe_rev}`: {path}"));
-            }
-            if output.bytes.len() as u64 > MAX_SOURCE_FILE_BYTES {
-                return Err(format!(
-                    "File `{path}` at `{safe_rev}` exceeds the 1 MB read limit"
-                ));
-            }
-            if output.bytes.contains(&0) {
-                return Err(format!("Binary file cannot be read as text: {path}"));
-            }
-            let text = String::from_utf8(output.bytes)
-                .map_err(|_| format!("File is not valid UTF-8 text: {path}"))?;
-            return Ok(format!(
-                "File: {path} (rev {safe_rev})\n{}",
-                slice_lines_bounded(&text, start, end)
-            ));
-        }
-
-        let full = root.join(&path);
-        let meta = fs::symlink_metadata(&full)
-            .map_err(|_| format!("File not found in worktree: {path}"))?;
-        if meta.file_type().is_symlink() {
-            let resolved = fs::canonicalize(&full)
-                .map_err(|_| format!("Cannot resolve symlink target: {path}"))?;
-            if !resolved.starts_with(&root) {
-                return Err(format!("Symlink escapes worktree boundary: {path}"));
-            }
-            if !resolved.is_file() {
-                return Err(format!("Target path is not a regular file: {path}"));
-            }
-        } else if !meta.is_file() {
-            return Err(format!("Target path is not a regular file: {path}"));
-        }
-
-        let canonical_parent = fs::canonicalize(
-            full.parent()
-                .ok_or_else(|| format!("Invalid parent path for {path}"))?,
-        )
-        .map_err(|_| format!("Cannot verify parent directory for {path}"))?;
-        if !canonical_parent.starts_with(&root) {
-            return Err(format!("Path escapes worktree boundary: {path}"));
-        }
-
-        if meta.len() > MAX_SOURCE_FILE_BYTES {
-            return Err(format!("File `{path}` exceeds the 1 MB read limit"));
-        }
-        let bytes = fs::read(&full).map_err(|_| format!("Cannot read file: {path}"))?;
-        if bytes.contains(&0) {
-            return Err(format!("Binary file cannot be read as text: {path}"));
-        }
-        let text = String::from_utf8(bytes)
-            .map_err(|_| format!("File is not valid UTF-8 text: {path}"))?;
-        Ok(format!(
-            "File: {path}\n{}",
-            slice_lines_bounded(&text, start, end)
-        ))
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    pub async fn search_repo(
-        &self,
-        target: &ReadTarget,
-        query: &str,
-        path_prefix: Option<&str>,
-        is_regex: bool,
-        case_sensitive: bool,
-        max_results: Option<usize>,
-        locale: LanguageKind,
-    ) -> Result<String, String> {
-        let trimmed_query = query.trim();
-        if trimmed_query.is_empty() || trimmed_query.len() > 256 || trimmed_query.contains('\0') {
-            return Err("Search query must be 1 to 256 non-NUL characters".into());
-        }
-        let validated_prefix = match path_prefix.map(str::trim).filter(|s| !s.is_empty()) {
-            Some(prefix) => Some(validate_safe_repo_path(prefix)?),
-            None => None,
+        let (source, file) =
+            if let Some(raw_rev) = request.rev.map(str::trim).filter(|s| !s.is_empty()) {
+                let safe_rev = validate_safe_git_rev(raw_rev)?;
+                let reader = self
+                    .inner
+                    .reader
+                    .with_locale(locale)
+                    .for_worktree(&root)
+                    .await?;
+                let spec = format!("{safe_rev}:{path}");
+                let output = reader.run(&root, &["show", &spec]).await?;
+                if !output.success {
+                    return Err(format!("File not found at revision `{safe_rev}`: {path}"));
+                }
+                if output.bytes.len() as u64 > MAX_SOURCE_FILE_BYTES {
+                    return Err(format!(
+                        "File `{path}` at `{safe_rev}` exceeds the 1 MB read limit"
+                    ));
+                }
+                if output.bytes.contains(&0) {
+                    return Err(format!("Binary file cannot be read as text: {path}"));
+                }
+                let text = String::from_utf8(output.bytes)
+                    .map_err(|_| format!("File is not valid UTF-8 text: {path}"))?;
+                let local_keep = local_keep_paths.is_some_and(|paths| paths.contains(&path));
+                (
+                    format!("{path} (rev {safe_rev})"),
+                    ProjectText { text, local_keep },
+                )
+            } else {
+                let file = read_project_text_with_local_keep(&root, &path, local_keep_paths)?;
+                (path, file)
+            };
+        let note = if file.local_keep {
+            "Local Keep: true (reference only; write and commit scope unchanged).\n"
+        } else {
+            ""
         };
-        let limit = max_results.unwrap_or(30).clamp(1, MAX_SEARCH_RESULTS);
-        let (_, root) = self.registered_worktree_root(target, locale).await?;
-        let reader = self
-            .inner
-            .reader
-            .with_locale(locale)
-            .for_worktree(&root)
-            .await?;
-
-        let mut args: Vec<&str> = vec!["grep", "-n", "-I", "--max-count", "15"];
-        if is_regex {
-            args.push("-E");
-        } else {
-            args.push("-F");
-        }
-        if !case_sensitive {
-            args.push("-i");
-        }
-        args.push("-e");
-        args.push(trimmed_query);
-        args.push("--");
-        if let Some(ref prefix) = validated_prefix {
-            args.push(prefix.as_str());
-        } else {
-            args.push(".");
-        }
-
-        let output = reader.run(&root, &args).await?;
-        if output.code == Some(1) {
-            return Ok(format!("No matches found for `{trimmed_query}`."));
-        }
-        if !output.success {
-            let detail = String::from_utf8_lossy(&output.stderr).trim().to_owned();
-            return Err(if detail.is_empty() {
-                "Repository search failed".into()
-            } else {
-                format!("Repository search failed: {detail}")
-            });
-        }
-
-        let raw = String::from_utf8_lossy(&output.bytes);
-        let mut results = Vec::new();
-        let mut used_bytes = 0usize;
-        let mut truncated = false;
-        for line in raw.lines() {
-            let Some((file_path, rest)) = line.split_once(':') else {
-                continue;
-            };
-            if is_sensitive_local_file(file_path) {
-                continue;
-            }
-            if results.len() >= limit {
-                truncated = true;
-                break;
-            }
-            let snippet = if rest.len() > 240 {
-                let cut = rest.floor_char_boundary(240);
-                format!("{file_path}:{}…", &rest[..cut])
-            } else {
-                format!("{file_path}:{rest}")
-            };
-            if used_bytes + snippet.len() + 1 > MAX_SEARCH_BYTES && !results.is_empty() {
-                truncated = true;
-                break;
-            }
-            used_bytes += snippet.len() + 1;
-            results.push(snippet);
-        }
-
-        if results.is_empty() {
-            return Ok(format!("No matches found for `{trimmed_query}`."));
-        }
-        let mut header = format!("Found {} match(es) for `{trimmed_query}`", results.len());
-        if let Some(prefix) = validated_prefix {
-            header.push_str(&format!(" in `{prefix}`"));
-        }
-        if truncated {
-            header.push_str(" (truncated)");
-        }
-        Ok(format!("{header}:\n{}", results.join("\n")))
+        Ok(format!(
+            "File: {source}\n{note}{}",
+            slice_lines_bounded(&file.text, start, end)
+        ))
     }
 
     pub async fn execute_read_tool(
@@ -278,6 +269,18 @@ impl RepositoryStore {
         target: &ReadTarget,
         tool_name: &str,
         args: &Value,
+        locale: LanguageKind,
+    ) -> Result<String, String> {
+        self.execute_read_tool_in_scope(target, tool_name, args, ReadToolScope::default(), locale)
+            .await
+    }
+
+    pub(crate) async fn execute_read_tool_in_scope(
+        &self,
+        target: &ReadTarget,
+        tool_name: &str,
+        args: &Value,
+        scope: ReadToolScope<'_>,
         locale: LanguageKind,
     ) -> Result<String, String> {
         match tool_name {
@@ -295,37 +298,19 @@ impl RepositoryStore {
                     .and_then(Value::as_u64)
                     .map(|n| n as usize);
                 let rev = args.get("rev").and_then(Value::as_str);
-                self.read_repo_file(target, path, start_line, end_line, rev, locale)
+                let request = FileRead {
+                    path,
+                    start_line,
+                    end_line,
+                    rev,
+                };
+                self.read_repo_file(target, request, scope.local_keep_paths, locale)
                     .await
             }
             "search_repo" => {
-                let query = args
-                    .get("query")
-                    .and_then(Value::as_str)
-                    .ok_or("Missing `query` argument for search_repo")?;
-                let path_prefix = args.get("pathPrefix").and_then(Value::as_str);
-                let is_regex = args
-                    .get("isRegex")
-                    .and_then(Value::as_bool)
-                    .unwrap_or(false);
-                let case_sensitive = args
-                    .get("caseSensitive")
-                    .and_then(Value::as_bool)
-                    .unwrap_or(true);
-                let max_results = args
-                    .get("maxResults")
-                    .and_then(Value::as_u64)
-                    .map(|n| n as usize);
-                self.search_repo(
-                    target,
-                    query,
-                    path_prefix,
-                    is_regex,
-                    case_sensitive,
-                    max_results,
-                    locale,
-                )
-                .await
+                let request = serde_json::from_value(args.clone())
+                    .map_err(|error| format!("Invalid project search request: {error}"))?;
+                self.search_repo(target, request, scope, locale).await
             }
             other => Err(format!("Unsupported repository read tool: {other}")),
         }
@@ -391,17 +376,242 @@ mod tests {
         (dir, target, store)
     }
 
+    #[test]
+    fn supplies_the_next_line_without_repeating_eof_or_exceeding_the_byte_budget() {
+        let source = format!("{}\nnext\n", "中".repeat(MAX_READ_BYTES));
+        let page = slice_lines_bounded(&source, 1, 2);
+        assert!(page.contains("Continue with startLine=2"));
+        assert!(page.contains("[line truncated]"));
+        assert!(page.split_once('\n').unwrap().1.len() <= MAX_READ_BYTES);
+        assert_eq!(
+            slice_lines_bounded(&source, 2, 4),
+            "Lines 2-2 of 2\n2: next\n"
+        );
+        assert_eq!(
+            slice_lines_bounded(&source, 3, 4),
+            "End of file: requested line 3, file has 2 lines."
+        );
+        assert!(validate_safe_repo_path("C:/src/report").is_err());
+        assert!(validate_safe_repo_path(r"a\..\b").is_err());
+    }
+
+    #[tokio::test]
+    async fn searches_non_ignored_drafts_and_returns_structured_paths_and_limits() {
+        let (dir, target, store) = init_temp_repo().await;
+        let root = dir.path();
+        fs::write(root.join(".gitignore"), "*.tmp\n").unwrap();
+        fs::write(
+            root.join("src/新 测试.ts"),
+            "sample needle\nsample needle\n",
+        )
+        .unwrap();
+        fs::write(root.join("src/skip.tmp"), "sample needle\n").unwrap();
+        fs::write(root.join("src/.env.local"), "sample needle\n").unwrap();
+        fs::create_dir(root.join(".ssh")).unwrap();
+        fs::write(root.join(".ssh/config"), "sample needle\n").unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(root.join("src/.env.local"), root.join("src/alias.ts")).unwrap();
+        let search = |args: Value| {
+            let target = &target;
+            let store = &store;
+            async move {
+                let result = store
+                    .execute_read_tool_in_scope(
+                        target,
+                        "search_repo",
+                        &args,
+                        ReadToolScope {
+                            include_untracked: true,
+                            ..Default::default()
+                        },
+                        LanguageKind::En,
+                    )
+                    .await
+                    .unwrap();
+                serde_json::from_str::<Value>(&result).unwrap()
+            }
+        };
+        let content = search(
+            serde_json::json!({"query": "sample needle", "glob": "src/**/*.ts", "maxResults": 1}),
+        )
+        .await;
+        assert_eq!(
+            content["results"],
+            serde_json::json!([{"path":"src/新 测试.ts","line":1,"text":"sample needle"}])
+        );
+        assert_eq!(content["truncated"], true);
+        let paths = search(
+            serde_json::json!({"query":"SAMPLE needle", "output":"paths", "caseSensitive":false}),
+        )
+        .await;
+        assert_eq!(
+            paths["results"],
+            serde_json::json!([{"path":"src/新 测试.ts"}])
+        );
+        assert_eq!(paths["truncated"], false);
+        let files =
+            search(serde_json::json!({"mode":"files", "glob":"**/新*.ts", "pathPrefix":"src"}))
+                .await;
+        assert_eq!(
+            files["results"],
+            serde_json::json!([{"path":"src/新 测试.ts"}])
+        );
+        let tracked = store
+            .execute_read_tool(
+                &target,
+                "search_repo",
+                &serde_json::json!({"query": "sample needle"}),
+                LanguageKind::En,
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            serde_json::from_str::<Value>(&tracked).unwrap(),
+            serde_json::json!({"scope":"trackedFiles","truncated":false,"results":[]})
+        );
+        let protected = HashSet::from(["src/新 测试.ts".to_owned()]);
+        let excluded = store
+            .execute_read_tool_in_scope(
+                &target,
+                "search_repo",
+                &serde_json::json!({"query": "sample needle"}),
+                ReadToolScope {
+                    include_untracked: true,
+                    excluded_search_paths: Some(&protected),
+                    ..Default::default()
+                },
+                LanguageKind::En,
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            serde_json::from_str::<Value>(&excluded).unwrap()["results"],
+            serde_json::json!([])
+        );
+        #[cfg(unix)]
+        assert!(
+            store
+                .execute_read_tool(
+                    &target,
+                    "read_repo_file",
+                    &serde_json::json!({"path":"src/alias.ts"}),
+                    LanguageKind::En
+                )
+                .await
+                .is_err()
+        );
+    }
+
+    #[tokio::test]
+    async fn search_continues_across_verified_batches_that_have_no_matches() {
+        let (dir, target, store) = init_temp_repo().await;
+        let directory = dir.path().join("batch");
+        fs::create_dir(&directory).unwrap();
+        for index in 0..200 {
+            fs::write(directory.join(format!("{index:03}.txt")), "ordinary file\n").unwrap();
+        }
+        fs::write(directory.join("last.txt"), "late match\n").unwrap();
+        let result = store.execute_read_tool_in_scope(
+            &target, "search_repo", &serde_json::json!({"query": "late match", "pathPrefix": "batch", "output": "paths"}),
+            ReadToolScope { include_untracked: true, ..Default::default() }, LanguageKind::En,
+        ).await.unwrap();
+        let result: Value = serde_json::from_str(&result).unwrap();
+        assert_eq!(
+            result["results"],
+            serde_json::json!([{"path":"batch/last.txt"}])
+        );
+        assert_eq!(result["truncated"], false);
+    }
+
+    #[tokio::test]
+    async fn search_keeps_non_utf8_matches_and_marks_their_lossy_display() {
+        let (dir, target, store) = init_temp_repo().await;
+        fs::write(dir.path().join("src/legacy.txt"), b"legacy marker: \xa3\n").unwrap();
+        let result = store
+            .execute_read_tool_in_scope(
+                &target,
+                "search_repo",
+                &serde_json::json!({"query": "legacy marker"}),
+                ReadToolScope {
+                    include_untracked: true,
+                    ..Default::default()
+                },
+                LanguageKind::En,
+            )
+            .await
+            .unwrap();
+        let result: Value = serde_json::from_str(&result).unwrap();
+        assert_eq!(
+            result["results"],
+            serde_json::json!([{
+                "path": "src/legacy.txt", "line": 1, "text": "legacy marker: �", "textLossy": true,
+            }])
+        );
+        assert_eq!(result["truncated"], false);
+    }
+
+    #[tokio::test]
+    async fn search_supports_glob_alternatives_and_exclusions_without_widening_scope() {
+        let (dir, target, store) = init_temp_repo().await;
+        let root = dir.path();
+        fs::create_dir(root.join("legacy")).unwrap();
+        fs::create_dir(root.join("src/nested")).unwrap();
+        for path in [
+            "src/cart.test.ts",
+            "src/nested/cart.spec.ts",
+            "legacy/old.ts",
+            "src/.env.local",
+        ] {
+            fs::write(root.join(path), "limit scenario\n").unwrap();
+        }
+        let search = |args: Value| {
+            let target = &target;
+            let store = &store;
+            async move {
+                store
+                    .execute_read_tool_in_scope(
+                        target,
+                        "search_repo",
+                        &args,
+                        ReadToolScope {
+                            include_untracked: true,
+                            ..Default::default()
+                        },
+                        LanguageKind::En,
+                    )
+                    .await
+            }
+        };
+        let cases = [
+            serde_json::json!({"mode": "files", "glob": "**/*{test,spec}*.ts"}),
+            serde_json::json!({"query": "limit scenario", "glob": "!legacy/**", "output": "paths"}),
+        ];
+        for args in cases {
+            let result: Value = serde_json::from_str(&search(args).await.unwrap()).unwrap();
+            let mut paths = result["results"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter_map(|hit| hit["path"].as_str())
+                .collect::<Vec<_>>();
+            paths.sort_unstable();
+            assert_eq!(paths, ["src/cart.test.ts", "src/nested/cart.spec.ts"]);
+            assert_eq!(result["truncated"], false);
+        }
+        let invalid =
+            search(serde_json::json!({"mode": "files", "glob": "**/*{test,spec*.ts"})).await;
+        assert!(invalid.unwrap_err().contains("Invalid file glob"));
+    }
+
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn reads_files_and_searches_while_blocking_secrets_and_traversal() {
         let (_dir, target, store) = init_temp_repo().await;
 
         let content = store
-            .read_repo_file(
+            .execute_read_tool(
                 &target,
-                "src/auth.ts",
-                Some(1),
-                Some(2),
-                None,
+                "read_repo_file",
+                &serde_json::json!({"path":"src/auth.ts","startLine":1,"endLine":2}),
                 LanguageKind::En,
             )
             .await
@@ -410,12 +620,10 @@ mod tests {
         assert!(content.contains("Lines 1-2 of 3"));
 
         let at_head = store
-            .read_repo_file(
+            .execute_read_tool(
                 &target,
-                "src/auth.ts",
-                Some(1),
-                Some(3),
-                Some("HEAD"),
+                "read_repo_file",
+                &serde_json::json!({"path":"src/auth.ts","startLine":1,"endLine":3,"rev":"HEAD"}),
                 LanguageKind::En,
             )
             .await
@@ -423,35 +631,42 @@ mod tests {
         assert!(at_head.contains("(rev HEAD)"));
 
         let search = store
-            .search_repo(
+            .execute_read_tool(
                 &target,
-                "verifyToken",
-                None,
-                false,
-                true,
-                Some(10),
+                "search_repo",
+                &serde_json::json!({"query": "verifyToken", "maxResults": 10}),
                 LanguageKind::En,
             )
             .await
             .unwrap();
-        assert!(search.contains("src/caller.ts:1:"));
-        assert!(search.contains("src/auth.ts:1:"));
+        let result: Value = serde_json::from_str(&search).unwrap();
+        let results = result["results"].as_array().unwrap();
+        for path in ["src/auth.ts", "src/caller.ts"] {
+            assert!(
+                results
+                    .iter()
+                    .any(|hit| hit["path"] == path && hit["line"] == 1)
+            );
+        }
 
         assert!(
             store
-                .read_repo_file(&target, ".env", None, None, None, LanguageKind::En)
+                .execute_read_tool(
+                    &target,
+                    "read_repo_file",
+                    &serde_json::json!({"path":".env"}),
+                    LanguageKind::En
+                )
                 .await
                 .unwrap_err()
                 .contains("sensitive")
         );
         assert!(
             store
-                .read_repo_file(
+                .execute_read_tool(
                     &target,
-                    "../outside.txt",
-                    None,
-                    None,
-                    None,
+                    "read_repo_file",
+                    &serde_json::json!({"path":"../outside.txt"}),
                     LanguageKind::En
                 )
                 .await
@@ -459,18 +674,21 @@ mod tests {
         );
         assert!(
             store
-                .read_repo_file(&target, ".git/config", None, None, None, LanguageKind::En)
+                .execute_read_tool(
+                    &target,
+                    "read_repo_file",
+                    &serde_json::json!({"path":".git/config"}),
+                    LanguageKind::En
+                )
                 .await
                 .is_err()
         );
         assert!(
             store
-                .read_repo_file(
+                .execute_read_tool(
                     &target,
-                    "src/auth.ts",
-                    None,
-                    None,
-                    Some("--all"),
+                    "read_repo_file",
+                    &serde_json::json!({"path":"src/auth.ts","rev":"--all"}),
                     LanguageKind::En
                 )
                 .await

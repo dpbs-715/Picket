@@ -39,6 +39,7 @@ use crate::{
     i18n::{self, LanguageKind},
     repo_lock::RepoWriteCoordinator,
 };
+pub(crate) use metadata::WorkspaceRevision;
 #[allow(unused_imports)]
 use parse::{StatusEntry, WorktreeEntry};
 use runner::GitReader;

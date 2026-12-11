@@ -132,9 +132,20 @@ export interface DiscoverRunCommandsCommand {
   locale?: AppLocale;
 }
 
+export interface ReviewIgnoredOutputCommand {
+  type: 'reviewIgnoredOutput';
+  requestId: string;
+  context: RequestContext;
+  model: PiProviderSpec;
+  path: string;
+  intent: { actionPrompt: string; extraPrompt: string; followUpPrompt?: string };
+  locale?: AppLocale;
+}
+
 export type PiTaskRequest =
   | ProbeRequest
   | TestConnectionRequest
+  | ReviewIgnoredOutputCommand
   | RunCustomActionCommand
   | GenerateCustomActionCommand
   | DiscoverRunCommandsCommand;
@@ -396,6 +407,29 @@ export function decodeCommand(line: string): PiCommand {
       requestId: command.requestId,
       context: decodeRequestContext(command.context),
       model: decodeProviderSpec(command.model),
+      ...(isAppLocale(command.locale) ? { locale: command.locale } : {}),
+    };
+  }
+  if (command.type === 'reviewIgnoredOutput') {
+    const intent = command.intent;
+    if (typeof command.path !== 'string' || !command.path || !isRecord(intent)
+      || typeof intent.actionPrompt !== 'string' || !intent.actionPrompt.trim()
+      || typeof intent.extraPrompt !== 'string'
+      || !(intent.followUpPrompt === undefined || typeof intent.followUpPrompt === 'string')
+      || !(command.locale === undefined || isAppLocale(command.locale))) {
+      throw new Error('Invalid reviewIgnoredOutput fields');
+    }
+    return {
+      type: 'reviewIgnoredOutput',
+      requestId: command.requestId,
+      context: decodeRequestContext(command.context),
+      model: decodeProviderSpec(command.model),
+      path: command.path,
+      intent: {
+        actionPrompt: intent.actionPrompt,
+        extraPrompt: intent.extraPrompt,
+        ...(typeof intent.followUpPrompt === 'string' ? { followUpPrompt: intent.followUpPrompt } : {}),
+      },
       ...(isAppLocale(command.locale) ? { locale: command.locale } : {}),
     };
   }

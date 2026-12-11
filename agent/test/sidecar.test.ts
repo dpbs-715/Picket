@@ -96,6 +96,21 @@ describe('bundled Pi process', () => {
     expect(await probe.close()).toBe(0);
     expect(probe.events.some((event) => event.type === 'cancelled')).toBe(true);
   });
+  it('decodes an output review as a separate task with only the declared intent fields', () => {
+    const request = {
+      type: 'reviewIgnoredOutput',
+      requestId: 'review-1',
+      context: { repositoryId: 'r', worktreeId: 'w', sessionId: 's', scopeVersion: 'v1' },
+      model: { provider: 'openai', modelId: 'fixture', baseUrl: 'http://127.0.0.1:8000/v1', apiKey: 'fixture-key' },
+      path: 'reports/result.md',
+      intent: { actionPrompt: 'Run tests and update reports/result.md.', extraPrompt: '', followUpPrompt: 'Do not change code.' },
+    };
+    expect(decodeCommand(JSON.stringify(request))).toMatchObject({
+      type: 'reviewIgnoredOutput', path: request.path, intent: request.intent,
+    });
+    expect(() => decodeCommand(JSON.stringify({ ...request, intent: { actionPrompt: 0 } })))
+      .toThrow('Invalid reviewIgnoredOutput fields');
+  });
   it('rejects a different scope, unknown commands, invalid locales, and duplicate accepted identities', async () => {
     expect(() => decodeCommand(JSON.stringify({ type: 'probe', requestId: 'unsafe', context: { ...context('unsafe'), worktreeId: '/real/repository' } }))).toThrow('isolated');
     expect(() => decodeCommand(JSON.stringify({ type: 'shell', requestId: 'unsafe' }))).toThrow('Unknown');

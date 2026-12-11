@@ -41,6 +41,15 @@ pub struct LocalModelSseServer {
 
 impl LocalModelSseServer {
     pub fn start() -> Result<Self, String> {
+        Self::start_with_optional_text(None)
+    }
+
+    #[cfg(test)]
+    pub fn start_with_text(text: &str) -> Result<Self, String> {
+        Self::start_with_optional_text(Some(text.to_owned()))
+    }
+
+    fn start_with_optional_text(scripted_text: Option<String>) -> Result<Self, String> {
         let listener = TcpListener::bind("127.0.0.1:0").map_err(|e| e.to_string())?;
         let port = listener.local_addr().map_err(|e| e.to_string())?.port();
         listener.set_nonblocking(true).map_err(|e| e.to_string())?;
@@ -62,8 +71,16 @@ impl LocalModelSseServer {
                         let fail = fail_bg.clone();
                         let delay = *delay_bg.lock().unwrap();
                         let stop_conn = stop_bg.clone();
+                        let scripted_text = scripted_text.clone();
                         thread::spawn(move || {
-                            let _ = handle_connection(stream, rec, fail, delay, stop_conn);
+                            let _ = handle_connection(
+                                stream,
+                                rec,
+                                fail,
+                                delay,
+                                stop_conn,
+                                scripted_text,
+                            );
                         });
                     }
                     Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => {
@@ -114,6 +131,7 @@ fn handle_connection(
     fail_status: Arc<Mutex<Option<(u16, String)>>>,
     slow_delay_ms: u64,
     stop: Arc<AtomicBool>,
+    scripted_text: Option<String>,
 ) -> std::io::Result<()> {
     stream.set_nonblocking(false)?;
     stream.set_read_timeout(Some(Duration::from_secs(5)))?;
@@ -198,7 +216,9 @@ fn handle_connection(
         return Ok(());
     }
 
-    let reply = if body.contains("authorized Git conflict merge resolver") {
+    let reply = if let Some(text) = scripted_text {
+        MockSseReply::Text(text)
+    } else if body.contains("authorized Git conflict merge resolver") {
         build_conflict_smoke_reply(&body)
     } else if body.contains("Picket's C-Push Agent") {
         build_cpush_smoke_reply(&body)

@@ -84,6 +84,8 @@ const CUSTOM_ACTION_TOOLS: &[&str] = &[
     "edit_repo_file",
     "write_repo_file",
     "run_repo_command",
+    #[cfg(target_os = "macos")]
+    "run_project_shell",
     "commit_exact_scope",
     "sync_and_push",
     "handoff_to_recovery",

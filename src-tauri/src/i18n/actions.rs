@@ -470,6 +470,83 @@ pub(crate) fn action_repo_command_failure(locale: LanguageKind, code: &str) -> &
     }
 }
 
+pub(crate) fn action_workspace_revision_changed(locale: LanguageKind) -> &'static str {
+    tr(
+        locale,
+        "The worktree branch or HEAD changed while preparing this write. No file was written.",
+        "准备写入期间，工作树的分支或 HEAD 已变化。没有修改文件。",
+    )
+}
+
+pub(crate) fn action_output_review_denied(locale: LanguageKind) -> &'static str {
+    tr(
+        locale,
+        "The output overwrite conflicts with the task instructions. The file was not changed.",
+        "覆盖输出文件与本次任务的要求冲突。没有修改文件。",
+    )
+}
+
+pub(crate) fn action_replace_output_copy(locale: LanguageKind) -> (&'static str, &'static str) {
+    match locale {
+        LanguageKind::En => (
+            "Replace output file",
+            "This replaces the entire ignored file. Picket will not include it in a commit for this action.",
+        ),
+        LanguageKind::Zh => (
+            "替换输出文件",
+            "会替换这个被 Git 忽略的文件的全部内容。Picket 不会将它纳入本次动作的提交。",
+        ),
+    }
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn action_shell_confirmation(
+    locale: LanguageKind,
+) -> (&'static str, &'static str, &'static str, &'static str) {
+    match locale {
+        LanguageKind::En => (
+            "Allow isolated shell?",
+            "Run once",
+            "Runs offline on copies of the listed files. It cannot change the project or read other files.",
+            "Project files to copy:",
+        ),
+        LanguageKind::Zh => (
+            "允许在隔离环境运行命令？",
+            "仅运行这一次",
+            "命令只读取下列文件的副本，不联网，不能修改项目或读取其他文件。",
+            "要复制的项目文件：",
+        ),
+    }
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn action_shell_local_keep_input(locale: LanguageKind) -> &'static str {
+    tr(locale, "Local Keep", "本地保留")
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn action_shell_no_files(locale: LanguageKind) -> &'static str {
+    tr(locale, "None", "无")
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn action_shell_unavailable(locale: LanguageKind) -> &'static str {
+    tr(
+        locale,
+        "Picket cannot start an isolated shell for this worktree. No command was run.",
+        "Picket 无法为当前工作树启动隔离环境，未执行命令。",
+    )
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn action_shell_declined(locale: LanguageKind) -> &'static str {
+    tr(
+        locale,
+        "Isolated shell was not authorized; no command was run.",
+        "没有获得隔离执行授权，未执行命令。",
+    )
+}
+
 pub fn action_tool_status_label(locale: LanguageKind, tool_name: &str, detail: &str) -> String {
     match (locale, tool_name) {
         (LanguageKind::En, "check_cli_env") => "Checking local Git / gh / glab environment".into(),
@@ -482,6 +559,8 @@ pub fn action_tool_status_label(locale: LanguageKind, tool_name: &str, detail: &
         (LanguageKind::Zh, "run_platform_cli") => format!("执行 {detail}"),
         (LanguageKind::En, "run_repo_command") => format!("Running {detail}"),
         (LanguageKind::Zh, "run_repo_command") => format!("执行 {detail}"),
+        (LanguageKind::En, "run_project_shell") => "Running isolated shell".into(),
+        (LanguageKind::Zh, "run_project_shell") => "在隔离环境运行命令".into(),
         (LanguageKind::En, "edit_repo_file") => format!("Editing {detail}"),
         (LanguageKind::Zh, "edit_repo_file") => format!("修改 {detail}"),
         (LanguageKind::En, "write_repo_file") => format!("Creating {detail}"),

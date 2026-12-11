@@ -41,6 +41,13 @@ pub(super) enum WriteConfirmation<'a> {
     },
     EditFile(&'a str),
     CreateFile(&'a str),
+    ReplaceOutput(&'a str),
+    #[cfg(target_os = "macos")]
+    IsolatedShell {
+        script: &'a str,
+        input_files: &'a [String],
+        local_keep_inputs: &'a [&'a str],
+    },
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -210,6 +217,7 @@ pub(super) struct ActionToolContext {
     pub(super) root: PathBuf,
     pub(super) storage_dir: PathBuf,
     pub(super) bundled_node_path: PathBuf,
+    pub(super) output_reviewer: Option<super::output_review::OutputReviewer>,
     pub(super) remotes: Vec<RemoteRepoIdentity>,
     pub(super) frozen_selections: Vec<CommitSelection>,
     pub(super) live_changes: Vec<Change>,
@@ -345,6 +353,16 @@ impl ActionToolContext {
             (ActionApprovalMode::Auto, Tier2RiskLevel::HighRiskWrite)
             | (ActionApprovalMode::Ask, _) => {}
         }
+        self.confirm_explicit_write(call_id, operation, declined_error)
+            .await
+    }
+
+    pub(super) async fn confirm_explicit_write(
+        &self,
+        call_id: &str,
+        operation: WriteConfirmation<'_>,
+        declined_error: &'static str,
+    ) -> Result<(), PiToolExecutionResult> {
         let q = build_write_questionnaire(self.locale, &self.root, &self.action_label, operation);
         let resp = self.request_host_confirmation(call_id, q).await?;
         let approved = !resp.cancelled
@@ -450,6 +468,44 @@ fn build_write_questionnaire(
             i18n::actions::action_write_file_details(locale, &root.to_string_lossy(), path),
             i18n::actions::action_tier2_create_approve_label(locale),
         ),
+        WriteConfirmation::ReplaceOutput(path) => {
+            let (title, hint) = i18n::actions::action_replace_output_copy(locale);
+            let path_details =
+                i18n::actions::action_write_file_details(locale, &root.to_string_lossy(), path);
+            (title, format!("{path_details}\n\n{hint}"), title)
+        }
+        #[cfg(target_os = "macos")]
+        WriteConfirmation::IsolatedShell {
+            script,
+            input_files,
+            local_keep_inputs,
+        } => {
+            let (title, approve, scope, files) = i18n::actions::action_shell_confirmation(locale);
+            let input_paths = if input_files.is_empty() {
+                i18n::actions::action_shell_no_files(locale).to_owned()
+            } else {
+                input_files
+                    .iter()
+                    .map(|path| {
+                        let display = path.replace(char::is_control, "�");
+                        if local_keep_inputs.contains(&path.as_str()) {
+                            format!(
+                                "{display} ({})",
+                                i18n::actions::action_shell_local_keep_input(locale)
+                            )
+                        } else {
+                            display
+                        }
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            };
+            let question = format!(
+                "{scope}\n\n{files}\n{input_paths}\n\n{}",
+                redact_sensitive_cli_output(script)
+            );
+            (title, question, approve)
+        }
     };
     MessageUserRequest {
         title: Some(header.into()),

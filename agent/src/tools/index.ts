@@ -30,3 +30,4 @@ export {
   createWriteConflictResolutionTool,
 } from './conflict';
 export { createHandoffToRecoveryTool } from './recovery';
+export { createRunProjectShellTool } from './shell';

@@ -224,6 +224,7 @@ async fn cleanup_follows_approval_mode_and_protects_local_drafts_and_advancing_b
             root: root.to_owned(),
             storage_dir: root.join("storage"),
             bundled_node_path: root.join("picket-node"),
+            output_reviewer: None,
             remotes: vec![RemoteRepoIdentity {
                 remote: "origin".into(),
                 platform: "github",

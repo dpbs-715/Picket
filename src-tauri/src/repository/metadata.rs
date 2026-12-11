@@ -8,6 +8,14 @@ use std::{
     path::{Path, PathBuf},
 };
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct WorkspaceRevision {
+    pub(crate) root: PathBuf,
+    pub(crate) metadata_id: String,
+    pub(crate) branch: String,
+    pub(crate) head: Option<String>,
+}
+
 pub(super) struct CheckoutMetadata {
     pub common: PathBuf,
     pub git_dir: PathBuf,
@@ -15,6 +23,59 @@ pub(super) struct CheckoutMetadata {
 }
 
 impl RepositoryStore {
+    pub(crate) async fn workspace_revision(
+        &self,
+        target: &super::types::ReadTarget,
+        path: &str,
+        locale: LanguageKind,
+    ) -> Result<WorkspaceRevision> {
+        let (registered, root) = self.registered_worktree_root(target, locale).await?;
+        let metadata_id = registered
+            .metadata_id_for(&target.worktree_id)
+            .ok_or_else(|| i18n::repository::repo_identity_changed_error(locale))?
+            .to_owned();
+        if self
+            .resolve_keep_set_for_common(&registered.common_dir)?
+            .contains(path)
+        {
+            return Err(format!(
+                "Refused to write `{path}` because it is in Local Keep."
+            ));
+        }
+        let bytes = self
+            .inner
+            .reader
+            .with_locale(locale)
+            .bytes(
+                &root,
+                &[
+                    "status",
+                    "--porcelain=v2",
+                    "--branch",
+                    "-z",
+                    "--untracked-files=no",
+                    "--ignore-submodules=all",
+                    "--",
+                    path,
+                ],
+            )
+            .await?;
+        let status = super::parse::status_with_locale(&bytes, locale)?;
+        if status.branch.is_empty()
+            || !bytes
+                .split(|byte| *byte == 0)
+                .any(|line| line.starts_with(b"# branch.oid "))
+        {
+            return Err("Cannot verify the worktree branch and HEAD before writing.".into());
+        }
+        Ok(WorkspaceRevision {
+            root,
+            metadata_id,
+            branch: status.branch,
+            head: status.head,
+        })
+    }
+
     pub(super) async fn checkout_metadata(
         &self,
         root: &Path,

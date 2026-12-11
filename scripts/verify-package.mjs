@@ -3,6 +3,7 @@ import { existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, realpath
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { ripgrepVersion } from './prepare-ripgrep.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const runUi = process.argv.includes('--ui');
@@ -98,6 +99,15 @@ function verifyReleaseBundleNoSmokeBackdoors(bundleDir, distDir) {
         throw new Error(`Production frontend bundle ${file} leaked smoke-harness marker: ${marker}`);
       }
     }
+  }
+  const rgBinary = join(bundleDir, 'Contents/MacOS/picket-rg');
+  const rgNotices = ['RIPGREP-LICENSE.txt', 'RIPGREP-PCRE2-LICENSE.txt']
+    .map((file) => join(bundleDir, 'Contents/Resources/sidecar', file));
+  const rgRun = spawnSync(rgBinary, ['--version'], {
+    cwd: temporary, env: { PATH: '/usr/bin:/bin', HOME: home }, encoding: 'utf8', timeout: 5000,
+  });
+  if (rgRun.status !== 0 || !rgRun.stdout?.startsWith(`ripgrep ${ripgrepVersion} `) || !rgNotices.every(existsSync)) {
+    throw new Error('Production bundle is missing the pinned ripgrep executable or license');
   }
   const nodeBinary = join(bundleDir, 'Contents/MacOS/picket-node');
   const sidecarScript = join(bundleDir, 'Contents/Resources/sidecar/pi-sidecar.mjs');
@@ -321,6 +331,7 @@ try {
     bundleFreeOfDemoAndSecrets: true,
     releaseBundleFreeOfSmokeHarness: true,
     globalNodeNotRequired: true,
+    bundledRipgrepVerified: true,
     allPiProcessesReaped: true,
     report,
     ui,
