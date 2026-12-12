@@ -49,6 +49,58 @@ async fn reads_real_partial_range_without_changing_index_or_draft() {
     fixture.verify_unchanged().unwrap();
 }
 #[tokio::test]
+async fn cached_summary_tracks_keep_and_refresh_without_retargeting_an_existing_read() {
+    let fixture = Fixture::new().unwrap();
+    let store = RepositoryStore::default();
+    let snapshot = store.open(&fixture.root).await.unwrap();
+    let tree = active(&snapshot);
+    let target = ReadTarget {
+        repository_id: tree.repository_id.clone(),
+        worktree_id: tree.worktree_id.clone(),
+        session_id: "summary".into(),
+        scope_version: tree.status_version.clone(),
+    };
+    let (pinned, _) = store
+        .registered_worktree_root(&target, crate::i18n::LanguageKind::En)
+        .await
+        .unwrap();
+    let (same, _) = store
+        .registered_worktree_root(&target, crate::i18n::LanguageKind::En)
+        .await
+        .unwrap();
+    assert!(Arc::ptr_eq(&pinned, &same));
+    store
+        .set_local_keep(
+            &target,
+            &["part.txt".into()],
+            true,
+            crate::i18n::LanguageKind::En,
+        )
+        .await
+        .unwrap();
+    let summaries = store.cached_summaries_in_order();
+    let summary = summaries[0]
+        .worktrees
+        .iter()
+        .find(|item| item.worktree_id == target.worktree_id)
+        .unwrap();
+    assert_eq!(summary.local_keep_count, 1);
+    assert_eq!(summary.change_count, tree.files.len() - 1);
+    assert_eq!(
+        pinned
+            .summary
+            .worktrees
+            .iter()
+            .find(|item| item.worktree_id == target.worktree_id)
+            .unwrap()
+            .local_keep_count,
+        0
+    );
+    assert!(store.cached_snapshots_matching(|_| false).is_empty());
+    fixture.verify_unchanged().unwrap();
+}
+
+#[tokio::test]
 async fn discovers_linked_worktrees_and_occupied_branches_with_stable_ids() {
     let fixture = Fixture::new().unwrap();
     let store = RepositoryStore::default();

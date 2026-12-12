@@ -288,10 +288,13 @@ pub(super) async fn handle_message_user(
     let is_cpush = ctx.profile.kind == ActionProfileKind::Cpush;
 
     let merged_links = req.merged_links();
+    let mut added_links = false;
     if !merged_links.is_empty()
         && let Ok(mut st) = ctx.run_state.lock()
     {
+        let count = st.links.len();
         append_unique_links(&mut st.links, merged_links.clone());
+        added_links = st.links.len() != count;
     }
 
     // Non-blocking rich display / live report card (no `questions`, never grants authorizations).
@@ -306,6 +309,9 @@ pub(super) async fn handle_message_user(
         let (all_links, branch) = if let Ok(mut st) = ctx.run_state.lock() {
             if !is_cpush {
                 st.published_card = Some(card.clone());
+                if !card.title.is_empty() {
+                    st.summary.clone_from(&card.title);
+                }
                 push_timeline_step(&mut st.timeline, "done", card.title.clone());
             }
             (st.links.clone(), st.branch.clone())
@@ -343,7 +349,11 @@ pub(super) async fn handle_message_user(
             None,
         );
         if !is_cpush {
-            ctx.persist_progress(card.title).await;
+            // The emitter already updated the live session. A display-only card
+            // is included in the next checkpoint; new links can enable recovery.
+            if added_links {
+                ctx.persist_progress(card.title).await;
+            }
             return PiToolExecutionResult {
                 ok: true,
                 content: "{\"displayed\":true}".into(),

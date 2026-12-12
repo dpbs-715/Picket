@@ -95,7 +95,7 @@ export interface RunService {
   openRunLogsWindow?(request?: OpenRunLogsWindowRequest): Promise<void>;
   openRunLocalUrl?(request: OpenRunLocalUrlRequest): Promise<void>;
   refreshUserShellEnv?(locale?: AppLocale): Promise<UserEnvSummary>;
-  subscribeRunState?(receive: (snapshots: RunProcessSnapshot[]) => void): () => void;
+  subscribeRunState?(receive: (snapshots: RunProcessSnapshot[]) => void): (() => void) | Promise<() => void>;
   discoverRunCommands?(request: DiscoverRunCommandsRequest, onProgress?: (event: DiscoverRunCommandsProgressEvent) => void): Promise<DiscoverRunCommandsReply>;
   cancelDiscoverRunCommands?(requestId: string): Promise<void>;
 }

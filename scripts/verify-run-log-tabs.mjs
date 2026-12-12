@@ -31,6 +31,7 @@ function installRunLogsFixture() {
   const processControls = [];
   const openedUrls = [];
   let finishClear;
+  let logTarget = null;
   let nextListenerId = 0;
   const emit = (name, payload) => {
     for (const [id, { event, handler }] of listeners) {
@@ -52,6 +53,7 @@ function installRunLogsFixture() {
         case 'read_tray_state': return { locale: 'en', theme: 'dark', liquidGlass: true };
         case 'list_run_processes': return processes;
         case 'get_tools_window_selection': return { kind: 'runLogs', processId: 'build' };
+        case 'set_run_log_target': logTarget = args.target; return;
         case 'get_run_process_logs': return {
           process: processes.find((p) => p.processId === args.request.processId && p.generation === args.request.generation),
           lines: lines.get(args.request.processId),
@@ -68,6 +70,12 @@ function installRunLogsFixture() {
   };
   window.runLogsFixture = {
     processControls, openedUrls,
+    get logTarget() { return logTarget; },
+    get logListeners() { return [...listeners.values()].filter(({ event }) => event === 'picket:run-log-batch').length; },
+    setHidden(hidden) {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, value: hidden ? 'hidden' : 'visible' });
+      document.dispatchEvent(new Event('visibilitychange'));
+    },
     completeClear(accepted) { finishClear(accepted); },
     refreshProcesses() { emit('picket:run-state', processes.map((process) => ({ ...process, revision: 2, logLineCount: 2 }))); },
     openLogs(processId) { emit('picket:tools-window-select', { kind: 'runLogs', processId }); },
@@ -77,7 +85,9 @@ function installRunLogsFixture() {
       const lastSeq = saved.at(-1)?.seq ?? 0;
       const batch = output.map((text, index) => ({ seq: lastSeq + index + 1, stream: 'stdout', text, timestampMs: 2 }));
       saved.push(...batch);
-      emit('picket:run-log-batch', { processId, generation: 1, lines: batch, detectedUrls: [], logLineCount: Math.min(saved.length, 2000) });
+      if (logTarget?.processId === processId && logTarget.generation === 1) {
+        emit('picket:run-log-batch', { processId, generation: 1, lines: batch, detectedUrls: [], logLineCount: Math.min(saved.length, 2000) });
+      }
     },
   };
 }
@@ -230,6 +240,7 @@ export async function verifyRunLogTabs({ send, evaluate, navigate, capture }) {
   await expectLayout(1, '$ pnpm dev');
   await closeTab(0);
   await expectLayout(0, null);
+  await waitFor('window.runLogsFixture.logTarget === null && window.runLogsFixture.logListeners === 0', 'Closing the last tab must detach the log stream');
   assert.equal(await evaluate(`document.querySelector('${emptyHeading}').textContent`), 'No log tabs open');
   assert.equal(
     await evaluate(`document.querySelector('${emptyPanel} > [data-slot="empty-description"]').textContent`),
@@ -259,6 +270,12 @@ export async function verifyRunLogTabs({ send, evaluate, navigate, capture }) {
     && document.querySelector('.run-logs-follow-state').textContent !== 'Following latest'
     && !!document.querySelector('.run-logs-block.stream-stderr')`, 'Localized footer and stream colors did not render');
   await capture?.('run-logs-dark.png');
+  assert.deepEqual(await evaluate('window.runLogsFixture.logTarget'), { processId: 'dev', generation: 1 });
+  await evaluate('window.runLogsFixture.setHidden(true)');
+  await waitFor('window.runLogsFixture.logTarget === null && window.runLogsFixture.logListeners === 0', 'Hidden logs must unsubscribe');
+  await evaluate(`window.runLogsFixture.appendOutput('dev', ['Buffered while hidden']); window.runLogsFixture.setHidden(false)`);
+  await waitFor(`window.runLogsFixture.logListeners === 1 && document.querySelector('[role="log"]').textContent.endsWith('Buffered while hidden')`,
+    'Showing the window must attach once and reload the native tail');
   await evaluate(`document.querySelector('.run-logs-url-chip').click()`);
   assert.deepEqual(await evaluate('window.runLogsFixture.openedUrls'), [{ url: 'http://127.0.0.1:5173/', locale: 'zh' }]);
 

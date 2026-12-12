@@ -28,6 +28,7 @@ function installGitHistoryFixture({ selection, page, detail }) {
         case 'plugin:event|unlisten': return;
         case 'read_tray_state': return { locale: 'en', theme: 'dark', liquidGlass: true };
         case 'get_tools_window_selection': return selection;
+        case 'set_run_log_target': return;
         case 'list_run_processes': return [process];
         case 'get_run_process_logs': return { process, lines: [{ seq: 1, text: 'Orders API ready', stream: 'stdout', timestampMs: 1 }] };
         case 'list_git_history': {

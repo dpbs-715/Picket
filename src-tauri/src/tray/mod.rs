@@ -16,9 +16,10 @@ pub mod state;
 mod tests;
 
 pub use popover::{TRAY_ID, TRAY_POPOVER_LABEL};
+#[cfg(test)]
+pub use state::TraySessionStatus;
 pub use state::{
-    TrayMainWindowAction, TraySessionStatus, TrayStateSnapshot, TrayUiContextUpdate,
-    TrayWorktreeSessionInfo, build_tray_state_snapshot,
+    TrayMainWindowAction, TrayStateSnapshot, TrayUiContextUpdate, build_tray_state_snapshot,
 };
 
 #[cfg(feature = "smoke-harness")]
@@ -80,6 +81,30 @@ impl Default for TrayRuntimeState {
     }
 }
 
+impl TrayRuntimeState {
+    fn update_context(
+        &mut self,
+        locale: Option<LanguageKind>,
+        active: Option<Option<String>>,
+    ) -> bool {
+        let mut changed = false;
+        if let Some(locale) = locale
+            && self.locale != locale
+        {
+            self.locale = locale;
+            changed = true;
+        }
+        if let Some(active) = active {
+            let active = active.filter(|id| !id.trim().is_empty());
+            if self.active_worktree_id != active {
+                self.active_worktree_id = active;
+                changed = true;
+            }
+        }
+        changed
+    }
+}
+
 #[derive(Default)]
 pub struct TrayCoordinator {
     state: Mutex<TrayRuntimeState>,
@@ -88,6 +113,10 @@ pub struct TrayCoordinator {
 }
 
 impl TrayCoordinator {
+    pub(crate) fn main_hidden(&self) -> bool {
+        self.state.lock().is_ok_and(|state| state.main_hidden)
+    }
+
     pub fn current_locale(&self) -> LanguageKind {
         self.state
             .lock()
@@ -102,15 +131,14 @@ impl TrayCoordinator {
         locale: Option<LanguageKind>,
         active_worktree_id: Option<Option<String>>,
     ) {
-        if let Ok(mut guard) = self.state.lock() {
-            if let Some(next_locale) = locale {
-                guard.locale = next_locale;
-            }
-            if let Some(next_active) = active_worktree_id {
-                guard.active_worktree_id = next_active.filter(|s| !s.trim().is_empty());
-            }
+        // Autosaves also carry these fields. A draft edit is not a tray change.
+        let changed = self
+            .state
+            .lock()
+            .is_ok_and(|mut guard| guard.update_context(locale, active_worktree_id));
+        if changed {
+            self.refresh_from_app(app);
         }
-        self.refresh_from_app(app);
     }
 
     /// Concurrently refreshes all opened repositories directly in Rust on a background task,
@@ -140,7 +168,7 @@ impl TrayCoordinator {
                 && let Some(main) = app.get_webview_window("main")
                 && main.is_visible().unwrap_or(false)
             {
-                let _ = main.emit(TRAY_SNAPSHOTS_SYNCED_EVENT, &refreshed);
+                let _ = main.emit_to("main", TRAY_SNAPSHOTS_SYNCED_EVENT, &refreshed);
             }
         });
     }

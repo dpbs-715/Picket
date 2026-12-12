@@ -1,4 +1,4 @@
-//! Unified in-memory session cache, startup restoration, done-notice dismissal, and menu-bar tray projection.
+//! Unified session cache, startup restoration, notice dismissal and checkout-scoped summaries.
 
 use super::CustomActionCoordinator;
 use crate::{
@@ -7,6 +7,7 @@ use crate::{
     i18n::{self, LanguageKind},
     repository::{
         self, RepositoryStore,
+        summary::RepositorySummary,
         types::{ReadTarget, RepositorySnapshot},
     },
 };
@@ -276,14 +277,11 @@ impl CustomActionCoordinator {
         .map_err(AppError::storage)
     }
 
-    /// Aggregates live worktree session states directly in Rust for the menu bar tray
-    /// from the single unified `active_sessions` cache without depending on the main WebView.
-    pub fn tray_session_statuses(
+    pub(crate) fn session_summaries(
         &self,
-        snapshots: &[RepositorySnapshot],
-    ) -> HashMap<String, crate::tray::TrayWorktreeSessionInfo> {
-        use crate::tray::{TraySessionStatus, TrayWorktreeSessionInfo};
-        let mut out: HashMap<String, TrayWorktreeSessionInfo> = HashMap::new();
+        snapshots: &[RepositorySummary],
+    ) -> HashMap<String, ActionSessionSummary> {
+        let mut out = HashMap::new();
         if let Ok(sessions) = self.inner.active_sessions.lock() {
             for tree in snapshots.iter().flat_map(|snapshot| &snapshot.worktrees) {
                 let wt_id = &tree.worktree_id;
@@ -297,18 +295,20 @@ impl CustomActionCoordinator {
                 if session.status == ActionSessionStatus::Done && session.notice_dismissed {
                     continue;
                 }
-                let status = session.status.to_tray_status();
-                if status != TraySessionStatus::Idle {
-                    let detail = session
-                        .message
-                        .as_ref()
-                        .map(|m| m.title.clone())
-                        .filter(|s| !s.trim().is_empty())
-                        .or_else(|| {
-                            (!session.summary.trim().is_empty()).then(|| session.summary.clone())
-                        });
-                    out.insert(wt_id.clone(), TrayWorktreeSessionInfo { status, detail });
-                }
+                let detail = session
+                    .message
+                    .as_ref()
+                    .map(|m| m.title.as_str())
+                    .filter(|s| !s.trim().is_empty())
+                    .unwrap_or(&session.summary);
+                out.insert(
+                    wt_id.clone(),
+                    ActionSessionSummary {
+                        status: session.status,
+                        detail: (session.status.is_active() && !detail.trim().is_empty())
+                            .then(|| detail.to_owned()),
+                    },
+                );
             }
         }
         out

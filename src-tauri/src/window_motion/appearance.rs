@@ -16,10 +16,7 @@ use crate::{
     i18n::LanguageKind,
     tools_window::TOOLS_WINDOW_LABEL,
     tray::{TRAY_POPOVER_LABEL, TrayCoordinator},
-    workbench::{
-        persistence::{WorkbenchPersistence, read_persisted_appearance},
-        types::ThemeKind,
-    },
+    workbench::{persistence::WorkbenchPersistence, types::ThemeKind},
 };
 use std::{path::Path, sync::Mutex};
 use tauri::{AppHandle, Manager, State, Theme, WebviewWindow};
@@ -38,8 +35,7 @@ pub(crate) struct AppearanceState {
 }
 
 impl AppearanceState {
-    pub(crate) fn restore(data_dir: Option<&Path>) -> Self {
-        let (theme, saved_glass) = data_dir.map(read_persisted_appearance).unwrap_or_default();
+    pub(crate) fn restore(theme: ThemeKind, saved_glass: Option<bool>) -> Self {
         Self {
             current: Mutex::new(Appearance {
                 theme,

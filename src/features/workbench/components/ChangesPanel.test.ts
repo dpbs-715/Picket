@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Change } from '../state/workbench';
+import { summarizeDirectories } from './changesPanelTree';
+import { measureVirtualRows } from './changesPanelVirtual';
 import {
   LOCAL_KEEP_DEFAULT_HEIGHT_PX,
   LOCAL_KEEP_MIN_HEIGHT_PX,
@@ -215,6 +217,17 @@ describe('ChangesPanel hierarchical compressed directory tree', () => {
     expect(tree[2].files.map((f) => f.id)).toEqual(['5']);
   });
 
+  it('counts nested files once per group, including conflicts under collapsed directories', () => {
+    const tree = buildDirectoryTree([
+      makeChange('a', 'src/a.ts'), makeChange('b', 'src/lib/b.ts'),
+      { ...makeChange('c', 'src/lib/c.ts'), status: 'U' }, makeChange('d', 'README.md'),
+    ], '(root)');
+    const counts = summarizeDirectories(tree, new Set(['a', 'b', 'd']));
+    expect(counts.get(tree[0])).toEqual({ selected: 2, conflicts: 1 });
+    expect(counts.get(tree[0].children[0])).toEqual({ selected: 1, conflicts: 1 });
+    expect(counts.get(tree[1])).toEqual({ selected: 1, conflicts: 0 });
+  });
+
   it('keeps short paths intact and middle-elides deep paths while preserving head and leaf segments', () => {
     expect(formatDirectoryLabel(['inspur-meta-starter', 'src', 'main', 'resources'])).toEqual({
       prefix: 'inspur-meta-starter/src/main',
@@ -313,6 +326,20 @@ describe('ChangesPanel virtualized windowing for large change sets', () => {
     expect(fallbackWin.virtualized).toBe(true);
     expect(fallbackWin.startIndex).toBe(0);
     expect(fallbackWin.endIndex).toBeGreaterThan(10);
+  });
+
+  it('reuses measured mixed-height offsets when only the viewport moves', () => {
+    let reads = 0;
+    const rows = Array.from({ length: 1_000 }, (_, i) => ({
+      get estimatedHeightPx() { reads += 1; return i % 2 === 0 ? 26 : 28; },
+    }));
+    const measured = measureVirtualRows(rows);
+    for (const top of [0, 27, 540, 27_000]) {
+      const win = computeVirtualWindow(measured, top, 270);
+      expect(win.totalHeightPx).toBe(27_000);
+      expect(win.endIndex - win.startIndex).toBeLessThanOrEqual(11 + VIRTUALIZE_OVERSCAN_ROWS * 2);
+    }
+    expect(reads).toBe(rows.length);
   });
 
   it('flattens large directory trees depth-first and omits descendants of collapsed directories', () => {

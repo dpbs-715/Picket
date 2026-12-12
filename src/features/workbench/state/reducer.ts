@@ -17,44 +17,42 @@ import {
   receiveActionProgress,
 } from './repositories';
 import {
+  changeSelection,
   effectiveCommitLanguageFor,
   effectiveEditorFor,
   isActiveSession,
   localKeepPathsFor,
-  normalChanges,
 } from './selectors';
 import type { Message, WorkbenchAction, WorkbenchState, Worktree } from './types';
 
 function reduceWorktreeLocal(worktree: Worktree, action: WorkbenchAction): Worktree {
   switch (action.type) {
     case 'select': {
-      if (!worktree.files.some((file) => file.id === action.fileId)) return worktree;
-      const selectedIds = worktree.selectedIds.includes(action.fileId)
+      const { byId, selectedIdSet } = changeSelection(worktree);
+      if (!byId.has(action.fileId)) return worktree;
+      const selectedIds = selectedIdSet.has(action.fileId)
         ? worktree.selectedIds.filter((id) => id !== action.fileId)
         : [...worktree.selectedIds, action.fileId];
       return updateWorktreeSelection(worktree, selectedIds);
     }
     case 'selectAll': {
       if (!worktree.files.length) return worktree;
-      const normal = normalChanges(worktree);
-      if (!normal.length) {
+      const { normal, selectedIdSet, allNormalSelected } = changeSelection(worktree);
+      if (!normal.length || allNormalSelected) {
         return worktree.selectedIds.length ? updateWorktreeSelection(worktree, []) : worktree;
       }
-      const allNormalSelected = normal.every((file) => worktree.selectedIds.includes(file.id));
-      const selectedIds = allNormalSelected
-        ? []
-        : [...new Set([...worktree.selectedIds, ...normal.map((file) => file.id)])];
-      return updateWorktreeSelection(worktree, selectedIds);
+      const selectedIds = new Set(selectedIdSet);
+      for (const file of normal) selectedIds.add(file.id);
+      return updateWorktreeSelection(worktree, [...selectedIds]);
     }
     case 'selectFiles': {
-      const liveIds = new Set(worktree.files.map((file) => file.id));
-      const targetIds = [...new Set(action.fileIds)].filter((id) => liveIds.has(id));
-      if (!targetIds.length) return worktree;
-      const targetSet = new Set(targetIds);
-      const allTargetSelected = targetIds.every((id) => worktree.selectedIds.includes(id));
-      const selectedIds = allTargetSelected
-        ? worktree.selectedIds.filter((id) => !targetSet.has(id))
-        : [...worktree.selectedIds, ...targetIds.filter((id) => !worktree.selectedIds.includes(id))];
+      const { byId, selectedIdSet } = changeSelection(worktree);
+      const targetIds = new Set(action.fileIds.filter((id) => byId.has(id)));
+      if (!targetIds.size) return worktree;
+      const missing = [...targetIds].filter((id) => !selectedIdSet.has(id));
+      const selectedIds = missing.length
+        ? [...worktree.selectedIds, ...missing]
+        : worktree.selectedIds.filter((id) => !targetIds.has(id));
       return updateWorktreeSelection(worktree, selectedIds);
     }
     case 'prompt':

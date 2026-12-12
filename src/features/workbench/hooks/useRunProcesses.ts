@@ -29,18 +29,22 @@ export interface RunProcessesController {
 
 export function useRunProcesses({
   backend,
+  showPreviews,
   state,
   worktree,
   notify,
   dispatch,
 }: {
   backend: RunService;
+  showPreviews: boolean;
   state: WorkbenchState;
   worktree: Worktree | undefined;
   notify: NotifyFn;
   dispatch: WorkbenchDispatch;
 }): RunProcessesController {
-  const { processes, upsertProcess } = useRunSnapshots(backend.listRunProcesses, backend.subscribeRunState);
+  const { processes, upsertProcess } = useRunSnapshots(
+    backend.listRunProcesses, backend.subscribeRunState, showPreviews ? worktree?.worktreeId ?? null : null,
+  );
   const [busyIds, setBusyIds] = useState<string[]>([]);
   const inFlight = useRef(new Set<string>());
   const locale = state.locale;

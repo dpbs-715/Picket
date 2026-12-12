@@ -37,6 +37,7 @@ import { useWorkbenchSync } from './hooks/useWorkbenchSync';
 import { compareRunCommandsByUsage } from './state/navigationUsage';
 import {
   activeCustomActionFor,
+  changeSelection,
   customActionsFor,
   editors,
   effectiveCommitLanguageFor,
@@ -45,7 +46,6 @@ import {
   isActiveSession,
   runCommandsFor,
   runSharedEnvFor,
-  selectedFiles,
   targetOf,
   workbenchReducer,
   type WorkbenchState,
@@ -144,19 +144,9 @@ export function Workbench({
   const runCommandUsage = state.navigationUsage.find((entry) => entry.repositoryId === worktree?.repositoryId)?.runCommands;
   const compareRunCommandUsage = useMemo(() => compareRunCommandsByUsage(runCommandUsage), [runCommandUsage]);
   const activeRepoRunSharedEnv = runSharedEnvFor(state, worktree?.repositoryId);
-  const otherRepositories = repository
-    ? state.repositories
-        .filter((item) => item.id !== repository.id)
-        .map((item) => ({
-          id: item.id,
-          name: item.name,
-          existingActions: customActionsFor(state, item.id),
-        }))
-    : [];
-  const otherRepoCount = otherRepositories.length;
   const editor = editors.find((item) => item.id === activeEditor) ?? editors[0];
   const editorShort = state.installedEditors?.length === 0 ? 'IDE' : editor.short;
-  const selected = worktree ? selectedFiles(worktree) : [];
+  const { selected } = changeSelection(worktree);
 
   const { setFeedback, viewNotice, activeNotice, setNoticePaused, dismissActiveNotice, notify } = useNoticeFeedback(viewKey);
   const actionLink = useOpenActionLink(actions.openActionLink, worktree?.activeRun, state.locale, notify);
@@ -227,6 +217,7 @@ export function Workbench({
 
   const runner = useRunProcesses({
     backend: backend.runner,
+    showPreviews: activeMainView === 'run' && windowMode.presentation.mountWorkbenchContent,
     state,
     worktree,
     notify,
@@ -711,34 +702,14 @@ export function Workbench({
               setActionStack={setActionStack}
               runOverlay={runOverlay}
               setRunOverlay={setRunOverlay}
-              activeRepoRunCommands={activeRepoRunCommands}
-              activeRepoRunSharedEnv={activeRepoRunSharedEnv}
-              runProcesses={runner.processes}
-              onStopAllForRunCommand={runner.stopAllForCommand}
+              runner={runner}
               worktree={worktree}
               repository={repository}
-              viewKey={viewKey}
-              model={model}
               activeEditor={activeEditor}
               activeCommitLanguage={activeCommitLanguage}
-              activeRepoCustomActions={activeRepoCustomActions}
-              activeCustomAction={activeCustomAction}
-              otherRepositories={otherRepositories}
-              otherRepoCount={otherRepoCount}
               activeNotice={viewNotice}
-              skillsState={services.skillsState}
-              skillsBusy={services.skillsBusy}
-              skillsError={services.skillsError}
-              skillsNotice={services.skillsNotice}
-              onSyncSkills={services.handleSyncSkills}
-              onToggleSkill={services.handleToggleSkill}
-              onResetSkills={services.handleResetSkills}
-              updateState={services.updateState}
+              settings={services}
               gitBusyForUpdate={gitBusyForUpdate}
-              onCheckUpdate={services.handleCheckUpdate}
-              onInstallUpdate={services.handleInstallUpdate}
-              onCancelUpdate={services.handleCancelUpdate}
-              onOpenReleasePage={services.handleOpenReleasePage}
               onSelectModel={commands.selectModel}
               onDeleteModel={commands.deleteModel}
               onDeleteProviderConnection={commands.deleteProviderConnection}

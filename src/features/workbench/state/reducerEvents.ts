@@ -1,5 +1,5 @@
 import { readScopeVersion } from './repositories';
-import { computeNormalUnselectedIds } from './selectors';
+import { changeSelection, computeNormalUnselectedIds } from './selectors';
 import type { Target, WorkbenchEvent, Worktree } from './types';
 
 export function updateWorktreeSelection(worktree: Worktree, selectedIds: string[]): Worktree {
@@ -38,13 +38,12 @@ export function receiveEvent(worktree: Worktree, event: WorkbenchEvent, keepSet:
         ...file,
         localKeep: file.localKeep ?? keepSet.has(file.path),
       }));
-      const prevById = new Map(worktree.files.map((file) => [file.id, file]));
-      const prevSelectedSet = new Set(worktree.selectedIds);
-      const prevUnselectedSet = new Set(worktree.unselectedIds ?? computeNormalUnselectedIds(worktree.files, worktree.selectedIds));
+      const previous = changeSelection(worktree);
+      const prevUnselectedSet = new Set(worktree.unselectedIds ?? previous.unselectedIds);
       const nextSelectedIds = incomingFiles
         .filter((nextFile) => {
           if (nextFile.localKeep) {
-            return Boolean(prevById.get(nextFile.id)?.localKeep && prevSelectedSet.has(nextFile.id));
+            return Boolean(previous.byId.get(nextFile.id)?.localKeep && previous.selectedIdSet.has(nextFile.id));
           }
           return !prevUnselectedSet.has(nextFile.id);
         })

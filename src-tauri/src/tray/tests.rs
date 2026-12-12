@@ -4,12 +4,12 @@ use super::{
         compute_popover_position, resolve_tray_anchor_logical,
     },
     state::{
-        TrayRepositorySummary, TraySessionStatus, TrayStateSnapshot, TrayWorktreeSessionInfo,
-        build_tray_state_snapshot, build_tray_tooltip, tray_needs_attention,
-        validate_tray_snapshot,
+        TrayRepositorySummary, TraySessionStatus, TrayStateSnapshot, build_tray_state_snapshot,
+        build_tray_tooltip, tray_needs_attention, validate_tray_snapshot,
     },
 };
 use crate::{
+    actions::types::{ActionSessionStatus, ActionSessionSummary},
     i18n::LanguageKind,
     repository::types::{
         Change, Range, Remote, RepositoryInfo, RepositorySnapshot, WorktreeSnapshot,
@@ -38,6 +38,18 @@ fn sample_repo(name: &str, changes: u32, status: TraySessionStatus) -> TrayRepos
         session_status: status,
         status_detail: None,
     }
+}
+
+#[test]
+fn only_changed_ui_context_requests_a_tray_refresh() {
+    let mut state = super::TrayRuntimeState::default();
+    assert!(!state.update_context(Some(LanguageKind::En), Some(None)));
+    assert!(state.update_context(None, Some(Some("worktree".into()))));
+    assert!(!state.update_context(Some(LanguageKind::En), Some(Some("worktree".into()))));
+    assert!(state.update_context(Some(LanguageKind::Zh), None));
+    assert_eq!(state.active_worktree_id.as_deref(), Some("worktree"));
+    assert!(state.update_context(None, Some(None)));
+    assert!(!state.update_context(None, Some(Some("  ".into()))));
 }
 
 #[test]
@@ -200,6 +212,21 @@ fn tray_snapshot_validation_rejects_unknown_fields_and_invalid_version() {
 }
 
 #[test]
+fn service_projection_preserves_the_rendered_instance_without_command_or_log_payloads() {
+    let fixture: serde_json::Value =
+        serde_json::from_str(include_str!("../../../shared/fixtures/run-instance.json")).unwrap();
+    let process: crate::runner::RunProcessSnapshot =
+        serde_json::from_value(fixture["snapshot"].clone()).unwrap();
+    let item = super::state::TrayRunningServiceSummary::from(process);
+    let summary = serde_json::to_value(item).unwrap();
+    assert_eq!(summary["processId"], fixture["target"]["processId"]);
+    assert_eq!(summary["generation"], fixture["target"]["generation"]);
+    assert_eq!(summary["status"], fixture["snapshot"]["status"]);
+    assert!(summary.get("command").is_none());
+    assert!(summary.get("lastLogLine").is_none());
+}
+
+#[test]
 fn rust_authoritative_tray_snapshot_picks_most_urgent_worktree_and_counts_local_keep() {
     let make_file = |id: &str, local_keep: bool| Change {
         id: id.into(),
@@ -289,14 +316,14 @@ fn rust_authoritative_tray_snapshot_picks_most_urgent_worktree_and_counts_local_
     let mut sessions = HashMap::new();
     sessions.insert(
         "wt-feat".into(),
-        TrayWorktreeSessionInfo {
-            status: TraySessionStatus::NeedsDecision,
+        ActionSessionSummary {
+            status: ActionSessionStatus::NeedsDecision,
             detail: Some("Confirm split".into()),
         },
     );
 
     let built = build_tray_state_snapshot(
-        &[snap],
+        &[(&snap).into()],
         &sessions,
         vec![],
         Some("wt-main"),

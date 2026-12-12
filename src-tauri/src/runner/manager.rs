@@ -2,6 +2,10 @@
 //! environment, PGID process-group termination, bounded streaming log buffers, and local URL
 //! extraction. Independent of `RepoWriteCoordinator` so running dev servers never block Git.
 
+mod events;
+use events::publish_logs;
+pub(crate) use events::{RunEvent, RunEvents};
+
 #[cfg(unix)]
 use super::process_io::{SIGKILL, SIGTERM};
 use super::{
@@ -11,11 +15,10 @@ use super::{
     },
     types::{
         MAX_DETECTED_URLS, MAX_LOG_BYTES_PER_PROCESS, MAX_LOG_LINE_BYTES,
-        MAX_LOG_LINES_PER_PROCESS, PersistedRunCommand, RUN_LOG_BATCH_EVENT, RUN_STATE_EVENT,
-        RunEnvEntry, RunLogBatchEvent, RunLogLine, RunLogStream, RunProcessLogsReply,
-        RunProcessSnapshot, RunProcessStatus, UserEnvSummary, extract_local_urls, make_process_id,
-        normalize_run_cwd, sanitize_run_command, sanitize_run_env_entries, strip_ansi_codes,
-        validate_run_env_entries,
+        MAX_LOG_LINES_PER_PROCESS, PersistedRunCommand, RunEnvEntry, RunLogBatchEvent, RunLogLine,
+        RunLogStream, RunProcessLogsReply, RunProcessSnapshot, RunProcessStatus, UserEnvSummary,
+        extract_local_urls, make_process_id, normalize_run_cwd, sanitize_run_command,
+        sanitize_run_env_entries, strip_ansi_codes, validate_run_env_entries,
     },
     user_env::UserEnvCache,
 };
@@ -23,7 +26,6 @@ use crate::{
     error::{AppError, AppErrorCode},
     i18n::{self, LanguageKind},
     repository::{RepositoryStore, types::ReadTarget},
-    tray::state::TrayRunningServiceSummary,
 };
 use std::{
     collections::{BTreeMap, HashMap, HashSet, VecDeque},
@@ -36,7 +38,6 @@ use std::{
     },
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
-use tauri::{AppHandle, Emitter, Manager};
 use tokio::{
     process::Command,
     sync::{Notify, mpsc, watch},
@@ -48,9 +49,6 @@ use std::os::unix::process::ExitStatusExt;
 
 const STOP_GRACE_PERIOD: Duration = Duration::from_secs(4);
 const STARTUP_CANCEL_WAIT_TIMEOUT: Duration = Duration::from_secs(5);
-const LOG_FLUSH_INTERVAL: Duration = Duration::from_millis(60);
-const LOG_FLUSH_BATCH_SIZE: usize = 32;
-const LAST_LINE_STATE_EMIT_INTERVAL: Duration = Duration::from_millis(250);
 const MAX_LAST_LOG_LINE_CHARS: usize = 160;
 
 fn now_epoch_ms() -> u64 {
@@ -76,7 +74,6 @@ struct ManagedProcess {
     logs: VecDeque<RunLogLine>,
     log_bytes: usize,
     next_seq: u64,
-    last_preview_emit: Option<Instant>,
     cancel_requested: bool,
     cancel_tx: watch::Sender<bool>,
     stop_in_progress: bool,
@@ -89,6 +86,13 @@ struct ManagedProcess {
 }
 
 impl ManagedProcess {
+    fn discard_history(&mut self) {
+        self.logs = VecDeque::new();
+        self.log_bytes = 0;
+        self.snapshot.log_line_count = 0;
+        self.snapshot.revision += 1;
+    }
+
     fn push_system_log(&mut self, text: &str) -> RunLogLine {
         self.push_log(RunLogStream::System, strip_ansi_codes(text))
     }
@@ -218,30 +222,6 @@ fn resolve_worktree_cwd(
     Ok((resolved, rel))
 }
 
-fn emit_state_only(app: Option<&AppHandle>, snapshots: &[RunProcessSnapshot]) {
-    let Some(app) = app else {
-        return;
-    };
-    let _ = app.emit(RUN_STATE_EVENT, snapshots);
-}
-
-fn emit_state_to_app(app: Option<&AppHandle>, snapshots: &[RunProcessSnapshot]) {
-    let Some(app) = app else {
-        return;
-    };
-    let _ = app.emit(RUN_STATE_EVENT, snapshots);
-    if let Some(tray) = app.try_state::<crate::tray::TrayCoordinator>() {
-        tray.refresh_from_app(app);
-    }
-}
-
-fn emit_log_batch_to_app(app: Option<&AppHandle>, batch: &RunLogBatchEvent) {
-    let Some(app) = app else {
-        return;
-    };
-    let _ = app.emit(RUN_LOG_BATCH_EVENT, batch);
-}
-
 /// Merges user login-shell environment, repository-level shared env, and per-command env in
 /// strict precedence (`user_vars` < `shared_env` < `command_env`).
 /// When `JAVA_HOME` is explicitly provided by `shared_env` or `command_env`, `<JAVA_HOME>/bin`
@@ -331,11 +311,22 @@ impl RunProcessManager {
     }
 
     pub fn list_snapshots(&self) -> Vec<RunProcessSnapshot> {
+        self.snapshots_matching(|_| true)
+    }
+
+    fn snapshots_matching(
+        &self,
+        include: impl Fn(RunProcessStatus) -> bool,
+    ) -> Vec<RunProcessSnapshot> {
         let Ok(guard) = self.inner.processes.lock() else {
             return Vec::new();
         };
-        let mut items: Vec<RunProcessSnapshot> =
-            guard.values().map(|entry| entry.snapshot.clone()).collect();
+        let mut items: Vec<RunProcessSnapshot> = guard
+            .values()
+            .filter(|entry| include(entry.snapshot.status))
+            .map(|entry| entry.snapshot.clone())
+            .collect();
+        drop(guard);
         items.sort_by(|a, b| {
             b.status
                 .is_active()
@@ -347,10 +338,7 @@ impl RunProcessManager {
     }
 
     pub fn active_snapshots(&self) -> Vec<RunProcessSnapshot> {
-        self.list_snapshots()
-            .into_iter()
-            .filter(|snap| snap.status.is_active())
-            .collect()
+        self.snapshots_matching(RunProcessStatus::is_active)
     }
 
     pub(crate) fn has_active_process_for_repository(
@@ -394,22 +382,6 @@ impl RunProcessManager {
             .unwrap_or(false)
     }
 
-    pub fn tray_running_services(&self) -> Vec<TrayRunningServiceSummary> {
-        self.active_snapshots()
-            .into_iter()
-            .map(|snap| TrayRunningServiceSummary {
-                process_id: snap.process_id,
-                generation: snap.generation,
-                repository_id: snap.repository_id,
-                repository_name: snap.repository_name,
-                worktree_id: snap.worktree_id,
-                command_id: snap.command_id,
-                label: snap.label,
-                status: snap.status,
-            })
-            .collect()
-    }
-
     #[cfg(test)]
     pub fn get_logs(&self, process_id: &str) -> RunProcessLogsReply {
         self.logs_for_generation(process_id, None)
@@ -445,8 +417,13 @@ impl RunProcessManager {
         }
     }
 
-    pub fn clear_logs(&self, process_id: &str, generation: u64, app: Option<&AppHandle>) -> bool {
-        let cleared = {
+    pub fn clear_logs(
+        &self,
+        process_id: &str,
+        generation: u64,
+        events: Option<&RunEvents>,
+    ) -> bool {
+        let snapshot = {
             let Ok(mut guard) = self.inner.processes.lock() else {
                 return false;
             };
@@ -456,17 +433,14 @@ impl RunProcessManager {
             else {
                 return false;
             };
-            entry.snapshot.revision += 1;
-            entry.logs.clear();
-            entry.log_bytes = 0;
-            entry.snapshot.log_line_count = 0;
+            entry.discard_history();
             entry.snapshot.last_log_line = None;
-            true
+            entry.snapshot.clone()
         };
-        if cleared {
-            emit_state_to_app(app, &self.list_snapshots());
+        if let Some(send) = events {
+            send(RunEvent::Details(&snapshot));
         }
-        cleared
+        true
     }
 
     pub async fn resolve_target_context(
@@ -478,27 +452,14 @@ impl RunProcessManager {
             .worktree_root_for_target(target, locale)
             .await
             .map_err(|msg| AppError::repository(AppErrorCode::RepoInvalidTarget, msg))?;
-        let snapshots = store.cached_snapshots_in_order();
-        let (repository_name, worktree_label) = snapshots
-            .iter()
-            .find(|snap| snap.repository.id == target.repository_id)
-            .map(|snap| {
-                let wt_label = snap
-                    .worktrees
-                    .iter()
-                    .find(|wt| wt.worktree_id == target.worktree_id)
-                    .map(|wt| wt.label.clone())
-                    .unwrap_or_else(|| snap.repository.name.clone());
-                (snap.repository.name.clone(), wt_label)
-            })
-            .unwrap_or_else(|| {
-                let fallback = worktree_root
-                    .file_name()
-                    .and_then(|s| s.to_str())
-                    .unwrap_or("repository")
-                    .to_owned();
-                (fallback.clone(), fallback)
-            });
+        let (repository_name, worktree_label) = store.display_labels(target).unwrap_or_else(|| {
+            let fallback = worktree_root
+                .file_name()
+                .and_then(|s| s.to_str())
+                .unwrap_or("repository")
+                .to_owned();
+            (fallback.clone(), fallback)
+        });
         Ok(RunTargetContext {
             repository_id: target.repository_id.clone(),
             repository_name,
@@ -514,9 +475,9 @@ impl RunProcessManager {
         raw_command: PersistedRunCommand,
         raw_shared_env: Vec<RunEnvEntry>,
         locale: LanguageKind,
-        app: Option<AppHandle>,
+        events: Option<RunEvents>,
     ) -> Result<RunProcessSnapshot, AppError> {
-        self.launch(ctx, raw_command, raw_shared_env, locale, app, None)
+        self.launch(ctx, raw_command, raw_shared_env, locale, events, None)
             .await
     }
 
@@ -526,7 +487,7 @@ impl RunProcessManager {
         raw_command: PersistedRunCommand,
         raw_shared_env: Vec<RunEnvEntry>,
         locale: LanguageKind,
-        app: Option<AppHandle>,
+        events: Option<RunEvents>,
         replacing: Option<u64>,
     ) -> Result<RunProcessSnapshot, AppError> {
         let clean = sanitize_run_command(raw_command).ok_or_else(|| {
@@ -609,7 +570,6 @@ impl RunProcessManager {
                     logs: VecDeque::new(),
                     log_bytes: 0,
                     next_seq: 1,
-                    last_preview_emit: None,
                     cancel_requested: false,
                     cancel_tx,
                     stop_in_progress: false,
@@ -622,19 +582,19 @@ impl RunProcessManager {
                 },
             );
         }
-        emit_state_to_app(app.as_ref(), &self.list_snapshots());
+        self.publish_status(events.as_ref(), &process_id, generation);
 
         // Race login-shell env resolution against startup cancellation so stopping during
         // `Starting` aborts immediately instead of waiting up to 7s and spawning a ghost process.
         let user_env = tokio::select! {
             biased;
             _ = cancel_rx.wait_for(|&cancelled| cancelled) => {
-                return self.finish_cancelled_startup(&process_id, generation, locale, app.as_ref());
+                return self.finish_cancelled_startup(&process_id, generation, locale, events.as_ref());
             }
             env = self.inner.user_env.get_or_load() => env,
         };
         if *cancel_rx.borrow() {
-            return self.finish_cancelled_startup(&process_id, generation, locale, app.as_ref());
+            return self.finish_cancelled_startup(&process_id, generation, locale, events.as_ref());
         }
 
         let shell_display = user_env.shell.to_string_lossy().into_owned();
@@ -668,7 +628,7 @@ impl RunProcessManager {
                     entry.exit_notify.notify_waiters();
                     entry.done_notify.notify_waiters();
                 }
-                emit_state_to_app(app.as_ref(), &self.list_snapshots());
+                self.publish_status(events.as_ref(), &process_id, generation);
                 return Err(AppError::runner(AppErrorCode::RunnerFailed, err_msg));
             }
         };
@@ -735,13 +695,13 @@ impl RunProcessManager {
             {
                 terminate_process_group_hard(raw_pid);
             }
-            return self.finish_cancelled_startup(&process_id, generation, locale, app.as_ref());
+            return self.finish_cancelled_startup(&process_id, generation, locale, events.as_ref());
         };
-        emit_log_batch_to_app(app.as_ref(), &initial_batch);
-        emit_state_to_app(app.as_ref(), &self.list_snapshots());
+        publish_logs(events.as_ref(), &initial_batch);
+        self.publish_status(events.as_ref(), &process_id, generation);
 
         // Channel for streaming stdout/stderr lines into a single throttled flusher task:
-        let (tx, mut rx) = mpsc::channel::<(RunLogStream, String)>(256);
+        let (tx, rx) = mpsc::channel::<(RunLogStream, String)>(256);
         if let Some(out) = stdout {
             tokio::spawn(forward_run_output(out, RunLogStream::Stdout, tx.clone()));
         }
@@ -750,73 +710,16 @@ impl RunProcessManager {
         }
         drop(tx);
 
-        // Throttled log aggregator task:
-        let log_manager = self.clone();
-        let log_pid = process_id.clone();
-        let log_app = app.clone();
-        let log_task = tokio::spawn(async move {
-            let mut pending: Vec<(RunLogStream, String)> = Vec::new();
-            let mut next_flush: Option<Instant> = None;
-
-            loop {
-                let recv = if let Some(deadline) = next_flush {
-                    match tokio::time::timeout_at(deadline, rx.recv()).await {
-                        Ok(item) => Some(item),
-                        Err(_) => {
-                            if !log_manager.flush_log_lines(
-                                &log_pid,
-                                generation,
-                                &mut pending,
-                                log_app.as_ref(),
-                            ) {
-                                break;
-                            }
-                            next_flush = None;
-                            continue;
-                        }
-                    }
-                } else {
-                    Some(rx.recv().await)
-                };
-
-                match recv {
-                    Some(Some(item)) => {
-                        if pending.is_empty() {
-                            next_flush = Some(Instant::now() + LOG_FLUSH_INTERVAL);
-                        }
-                        pending.push(item);
-                        if pending.len() >= LOG_FLUSH_BATCH_SIZE {
-                            if !log_manager.flush_log_lines(
-                                &log_pid,
-                                generation,
-                                &mut pending,
-                                log_app.as_ref(),
-                            ) {
-                                break;
-                            }
-                            next_flush = None;
-                        }
-                    }
-                    Some(None) => {
-                        if !pending.is_empty() {
-                            let _ = log_manager.flush_log_lines(
-                                &log_pid,
-                                generation,
-                                &mut pending,
-                                log_app.as_ref(),
-                            );
-                        }
-                        break;
-                    }
-                    None => {}
-                }
-            }
-        });
+        let log_task = tokio::spawn(self.clone().collect_output(
+            process_id.clone(),
+            generation,
+            rx,
+            events.clone(),
+        ));
 
         // Process exit reaper task:
         let wait_manager = self.clone();
         let wait_pid = process_id.clone();
-        let wait_app = app.clone();
         tokio::spawn(async move {
             let wait_result = child.wait().await;
             let (exit_code, signal, failed_msg) = match wait_result {
@@ -904,8 +807,8 @@ impl RunProcessManager {
                     log_line_count: entry.snapshot.log_line_count,
                 }
             };
-            emit_log_batch_to_app(wait_app.as_ref(), &batch);
-            emit_state_to_app(wait_app.as_ref(), &wait_manager.list_snapshots());
+            publish_logs(events.as_ref(), &batch);
+            wait_manager.publish_status(events.as_ref(), &wait_pid, generation);
         });
 
         Ok(started_snapshot)
@@ -916,7 +819,7 @@ impl RunProcessManager {
         process_id: &str,
         generation: u64,
         locale: LanguageKind,
-        app: Option<&AppHandle>,
+        events: Option<&RunEvents>,
     ) -> Result<RunProcessSnapshot, AppError> {
         let (snapshot, batch) = {
             let mut guard = self
@@ -954,8 +857,8 @@ impl RunProcessManager {
             };
             (entry.snapshot.clone(), batch)
         };
-        emit_log_batch_to_app(app, &batch);
-        emit_state_to_app(app, &self.list_snapshots());
+        publish_logs(events, &batch);
+        self.publish_status(events, process_id, generation);
         Ok(snapshot)
     }
 
@@ -986,7 +889,7 @@ impl RunProcessManager {
         process_id: &str,
         generation: u64,
         locale: LanguageKind,
-        app: Option<&AppHandle>,
+        events: Option<&RunEvents>,
     ) {
         let kill_batch = self.inner.processes.lock().ok().and_then(|mut guard| {
             guard
@@ -1005,7 +908,7 @@ impl RunProcessManager {
                 })
         });
         if let Some(batch) = kill_batch {
-            emit_log_batch_to_app(app, &batch);
+            publish_logs(events, &batch);
         }
     }
 
@@ -1014,7 +917,7 @@ impl RunProcessManager {
         process_id: &str,
         generation: u64,
         locale: LanguageKind,
-        app: Option<&AppHandle>,
+        events: Option<&RunEvents>,
     ) {
         let exit_batch = {
             let Ok(mut guard) = self.inner.processes.lock() else {
@@ -1059,66 +962,8 @@ impl RunProcessManager {
                 log_line_count: entry.snapshot.log_line_count,
             }
         };
-        emit_log_batch_to_app(app, &exit_batch);
-        emit_state_to_app(app, &self.list_snapshots());
-    }
-
-    fn flush_log_lines(
-        &self,
-        process_id: &str,
-        generation: u64,
-        pending: &mut Vec<(RunLogStream, String)>,
-        app: Option<&AppHandle>,
-    ) -> bool {
-        if pending.is_empty() {
-            return true;
-        }
-        let batch_and_urls_changed = {
-            let Ok(mut guard) = self.inner.processes.lock() else {
-                pending.clear();
-                return false;
-            };
-            let Some(entry) = guard.get_mut(process_id) else {
-                pending.clear();
-                return false;
-            };
-            if entry.generation != generation {
-                pending.clear();
-                return false;
-            }
-            let prev_url_count = entry.snapshot.detected_urls.len();
-            let prev_last_line = entry.snapshot.last_log_line.clone();
-            let mut lines = Vec::with_capacity(pending.len());
-            for (stream, text) in pending.drain(..) {
-                lines.push(entry.push_log(stream, text));
-            }
-            let urls_changed = entry.snapshot.detected_urls.len() != prev_url_count;
-            let preview_changed = entry.snapshot.last_log_line != prev_last_line
-                && entry
-                    .last_preview_emit
-                    .is_none_or(|last| last.elapsed() >= LAST_LINE_STATE_EMIT_INTERVAL);
-            if urls_changed || preview_changed {
-                entry.last_preview_emit = Some(Instant::now());
-            }
-            (
-                RunLogBatchEvent {
-                    process_id: process_id.to_owned(),
-                    generation,
-                    lines,
-                    detected_urls: entry.snapshot.detected_urls.clone(),
-                    log_line_count: entry.snapshot.log_line_count,
-                },
-                urls_changed,
-                preview_changed,
-            )
-        };
-        emit_log_batch_to_app(app, &batch_and_urls_changed.0);
-        if batch_and_urls_changed.1 {
-            emit_state_to_app(app, &self.list_snapshots());
-        } else if batch_and_urls_changed.2 {
-            emit_state_only(app, &self.list_snapshots());
-        }
-        true
+        publish_logs(events, &exit_batch);
+        self.publish_status(events, process_id, generation);
     }
 
     pub async fn stop_process(
@@ -1126,7 +971,7 @@ impl RunProcessManager {
         process_id: &str,
         generation: u64,
         locale: LanguageKind,
-        app: Option<AppHandle>,
+        events: Option<RunEvents>,
     ) -> Result<RunProcessSnapshot, AppError> {
         enum StopAction {
             AlreadyDone(Box<RunProcessSnapshot>),
@@ -1220,14 +1065,13 @@ impl RunProcessManager {
                 generation,
                 stopping_batch,
             } => {
-                emit_log_batch_to_app(app.as_ref(), &stopping_batch);
-                emit_state_to_app(app.as_ref(), &self.list_snapshots());
+                publish_logs(events.as_ref(), &stopping_batch);
+                self.publish_status(events.as_ref(), process_id, generation);
 
                 // Run stop escalation in a spawned task so termination still completes cleanly
                 // even if an external caller drops the `stop_process` future mid-flight.
                 let manager = self.clone();
                 let pid_key = process_id.to_owned();
-                let stop_app = app.clone();
                 let handle = tokio::spawn(async move {
                     let Some(pgid) = pgid else {
                         // Cancelled during `Starting` (before a child PGID was registered):
@@ -1245,7 +1089,7 @@ impl RunProcessManager {
                                     &pid_key,
                                     generation,
                                     locale,
-                                    stop_app.as_ref(),
+                                    events.as_ref(),
                                 );
                                 break;
                             }
@@ -1292,7 +1136,7 @@ impl RunProcessManager {
                             &pid_key,
                             generation,
                             locale,
-                            stop_app.as_ref(),
+                            events.as_ref(),
                         );
                         // Wait for both the direct child to be reaped AND every member of `-pgid`
                         // to exit, re-signaling `-pgid` briefly to defeat fork-races during SIGKILL.
@@ -1318,12 +1162,7 @@ impl RunProcessManager {
                         }
                     }
 
-                    manager.finalize_stopped_process(
-                        &pid_key,
-                        generation,
-                        locale,
-                        stop_app.as_ref(),
-                    );
+                    manager.finalize_stopped_process(&pid_key, generation, locale, events.as_ref());
                 });
                 let _ = handle.await;
             }
@@ -1355,7 +1194,7 @@ impl RunProcessManager {
         command: PersistedRunCommand,
         shared_env: Vec<RunEnvEntry>,
         locale: LanguageKind,
-        app: Option<AppHandle>,
+        events: Option<RunEvents>,
     ) -> Result<RunProcessSnapshot, AppError> {
         if self.inner.closing.load(Ordering::SeqCst) {
             return Err(AppError::runner(
@@ -1379,10 +1218,10 @@ impl RunProcessManager {
         let _ = resolve_worktree_cwd(&ctx.worktree_root, clean.cwd.as_deref(), locale)?;
 
         let process_id = make_process_id(&ctx.worktree_id, &clean.id);
-        self.stop_process(&process_id, generation, locale, app.clone())
+        self.stop_process(&process_id, generation, locale, events.clone())
             .await?;
         // Another window might have started and even exited a replacement during the wait.
-        self.launch(ctx, clean, shared_env, locale, app, Some(generation))
+        self.launch(ctx, clean, shared_env, locale, events, Some(generation))
             .await
     }
 

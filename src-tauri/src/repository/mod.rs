@@ -21,10 +21,12 @@ pub mod read_tools;
 mod registry;
 pub mod remote;
 mod runner;
+mod scans;
 #[cfg(any(test, feature = "smoke-harness"))]
 pub mod smoke;
 mod snapshot;
 mod submodule;
+pub(crate) mod summary;
 #[cfg(test)]
 mod tests;
 pub mod types;
@@ -74,7 +76,8 @@ struct StoreInner {
     write_coordinator: RepoWriteCoordinator,
     sequence: AtomicU64,
     active_writes: AtomicUsize,
-    repositories: Mutex<HashMap<String, Registration>>,
+    repositories: Mutex<HashMap<String, Arc<Registration>>>,
+    background_scans: tokio::sync::Semaphore,
     opened_order: Mutex<Vec<String>>,
     gates: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     branch_requests: Mutex<BoundedSet<String>>,
@@ -100,6 +103,7 @@ impl StoreInner {
             sequence: AtomicU64::default(),
             active_writes: AtomicUsize::default(),
             repositories: Mutex::default(),
+            background_scans: tokio::sync::Semaphore::new(scans::MAX_PARALLEL_SCANS),
             opened_order: Mutex::default(),
             gates: Mutex::default(),
             branch_requests: Mutex::new(BoundedSet::with_capacity(MAX_DEDUP_REQUEST_IDS)),
@@ -123,7 +127,8 @@ impl Drop for ActiveWriteGuard {
     }
 }
 
-#[derive(Clone)]
+// Published once per validated read. A consumer pins that revision without cloning
+// every file, branch and commit authorization while holding the registry mutex.
 struct Registration {
     sequence: u64,
     common_dir: PathBuf,
@@ -132,6 +137,7 @@ struct Registration {
     branch_tokens: HashMap<String, String>,
     commit_states: HashMap<String, commit::CommitRegistration>,
     last_snapshot: RepositorySnapshot,
+    summary: summary::RepositorySummary,
 }
 
 impl Registration {

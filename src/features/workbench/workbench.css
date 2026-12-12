@@ -1082,7 +1082,8 @@ label:is(.d2-opt-btn, .option-card) { cursor: pointer; }
 .compact-remote-drawer { padding: 8px 12px; gap: 2px; }
 .compact-pull-button { width: 100%; justify-content: center !important; height: 28px; }
 .compact-files-drawer { padding: 2px 0; }
-.compact-file-row { display: flex; align-items: center; gap: 7px; min-height: 26px; padding: 0 12px; cursor: pointer; }
+.compact-files-drawer > .compact-files-content { flex: none; }
+.compact-file-row { display: flex; align-items: center; gap: 7px; padding: 0 12px; cursor: pointer; }
 .compact-file-row:hover { background: var(--fill-4); }
 .compact-file-row .file-name { flex: 0 1 auto; font-size: 11px; line-height: 1.3; }
 .compact-file-row .file-directory { font-size: 10px; flex: 1 999 0px; min-width: 0; }

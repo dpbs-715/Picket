@@ -3,9 +3,10 @@
 //! `CustomActionCoordinator`, and `UpdateManager`.
 
 use crate::{
+    actions::types::{ActionSessionStatus, ActionSessionSummary},
     i18n::{self, LanguageKind},
-    repository::types::{Remote, RepositorySnapshot, WorktreeSnapshot},
-    runner::RunProcessStatus,
+    repository::summary::{RepositorySummary, WorktreeSummary},
+    runner::{RunProcessSnapshot, RunProcessStatus},
     workbench::types::{ThemeKind, deserialize_theme_or_default},
 };
 use serde::{Deserialize, Serialize};
@@ -146,10 +147,36 @@ pub enum TrayMainWindowAction {
     },
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct TrayWorktreeSessionInfo {
-    pub status: TraySessionStatus,
-    pub detail: Option<String>,
+impl From<ActionSessionStatus> for TraySessionStatus {
+    fn from(value: ActionSessionStatus) -> Self {
+        match value {
+            ActionSessionStatus::Running => Self::Running,
+            ActionSessionStatus::NeedsDecision => Self::NeedsDecision,
+            ActionSessionStatus::Conflict => Self::Conflict,
+            ActionSessionStatus::WaitingManual => Self::WaitingManual,
+            ActionSessionStatus::PushFailed => Self::PushFailed,
+            ActionSessionStatus::Done => Self::Done,
+            ActionSessionStatus::Idle
+            | ActionSessionStatus::Interrupted
+            | ActionSessionStatus::Cancelled
+            | ActionSessionStatus::Failed => Self::Idle,
+        }
+    }
+}
+
+impl From<RunProcessSnapshot> for TrayRunningServiceSummary {
+    fn from(snap: RunProcessSnapshot) -> Self {
+        Self {
+            process_id: snap.process_id,
+            generation: snap.generation,
+            repository_id: snap.repository_id,
+            repository_name: snap.repository_name,
+            worktree_id: snap.worktree_id,
+            command_id: snap.command_id,
+            label: snap.label,
+            status: snap.status,
+        }
+    }
 }
 
 #[cfg(test)]
@@ -220,23 +247,19 @@ pub fn build_tray_tooltip(snapshot: &TrayStateSnapshot) -> String {
 }
 
 fn worktree_priority_score(
-    tree: &WorktreeSnapshot,
-    session: Option<&TrayWorktreeSessionInfo>,
+    tree: &WorktreeSummary,
+    session: Option<&ActionSessionSummary>,
     is_active: bool,
 ) -> u8 {
-    let status = session.map_or(TraySessionStatus::Idle, |s| s.status);
+    let status = session.map_or(TraySessionStatus::Idle, |s| s.status.into());
     if status.is_urgent() {
         return status.urgency_rank();
     }
     if tree.read_error.is_some() {
         return 10;
     }
-    let normal_changes = tree.files.iter().filter(|f| !f.local_keep).count();
-    let sync_count = match &tree.remote {
-        Remote::Tracked { ahead, behind, .. } => ahead.saturating_add(*behind),
-        _ => 0,
-    };
-    if normal_changes > 0 || !tree.submodule_changes.is_empty() || sync_count > 0 || tree.detached {
+    let out_of_sync = tree.upstream.is_some_and(|counts| counts != (0, 0));
+    if tree.change_count > 0 || out_of_sync || tree.detached {
         return if is_active { 15 } else { 20 };
     }
     if is_active { 25 } else { 30 }
@@ -245,17 +268,12 @@ fn worktree_priority_score(
 fn summarize_worktree(
     repo_name: &str,
     worktree_count: usize,
-    tree: &WorktreeSnapshot,
-    session: Option<&TrayWorktreeSessionInfo>,
+    tree: &WorktreeSummary,
+    session: Option<&ActionSessionSummary>,
     active: bool,
 ) -> TrayRepositorySummary {
-    let session_status = session.map_or(TraySessionStatus::Idle, |s| s.status);
-    let normal_changes = tree.files.iter().filter(|f| !f.local_keep).count();
-    let local_keep_count = tree.files.len().saturating_sub(normal_changes);
-    let (has_upstream, ahead, behind) = match &tree.remote {
-        Remote::Tracked { ahead, behind, .. } => (true, *ahead, *behind),
-        _ => (false, 0, 0),
-    };
+    let session_status = session.map_or(TraySessionStatus::Idle, |s| s.status.into());
+    let (ahead, behind) = tree.upstream.unwrap_or_default();
     let status_detail = if session_status.is_urgent() {
         session
             .and_then(|s| s.detail.clone())
@@ -272,9 +290,9 @@ fn summarize_worktree(
         detached: tree.detached,
         ahead: u32::try_from(ahead).unwrap_or(u32::MAX),
         behind: u32::try_from(behind).unwrap_or(u32::MAX),
-        has_upstream,
-        change_count: (normal_changes + tree.submodule_changes.len()) as u32,
-        local_keep_count: local_keep_count as u32,
+        has_upstream: tree.upstream.is_some(),
+        change_count: tree.change_count as u32,
+        local_keep_count: tree.local_keep_count as u32,
         worktree_count: worktree_count as u32,
         active,
         read_error: tree.read_error.clone(),
@@ -287,8 +305,8 @@ fn summarize_worktree(
 /// live C-Push / Custom Action sessions, update status, and UI locale/theme/active-worktree context.
 #[allow(clippy::too_many_arguments)]
 pub fn build_tray_state_snapshot(
-    snapshots: &[RepositorySnapshot],
-    sessions: &HashMap<String, TrayWorktreeSessionInfo>,
+    snapshots: &[RepositorySummary],
+    sessions: &HashMap<String, ActionSessionSummary>,
     running_services: Vec<TrayRunningServiceSummary>,
     active_worktree_id: Option<&str>,
     locale: LanguageKind,
@@ -326,7 +344,7 @@ pub fn build_tray_state_snapshot(
         }
         let is_active = active_worktree_id == Some(representative.worktree_id.as_str());
         repositories.push(summarize_worktree(
-            &snap.repository.name,
+            &snap.name,
             snap.worktrees.len(),
             representative,
             sessions.get(&representative.worktree_id),

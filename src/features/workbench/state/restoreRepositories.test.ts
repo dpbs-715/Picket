@@ -45,6 +45,7 @@ describe('deferred repository recovery', () => {
     expect(api.selectedIds).not.toContain('lock');
     expect(api.selectedIds).not.toContain('pay');
     expect(api.activeRun?.runId).toBe('api-run');
+    expect(api.activeRun?.frozenTarget.scopeVersion).toBe('v1');
     expect(api.dockExpanded).toBe(false);
     expect(workbenchReducer(result, { type: 'workbenchRepositoriesRestored', batch })).toBe(result);
   });

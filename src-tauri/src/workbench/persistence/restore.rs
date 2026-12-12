@@ -13,38 +13,22 @@ use crate::{
     workbench::types::{WorkbenchRepositoryBatch, WorkbenchRestoreReply},
 };
 use std::{collections::HashSet, fs, path::Path};
-use tokio::task::JoinSet;
-
-// Each repository scan runs several Git subprocesses. Limit fan-out across repositories;
-// worktrees sharing a Git common directory remain protected by the same repository gate.
-const MAX_PARALLEL_RESTORES: usize = 3;
 
 async fn open_repositories(
     store: &RepositoryStore,
     repositories: Vec<StoredRepository>,
     locale: LanguageKind,
 ) -> usize {
-    let mut tasks = JoinSet::new();
-    let mut pending = repositories.into_iter();
-    let mut skipped = 0;
-    loop {
-        while tasks.len() < MAX_PARALLEL_RESTORES {
-            let Some(repo) = pending.next() else { break };
-            let store = store.clone();
-            tasks.spawn(async move {
-                store
-                    .restore_reserved(&repo.repository_id, Path::new(&repo.root_path), locale)
-                    .await
-            });
-        }
-        let Some(result) = tasks.join_next().await else {
-            break;
-        };
-        if !matches!(result, Ok(Ok(()))) {
-            skipped += 1;
-        }
-    }
-    skipped
+    let count = repositories.len();
+    let opened = store
+        .scan_batch(repositories, |store, repo| async move {
+            store
+                .restore_reserved(&repo.repository_id, Path::new(&repo.root_path), locale)
+                .await
+                .ok()
+        })
+        .await;
+    count - opened.len()
 }
 
 fn warning(locale: LanguageKind, count: usize) -> Option<String> {
@@ -182,11 +166,7 @@ impl WorkbenchPersistence {
             .drain(..)
             .map(|repo| repo.repository_id)
             .collect();
-        let snapshots = store
-            .cached_snapshots_in_order()
-            .into_iter()
-            .filter(|repo| ids.contains(&repo.repository.id))
-            .collect();
+        let snapshots = store.cached_snapshots_matching(|id| ids.contains(id));
         Ok(WorkbenchRepositoryBatch {
             writer_id,
             snapshots,

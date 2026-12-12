@@ -12,7 +12,7 @@ import { computeNormalUnselectedIds, defaultWindowPreferences } from './selector
 import { restoreRepositories } from './restoreRepositories';
 import type { EditorId, RepositorySettings, WorkbenchState, Worktree } from './types';
 
-export interface PersistenceKeySnapshot {
+interface PersistenceInputs {
   locale: WorkbenchState['locale'];
   theme: WorkbenchState['theme'];
   actionApprovalMode: WorkbenchState['actionApprovalMode'];
@@ -32,58 +32,52 @@ export interface PersistenceKeySnapshot {
     filesIfNeeded: Worktree['files'] | undefined;
     scopeVersion: string;
   }>;
-  persistenceKey: string;
+}
+
+export interface PersistenceKeySnapshot {
+  persistenceKey: PersistenceInputs;
   structuralKey: string;
 }
 
-/**
- * Computes persistence & structural dirty-check keys while skipping `JSON.stringify`
- * whenever high-frequency runtime fields (messages, activeRun timeline/commits,
- * dockExpanded, sessionStatus, replies) change without touching any persisted field.
- */
+// The effect tracks immutable inputs, not the serialized request. Materialize
+// the exact save key only at hydration or flush, after draft edits coalesce.
 export function resolvePersistenceKeys(
   state: WorkbenchState,
   previous: PersistenceKeySnapshot | null,
 ): PersistenceKeySnapshot {
-  if (
-    previous
-    && previous.locale === state.locale
-    && previous.theme === state.theme
-    && previous.actionApprovalMode === state.actionApprovalMode
-    && previous.editor === state.editor
-    && previous.defaultCommitLanguage === state.defaultCommitLanguage
-    && previous.repositorySettings === state.repositorySettings
-    && previous.windowPrefs === state.windowPrefs
-    && previous.navigationUsage === state.navigationUsage
-    && previous.activeWorktreeId === state.activeWorktreeId
-    && previous.emptyPrompt === state.emptyPrompt
-    && previous.worktreeSlices.length === state.worktrees.length
-  ) {
-    let allSlicesUnchanged = true;
-    for (let i = 0; i < state.worktrees.length; i += 1) {
-      const tree = state.worktrees[i];
-      const prev = previous.worktreeSlices[i];
-      const filesIfNeeded = tree.unselectedIds === undefined ? tree.files : undefined;
-      if (
-        prev.repositoryId !== tree.repositoryId
-        || prev.worktreeId !== tree.worktreeId
-        || prev.promptText !== tree.prompt.text
-        || prev.selectedIds !== tree.selectedIds
-        || prev.unselectedIds !== tree.unselectedIds
-        || prev.filesIfNeeded !== filesIfNeeded
-        || prev.scopeVersion !== tree.scopeVersion
-      ) {
-        allSlicesUnchanged = false;
-        break;
-      }
-    }
-    if (allSlicesUnchanged) {
-      return previous;
-    }
-  }
+  const prev = previous?.persistenceKey;
+  const sameStructure = prev
+    && prev.locale === state.locale
+    && prev.theme === state.theme
+    && prev.actionApprovalMode === state.actionApprovalMode
+    && prev.editor === state.editor
+    && prev.defaultCommitLanguage === state.defaultCommitLanguage
+    && prev.repositorySettings === state.repositorySettings
+    && prev.windowPrefs.pinned === state.windowPrefs.pinned
+    && prev.windowPrefs.compactMode === state.windowPrefs.compactMode
+    && prev.windowPrefs.pinnedExpanded === state.windowPrefs.pinnedExpanded
+    && prev.activeWorktreeId === state.activeWorktreeId
+    && prev.worktreeSlices.length === state.worktrees.length
+    && state.worktrees.every((tree, i) => {
+      const slice = prev.worktreeSlices[i];
+      return slice.worktreeId === tree.worktreeId
+        && slice.selectedIds === tree.selectedIds
+        && slice.scopeVersion === tree.scopeVersion;
+    });
+  if (sameStructure
+    && prev.windowPrefs === state.windowPrefs
+    && prev.navigationUsage === state.navigationUsage
+    && prev.emptyPrompt === state.emptyPrompt
+    && state.worktrees.every((tree, i) => {
+      const slice = prev.worktreeSlices[i];
+      return slice.repositoryId === tree.repositoryId
+        && slice.promptText === tree.prompt.text
+        && slice.unselectedIds === tree.unselectedIds
+        && slice.filesIfNeeded === (tree.unselectedIds === undefined ? tree.files : undefined);
+    })
+  ) return previous;
 
-  const persistenceKey = JSON.stringify(serializeWorkbenchPersistence(state, 0));
-  const structuralKey = JSON.stringify([
+  const structuralKey = sameStructure ? previous.structuralKey : JSON.stringify([
     state.locale,
     state.theme,
     state.actionApprovalMode,
@@ -97,7 +91,7 @@ export function resolvePersistenceKeys(
     state.worktrees.map((tree) => [tree.worktreeId, tree.selectedIds, tree.scopeVersion]),
   ]);
 
-  return {
+  const persistenceKey = {
     locale: state.locale,
     theme: state.theme,
     actionApprovalMode: state.actionApprovalMode,
@@ -117,9 +111,8 @@ export function resolvePersistenceKeys(
       filesIfNeeded: tree.unselectedIds === undefined ? tree.files : undefined,
       scopeVersion: tree.scopeVersion,
     })),
-    persistenceKey,
-    structuralKey,
   };
+  return { persistenceKey, structuralKey };
 }
 
 export function serializeWorkbenchPersistence(state: WorkbenchState, revision: number): WorkbenchSaveRequest {

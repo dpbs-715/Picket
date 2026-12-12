@@ -98,21 +98,11 @@ impl ActionSessionStatus {
             Self::WaitingManual | Self::Conflict | Self::PushFailed
         )
     }
+}
 
-    pub const fn to_tray_status(self) -> crate::tray::TraySessionStatus {
-        use crate::tray::TraySessionStatus;
-        match self {
-            Self::Running => TraySessionStatus::Running,
-            Self::NeedsDecision => TraySessionStatus::NeedsDecision,
-            Self::Conflict => TraySessionStatus::Conflict,
-            Self::WaitingManual => TraySessionStatus::WaitingManual,
-            Self::PushFailed => TraySessionStatus::PushFailed,
-            Self::Done => TraySessionStatus::Done,
-            Self::Idle | Self::Interrupted | Self::Cancelled | Self::Failed => {
-                TraySessionStatus::Idle
-            }
-        }
-    }
+pub(crate) struct ActionSessionSummary {
+    pub status: ActionSessionStatus,
+    pub detail: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

@@ -1,5 +1,5 @@
 use super::*;
-use crate::error::ErrorCategory;
+use crate::{error::ErrorCategory, workbench::persistence::read_persisted_appearance};
 use std::cell::Cell;
 
 #[test]

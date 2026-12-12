@@ -10,7 +10,7 @@ import {
   type RunProcessSnapshot,
 } from '../../../shared/run-protocol';
 import { applyClearToBucket, applyLogBatchToBucket, mergeLoadedLogBucket } from './runLogBuffer';
-import { isNewerProcessSnapshot, mergeRunProcesses } from './processSnapshots';
+import { isNewerProcessSnapshot, isPreviewOnly, mergeRunProcesses } from './processSnapshots';
 import { decodeWorkbenchRestoreReply } from '../../../shared/workbench-persistence-protocol';
 import {
   buildDiscoverRunCommandsPrompts,
@@ -291,6 +291,17 @@ describe('run-protocol and workbench run commands state', () => {
     expect(mergeRunProcesses([cleared], [baseSnap])).toEqual([cleared]);
     expect(mergeRunProcesses([restarted], [cleared])).toEqual([restarted]);
     expect(mergeRunProcesses([restarted], [])).toEqual([restarted]);
+    const newer = { ...baseSnap, processId: 'newer', startedAtMs: baseSnap.startedAtMs + 1 };
+    const preview = { ...baseSnap, revision: 6, lastLogLine: 'ready' };
+    expect(mergeRunProcesses([newer, baseSnap], [preview])).toEqual([newer, preview]);
+    expect(mergeRunProcesses([newer, preview], [baseSnap])).toEqual([newer, preview]);
+    const live = { ...baseSnap, status: 'running' as const, logLineCount: 1 };
+    const tail = { ...live, revision: 7, lastLogLine: 'latest', logLineCount: 2 };
+    expect(isPreviewOnly(live, tail)).toBe(true);
+    expect(isPreviewOnly(live, { ...tail, logLineCount: 0 })).toBe(false);
+    expect(isPreviewOnly(live, { ...tail, status: 'exited' })).toBe(false);
+    expect(isPreviewOnly(live, { ...tail, generation: 2 })).toBe(false);
+    expect(isPreviewOnly(live, { ...tail, detectedUrls: ['http://localhost:3000'] })).toBe(false);
     // Newer generation supersedes exited older generation:
     expect(
       isNewerProcessSnapshot(

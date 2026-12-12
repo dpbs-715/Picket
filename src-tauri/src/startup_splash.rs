@@ -6,14 +6,10 @@
 //! restored window position before smoothly revealing the hydrated main window.
 use crate::{
     window_motion::{self, MonitorWorkArea},
-    workbench::{
-        persistence::read_persisted_window_preferences,
-        types::{PersistedWindowPreferences, WindowSize},
-    },
+    workbench::types::{PersistedWindowPreferences, WindowSize},
 };
 use serde::Serialize;
 use std::{
-    path::Path,
     sync::Mutex,
     time::{Duration, Instant},
 };
@@ -216,7 +212,12 @@ pub fn compute_parabolic_jump_sample(plan: &StartupWindowPlan, progress: f64) ->
 impl StartupSplashCoordinator {
     /// Initializes startup window geometry and optionally spawns the floating whale splash window.
     /// Must run on the main thread during Tauri `.setup(...)`.
-    pub fn setup_startup(&self, app: &AppHandle, ui_smoke: bool, data_dir: Option<&Path>) {
+    pub fn setup_startup(
+        &self,
+        app: &AppHandle,
+        ui_smoke: bool,
+        persisted: Option<&PersistedWindowPreferences>,
+    ) {
         let Some(main_window) = app.get_webview_window("main") else {
             return;
         };
@@ -224,11 +225,9 @@ impl StartupSplashCoordinator {
         let resolved_theme =
             window_motion::appearance::initialize_main_appearance_on_main(&main_window);
 
-        let persisted = data_dir.and_then(read_persisted_window_preferences);
         let (monitors, primary, primary_height) =
             window_motion::read_monitors_on_main(&main_window);
-        let plan =
-            compute_startup_window_plan(persisted.as_ref(), &monitors, primary, primary_height);
+        let plan = compute_startup_window_plan(persisted, &monitors, primary, primary_height);
 
         // Pre-position the hidden main window before it ever appears so there is never a
         // centered default-size flash or jump to persisted coordinates.

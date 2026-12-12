@@ -458,6 +458,24 @@ impl RepositoryStore {
             read_sequence: sequence,
             commit_selection: None,
         };
+        let registration = Registration {
+            sequence,
+            common_dir: common,
+            primary_root: root.to_path_buf(),
+            paths,
+            branch_tokens: snapshot
+                .worktrees
+                .iter()
+                .filter_map(|tree| {
+                    tree.branch_token
+                        .as_ref()
+                        .map(|token| (tree.worktree_id.clone(), token.clone()))
+                })
+                .collect(),
+            commit_states,
+            summary: (&snapshot).into(),
+            last_snapshot: snapshot.clone(),
+        };
         let mut registered = self
             .inner
             .repositories
@@ -467,28 +485,9 @@ impl RepositoryStore {
             .get(&repository_id)
             .is_none_or(|previous| previous.sequence < sequence)
         {
-            let branch_tokens = snapshot
-                .worktrees
-                .iter()
-                .filter_map(|tree| {
-                    tree.branch_token
-                        .as_ref()
-                        .map(|token| (tree.worktree_id.clone(), token.clone()))
-                })
-                .collect();
-            registered.insert(
-                repository_id.clone(),
-                Registration {
-                    sequence,
-                    common_dir: common,
-                    primary_root: root.to_path_buf(),
-                    paths,
-                    branch_tokens,
-                    commit_states,
-                    last_snapshot: snapshot.clone(),
-                },
-            );
+            let previous = registered.insert(repository_id.clone(), registration.into());
             drop(registered);
+            drop(previous);
             let mut order = self
                 .inner
                 .opened_order
@@ -499,53 +498,6 @@ impl RepositoryStore {
             }
         }
         Ok(snapshot)
-    }
-
-    /// Returns the latest cached `RepositorySnapshot` for every opened repository in open order.
-    pub fn cached_snapshots_in_order(&self) -> Vec<RepositorySnapshot> {
-        let order = self
-            .inner
-            .opened_order
-            .lock()
-            .map(|g| g.clone())
-            .unwrap_or_default();
-        let Ok(registered) = self.inner.repositories.lock() else {
-            return Vec::new();
-        };
-        let mut snapshots: Vec<_> = order
-            .iter()
-            .filter_map(|repo_id| registered.get(repo_id).map(|r| r.last_snapshot.clone()))
-            .collect();
-        let mut owners: HashMap<String, (u64, String)> = HashMap::new();
-        for snapshot in &snapshots {
-            for tree in snapshot
-                .worktrees
-                .iter()
-                .filter(|tree| tree.read_error.is_none())
-            {
-                let owner = owners.entry(tree.worktree_id.clone()).or_default();
-                if owner.0 < snapshot.read_sequence {
-                    *owner = (snapshot.read_sequence, snapshot.repository.id.clone());
-                }
-            }
-        }
-        for snapshot in &mut snapshots {
-            snapshot.worktrees.retain(|tree| {
-                owners
-                    .get(&tree.worktree_id)
-                    .is_none_or(|(_, repo)| repo == &snapshot.repository.id)
-            });
-            if !snapshot
-                .worktrees
-                .iter()
-                .any(|tree| tree.worktree_id == snapshot.active_worktree_id)
-                && let Some(tree) = snapshot.worktrees.first()
-            {
-                snapshot.active_worktree_id.clone_from(&tree.worktree_id);
-            }
-        }
-        snapshots.retain(|snapshot| !snapshot.worktrees.is_empty());
-        snapshots
     }
 
     /// Concurrently refreshes all opened repositories directly in Rust (used by the menu bar tray
@@ -575,17 +527,9 @@ impl RepositoryStore {
                 .collect()
         };
 
-        let mut join_set = tokio::task::JoinSet::new();
-        for target in targets {
-            let store = self.clone();
-            join_set.spawn(async move { store.refresh_with_locale(&target, locale).await.ok() });
-        }
-        let mut refreshed = Vec::new();
-        while let Some(joined) = join_set.join_next().await {
-            if let Ok(Some(snap)) = joined {
-                refreshed.push(snap);
-            }
-        }
-        refreshed
+        self.scan_batch(targets, |store, target| async move {
+            store.refresh_with_locale(&target, locale).await.ok()
+        })
+        .await
     }
 }

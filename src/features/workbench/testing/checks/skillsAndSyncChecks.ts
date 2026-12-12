@@ -24,10 +24,12 @@ export async function runSkillsAndSyncChecks(harness: BrowserCheckHarness) {
     const syncedRepos: Array<string | undefined> = [];
     const toggledSets: string[][] = [];
     let resetCount = 0;
+    let skillReads = 0;
 
     await mount(fixture('typing'), {
       ...disconnectedBackend,
       async getSkillsState() {
+        skillReads += 1;
         return structuredClone(currentSkills);
       },
       async syncSkills(sourceRepo) {
@@ -69,9 +71,11 @@ export async function runSkillsAndSyncChecks(harness: BrowserCheckHarness) {
         return structuredClone(currentSkills);
       },
     });
+    assert(skillReads === 0, 'Launching the workbench must not read the skills catalog');
     await click('Settings');
     await openSettingsTab('skills');
     await tick();
+    assert(Number(skillReads) === 1, 'Opening settings should read the skills catalog once');
     const skillsSection = () => document.querySelector<HTMLElement>('#settings-skills-section');
     assert(
       skillsSection()?.dataset.skillsMode === 'bundled'

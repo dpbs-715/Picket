@@ -13,6 +13,7 @@ import {
   type PersistedWindowPreferences,
 } from '../../../../shared/workbench-persistence-protocol';
 import { getMessages } from '../../../i18n/messages';
+import { changeSelection } from './changeSelection';
 import { pendingPushText } from './remoteStatus';
 import type {
   Change,
@@ -274,29 +275,17 @@ export function computeSyncCustomActionAcrossRepos(
   };
 }
 
-export function normalChanges(worktree: Pick<Worktree, 'files'>): Change[] {
-  return worktree.files.filter((file) => !file.localKeep);
-}
-
-export function localKeepChanges(worktree: Pick<Worktree, 'files'>): Change[] {
-  return worktree.files.filter((file) => !!file.localKeep);
-}
-
-export function selectedLocalKeepChanges(worktree: Pick<Worktree, 'files' | 'selectedIds'>): Change[] {
-  return worktree.files.filter((file) => !!file.localKeep && worktree.selectedIds.includes(file.id));
-}
-
-export function computeNormalUnselectedIds(files: readonly Change[], selectedIds: readonly string[]): string[] {
-  const selectedSet = new Set(selectedIds);
-  return files.filter((file) => !file.localKeep && !selectedSet.has(file.id)).map((file) => file.id);
-}
+export {
+  changeSelection,
+  computeNormalUnselectedIds,
+  localKeepChanges,
+  normalChanges,
+  selectedFiles,
+  selectedLocalKeepChanges,
+} from './changeSelection';
 
 export function targetOf(worktree: Worktree): Target {
   return { repositoryId: worktree.repositoryId, worktreeId: worktree.worktreeId, sessionId: worktree.sessionId, scopeVersion: worktree.scopeVersion };
-}
-
-export function selectedFiles(worktree: Worktree): Change[] {
-  return worktree.files.filter((file) => worktree.selectedIds.includes(file.id));
 }
 
 export function scopeSummary(worktree?: Worktree, locale: AppLocale = DEFAULT_APP_LOCALE): string | undefined {
@@ -304,19 +293,11 @@ export function scopeSummary(worktree?: Worktree, locale: AppLocale = DEFAULT_AP
   const t = getMessages(locale).changes;
   if (worktree.readError) return t.statusUnavailable;
   if (!worktree.files.length) return worktree.submoduleChanges?.length ? t.submoduleChangesTitle : undefined;
-  const selected = selectedFiles(worktree);
-  const normalCount = normalChanges(worktree).length;
-  const selectedKeptCount = selectedLocalKeepChanges(worktree).length;
-  const conflicts = worktree.files.filter((file) => file.status === 'U').length;
+  const { selected, totalSelectable, hasPartial, conflicts } = changeSelection(worktree);
   if (!selected.length) {
     return conflicts ? `${t.noneSelected} · ${t.localKeepConflicts(conflicts)}` : t.noneSelected;
   }
-  return t.selectedSummary(
-    selected.length,
-    normalCount + selectedKeptCount,
-    selected.some((file) => file.range.kind === 'partial'),
-    conflicts,
-  );
+  return t.selectedSummary(selected.length, totalSelectable, hasPartial, conflicts);
 }
 
 export function splitPath(path: string) {
@@ -324,11 +305,13 @@ export function splitPath(path: string) {
   return { directory: path.slice(0, Math.max(separator, 0)), name: path.slice(separator + 1) };
 }
 
-export function groupFiles(files: Change[], rootDirectoryLabel = getMessages().changes.rootDirectory) {
+export function groupFiles(files: readonly Change[], rootDirectoryLabel = getMessages().changes.rootDirectory) {
   const groups = new Map<string, Change[]>();
   for (const file of files) {
     const directory = splitPath(file.path).directory || rootDirectoryLabel;
-    groups.set(directory, [...(groups.get(directory) ?? []), file]);
+    const group = groups.get(directory);
+    if (group) group.push(file);
+    else groups.set(directory, [file]);
   }
   return [...groups].map(([directory, groupedFiles]) => ({ directory, files: groupedFiles }));
 }
@@ -409,8 +392,8 @@ export function compactStatusSummary(
       ? { tone: 'warning', label: pendingPush }
       : { tone: 'muted', label: messages.changes.workingTreeClean };
   }
-  const selectedCount = selectedFiles(worktree).length;
-  const total = normalChanges(worktree).length + selectedLocalKeepChanges(worktree).length;
+  const { selected, totalSelectable: total } = changeSelection(worktree);
+  const selectedCount = selected.length;
   if (selectedCount === 0) {
     return { tone: 'muted', label: t.noneSelected(worktree.files.length), expandTarget: 'changes' };
   }
@@ -455,6 +438,6 @@ export function primaryAction(
     label: labels.cPush,
     configureModel: false,
     resume: false,
-    disabled: !worktree || !!worktree.readError || !!worktree.mergeInProgress || selectedFiles(worktree).length === 0,
+    disabled: !worktree || !!worktree.readError || !!worktree.mergeInProgress || changeSelection(worktree).selected.length === 0,
   };
 }

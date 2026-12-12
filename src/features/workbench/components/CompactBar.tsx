@@ -20,13 +20,10 @@ import { resolveRunCommandIcon } from '../../runner/runIcon';
 import type { RepositoryMenuActions } from '../hooks/useRepositoryMenuActions';
 import { describeRemoteStatus } from '../state/remoteStatus';
 import {
+  changeSelection,
   compactStatusSummary,
   isActiveSession,
-  localKeepChanges,
-  normalChanges,
   primaryAction,
-  selectedFiles,
-  selectedLocalKeepChanges,
   type CompactExpandTarget,
   type Repository,
   type WorkbenchState,
@@ -35,11 +32,11 @@ import {
 import type { NoticeItem, RepositoryPickerControls } from '../types';
 import { branchPickerFocusEvents, restoreBranchTriggerFocus } from './branchPickerFocus';
 import { CompactBranchesDrawer } from './CompactBranchesDrawer';
+import { CompactFilesDrawer } from './CompactFilesDrawer';
 import type { BranchManagementIntent } from '../state/branchManagement';
 import type { BranchSection } from './BranchPickerGroup';
 import {
   CompactActionsDrawer,
-  CompactFilesDrawer,
   CompactProjectsDrawer,
   CompactRemoteDrawer,
   CompactRunDrawer,
@@ -150,14 +147,10 @@ export function CompactBar(props: Props) {
       ? 'none'
       : drawer;
 
-  const normalFiles = worktree ? normalChanges(worktree) : [];
-  const keptFiles = worktree ? localKeepChanges(worktree) : [];
-  const selectedKeptFiles = worktree ? selectedLocalKeepChanges(worktree) : [];
-  const selectedList = worktree ? selectedFiles(worktree) : [];
-  const selectedNormalCount = normalFiles.filter((file) => worktree?.selectedIds.includes(file.id)).length;
-  const allNormalSelected = normalFiles.length > 0 && selectedNormalCount === normalFiles.length;
-  const selectAllIndeterminate = selectedNormalCount > 0 && selectedNormalCount < normalFiles.length;
-  const totalSelectable = normalFiles.length + selectedKeptFiles.length;
+  const {
+    normal: normalFiles, kept: keptFiles, selected: selectedList, selectedKept: selectedKeptFiles,
+    allNormalSelected, partiallySelectedNormal: selectAllIndeterminate, totalSelectable,
+  } = changeSelection(worktree);
 
   function setSection(section: BranchSection, open: boolean) {
     setExpandedSections((previous) => ({ ...previous, [section]: open }));
@@ -415,8 +408,6 @@ export function CompactBar(props: Props) {
       {effectiveDrawer === 'files' && worktree && (
         <CompactFilesDrawer
           worktree={worktree}
-          normalFiles={normalFiles}
-          keptFiles={keptFiles}
           localKeepOpen={localKeepOpen}
           onToggleLocalKeep={() => setLocalKeepOpen((prev) => !prev)}
           onSelect={props.onSelect}

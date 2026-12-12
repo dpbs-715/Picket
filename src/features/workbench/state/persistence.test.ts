@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest';
 import {
   decodeWorkbenchRestoreReply,
   type WorkbenchRestoreReply,
+  type WorkbenchSaveRequest,
 } from '../../../../shared/workbench-persistence-protocol';
 import { repositorySnapshot } from '../testing/repository-fixture';
+import { WorkbenchSaves } from './workbenchSaves';
 import { readScopeVersion, resolvePersistenceKeys, serializeWorkbenchPersistence } from './repositories';
 import { effectiveCommitLanguageFor, effectiveEditorFor, emptyWorkbench, workbenchReducer } from './workbench';
 
@@ -535,6 +537,44 @@ describe('Workbench cross-restart v2 persistence projection and hydration', () =
     const selectKeys = resolvePersistenceKeys(afterSelect, promptKeys);
     expect(selectKeys).not.toBe(promptKeys);
     expect(selectKeys.structuralKey).not.toBe(promptKeys.structuralKey);
+  });
+
+  it('does not visit selection contents on draft edits and flushes the latest complete projection', async () => {
+    const snapshot = repositorySnapshot();
+    const state = workbenchReducer(emptyWorkbench(), { type: 'workbenchHydrated', restored: {
+      protocolVersion: 2, editor: 'idea', activeWorktreeId: 'pay-tree', emptyPrompt: '',
+      worktrees: [], snapshots: [snapshot], warning: null,
+    } });
+    const tree = state.worktrees[0];
+    let reads = 0;
+    tree.selectedIds = new Proxy(tree.selectedIds, {
+      get(target, key, receiver) {
+        if (typeof key === 'string' && /^\d+$/.test(key)) reads += 1;
+        return Reflect.get(target, key, receiver);
+      },
+    });
+    const initial = resolvePersistenceKeys(state, null);
+    const writer = new WorkbenchSaves(42);
+    writer.seed(JSON.stringify(serializeWorkbenchPersistence(state, 0)));
+    reads = 0;
+    const prompt = workbenchReducer(state, { type: 'prompt', worktreeId: 'pay-tree', text: 'latest' });
+    const draft = resolvePersistenceKeys(prompt, initial);
+    const moved = { ...prompt, windowPrefs: { ...prompt.windowPrefs, fullPosition: { x: 43, y: 20 } } };
+    const geometry = resolvePersistenceKeys(moved, draft);
+    expect(reads).toBe(0);
+    expect(geometry.structuralKey).toBe(initial.structuralKey);
+    expect(geometry.persistenceKey).not.toBe(draft.persistenceKey);
+    const selected = workbenchReducer(moved, { type: 'select', worktreeId: 'pay-tree', fileId: 'lock' });
+    expect(resolvePersistenceKeys(selected, geometry).structuralKey).not.toBe(geometry.structuralKey);
+    const requests: WorkbenchSaveRequest[] = [];
+    const flush = () => writer.flush(serializeWorkbenchPersistence(selected, 0), async (request) => { requests.push(request); });
+    await flush();
+    await flush();
+    expect(requests).toHaveLength(1);
+    expect(requests[0]).toMatchObject({ writerId: 42, revision: 1, windowPreferences: { fullPosition: { x: 43, y: 20 } } });
+    expect(requests[0].worktrees[0]).toMatchObject({
+      promptText: 'latest', unselectedIds: ['lock'], scopeVersion: selected.worktrees[0].scopeVersion,
+    });
   });
 
   it('persists and cold-restores global actionApprovalMode (ask, auto, allowAll) and defaults legacy payloads to auto', () => {

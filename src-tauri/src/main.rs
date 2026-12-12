@@ -120,8 +120,15 @@ fn main() {
 
     let builder = builder.setup(|app| {
         let ui_smoke = app.state::<DesktopLifecycle>().is_ui_smoke();
-        let data_dir = picket_data_dir().ok();
-        let appearance = window_motion::appearance::AppearanceState::restore(data_dir.as_deref());
+        let preferences = picket_data_dir()
+            .ok()
+            .as_deref()
+            .map(workbench::persistence::StartupPreferences::read)
+            .unwrap_or_default();
+        let appearance = window_motion::appearance::AppearanceState::restore(
+            preferences.theme,
+            preferences.liquid_glass,
+        );
         #[cfg(feature = "smoke-harness")]
         let appearance = if ui_smoke {
             appearance.for_ui_smoke(std::env::args().any(|arg| arg == "--smoke-liquid-glass"))
@@ -130,7 +137,7 @@ fn main() {
         };
         app.manage(appearance);
         app.state::<startup_splash::StartupSplashCoordinator>()
-            .setup_startup(app.handle(), ui_smoke, data_dir.as_deref());
+            .setup_startup(app.handle(), ui_smoke, preferences.window.as_ref());
         app.state::<tray::TrayCoordinator>()
             .setup_tray(app.handle(), ui_smoke);
         Ok(())
@@ -179,6 +186,7 @@ fn main() {
                 commands::git_history::get_git_history_detail,
                 commands::git_history::open_git_history_diff,
                 tools_window::get_tools_window_selection,
+                tools_window::set_run_log_target,
                 commands::workbench::load_workbench_state,
                 commands::workbench::save_workbench_state,
                 commands::workbench::finish_workbench_restore,

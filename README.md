@@ -90,7 +90,7 @@ Use **Custom Actions** for recurring Git tasks, or switch to **Run** to manage l
 - **Frequently used commands.** Run commands in Full and Compact Mode are ranked by successful starts and restarts. Ties favor the most recently started command. Groups keep their order and **Running Now** stays pinned where shown. Usage is saved per repository on your Mac across restarts.
 - **Scan with Picket.** Discover run commands in single- and multi-module projects such as npm/pnpm workspaces, Maven, Gradle, Cargo, and Go. Without a configured model, the scan dialog offers **Configure Model** or manual entry. Use collapsible groups and filters to find commands. When adding or editing a command, choose an existing group, type a new name, or leave the group blank.
 - **Shell environment and cleanup.** Services inherit your login shell environment and support shared variables and per-command overrides. Stopping a service or quitting Picket cleans up its child processes.
-- **Run Logs window.** The separate window also hosts Git Log tabs. Service tabs put names first, with command details, local URLs, and Clear and Stop controls in the selected tab. At the minimum window size, the toolbar uses less space and long URLs scroll horizontally, leaving room for output. Repeated blank progress updates collapse so they do not crowd out useful output. The viewer keeps up to 2,000 recent lines per process, subject to a size limit. Scroll up to read earlier output without following new lines, then use **Jump to latest** in the footer to resume. Closing a log tab keeps the service running.
+- **Run Logs window.** The separate window also hosts Git Log tabs. Service tabs put names first, with command details, local URLs, and Clear and Stop controls in the selected tab. At the minimum window size, the toolbar uses less space and long URLs scroll horizontally, leaving room for output. Repeated blank progress updates collapse so they do not crowd out useful output. Each process keeps up to 2,000 recent lines within a 512 KiB buffer. Only the visible service tab streams log lines. Reopening it loads the retained output. When finished services exceed a shared 32 MiB log budget, Picket releases the oldest finished logs first, keeping exit status and the last preview. Scroll up to read earlier output without following new lines, then use **Jump to latest** in the footer to resume. Closing a log tab keeps the service running.
 
 <table>
   <tr>
@@ -218,6 +218,8 @@ Built with **Tauri 2 (Rust)**, **React 19 + TypeScript**, and an isolated **Pi C
 - `agent/` — Bundled Pi Core sidecar runtime, execution profiles, tool loop guards, and built-in Git skills.
 - `src-tauri/` — Native Rust desktop coordinator for Git reads/writes, unified Action sessions, local Run process groups, window motion, menu bar tray, isolated credentials, and signed in-app updates. `src-tauri/src/workbench/` owns startup, reconnection and saved workbench preferences; `repository/` owns Git reads and the validated checkout registry.
 
+Startup recovery and menu bar refresh share a three-repository background scan limit. The tray reads summaries derived from the validated checkout registry, not full file lists. Normal reads stream the Git index; writes still require fresh checks against the complete index and can be refused if it exceeds the safety limit. The workbench uses a fixed-size scope digest for stale UI detection, not for write authorization. Run and Action modules publish domain state; desktop adapters own window events and tray presentation.
+
 For development guidance, see [AGENTS.md](AGENTS.md). `pnpm check` includes the architecture tests in Vitest and Rust. They check imports across the WebView, shared protocols and sidecar, keep workbench state independent of UI and native adapters, and prevent the Git repository layer from depending on workbench or action orchestration.
 
 `pnpm protocol:check` and `pnpm protocol:sync` check Serde attributes on exported types before generation. Review new attributes in `src-tauri/src/protocol_export/serde_compat.rs` and test their wire behavior. `pnpm ui:verify` reports the initial JavaScript bytes per window, including shared imports, and checks chunk sizes and window dependencies.
@@ -226,6 +228,7 @@ Pull requests and pushes to `main` run these checks, browser tests, a local app 
 
 ```bash
 pnpm architecture:check     # Run just the TypeScript and Rust dependency checks
+pnpm perf:check             # Selection, scrolling, logs, scan limits and local Git timings (44,000 temporary files)
 pnpm protocol:check         # Compare Rust output with the generated bindings without updating them
 pnpm check                  # Protocol and architecture checks, typecheck, Vitest, Rust fmt/clippy & tests
 pnpm ui:verify              # Headless Chrome UI interaction & layout regression suite

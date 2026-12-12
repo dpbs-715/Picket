@@ -338,7 +338,7 @@ async fn spawns_streams_logs_extracts_urls_enforces_single_instance_and_kills_pr
             .has_active_process_for_repository("other-repo")
             .unwrap()
     );
-    assert_eq!(manager.tray_running_services().len(), 1);
+    assert_eq!(manager.active_snapshots().len(), 1);
 
     // Same worktree + commandId must enforce single-instance:
     let dup_err = manager
@@ -413,7 +413,7 @@ async fn spawns_streams_logs_extracts_urls_enforces_single_instance_and_kills_pr
             .has_active_process_for_repository(&started.repository_id)
             .unwrap()
     );
-    assert!(manager.tray_running_services().is_empty());
+    assert!(manager.active_snapshots().is_empty());
 
     #[cfg(unix)]
     {
@@ -964,6 +964,105 @@ fn scans_nested_spring_cloud_maven_and_pnpm_workspaces_without_leaking_secrets()
     );
 }
 
+#[tokio::test]
+async fn quiet_service_emits_its_final_preview_without_another_log_batch() {
+    use super::manager::{RunEvent, RunEvents};
+    let temp = tempfile::tempdir().unwrap();
+    let manager = RunProcessManager::default();
+    manager.user_env_cache().set_for_test(test_user_env()).await;
+    let (tx, mut previews) = tokio::sync::mpsc::unbounded_channel();
+    let events: RunEvents = Arc::new(move |event| {
+        if let RunEvent::Preview(snapshot) = event {
+            let _ = tx.send((snapshot.generation, snapshot.last_log_line.clone()));
+        }
+    });
+    let command = PersistedRunCommand {
+        id: "preview".into(),
+        label: "preview".into(),
+        // Force one full batch, then one short batch with no subsequent output.
+        command: "i=0; while [ $i -lt 32 ]; do echo first; i=$((i+1)); done; echo last; sleep 30"
+            .into(),
+        cwd: None,
+        group: None,
+        icon: None,
+        env: vec![],
+    };
+    let started = manager
+        .start_command(
+            make_ctx(temp.path()),
+            command,
+            vec![],
+            LanguageKind::En,
+            Some(events),
+        )
+        .await
+        .unwrap();
+    let lines = tokio::time::timeout(Duration::from_secs(3), async {
+        (previews.recv().await, previews.recv().await)
+    })
+    .await;
+    manager.shutdown_all().await;
+    assert_eq!(
+        lines.unwrap(),
+        (
+            Some((started.generation, Some("first".into()))),
+            Some((started.generation, Some("last".into())))
+        )
+    );
+}
+
+#[tokio::test]
+async fn archived_log_budget_preserves_live_instances_and_reclaims_oldest_finished_output() {
+    let temp = tempfile::tempdir().unwrap();
+    let manager = RunProcessManager::default();
+    manager.user_env_cache().set_for_test(test_user_env()).await;
+    let start = |id: &str, command: &str| {
+        manager.start_command(
+            make_ctx(temp.path()),
+            PersistedRunCommand {
+                id: id.into(),
+                label: id.into(),
+                command: command.into(),
+                cwd: None,
+                group: None,
+                icon: None,
+                env: vec![],
+            },
+            vec![],
+            LanguageKind::En,
+            None,
+        )
+    };
+    let first = start("first", "printf 'first output\\n'").await.unwrap();
+    for _ in 0..100 {
+        if manager.active_snapshots().is_empty() {
+            break;
+        }
+        sleep(Duration::from_millis(20)).await;
+    }
+    assert!(manager.active_snapshots().is_empty());
+    let latest = start("latest", "printf 'latest output\\n'").await.unwrap();
+    let live = start("live", "sleep 30").await.unwrap();
+    for _ in 0..100 {
+        if manager.active_snapshots().len() == 1 {
+            break;
+        }
+        sleep(Duration::from_millis(20)).await;
+    }
+    let last = manager.get_logs(&latest.process_id);
+    let retained = last.lines.iter().map(|line| line.text.len() + 32).sum();
+    let evicted = manager.trim_archived_logs(retained);
+    let current = manager.get_logs(&live.process_id);
+    manager.shutdown_all().await;
+    assert!(!current.lines.is_empty());
+    assert_eq!(evicted.len(), 1);
+    assert_eq!(evicted[0].generation, first.generation);
+    assert_eq!(evicted[0].last_log_line.as_deref(), Some("first output"));
+    assert_eq!(evicted[0].log_line_count, 0);
+    assert!(manager.get_logs(&first.process_id).lines.is_empty());
+    assert_eq!(manager.get_logs(&latest.process_id).lines, last.lines);
+}
+
 #[cfg(unix)]
 #[tokio::test]
 async fn manual_stop_preserves_pre_stop_preview_and_clears_shutdown_exit_code() {
@@ -1209,10 +1308,7 @@ async fn restart_validates_before_stopping_increments_generation_and_shutdown_bl
     assert_eq!(second.generation, 2);
     assert_eq!(second.status, RunProcessStatus::Running);
     assert_eq!(first.process_id, second.process_id);
-    assert_eq!(
-        manager.tray_running_services()[0].generation,
-        second.generation
-    );
+    assert_eq!(manager.active_snapshots()[0].generation, second.generation);
     let old = &first.process_id;
     let lines = manager.logs_for_instance(old, second.generation).lines;
     assert!(!lines.is_empty());

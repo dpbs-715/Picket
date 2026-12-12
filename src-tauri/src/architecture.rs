@@ -38,10 +38,12 @@ fn permits(owner: &str, dependency: &str) -> bool {
                 | "repo_lock"
                 | "time"
         ),
-        "workbench" => !matches!(
-            dependency,
-            "tray" | "window_motion" | "tools_window" | "startup_splash"
-        ),
+        "workbench" | "actions" | "runner" => {
+            !matches!(
+                dependency,
+                "tray" | "window_motion" | "tools_window" | "startup_splash" | "workbench"
+            ) || (owner == "workbench" && dependency == "workbench")
+        }
         _ => dependency != "workbench",
     }
 }
@@ -87,7 +89,12 @@ impl Dependencies<'_> {
                 depth
             }
             // Repository URL parsing uses tauri's URL re-export, not native IPC.
-            "tauri" if matches!(self.owner, "workbench" | "repository") => {
+            "tauri"
+                if matches!(
+                    self.owner,
+                    "workbench" | "repository" | "actions" | "runner"
+                ) =>
+            {
                 if segments.get(1).is_none_or(|part| part != "Url") {
                     self.reject(segments);
                 }
@@ -221,6 +228,10 @@ fn only_the_application_layer_composes_domains_and_never_through_ipc() {
     for &domain in OWNERS {
         assert!(!permits(domain, "commands"));
         assert!(!permits(domain, "foundation"));
+        if matches!(domain, "actions" | "runner") {
+            assert!(!permits(domain, "tray"));
+            assert!(!permits(domain, "tools_window"));
+        }
         if domain != "workbench" {
             assert!(permits("workbench", domain));
             assert!(!permits(domain, "workbench"));

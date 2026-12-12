@@ -56,6 +56,7 @@ export function useSettingsServices({
   }, [updates]);
 
   useEffect(() => {
+    if (!settingsOpen) return;
     let mounted = true;
     void skills.getSkillsState(latestState.current.locale).then((snapshot) => {
       if (mounted) setSkillsState(snapshot);

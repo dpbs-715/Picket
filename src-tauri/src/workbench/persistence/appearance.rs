@@ -1,13 +1,35 @@
 use super::{
-    STORAGE_FILE, StoredWorkbenchFile, ThemeKind, WorkbenchPersistence, read_existing_valid,
+    PersistedWindowPreferences, STORAGE_FILE, StoredWorkbenchFile, ThemeKind, WorkbenchPersistence,
+    read_existing_valid,
 };
 use crate::{i18n::LanguageKind, storage};
 use std::path::Path;
 
+/// Geometry and theme must come from the same disk revision before either
+/// window is shown. Hydration still reads live state under its writer lock.
+#[derive(Default)]
+pub(crate) struct StartupPreferences {
+    pub theme: ThemeKind,
+    pub liquid_glass: Option<bool>,
+    pub window: Option<PersistedWindowPreferences>,
+}
+
+impl StartupPreferences {
+    pub(crate) fn read(storage_dir: &Path) -> Self {
+        read_existing_valid(&storage_dir.join(STORAGE_FILE))
+            .map(|stored| Self {
+                theme: stored.theme,
+                liquid_glass: stored.liquid_glass,
+                window: stored.window_preferences,
+            })
+            .unwrap_or_default()
+    }
+}
+
+#[cfg(test)]
 pub(crate) fn read_persisted_appearance(storage_dir: &Path) -> (ThemeKind, Option<bool>) {
-    read_existing_valid(&storage_dir.join(STORAGE_FILE))
-        .map(|stored| (stored.theme, stored.liquid_glass))
-        .unwrap_or_default()
+    let startup = StartupPreferences::read(storage_dir);
+    (startup.theme, startup.liquid_glass)
 }
 
 impl WorkbenchPersistence {

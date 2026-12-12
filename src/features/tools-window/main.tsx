@@ -7,7 +7,7 @@ import { DEFAULT_APP_THEME } from '../../../shared/theme-protocol';
 import type { TrayStateSnapshot } from '../../../shared/tray-protocol';
 import {
   clearDesktopRunProcessLogs, getDesktopRunProcessLogs, listDesktopRunProcesses, openDesktopRunLocalUrl,
-  stopDesktopRunCommand, subscribeDesktopRunLogBatch, subscribeDesktopRunState,
+  stopDesktopRunCommand, subscribeDesktopRunLogBatch, subscribeToolsRunState,
 } from '../../desktop/runner';
 import { subscribeToolsWindowSelection } from '../../desktop/toolsWindow';
 import { readTrayState, subscribeTrayState } from '../../desktop/tray';
@@ -24,7 +24,7 @@ function ToolsWindowApp() {
     locale: 'en',
     theme: DEFAULT_APP_THEME,
   });
-  const { processes, upsertProcess } = useRunSnapshots(listDesktopRunProcesses, subscribeDesktopRunState);
+  const { processes, upsertProcess } = useRunSnapshots(listDesktopRunProcesses, subscribeToolsRunState);
   const [histories, setHistories] = useState<GitHistoryContext[]>([]);
   const [selectedId, selectTab] = useState<string | null>(null);
   const [closedRunTabs, setClosedRunTabs] = useState<ReadonlySet<string>>(() => new Set());
@@ -40,7 +40,7 @@ function ToolsWindowApp() {
       if (!mounted) return;
       receivedLiveTray = true;
       applyAppearance(tray);
-    });
+    }, 'run-logs');
     const unsubSelect = subscribeToolsWindowSelection((selection) => {
       if (!mounted) return;
       if (selection.kind === 'runLogs') {

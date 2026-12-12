@@ -111,44 +111,55 @@ export async function cancelDesktopDiscoverRunCommands(requestId: string): Promi
   await invokeDesktop('cancel_discover_run_commands', { requestId });
 }
 
-export function subscribeDesktopRunState(
+export async function subscribeDesktopRunState(
   receive: (snapshots: RunProcessSnapshot[]) => void,
-): () => void {
+  target: 'main' | 'run-logs' = 'main',
+): Promise<() => void> {
   if (!isTauri()) return () => {};
-  let disposed = false;
-  let unlisten: (() => void) | null = null;
-  void listen<unknown>(RUN_STATE_EVENT, (event) => {
-    if (disposed) return;
+  return listen<unknown>(RUN_STATE_EVENT, (event) => {
     let next: RunProcessSnapshot[];
     try { next = decodeRunProcesses(event.payload); } catch { return; }
     receive(next);
-  }).then((fn) => {
-    if (disposed) fn();
-    else unlisten = fn;
-  }).catch(() => {});
-  return () => {
-    disposed = true;
-    unlisten?.();
-  };
+  }, { target });
+}
+
+export function subscribeToolsRunState(receive: (snapshots: RunProcessSnapshot[]) => void) {
+  return subscribeDesktopRunState(receive, 'run-logs');
+}
+
+// Order detach/attach even when a tab switch races a slow IPC acknowledgement.
+let streamChange = Promise.resolve();
+function setLogTarget(target: GetRunLogsRequest | null) {
+  streamChange = streamChange.then(() => invokeDesktop<void>('set_run_log_target', { target })).catch(() => {});
+  return streamChange;
 }
 
 export function subscribeDesktopRunLogBatch(
+  target: GetRunLogsRequest,
   receive: (batch: RunLogBatchEvent) => void,
+  ready: () => void,
 ): () => void {
-  if (!isTauri()) return () => {};
+  if (!isTauri()) { ready(); return () => {}; }
   let disposed = false;
-  let unlisten: (() => void) | null = null;
+  let unlisten: (() => void) | undefined;
   void listen<unknown>(RUN_LOG_BATCH_EVENT, (event) => {
     if (disposed) return;
     let next: RunLogBatchEvent;
     try { next = decodeRunLogBatch(event.payload); } catch { return; }
-    receive(next);
-  }).then((fn) => {
-    if (disposed) fn();
-    else unlisten = fn;
-  }).catch(() => {});
+    if (next.processId === target.processId && next.generation === target.generation) receive(next);
+  }, { target: 'run-logs' }).then(async (stop) => {
+    if (disposed) { stop(); return; }
+    unlisten = stop;
+    await setLogTarget(target);
+  }).catch(() => {}).then(() => {
+    // Load the native tail only after live delivery is attached, or as a fallback.
+    if (!disposed) ready();
+  });
   return () => {
     disposed = true;
-    unlisten?.();
+    if (unlisten) {
+      unlisten();
+      void setLogTarget(null);
+    }
   };
 }

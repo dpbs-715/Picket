@@ -288,10 +288,8 @@ where
     }
 
     let repository_name = store
-        .cached_snapshots_in_order()
-        .into_iter()
-        .find(|s| s.repository.id == request.target.repository_id)
-        .map(|s| s.repository.name)
+        .display_labels(&request.target)
+        .map(|(name, _)| name)
         .unwrap_or_else(|| {
             worktree_root
                 .file_name()

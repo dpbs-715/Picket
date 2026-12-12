@@ -54,13 +54,13 @@ export async function quitAppFromTray(): Promise<void> {
   await invokeDesktop('tray_quit_app');
 }
 
-function subscribeTauriEvent<T>(eventName: string, listener: (payload: T) => void): () => void {
+function subscribeTauriEvent<T>(eventName: string, listener: (payload: T) => void, target?: string): () => void {
   if (!isTauri()) return () => {};
   let disposed = false;
   let unlisten: (() => void) | undefined;
   void listen<T>(eventName, (event) => {
     if (!disposed) listener(event.payload);
-  })
+  }, { target })
     .then((fn) => {
       if (disposed) fn();
       else unlisten = fn;
@@ -72,10 +72,10 @@ function subscribeTauriEvent<T>(eventName: string, listener: (payload: T) => voi
   };
 }
 
-export function subscribeTrayState(listener: (snapshot: TrayStateSnapshot) => void): () => void {
+export function subscribeTrayState(listener: (snapshot: TrayStateSnapshot) => void, target: 'tray-popover' | 'run-logs' = 'tray-popover'): () => void {
   return subscribeTauriEvent<TrayStateSnapshot>(TRAY_STATE_EVENT, (snapshot) => {
     if (hasValidRunTargets(snapshot)) listener(snapshot);
-  });
+  }, target);
 }
 
 export function subscribeTrayPopoverShown(listener: () => void): () => void {
@@ -85,7 +85,7 @@ export function subscribeTrayPopoverShown(listener: () => void): () => void {
 export function subscribeTraySnapshotsSynced(
   listener: (snapshots: GitRepositorySnapshot[]) => void,
 ): () => void {
-  return subscribeTauriEvent<GitRepositorySnapshot[]>(TRAY_SNAPSHOTS_SYNCED_EVENT, listener);
+  return subscribeTauriEvent<GitRepositorySnapshot[]>(TRAY_SNAPSHOTS_SYNCED_EVENT, listener, 'main');
 }
 
 export function subscribeTrayMainAction(

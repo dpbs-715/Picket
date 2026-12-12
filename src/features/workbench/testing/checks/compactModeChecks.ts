@@ -26,6 +26,38 @@ export async function runCompactModeChecks(harness: BrowserCheckHarness) {
   );
 
 
+  // The virtual drawer must keep keyboard focus when a pointer scrolls far away.
+  {
+    const large = fixture('compact');
+    const tree = large.worktrees[0];
+    tree.files = Array.from({ length: 1_000 }, (_, i) => ({
+      ...tree.files[1], id: `row-${i}`, path: `src/row-${i}.ts`, localKeep: i >= 500,
+    }));
+    tree.selectedIds = tree.files.slice(0, 500).map((file) => file.id);
+    await mount(large, disconnectedBackend, createControlledWindow().controller);
+    await clickElement(document.querySelector<HTMLButtonElement>('.compact-files-trigger')!);
+    const drawer = document.querySelector<HTMLElement>('.compact-files-drawer')!;
+    const row = (n: number) => drawer.querySelector<HTMLElement>(`[data-file-path="src/row-${n}.ts"] [role="checkbox"]`);
+    const move = async (position: number) => act(async () => {
+      drawer.scrollTop = position;
+      drawer.dispatchEvent(new Event('scroll'));
+      await new Promise(requestAnimationFrame);
+    });
+    const focused = row(2)!;
+    await act(async () => { focused.focus(); });
+    await move(drawer.scrollHeight / 2);
+    assert(document.activeElement === focused && row(250) && drawer.querySelectorAll('.compact-file-row').length < 70,
+      'Compact virtual scrolling must keep the focused checkbox and mount the visible range only');
+    await move(drawer.scrollHeight);
+    await clickElement(drawer.querySelector<HTMLElement>('.compact-keep-toggle')!);
+    await move(drawer.scrollHeight);
+    assert(checkboxState(row(997)) === 'false', 'The end of the Local Keep list must be reachable and initially unchecked');
+    await clickElement(row(997)!);
+    assert(checkboxState(row(997)) === 'true' && drawer.querySelectorAll('.compact-file-row').length < 100,
+      'Explicit Local Keep selection must survive virtual scrolling');
+  }
+  checks.push('Compact virtual file and Local Keep lists preserve keyboard focus and checkbox scope');
+
   // Native titlebar clearance & long repo/branch truncation in 400x86 2-row CompactBar:
   document.documentElement.classList.add('native-titlebar');
   try {

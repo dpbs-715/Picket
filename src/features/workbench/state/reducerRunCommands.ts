@@ -56,6 +56,25 @@ function withUpdatedRunSettings(
   };
 }
 
+// Keep the discovery receipt and the reducer's accepted command set identical.
+export function additionalRunCommands(existing: readonly RunCommandConfig[], incoming: readonly RunCommandConfig[]) {
+  const additions: RunCommandConfig[] = [];
+  const seenIds = new Set(existing.map((item) => item.id));
+  const seenKeys = new Set(existing.map((item) => `${item.cwd ?? '.'}::${item.command.trim()}`));
+  for (const raw of incoming) {
+    if (existing.length + additions.length >= RUN_COMMAND_LIMITS.maxPerRepo) break;
+    let command: RunCommandConfig;
+    try { command = sanitizeRunCommandConfig(raw); } catch { continue; }
+    if (!command.id || !command.label || !command.command) continue;
+    const key = `${command.cwd ?? '.'}::${command.command}`;
+    if (seenIds.has(command.id) || seenKeys.has(key)) continue;
+    seenIds.add(command.id);
+    seenKeys.add(key);
+    additions.push(command);
+  }
+  return additions;
+}
+
 export function reduceRunCommands(
   state: WorkbenchState,
   action: RunCommandWorkbenchAction,
@@ -93,29 +112,9 @@ export function reduceRunCommands(
     return withUpdatedRunSettings(state, action.repositoryId, [...existing, sanitized], existingSharedEnv);
   }
   if (action.type === 'addRunCommands') {
-    if (!action.commands.length) return state;
-    const next = [...existing];
-    const seenIds = new Set(existing.map((item) => item.id));
-    const seenKeys = new Set(existing.map((item) => `${item.cwd ?? '.'}::${item.command.trim()}`));
-    let added = 0;
-    for (const raw of action.commands) {
-      if (next.length >= RUN_COMMAND_LIMITS.maxPerRepo) break;
-      let sanitized: RunCommandConfig;
-      try {
-        sanitized = sanitizeRunCommandConfig(raw);
-      } catch {
-        continue;
-      }
-      if (!sanitized.id || !sanitized.label || !sanitized.command) continue;
-      const key = `${sanitized.cwd ?? '.'}::${sanitized.command}`;
-      if (seenIds.has(sanitized.id) || seenKeys.has(key)) continue;
-      seenIds.add(sanitized.id);
-      seenKeys.add(key);
-      next.push(sanitized);
-      added += 1;
-    }
-    if (added === 0) return state;
-    return withUpdatedRunSettings(state, action.repositoryId, next, existingSharedEnv);
+    const additions = additionalRunCommands(existing, action.commands);
+    if (!additions.length) return state;
+    return withUpdatedRunSettings(state, action.repositoryId, [...existing, ...additions], existingSharedEnv);
   }
   const next = existing.filter((item) => item.id !== action.commandId);
   if (next.length === existing.length) return state;

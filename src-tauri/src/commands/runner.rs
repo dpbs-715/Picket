@@ -14,10 +14,38 @@ use crate::{
         RUN_DISCOVER_PROGRESS_EVENT, RestartRunCommandRequest, RunProcessLogsReply,
         RunProcessManager, RunProcessSnapshot, StartRunCommandRequest, StopRunCommandRequest,
         UserEnvSummary, discover, local_url,
+        manager::{RunEvent, RunEvents},
+        types::{RUN_LOG_BATCH_EVENT, RUN_STATE_EVENT},
     },
-    tools_window::{self, ToolsWindowSelection},
+    tools_window::{self, TOOLS_WINDOW_LABEL, ToolsWindowSelection, ToolsWindowState},
+    tray::TrayCoordinator,
 };
-use tauri::{Emitter, State};
+use std::sync::Arc;
+use tauri::{Emitter, Manager, State};
+
+fn desktop_events(app: tauri::AppHandle) -> RunEvents {
+    Arc::new(move |event| match event {
+        RunEvent::Logs(batch) => {
+            if app
+                .state::<ToolsWindowState>()
+                .follows(&batch.process_id, batch.generation)
+            {
+                let _ = app.emit_to(TOOLS_WINDOW_LABEL, RUN_LOG_BATCH_EVENT, batch);
+            }
+        }
+        RunEvent::Preview(snapshot) => {
+            if !app.state::<TrayCoordinator>().main_hidden() {
+                let _ = app.emit_to("main", RUN_STATE_EVENT, [snapshot]);
+            }
+        }
+        RunEvent::Status(snapshot) | RunEvent::Details(snapshot) => {
+            let _ = app.emit(RUN_STATE_EVENT, [snapshot]);
+            if matches!(event, RunEvent::Status(_)) {
+                app.state::<TrayCoordinator>().refresh_from_app(&app);
+            }
+        }
+    })
+}
 
 #[tauri::command]
 pub fn list_run_processes(manager: State<'_, RunProcessManager>) -> Vec<RunProcessSnapshot> {
@@ -43,7 +71,7 @@ pub async fn start_run_command(
             request.command,
             request.shared_env,
             request.locale,
-            Some(app),
+            Some(desktop_events(app)),
         )
         .await
 }
@@ -59,7 +87,7 @@ pub async fn stop_run_command(
             &request.process_id,
             request.generation,
             request.locale,
-            Some(app),
+            Some(desktop_events(app)),
         )
         .await
 }
@@ -84,7 +112,7 @@ pub async fn restart_run_command(
             request.command,
             request.shared_env,
             request.locale,
-            Some(app),
+            Some(desktop_events(app)),
         )
         .await
 }
@@ -103,7 +131,11 @@ pub fn clear_run_process_logs(
     manager: State<'_, RunProcessManager>,
     request: ClearRunLogsRequest,
 ) -> bool {
-    manager.clear_logs(&request.process_id, request.generation, Some(&app))
+    manager.clear_logs(
+        &request.process_id,
+        request.generation,
+        Some(&desktop_events(app)),
+    )
 }
 
 #[tauri::command]

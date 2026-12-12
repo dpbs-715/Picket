@@ -8,6 +8,8 @@ mod removal;
 mod restore;
 mod settings;
 
+pub(crate) use appearance::StartupPreferences;
+#[cfg(test)]
 pub(crate) use appearance::read_persisted_appearance;
 
 use super::types::*;
@@ -262,13 +264,6 @@ async fn read_existing_valid_async(path: PathBuf) -> Option<StoredWorkbenchFile>
     .await
     .ok()
     .flatten()
-}
-
-/// Fast, read-only lookup of persisted window geometry & mode preferences for native startup
-/// pre-positioning before the main window becomes visible. Performs zero Git I/O.
-pub fn read_persisted_window_preferences(storage_dir: &Path) -> Option<PersistedWindowPreferences> {
-    let stored = read_existing_valid(&storage_dir.join(STORAGE_FILE))?;
-    stored.window_preferences
 }
 
 pub(crate) fn read_persisted_action_approval_mode(

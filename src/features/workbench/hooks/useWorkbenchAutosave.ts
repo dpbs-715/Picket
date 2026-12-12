@@ -38,9 +38,10 @@ export function useWorkbenchAutosave({ state, latestState, hydrated, backend, wr
     const immediate = !first && structuralKey !== lastStructuralKey.current;
     lastStructuralKey.current = structuralKey;
     if (first && !state.settingsModified && state.navigationRevision === 0 && !state.emptyPrompt) {
-      writer.current.seed(persistenceKey);
+      const key = JSON.stringify(serializeWorkbenchPersistence(state, 0));
+      writer.current.seed(key);
+      if (!writer.current.needsSave(key)) return;
     }
-    if (!writer.current.needsSave(persistenceKey)) return;
     if (immediate) {
       flush();
       return;

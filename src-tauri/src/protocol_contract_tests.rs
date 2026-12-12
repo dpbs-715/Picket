@@ -587,6 +587,23 @@ fn run_instance_requests_require_the_rendered_generation() {
     );
     assert_eq!(serde_json::to_value(batch).unwrap(), fixture["batch"]);
     let target = &fixture["target"];
+    // The tools window subscribes to an exact instance or detaches with null.
+    let stream = serde_json::from_value::<Option<GetRunLogsRequest>>(target.clone())
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        (stream.process_id, stream.generation),
+        (snapshot.process_id.clone(), snapshot.generation)
+    );
+    assert!(
+        serde_json::from_value::<Option<GetRunLogsRequest>>(Value::Null)
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(
+        serde_json::to_value([&snapshot]).unwrap(),
+        serde_json::json!([fixture["snapshot"]])
+    );
     assert_eq!(
         serde_json::from_value::<StopRunCommandRequest>(target.clone())
             .unwrap()

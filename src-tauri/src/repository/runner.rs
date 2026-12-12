@@ -1,8 +1,11 @@
+mod stage;
+
 use crate::{
-    command_output::{CaptureError, capture_command_output},
+    command_output::{CaptureError, capture_command_output, stream_command_stdout},
     error::{AppError, AppErrorCode},
     i18n::{self, LanguageKind},
 };
+pub(super) use stage::StageSnapshot;
 use std::{
     path::Path,
     process::Stdio,
@@ -15,7 +18,7 @@ use std::{
 use thiserror::Error;
 use tokio::{
     process::Command,
-    sync::{Notify, watch},
+    sync::{Notify, mpsc, watch},
 };
 
 #[derive(Debug, Error)]
@@ -62,6 +65,7 @@ impl From<GitExecError> for AppError {
 
 enum ExecutionMode<'a> {
     Read,
+    StageSnapshot(mpsc::Sender<Vec<u8>>),
     Write,
     Hook,
     Remote,
@@ -91,6 +95,8 @@ struct Inner {
     cancelled: watch::Sender<bool>,
     active: AtomicUsize,
     finished: Notify,
+    #[cfg(test)]
+    status_reads: AtomicUsize,
 }
 impl Default for GitReader {
     fn default() -> Self {
@@ -101,6 +107,8 @@ impl Default for GitReader {
                 cancelled: watch::channel(false).0,
                 active: AtomicUsize::new(0),
                 finished: Notify::new(),
+                #[cfg(test)]
+                status_reads: AtomicUsize::new(0),
             }),
         }
     }
@@ -134,6 +142,11 @@ impl GitReader {
     }
     pub fn cancelled(&self) -> bool {
         *self.inner.cancelled.borrow()
+    }
+
+    #[cfg(test)]
+    pub(super) fn status_reads(&self) -> usize {
+        self.inner.status_reads.load(Ordering::Relaxed)
     }
 
     pub(super) fn apply_config(&self, command: &mut Command, extra: &[(String, &str)]) {
@@ -386,6 +399,10 @@ impl GitReader {
                 i18n::repository::repo_shutting_down_error(locale).into(),
             ));
         }
+        #[cfg(test)]
+        if args == super::parse::WORKTREE_STATUS_ARGS {
+            self.inner.status_reads.fetch_add(1, Ordering::Relaxed);
+        }
         let mut command = Command::new("/usr/bin/git");
         command
             .current_dir(root)
@@ -406,7 +423,8 @@ impl GitReader {
             })
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
-        if matches!(mode, ExecutionMode::Read) {
+        let is_read = matches!(mode, ExecutionMode::Read | ExecutionMode::StageSnapshot(_));
+        if is_read {
             command.args(["-c", "core.hooksPath=/dev/null"]);
         }
         let allow_protocol = match mode {
@@ -458,14 +476,16 @@ impl GitReader {
             .env("GIT_TERMINAL_PROMPT", "0")
             .env("GIT_EDITOR", ":");
         command.args(args);
-        let output = capture_command_output(
-            command,
-            input,
-            OUTPUT_LIMIT + 1,
-            Duration::from_secs(timeout_secs),
-            async { let _ = cancelled.changed().await; },
-        )
-        .await
+        let deadline = Duration::from_secs(timeout_secs);
+        let cancel = async {
+            let _ = cancelled.changed().await;
+        };
+        let output = match mode {
+            ExecutionMode::StageSnapshot(sink) => {
+                stream_command_stdout(command, sink, OUTPUT_LIMIT + 1, deadline, cancel).await
+            }
+            _ => capture_command_output(command, input, OUTPUT_LIMIT + 1, deadline, cancel).await,
+        }
         .map_err(|error| match error {
             CaptureError::Spawn(_) => GitExecError::SpawnFailed(
                 "Cannot start /usr/bin/git; verify that Xcode Command Line Tools are installed".into(),
@@ -498,13 +518,11 @@ impl GitReader {
             ));
         }
         if !status.success() && stderr.windows(12).any(|part| part == b"clean filter") {
-            return Err(GitExecError::ExternalFilterBlocked(
-                if matches!(mode, ExecutionMode::Read) {
-                    i18n::repository::runner_external_filter_read_error(locale).into()
-                } else {
-                    i18n::repository::runner_external_filter_write_error(locale).into()
-                },
-            ));
+            return Err(GitExecError::ExternalFilterBlocked(if is_read {
+                i18n::repository::runner_external_filter_read_error(locale).into()
+            } else {
+                i18n::repository::runner_external_filter_write_error(locale).into()
+            }));
         }
         Ok(GitOutput {
             success: status.success(),

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from 'react';
 import type { Change, Worktree } from '../state/workbench';
 import {
@@ -286,9 +286,12 @@ export function useChangesPanelInteractions({
     };
   }, [isDragging]);
 
-  const visiblePathSet = new Set(orderedVisiblePaths);
-  const activeSelectedRowPaths = selectedRowPaths.filter((path) => visiblePathSet.has(path));
-  const activeSelectedRowSet = new Set(activeSelectedRowPaths);
+  const visiblePathSet = useMemo(() => new Set(orderedVisiblePaths), [orderedVisiblePaths]);
+  const activeSelectedRowPaths = useMemo(
+    () => selectedRowPaths.filter((path) => visiblePathSet.has(path)),
+    [selectedRowPaths, visiblePathSet],
+  );
+  const activeSelectedRowSet = useMemo(() => new Set(activeSelectedRowPaths), [activeSelectedRowPaths]);
 
   function resolveDragPathsForFile(file: Change): string[] {
     if (!worktree || !activeSelectedRowSet.has(file.path)) {

@@ -7,6 +7,7 @@ use std::{io, process::ExitStatus, time::Duration};
 use tokio::{
     io::{AsyncRead, AsyncReadExt, AsyncWriteExt},
     process::Command,
+    sync::mpsc,
     time::timeout,
 };
 
@@ -49,6 +50,27 @@ pub(crate) fn capture_command_output<'a>(
         deadline,
         cancel,
         CaptureScope::Child,
+        None,
+    ))
+}
+
+/// Feed stdout to a bounded consumer without retaining a second copy. Stderr,
+/// cancellation, deadlines and child cleanup use the normal capture path.
+pub(crate) fn stream_command_stdout<'a>(
+    command: Command,
+    stdout: mpsc::Sender<Vec<u8>>,
+    stderr_limit: u64,
+    deadline: Duration,
+    cancel: impl Future<Output = ()> + Send + 'a,
+) -> impl Future<Output = Result<CommandOutput, CaptureError>> + Send + 'a {
+    Box::pin(capture(
+        command,
+        None,
+        stderr_limit,
+        deadline,
+        cancel,
+        CaptureScope::Child,
+        Some(stdout),
     ))
 }
 
@@ -67,6 +89,7 @@ pub(crate) fn capture_isolated_session_output<'a>(
         deadline,
         std::future::pending(),
         CaptureScope::Session,
+        None,
     ))
 }
 
@@ -84,6 +107,7 @@ async fn capture(
     deadline: Duration,
     cancel: impl Future<Output = ()>,
     scope: CaptureScope,
+    stdout_sink: Option<mpsc::Sender<Vec<u8>>>,
 ) -> Result<CommandOutput, CaptureError> {
     // Ordinary commands retain their existing child-only behavior. Isolated shell
     // commands also reap their session when this future is cancelled or completes.
@@ -111,13 +135,23 @@ async fn capture(
             _ => Ok(()),
         }
     };
-    let io = async {
-        tokio::join!(
-            write,
-            read_capped(stdout, output_limit),
-            read_capped(stderr, output_limit)
-        )
+    let read_stdout = async move {
+        let Some(sink) = stdout_sink else {
+            return read_capped(stdout, output_limit).await;
+        };
+        let mut stdout = stdout.ok_or_else(|| io::Error::other("stdout is unavailable"))?;
+        let mut buffer = vec![0; 64 * 1024];
+        loop {
+            let count = stdout.read(&mut buffer).await?;
+            if count == 0 {
+                return Ok(Vec::new());
+            }
+            sink.send(buffer[..count].to_vec())
+                .await
+                .map_err(|_| io::Error::other("stdout consumer stopped"))?;
+        }
     };
+    let io = async { tokio::join!(write, read_stdout, read_capped(stderr, output_limit)) };
     let mut child_exited = false;
     let collect = async {
         tokio::pin!(io);
@@ -198,6 +232,48 @@ mod tests {
         assert_eq!(output.status.code(), Some(7));
         assert_eq!(output.stdout.unwrap(), b"stdout");
         assert_eq!(output.stderr.unwrap(), b"stderr");
+    }
+
+    #[tokio::test]
+    async fn streaming_only_replaces_stdout_capture_and_keeps_stderr_capped() {
+        let (sender, mut chunks) = mpsc::channel::<Vec<u8>>(1);
+        let read = async move {
+            let mut bytes = Vec::new();
+            while let Some(chunk) = chunks.recv().await {
+                bytes.extend(chunk);
+            }
+            bytes
+        };
+        let (result, stdout) = tokio::join!(
+            stream_command_stdout(
+                shell("printf 'streamed'; printf 'diagnostic' >&2"),
+                sender,
+                4,
+                Duration::from_secs(5),
+                pending(),
+            ),
+            read,
+        );
+        let output = result.unwrap();
+        assert!(output.status.success());
+        assert!(output.stdout.unwrap().is_empty());
+        assert_eq!(stdout, b"streamed");
+        assert_eq!(output.stderr.unwrap(), b"diag");
+    }
+
+    #[tokio::test]
+    async fn streaming_honors_cancellation_while_the_consumer_is_backpressured() {
+        let (sender, _chunks) = mpsc::channel(1);
+        sender.try_send(Vec::new()).unwrap();
+        let result = stream_command_stdout(
+            shell("printf 'blocked'"),
+            sender,
+            64,
+            Duration::from_secs(5),
+            tokio::time::sleep(Duration::from_millis(50)),
+        )
+        .await;
+        assert!(matches!(result, Err(CaptureError::Cancelled)));
     }
 
     #[tokio::test]

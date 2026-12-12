@@ -133,6 +133,7 @@ export function resolveRowSelectionOnClick(params: {
   shift: boolean;
 }): { selectedPaths: string[]; anchorPath: string } {
   const { currentSelected, anchorPath, clickedPath, orderedPaths, metaOrCtrl, shift } = params;
+  if (!metaOrCtrl && !shift) return { selectedPaths: [clickedPath], anchorPath: clickedPath };
   const visibleSet = new Set(orderedPaths);
   const cleanSelected = currentSelected.filter((path) => visibleSet.has(path));
 
@@ -151,15 +152,10 @@ export function resolveRowSelectionOnClick(params: {
     return { selectedPaths: [clickedPath], anchorPath: clickedPath };
   }
 
-  if (metaOrCtrl) {
-    const exists = cleanSelected.includes(clickedPath);
-    const selectedPaths = exists
-      ? cleanSelected.filter((path) => path !== clickedPath)
-      : [...cleanSelected, clickedPath];
-    return { selectedPaths, anchorPath: clickedPath };
-  }
-
-  return { selectedPaths: [clickedPath], anchorPath: clickedPath };
+  const selectedPaths = cleanSelected.includes(clickedPath)
+    ? cleanSelected.filter((path) => path !== clickedPath)
+    : [...cleanSelected, clickedPath];
+  return { selectedPaths, anchorPath: clickedPath };
 }
 
 export function resolveContextMenuSelection(params: {
@@ -172,8 +168,9 @@ export function resolveContextMenuSelection(params: {
   const visibleSet = new Set(orderedPaths);
   const cleanSelected = currentSelected.filter((path) => visibleSet.has(path));
 
-  if (cleanSelected.includes(clickedPath)) {
-    const targetPaths = orderedPaths.filter((path) => cleanSelected.includes(path));
+  const selectedSet = new Set(cleanSelected);
+  if (selectedSet.has(clickedPath)) {
+    const targetPaths = orderedPaths.filter((path) => selectedSet.has(path));
     return { selectedPaths: cleanSelected, anchorPath, targetPaths };
   }
 

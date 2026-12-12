@@ -141,7 +141,7 @@ impl RepositoryStore {
         &self,
         target: &ReadTarget,
         locale: LanguageKind,
-    ) -> Result<(Registration, PathBuf)> {
+    ) -> Result<(std::sync::Arc<Registration>, PathBuf)> {
         let registered = self
             .inner
             .repositories

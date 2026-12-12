@@ -4,7 +4,7 @@ import { Icon } from '../../../ui/controls';
 import { Badge } from '../../../ui/shadcn/badge';
 import { Button } from '../../../ui/shadcn/button';
 import { Checkbox } from '../../../ui/shadcn/checkbox';
-import { splitPath, type Change, type Worktree } from '../state/workbench';
+import { splitPath, type Change } from '../state/workbench';
 import { splitFileNameExt, treeGuideOffsets, treeIndentPx } from './changesPanelTree';
 import { ROW_HEIGHT_LIST_FILE_PX } from './changesPanelVirtual';
 
@@ -39,7 +39,7 @@ export function TriStateCheckbox(props: {
 
 interface ChangeFileRowProps {
   file: Change;
-  worktree: Worktree;
+  checked: boolean;
   grouped?: boolean;
   treeDepth?: number;
   editorShort: string;
@@ -56,7 +56,7 @@ interface ChangeFileRowProps {
 
 export function ChangeFileRow({
   file,
-  worktree,
+  checked,
   grouped = false,
   treeDepth,
   editorShort,
@@ -102,7 +102,7 @@ export function ChangeFileRow({
       ))}
       <Checkbox
         className="file-checkbox"
-        checked={worktree.selectedIds.includes(file.id)}
+        checked={checked}
         aria-label={t.changes.selectFile(file.path)}
         onCheckedChange={() => onSelect(file.id)}
       />

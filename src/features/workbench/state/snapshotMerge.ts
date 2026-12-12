@@ -3,9 +3,11 @@ import type { LocalGitReply } from '../../../../shared/local-git-protocol';
 import { isValidRepoRelativePath } from '../../../../shared/git-read-protocol';
 import type { GitLocalKeepReply, GitReadReply, GitRepositorySnapshot, GitWorktree } from '../../../../shared/git-read-protocol';
 import type { PersistedWorktreeState } from '../../../../shared/workbench-persistence-protocol';
+import { sha256Hex } from '../../../../shared/sha256';
 import { getMessages } from '../../../i18n/messages';
 import { recordBranchVisit, recordRepositoryVisit } from './navigationUsage';
 import {
+  changeSelection,
   computeNormalUnselectedIds,
   effectiveCommitLanguageFor,
   effectiveEditorFor,
@@ -13,19 +15,24 @@ import {
 } from './selectors';
 import type { RepositorySettings, WorkbenchState, Worktree } from './types';
 
-export function readScopeVersion(tree: Pick<Worktree, 'head' | 'branch' | 'files' | 'selectedIds' | 'statusVersion' | 'scopeVersion'>): string {
-  if (tree.statusVersion === undefined) return tree.scopeVersion;
-  // A UI invalidation token, not a Git write authorization. Rust freezes and
-  // re-checks per-file commitTokens before executing any local commit.
-  const keptIds = tree.files.filter((file) => file.localKeep).map((file) => file.id);
+type ScopeInputs = Pick<Worktree, 'head' | 'branch' | 'files' | 'selectedIds' | 'statusVersion' | 'scopeVersion'>;
+
+// Keep the exact legacy encoding for existing saved submodule selections. Never
+// rewrite a live action's frozen target: retries must still use its original ID.
+function encodeScope(tree: ScopeInputs): string {
+  const { selected, kept } = changeSelection(tree);
   return JSON.stringify([
     tree.head,
     tree.branch,
-    tree.files
-      .filter((file) => tree.selectedIds.includes(file.id))
-      .map((file) => [file.id, file.contentVersion, file.range.kind, ...(file.localKeep ? ['localKeep'] : [])]),
-    ...(keptIds.length ? [keptIds] : []),
+    selected.map((file) => [file.id, file.contentVersion, file.range.kind, ...(file.localKeep ? ['localKeep'] : [])]),
+    ...(kept.length ? [kept.map((file) => file.id)] : []),
   ]);
+}
+
+// This bounded UI invalidation key never replaces Rust's per-file commitTokens.
+export function readScopeVersion(tree: ScopeInputs): string {
+  if (tree.statusVersion === undefined) return tree.scopeVersion;
+  return `scope1:${sha256Hex(encodeScope(tree))}`;
 }
 
 export function normalizeWorktreeLocalKeep(incoming: GitWorktree, keepSet: ReadonlySet<string>, hasSnapshotKeepList: boolean): GitWorktree {
@@ -56,23 +63,20 @@ export function projectWorktree(
   )));
   const prompt = previous?.prompt ?? { text: emptyPromptText ?? '', revision: 0 };
   if (replaced) previous = undefined;
-  const previousById = previous ? new Map(previous.files.map((file) => [file.id, file])) : null;
-  const previousSelectedSet = previous ? new Set(previous.selectedIds) : null;
-  const previousUnselectedSet = previous
-    ? new Set(previous.unselectedIds ?? computeNormalUnselectedIds(previous.files, previous.selectedIds))
-    : null;
-  const selectedIds = previous
+  const prior = previous && changeSelection(previous);
+  const previousUnselectedSet = prior && new Set(previous?.unselectedIds ?? prior.unselectedIds);
+  const selectedIds = prior
     ? incoming.files
         .filter((nextFile) => {
           const committedVersion = committedRemainder?.get(nextFile.id);
           if (committedVersion !== undefined && committedVersion === nextFile.contentVersion) return false;
-          const prevFile = previousById?.get(nextFile.id);
+          const prevFile = prior.byId.get(nextFile.id);
           if (nextFile.submodule) {
             return Boolean(prevFile?.submodule && prevFile.contentVersion === nextFile.contentVersion
-              && Boolean(prevFile.localKeep) === Boolean(nextFile.localKeep) && previousSelectedSet?.has(nextFile.id));
+              && Boolean(prevFile.localKeep) === Boolean(nextFile.localKeep) && prior.selectedIdSet.has(nextFile.id));
           }
           if (nextFile.localKeep) {
-            return Boolean(prevFile?.localKeep && previousSelectedSet?.has(nextFile.id));
+            return Boolean(prevFile?.localKeep && prior.selectedIdSet.has(nextFile.id));
           }
           return !previousUnselectedSet?.has(nextFile.id);
         })
@@ -112,19 +116,27 @@ function restoreDraft(tree: Worktree, saved?: PersistedWorktreeState): Worktree 
   if (!saved) return tree;
   const prompt = { text: saved.promptText, revision: 0 };
   if (tree.readError || saved.repositoryId !== tree.repositoryId) return { ...tree, prompt };
-  const selected = new Set(saved.selectedIds);
-  const unselected = saved.unselectedIds && new Set(saved.unselectedIds);
-  let selectedIds = unselected
-    ? tree.files.filter((file) => file.localKeep || file.submodule ? selected.has(file.id) : !unselected.has(file.id)).map((file) => file.id)
-    : saved.selectedIds.filter((id) => tree.files.some((file) => file.id === id));
-  const pointers = new Set(tree.files.filter((file) => file.submodule).map((file) => file.id));
-  if (pointers.size && readScopeVersion({ ...tree, selectedIds }) !== saved.scopeVersion) {
-    selectedIds = selectedIds.filter((id) => !pointers.has(id));
+  const { byId } = changeSelection(tree);
+  let selectedIds: string[];
+  if (saved.unselectedIds) {
+    const selected = new Set(saved.selectedIds);
+    const unselected = new Set(saved.unselectedIds);
+    selectedIds = tree.files.filter((file) => file.localKeep || file.submodule ? selected.has(file.id) : !unselected.has(file.id))
+      .map((file) => file.id);
+  } else {
+    selectedIds = saved.selectedIds.filter((id) => byId.has(id));
   }
-  return {
-    ...tree, prompt, selectedIds, unselectedIds: computeNormalUnselectedIds(tree.files, selectedIds),
-    scopeVersion: readScopeVersion({ ...tree, selectedIds }),
-  };
+  if (selectedIds.length === tree.selectedIds.length && selectedIds.every((id, i) => tree.selectedIds[i] === id)) {
+    // The initial projection never checks a submodule, so no pointer needs revalidation.
+    return { ...tree, prompt };
+  }
+  let scopeVersion = readScopeVersion({ ...tree, selectedIds });
+  if (scopeVersion !== saved.scopeVersion && selectedIds.some((id) => byId.get(id)?.submodule)
+    && !(saved.scopeVersion.startsWith('[') && saved.scopeVersion === encodeScope({ ...tree, selectedIds }))) {
+    selectedIds = selectedIds.filter((id) => !byId.get(id)?.submodule);
+    scopeVersion = readScopeVersion({ ...tree, selectedIds });
+  }
+  return { ...tree, prompt, selectedIds, unselectedIds: computeNormalUnselectedIds(tree.files, selectedIds), scopeVersion };
 }
 
 export function mergeSnapshot(

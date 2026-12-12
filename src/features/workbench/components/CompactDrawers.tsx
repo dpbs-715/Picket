@@ -6,13 +6,9 @@ import {
   type RunProcessSnapshot,
 } from '../../../../shared/run-protocol';
 import { useI18n } from '../../../i18n';
-import { Badge } from '../../../ui/shadcn/badge';
 import { Button } from '../../../ui/shadcn/button';
-import { Checkbox } from '../../../ui/shadcn/checkbox';
 import { Empty } from '../../../ui/shadcn/empty';
-import { FieldLabel } from '../../../ui/shadcn/field';
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../../../ui/shadcn/collapsible';
-import { Icon, IconButton, RotatingChevron } from '../../../ui/controls';
+import { Icon, IconButton } from '../../../ui/controls';
 import { MOTION_DURATION, MOTION_EASE, m, useInstantMotion } from '../../../ui/motion';
 import { RunCommandIcon } from '../../runner/RunCommandIcon';
 import { resolveRunCommandIcon } from '../../runner/runIcon';
@@ -20,18 +16,13 @@ import type { RepositoryMenuActions } from '../hooks/useRepositoryMenuActions';
 import type { describeRemoteStatus } from '../state/remoteStatus';
 import {
   isActiveSession,
-  splitPath,
-  type Change,
   type CompactExpandTarget,
   type WorkbenchState,
   type Worktree,
 } from '../state/workbench';
 import type { RepositoryPickerControls } from '../types';
-import { FileName } from './ChangeFileRow';
-import { ChangesEmptyState } from './ChangesEmptyState';
 import { RemoteStatusDetails } from './RemoteStatusDetails';
 import { RepositoryMenuList } from './RepositoryMenuList';
-import { SubmoduleChanges } from './SubmoduleChanges';
 
 export type CompactDrawer = 'none' | 'projects' | 'branches' | 'remote' | 'files' | 'actions' | 'run' | 'notice';
 
@@ -124,94 +115,6 @@ export function CompactRemoteDrawer({
           {pullBusy ? t.header.syncing : t.header.pullAndRebase}
         </Button>
       </div>
-    </m.div>
-  );
-}
-
-export function CompactFilesDrawer({
-  worktree,
-  normalFiles,
-  keptFiles,
-  localKeepOpen,
-  onToggleLocalKeep,
-  onSelect,
-}: {
-  worktree: Worktree;
-  normalFiles: Change[];
-  keptFiles: Change[];
-  localKeepOpen: boolean;
-  onToggleLocalKeep(): void;
-  onSelect(fileId: string): void;
-}) {
-  const { t } = useI18n();
-  const instantMotion = useInstantMotion();
-
-  return (
-    <m.div
-      key="drawer-files"
-      className="compact-drawer compact-files-drawer scroll-area"
-      role="region"
-      aria-label={t.compact.filesDrawerLabel}
-      initial={instantMotion ? false : { opacity: 0, y: -4 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: MOTION_DURATION.fast, ease: MOTION_EASE }}
-    >
-      <SubmoduleChanges paths={worktree.submoduleChanges} />
-      {normalFiles.length === 0 && keptFiles.length > 0 && !worktree.submoduleChanges?.length && (
-        <ChangesEmptyState kind="local-keep-only" inline />
-      )}
-      {normalFiles.map((file) => {
-        const { directory, name } = splitPath(file.path);
-        const checked = worktree.selectedIds.includes(file.id);
-        return (
-          <FieldLabel className="compact-file-row" key={file.id} data-file-path={file.path} title={file.path}>
-            <Checkbox
-              className="file-checkbox"
-              checked={checked}
-              aria-label={t.changes.selectFile(file.path)}
-              onCheckedChange={() => onSelect(file.id)}
-            />
-            <span className={`git-status git-${file.status}`} aria-hidden="true">{file.status}</span>
-            <FileName name={name} />
-            {directory && <span className="file-directory mono truncate">{directory}</span>}
-            {file.submodule && <Badge className="file-badge muted">{t.changes.submoduleBadge}</Badge>}
-            {file.range.kind === 'partial' && (
-              <Badge className="accent file-badge">{t.changes.partialStagedBadge}</Badge>
-            )}
-          </FieldLabel>
-        );
-      })}
-      {keptFiles.length > 0 && (
-        <Collapsible className="compact-keep-group" open={localKeepOpen} onOpenChange={onToggleLocalKeep}>
-          <CollapsibleTrigger className="compact-keep-toggle">
-            <span className="row min-width-zero">
-              <RotatingChevron open={localKeepOpen} />
-              <span className="truncate">{t.changes.localKeepTitle}</span>
-            </span>
-            <Badge className="muted small mono">{keptFiles.length}</Badge>
-          </CollapsibleTrigger>
-          <CollapsibleContent>
-            {keptFiles.map((file) => {
-              const { directory, name } = splitPath(file.path);
-              const checked = worktree.selectedIds.includes(file.id);
-              return (
-                <FieldLabel className="compact-file-row compact-keep-row" key={file.id} data-file-path={file.path} title={file.path}>
-                  <Checkbox
-                    className="file-checkbox"
-                    checked={checked}
-                    aria-label={t.changes.selectFile(file.path)}
-                    onCheckedChange={() => onSelect(file.id)}
-                  />
-                  <span className={`git-status git-${file.status}`} aria-hidden="true">{file.status}</span>
-                  <FileName name={name} />
-                  {directory && <span className="file-directory mono truncate">{directory}</span>}
-                  {file.submodule && <Badge className="file-badge muted">{t.changes.submoduleBadge}</Badge>}
-                </FieldLabel>
-              );
-            })}
-          </CollapsibleContent>
-        </Collapsible>
-      )}
     </m.div>
   );
 }

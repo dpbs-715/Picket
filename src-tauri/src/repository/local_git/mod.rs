@@ -25,7 +25,7 @@ use crate::{
 };
 use std::{
     path::{Path, PathBuf},
-    sync::Mutex,
+    sync::{Arc, Mutex},
 };
 use types::{
     BranchTip, LocalBranchStart, LocalGitOperation, LocalGitOutcome, LocalGitReply, LocalGitRequest,
@@ -62,7 +62,7 @@ struct Operation<'a> {
     store: &'a RepositoryStore,
     request: &'a LocalGitRequest,
     reader: GitReader,
-    registered: Registration,
+    registered: Arc<Registration>,
     root: PathBuf,
     before: BranchState,
 }

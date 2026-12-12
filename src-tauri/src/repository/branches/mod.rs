@@ -4,7 +4,7 @@
 mod guards;
 
 use super::*;
-use crate::i18n::{self, LanguageKind};
+use crate::i18n;
 use std::collections::{BTreeMap, BTreeSet};
 
 pub(super) fn split_remote_branch(
@@ -35,19 +35,54 @@ pub(super) struct BranchState {
     pub status: Vec<u8>,
     pub branch: String,
     pub head: Option<String>,
+    // Fresh write scans always retain the complete index. Read-only snapshots
+    // project status paths but still bind the token to *all* logical entries.
     pub index: Vec<u8>,
+    index_digest: String,
+    worktree_digest: String,
     pub working: Vec<(String, String)>,
     pub working_gitlinks: BTreeMap<String, String>,
 }
 
 impl BranchState {
+    pub(super) fn from_scan(
+        status: Vec<u8>,
+        parsed: &parse::Status,
+        stage: runner::StageSnapshot,
+        working: Vec<(String, String)>,
+        working_gitlinks: BTreeMap<String, String>,
+    ) -> Result<Self> {
+        // Both snapshot and write scans build this on the blocking pool. Hash
+        // raw porcelain bytes directly, rather than serializing decimal arrays.
+        let worktree_digest = serde_json::to_vec(&(hash(&status), &working, &working_gitlinks))
+            .map(hash)
+            .map_err(|err| err.to_string())?;
+        Ok(Self {
+            status,
+            branch: parsed.branch.clone(),
+            head: parsed.head.clone(),
+            index: stage.records,
+            index_digest: stage.digest,
+            worktree_digest,
+            working,
+            working_gitlinks,
+        })
+    }
+
+    pub(super) fn working_hash(&self, path: &str) -> Option<&String> {
+        // Scan walks its metadata map in path order, with one digest per path.
+        self.working
+            .binary_search_by(|(name, _)| name.as_str().cmp(path))
+            .ok()
+            .map(|index| &self.working[index].1)
+    }
+
     pub fn token(&self) -> Result<String> {
         Ok(hash(
             serde_json::to_vec(&(
-                &self.status,
-                &self.index,
-                &self.working,
-                &self.working_gitlinks,
+                "picket-branch-v2",
+                &self.worktree_digest,
+                &self.index_digest,
             ))
             .map_err(|error| error.to_string())?,
         ))
@@ -81,72 +116,6 @@ impl BranchState {
 }
 
 impl RepositoryStore {
-    pub(super) async fn branch_state(
-        &self,
-        root: &Path,
-        locale: LanguageKind,
-    ) -> std::result::Result<BranchState, crate::error::AppError> {
-        let map_git =
-            |msg: String| crate::error::AppError::git(crate::error::AppErrorCode::GitFailed, msg);
-        let reader = self
-            .inner
-            .reader
-            .with_locale(locale)
-            .for_worktree(root)
-            .await
-            .map_err(map_git)?;
-        let status = reader
-            .bytes(root, parse::WORKTREE_STATUS_ARGS)
-            .await
-            .map_err(map_git)?;
-        let parsed = parse::status_with_locale(&status, locale).map_err(map_git)?;
-        let submodule_paths = parse::changed_submodule_paths(&parsed.entries);
-        let index = reader
-            .bytes(root, &["ls-files", "--stage", "-z"])
-            .await
-            .map_err(map_git)?;
-        let paths: BTreeSet<_> = parsed
-            .entries
-            .iter()
-            .flat_map(parse::StatusEntry::paths)
-            .filter(|path| {
-                !submodule_paths
-                    .iter()
-                    .any(|module| parse::path_conflicts_with_submodule(path, module))
-            })
-            .collect();
-        let mut working = Vec::new();
-        for path in paths {
-            working.push((
-                path.to_owned(),
-                self.working_file(root, path).map_err(map_git)?,
-            ));
-        }
-        let working_gitlinks = submodule::working_gitlinks(&reader, root, &parsed.entries)
-            .await
-            .map_err(map_git)?;
-        if reader
-            .bytes(root, parse::WORKTREE_STATUS_ARGS)
-            .await
-            .map_err(map_git)?
-            != status
-        {
-            return Err(crate::error::AppError::repository(
-                crate::error::AppErrorCode::RepoChangedDuringRead,
-                i18n::repository::repo_changed_during_read_error(locale),
-            )
-            .with_retryable(true));
-        }
-        Ok(BranchState {
-            status,
-            index,
-            working,
-            working_gitlinks,
-            branch: parsed.branch,
-            head: parsed.head,
-        })
-    }
-
     async fn registered_branch_paths(&self, request: &BranchRequest) -> Result<(PathBuf, PathBuf)> {
         let locale = request.locale;
         let registered = self

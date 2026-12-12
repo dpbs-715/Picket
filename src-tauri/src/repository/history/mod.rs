@@ -42,7 +42,7 @@ impl RepositoryStore {
             .ok_or_else(|| copy::repo_not_opened_error(request.locale))?;
         Ok(GitHistoryContext {
             target: request.target,
-            repository_name: registration.last_snapshot.repository.name,
+            repository_name: registration.last_snapshot.repository.name.clone(),
             worktree_label,
             editor: request.editor,
         })

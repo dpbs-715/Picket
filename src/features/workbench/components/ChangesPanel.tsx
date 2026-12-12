@@ -7,10 +7,8 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '..
 import { AnimatedCollapsibleContent, Collapsible, CollapsibleTrigger } from '../../../ui/shadcn/collapsible';
 import { pendingPushText } from '../state/remoteStatus';
 import {
-  localKeepChanges,
-  normalChanges,
+  changeSelection,
   scopeSummary,
-  selectedLocalKeepChanges,
   type Change,
   type Worktree,
 } from '../state/workbench';
@@ -25,6 +23,7 @@ import {
   buildDirectoryTree,
   collectVisibleTreePaths,
   formatDirectoryLabel,
+  summarizeDirectories,
   treeGuideOffsets,
   treeIndentPx,
   type DirectoryTreeNode,
@@ -33,6 +32,7 @@ import {
   VIRTUALIZE_ROW_THRESHOLD,
   computeVirtualWindow,
   flattenChangesForRender,
+  measureVirtualRows,
   useVirtualScroll,
   type VirtualChangeRow,
 } from './changesPanelVirtual';
@@ -95,24 +95,13 @@ export function ChangesPanel(props: Props) {
   const worktree = props.worktree;
   const hasChanges = !!worktree && !worktree.readError && worktree.files.length > 0;
   const hasSubmoduleChanges = Boolean(worktree?.submoduleChanges?.length);
-  const normal = useMemo(() => (worktree ? normalChanges(worktree) : []), [worktree]);
-  const kept = useMemo(() => (worktree ? localKeepChanges(worktree) : []), [worktree]);
-  const selectedKept = useMemo(() => (worktree ? selectedLocalKeepChanges(worktree) : []), [worktree]);
-  const selectedIdSet = useMemo(() => new Set(worktree?.selectedIds ?? []), [worktree?.selectedIds]);
-  const normalSelectedCount = useMemo(
-    () => normal.reduce((count, file) => (selectedIdSet.has(file.id) ? count + 1 : count), 0),
-    [normal, selectedIdSet],
-  );
-  const allSelected = normal.length > 0 && normalSelectedCount === normal.length;
-  const partiallySelected = normal.length > 0
-    ? normalSelectedCount > 0 && normalSelectedCount < normal.length
-    : selectedKept.length > 0;
+  const {
+    normal, kept, selectedKept, selectedIdSet, keptConflicts: keptConflictCount,
+    allNormalSelected: allSelected, partiallySelectedNormal,
+  } = changeSelection(worktree);
+  const partiallySelected = normal.length > 0 ? partiallySelectedNormal : selectedKept.length > 0;
   const selectAllDisabled = normal.length === 0 && selectedKept.length === 0;
   const shouldDeselectOnToggle = allSelected || (normal.length === 0 && selectedKept.length > 0);
-  const keptConflictCount = useMemo(
-    () => kept.reduce((count, file) => (file.status === 'U' ? count + 1 : count), 0),
-    [kept],
-  );
   const emptyKind = normal.length === 0 && !hasSubmoduleChanges
     ? (kept.length > 0 ? 'local-keep-only' : 'clean') : undefined;
   const summary = emptyKind === 'local-keep-only' && selectedKept.length === 0 && keptConflictCount === 0
@@ -120,12 +109,16 @@ export function ChangesPanel(props: Props) {
   const normalTreeKey = `${worktree?.worktreeId ?? ''}:normal`;
   const keepTreeKey = `${worktree?.worktreeId ?? ''}:keep`;
   const normalTree = useMemo(
-    () => (worktree && view === 'tree' ? buildDirectoryTree(normal, t.changes.rootDirectory) : []),
-    [normal, t.changes.rootDirectory, view, worktree],
+    () => (view === 'tree' ? buildDirectoryTree(normal, t.changes.rootDirectory) : []),
+    [normal, t.changes.rootDirectory, view],
   );
   const keptTree = useMemo(
-    () => (worktree && view === 'tree' ? buildDirectoryTree(kept, t.changes.rootDirectory) : []),
-    [kept, t.changes.rootDirectory, view, worktree],
+    () => (view === 'tree' ? buildDirectoryTree(kept, t.changes.rootDirectory) : []),
+    [kept, t.changes.rootDirectory, view],
+  );
+  const directoryCounts = useMemo(
+    () => summarizeDirectories([...normalTree, ...keptTree], selectedIdSet),
+    [normalTree, keptTree, selectedIdSet],
   );
   const normalRows = useMemo(
     () => flattenChangesForRender({
@@ -206,16 +199,13 @@ export function ChangesPanel(props: Props) {
   const keptVirtualEnabled = hasChanges && localKeepExpanded && keptRows.length > VIRTUALIZE_ROW_THRESHOLD;
   const normalScroll = useVirtualScroll(listRef, normalVirtualEnabled);
   const keptScroll = useVirtualScroll(localKeepListRef, keptVirtualEnabled);
-  const normalWindow = useMemo(
-    () => computeVirtualWindow(normalRows, normalScroll.scrollTop, normalScroll.viewportHeight),
-    [normalRows, normalScroll.scrollTop, normalScroll.viewportHeight],
-  );
-  const keptWindow = useMemo(
-    () => computeVirtualWindow(keptRows, keptScroll.scrollTop, keptScroll.viewportHeight),
-    [keptRows, keptScroll.scrollTop, keptScroll.viewportHeight],
-  );
+  const normalLayout = useMemo(() => measureVirtualRows(normalRows), [normalRows]);
+  const keptLayout = useMemo(() => measureVirtualRows(keptRows), [keptRows]);
+  const normalWindow = computeVirtualWindow(normalLayout, normalScroll.scrollTop, normalScroll.viewportHeight);
+  const keptWindow = computeVirtualWindow(keptLayout, keptScroll.scrollTop, keptScroll.viewportHeight);
 
   const activeTargetZone = dragState ? targetDropZone(dragState.fromLocalKeep) : null;
+  const draggedPaths = useMemo(() => new Set(dragState?.paths), [dragState?.paths]);
 
   function toggleDirectoryCollapsed(dirKey: string) {
     setCollapsedDirs((prev) => {
@@ -231,12 +221,12 @@ export function ChangesPanel(props: Props) {
       <ChangeFileRow
         key={file.id}
         file={file}
-        worktree={worktree!}
+        checked={selectedIdSet.has(file.id)}
         grouped={grouped}
         treeDepth={treeDepth}
         editorShort={props.editorShort}
         isRowSelected={activeSelectedRowSet.has(file.path)}
-        isDraggingThis={dragState?.paths.includes(file.path) ?? false}
+        isDraggingThis={draggedPaths.has(file.path)}
         onSelect={props.onSelect}
         onOpenFile={props.onOpenFile}
         onPointerDown={handleFilePointerDown}
@@ -256,12 +246,7 @@ export function ChangesPanel(props: Props) {
     isModuleHead: boolean,
     withKey = false,
   ) {
-    let groupSelectedCount = 0;
-    let conflictCount = 0;
-    for (const file of node.allFiles) {
-      if (selectedIdSet.has(file.id)) groupSelectedCount += 1;
-      if (file.status === 'U') conflictCount += 1;
-    }
+    const { selected: groupSelectedCount, conflicts: conflictCount } = directoryCounts.get(node)!;
     const groupAllSelected = node.allFiles.length > 0 && groupSelectedCount === node.allFiles.length;
     const groupIndeterminate = groupSelectedCount > 0 && groupSelectedCount < node.allFiles.length;
     const formatted = formatDirectoryLabel(node.segments);

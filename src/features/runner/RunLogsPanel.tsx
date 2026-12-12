@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { isRunProcessActive, type RunLogBatchEvent, type RunLogLine, type RunProcessSnapshot } from '../../../shared/run-protocol';
+import { isRunProcessActive, type RunLogLine, type RunProcessSnapshot } from '../../../shared/run-protocol';
 import type { RunProcessTarget } from '../../../shared/run-process-protocol';
 import { useI18n } from '../../i18n';
 import { Icon } from '../../ui/controls';
@@ -8,12 +8,12 @@ import { Button } from '../../ui/shadcn/button';
 import { Empty, EmptyDescription, EmptyMedia, EmptyTitle } from '../../ui/shadcn/empty';
 import { Spinner } from '../../ui/shadcn/spinner';
 import { RunLogsOutput } from './RunLogsOutput';
-import { useRunLogBuckets } from './useRunLogBuckets';
+import { useRunLogBuckets, type SubscribeRunLogs } from './useRunLogBuckets';
 
 export interface RunLogsPanelProps {
   process: RunProcessSnapshot | undefined;
   loadLogs: (target: RunProcessTarget) => Promise<RunLogLine[]>;
-  subscribeLogs: (receive: (batch: RunLogBatchEvent) => void) => () => void;
+  subscribeLogs: SubscribeRunLogs;
   onStop: (target: RunProcessTarget) => Promise<void>;
   onClear: (target: RunProcessTarget) => Promise<boolean>;
   onOpenUrl: (url: string) => Promise<void>;
@@ -40,8 +40,8 @@ export function RunLogsPanel({ process, loadLogs, subscribeLogs, onStop, onClear
     );
   }
 
-  const lines = bucket?.lines ?? EMPTY_LINES;
   const isActive = isRunProcessActive(process.status);
+  const lines = !isActive && process.logLineCount === 0 ? EMPTY_LINES : bucket?.lines ?? EMPTY_LINES;
   const instance = `${generation}:${process.processId}`;
   const pendingAction = pendingActions.get(instance);
   const statusText = {

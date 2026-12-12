@@ -21,6 +21,20 @@ pub fn relative(path: &str) -> Result<(), String> {
     }
     Ok(())
 }
+/// Borrow the path so inspecting a large clean index needs no per-entry allocation.
+pub(super) fn stage_path(record: &[u8]) -> Result<&str, String> {
+    let line = std::str::from_utf8(record)
+        .map_err(|_| i18n::repository::parse_non_utf8_path_error(LanguageKind::En))?;
+    let (header, path) = line
+        .split_once('\t')
+        .ok_or("Git index entry format mismatch")?;
+    if header.split_whitespace().count() != 3 {
+        return Err("Git index header format mismatch".into());
+    }
+    relative(path)?;
+    Ok(path)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum GitlinkChange {
     Staged,

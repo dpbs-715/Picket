@@ -36,13 +36,13 @@ impl TrayCoordinator {
 
     /// Workers only schedule refreshes, never capture a snapshot for later delivery.
     pub(super) fn refresh_from_app_on_main(&self, app: &AppHandle) -> TrayStateSnapshot {
-        let snapshots = app.state::<RepositoryStore>().cached_snapshots_in_order();
+        let snapshots = app.state::<RepositoryStore>().cached_summaries_in_order();
         let sessions = app
             .state::<CustomActionCoordinator>()
-            .tray_session_statuses(&snapshots);
+            .session_summaries(&snapshots);
         let running_services = app
             .try_state::<RunProcessManager>()
-            .map(|m| m.tray_running_services())
+            .map(|m| m.active_snapshots().into_iter().map(Into::into).collect())
             .unwrap_or_default();
         let has_update = app.state::<UpdateManager>().has_update();
         let refreshing = self.refreshing.load(Ordering::SeqCst);
@@ -103,7 +103,7 @@ impl TrayCoordinator {
         }
 
         if snapshot_changed && let Some(popover) = app.get_webview_window(TRAY_POPOVER_LABEL) {
-            let _ = popover.emit(TRAY_STATE_EVENT, snapshot);
+            let _ = popover.emit_to(TRAY_POPOVER_LABEL, TRAY_STATE_EVENT, snapshot);
         }
         if appearance_changed && let Some(tools) = app.get_webview_window(TOOLS_WINDOW_LABEL) {
             let _ = tools.emit_to(TOOLS_WINDOW_LABEL, TRAY_STATE_EVENT, snapshot);

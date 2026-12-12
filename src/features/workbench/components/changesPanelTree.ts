@@ -171,6 +171,26 @@ export function buildDirectoryTree(
   return result;
 }
 
+export function summarizeDirectories(nodes: readonly DirectoryTreeNode[], selectedIds: ReadonlySet<string>) {
+  const counts = new Map<DirectoryTreeNode, { selected: number; conflicts: number }>();
+  function visit(node: DirectoryTreeNode) {
+    const group = { selected: 0, conflicts: 0 };
+    for (const file of node.files) {
+      if (selectedIds.has(file.id)) group.selected += 1;
+      if (file.status === 'U') group.conflicts += 1;
+    }
+    for (const child of node.children) {
+      const nested = visit(child);
+      group.selected += nested.selected;
+      group.conflicts += nested.conflicts;
+    }
+    counts.set(node, group);
+    return group;
+  }
+  nodes.forEach(visit);
+  return counts;
+}
+
 export function collectVisibleTreePaths(
   nodes: readonly DirectoryTreeNode[],
   collapsedKeys: ReadonlySet<string>,

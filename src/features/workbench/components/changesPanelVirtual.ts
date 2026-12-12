@@ -5,6 +5,7 @@ import type { DirectoryTreeNode } from './changesPanelTree';
 export const VIRTUALIZE_ROW_THRESHOLD = 120;
 export const VIRTUALIZE_OVERSCAN_ROWS = 16;
 export const ROW_HEIGHT_LIST_FILE_PX = 40;
+export const ROW_HEIGHT_COMPACT_FILE_PX = 26;
 export const ROW_HEIGHT_TREE_FILE_PX = 26;
 export const ROW_HEIGHT_TREE_DIR_PX = 26;
 export const ROW_HEIGHT_TREE_MODULE_DIR_PX = 28;
@@ -93,12 +94,24 @@ export function flattenChangesForRender(options: {
   return rows;
 }
 
-function findFirstRowAtOffset(offsets: readonly number[], count: number, offsetPx: number): number {
+type MeasuredRows = { count: number; offsetAt(index: number): number };
+type EstimatedRows = readonly Pick<VirtualChangeRow, 'estimatedHeightPx'>[];
+
+export function measureVirtualRows(rows: EstimatedRows): MeasuredRows {
+  const offsets = new Array<number>(rows.length + 1);
+  offsets[0] = 0;
+  for (let i = 0; i < rows.length; i += 1) {
+    offsets[i + 1] = offsets[i] + Math.max(1, rows[i].estimatedHeightPx);
+  }
+  return { count: rows.length, offsetAt: (index) => offsets[index] };
+}
+
+function findFirstRowAtOffset({ offsetAt, count }: MeasuredRows, offsetPx: number): number {
   let lo = 0;
   let hi = count;
   while (lo < hi) {
     const mid = (lo + hi) >>> 1;
-    if (offsets[mid + 1] <= offsetPx) {
+    if (offsetAt(mid + 1) <= offsetPx) {
       lo = mid + 1;
     } else {
       hi = mid;
@@ -107,12 +120,12 @@ function findFirstRowAtOffset(offsets: readonly number[], count: number, offsetP
   return Math.min(lo, count);
 }
 
-function findEndRowAfterOffset(offsets: readonly number[], count: number, offsetPx: number): number {
+function findEndRowAfterOffset({ offsetAt, count }: MeasuredRows, offsetPx: number): number {
   let lo = 0;
   let hi = count;
   while (lo < hi) {
     const mid = (lo + hi) >>> 1;
-    if (offsets[mid] < offsetPx) {
+    if (offsetAt(mid) < offsetPx) {
       lo = mid + 1;
     } else {
       hi = mid;
@@ -122,21 +135,16 @@ function findEndRowAfterOffset(offsets: readonly number[], count: number, offset
 }
 
 export function computeVirtualWindow(
-  rows: readonly Pick<VirtualChangeRow, 'estimatedHeightPx'>[],
+  rows: EstimatedRows | MeasuredRows,
   scrollTop: number,
   viewportHeight: number,
   options?: { threshold?: number; overscan?: number },
 ): VirtualWindow {
-  const count = rows.length;
+  const layout = 'offsetAt' in rows ? rows : measureVirtualRows(rows);
+  const { count, offsetAt } = layout;
   const threshold = options?.threshold ?? VIRTUALIZE_ROW_THRESHOLD;
   const overscan = options?.overscan ?? VIRTUALIZE_OVERSCAN_ROWS;
-
-  const offsets = new Array<number>(count + 1);
-  offsets[0] = 0;
-  for (let i = 0; i < count; i += 1) {
-    offsets[i + 1] = offsets[i] + Math.max(1, rows[i].estimatedHeightPx);
-  }
-  const totalHeightPx = offsets[count];
+  const totalHeightPx = offsetAt(count);
 
   if (count === 0 || count <= threshold) {
     return {
@@ -153,10 +161,10 @@ export function computeVirtualWindow(
   const maxScrollTop = Math.max(0, totalHeightPx - safeViewport);
   const safeScrollTop = Math.max(0, Math.min(scrollTop, maxScrollTop));
 
-  const firstVisible = findFirstRowAtOffset(offsets, count, safeScrollTop);
+  const firstVisible = findFirstRowAtOffset(layout, safeScrollTop);
   const lastVisibleExclusive = Math.max(
     firstVisible + 1,
-    findEndRowAfterOffset(offsets, count, safeScrollTop + safeViewport),
+    findEndRowAfterOffset(layout, safeScrollTop + safeViewport),
   );
 
   const startIndex = Math.max(0, firstVisible - overscan);
@@ -166,25 +174,54 @@ export function computeVirtualWindow(
     virtualized: true,
     startIndex,
     endIndex,
-    topSpacerPx: offsets[startIndex],
-    bottomSpacerPx: Math.max(0, totalHeightPx - offsets[endIndex]),
+    topSpacerPx: offsetAt(startIndex),
+    bottomSpacerPx: Math.max(0, totalHeightPx - offsetAt(endIndex)),
     totalHeightPx,
   };
 }
 
-export function useVirtualScroll(containerRef: RefObject<HTMLDivElement | null>, enabled: boolean) {
+export function compactFileIndices(count: number, scrollTop: number, viewportHeight: number, focusedIndex: number) {
+  const { startIndex, endIndex, virtualized } = computeVirtualWindow(
+    { count, offsetAt: (index) => index * ROW_HEIGHT_COMPACT_FILE_PX }, scrollTop, viewportHeight,
+  );
+  const indices = Array.from({ length: endIndex - startIndex }, (_, i) => startIndex + i);
+  if (!virtualized) return indices;
+
+  // Keep the native Tab entry points and the focused checkbox (plus its next
+  // tab stops) mounted even when the pointer scrolls to a distant window.
+  const pinned = new Set([0, count - 1]);
+  if (focusedIndex >= 0) {
+    for (let i = focusedIndex - 1; i <= focusedIndex + 1; i += 1) pinned.add(i);
+  }
+  for (const index of pinned) {
+    if (index >= 0 && index < count && (index < startIndex || index >= endIndex)) indices.push(index);
+  }
+  return indices.sort((a, b) => a - b);
+}
+
+export function useVirtualScroll(
+  containerRef: RefObject<HTMLDivElement | null>,
+  enabled: boolean,
+  groupRef?: RefObject<HTMLDivElement | null>,
+) {
   const [metrics, setMetrics] = useState({ scrollTop: 0, viewportHeight: 0 });
 
   useEffect(() => {
     if (!enabled) return;
     const el = containerRef.current;
     if (!el) return;
+    const group = groupRef?.current;
 
     let rafId: number | null = null;
     const sync = () => {
       rafId = null;
-      const nextTop = Math.round(el.scrollTop);
       const nextHeight = Math.round(el.clientHeight);
+      // Compact groups share a scroller with variable-height content before them.
+      // Clamp each group's local offset so an offscreen group stops re-rendering.
+      const rect = group?.getBoundingClientRect();
+      const nextTop = Math.round(rect
+        ? Math.max(0, Math.min(el.getBoundingClientRect().top - rect.top, rect.height - nextHeight))
+        : el.scrollTop);
       setMetrics((prev) => (
         prev.scrollTop === nextTop && prev.viewportHeight === nextHeight
           ? prev
@@ -207,6 +244,10 @@ export function useVirtualScroll(containerRef: RefObject<HTMLDivElement | null>,
     if (typeof ResizeObserver !== 'undefined') {
       observer = new ResizeObserver(scheduleSync);
       observer.observe(el);
+      if (group) {
+        observer.observe(group);
+        if (el.firstElementChild) observer.observe(el.firstElementChild);
+      }
     }
 
     return () => {
@@ -216,7 +257,7 @@ export function useVirtualScroll(containerRef: RefObject<HTMLDivElement | null>,
         window.cancelAnimationFrame(rafId);
       }
     };
-  }, [containerRef, enabled]);
+  }, [containerRef, enabled, groupRef]);
 
   return metrics;
 }

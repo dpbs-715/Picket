@@ -1,5 +1,7 @@
 use crate::repository::{
-    Result, hash,
+    Result,
+    branches::BranchState,
+    hash,
     parse::{self, GitlinkChange, StatusEntry},
     runner::GitOutput,
     staged,
@@ -64,16 +66,9 @@ pub(in crate::repository) fn stage_entries_by_path(
         .split(|byte| *byte == 0)
         .filter(|record| !record.is_empty())
     {
-        let Some(tab) = record.iter().position(|byte| *byte == b'\t') else {
-            return Err("Git index entry format mismatch".into());
-        };
-        let header = parse::utf8(&record[..tab])?;
-        if header.split_whitespace().count() != 3 {
-            return Err("Git index header format mismatch".into());
-        }
-        let path = parse::utf8(&record[tab + 1..])?;
-        parse::relative(&path)?;
-        let slot = entries.entry(path).or_default();
+        let slot = entries
+            .entry(parse::stage_path(record)?.to_owned())
+            .or_default();
         slot.extend_from_slice(record);
         slot.push(0);
     }
@@ -139,20 +134,17 @@ pub(super) fn output_detail(output: &GitOutput) -> String {
 }
 
 impl CommitRegistration {
-    #[allow(clippy::too_many_arguments)]
     pub(in crate::repository) fn build(
         repository_id: &str,
         worktree_id: &str,
-        branch: &str,
-        detached: bool,
-        head: Option<&str>,
+        state: &BranchState,
         entries: &[StatusEntry],
         changes: &mut [Change],
-        working_hashes: &HashMap<String, String>,
-        working_gitlinks: &BTreeMap<String, String>,
-        index_bytes: &[u8],
     ) -> Result<Self> {
-        let stage_map = stage_entries_by_path(index_bytes)?;
+        let branch = state.branch.as_str();
+        let detached = branch == "(detached)";
+        let head = state.head.as_deref();
+        let stage_map = stage_entries_by_path(&state.index)?;
         let mut files = HashMap::with_capacity(changes.len());
         for (entry, change) in entries.iter().zip(changes.iter_mut()) {
             let is_staged = staged(entry);
@@ -165,7 +157,7 @@ impl CommitRegistration {
                 unit_paths.insert(previous.clone());
             }
             let stage_entries = collect_unit_stage_entries(&stage_map, &unit_paths);
-            let checkout_oid = working_gitlinks.get(&entry.path);
+            let checkout_oid = state.working_gitlinks.get(&entry.path);
             let gitlink = match entry.gitlink {
                 Some(GitlinkChange::Staged) => Some(AuthorizedGitlink::Staged),
                 Some(GitlinkChange::Checkout) => {
@@ -177,8 +169,8 @@ impl CommitRegistration {
                 None
             } else {
                 Some(
-                    working_hashes
-                        .get(&entry.path)
+                    state
+                        .working_hash(&entry.path)
                         .cloned()
                         .ok_or("Missing content hash for unstaged file")?,
                 )

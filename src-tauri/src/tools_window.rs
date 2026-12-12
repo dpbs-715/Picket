@@ -4,6 +4,7 @@
 use crate::{
     error::AppError,
     repository::history::types::GitHistoryContext,
+    runner::GetRunLogsRequest,
     tray::TrayCoordinator,
     window_motion::{
         self,
@@ -11,7 +12,10 @@ use crate::{
     },
 };
 use serde::Serialize;
-use std::sync::Mutex;
+use std::sync::{
+    Mutex,
+    atomic::{AtomicBool, Ordering},
+};
 use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use tokio::sync::oneshot;
 
@@ -35,7 +39,38 @@ pub enum ToolsWindowSelection {
 }
 
 #[derive(Default)]
-pub struct ToolsWindowState(Mutex<Option<ToolsWindowSelection>>);
+pub struct ToolsWindowState {
+    selection: Mutex<Option<ToolsWindowSelection>>,
+    shown: AtomicBool,
+    log_target: Mutex<Option<GetRunLogsRequest>>,
+}
+
+impl ToolsWindowState {
+    pub(crate) fn follows(&self, id: &str, generation: u64) -> bool {
+        self.shown.load(Ordering::Acquire)
+            && self.log_target.lock().is_ok_and(|target| {
+                target
+                    .as_ref()
+                    .is_some_and(|t| t.process_id == id && t.generation == generation)
+            })
+    }
+}
+
+// One visible log tab per tools window. This controls delivery only, never the
+// lifetime of a service or its native log buffer.
+#[tauri::command]
+pub fn set_run_log_target(
+    window: WebviewWindow,
+    state: State<'_, ToolsWindowState>,
+    target: Option<GetRunLogsRequest>,
+) -> Result<(), AppError> {
+    require_tools_window(&window)?;
+    *state
+        .log_target
+        .lock()
+        .map_err(|_| AppError::window("Run log target is unavailable"))? = target;
+    Ok(())
+}
 
 #[tauri::command]
 pub fn get_tools_window_selection(
@@ -44,7 +79,7 @@ pub fn get_tools_window_selection(
 ) -> Result<Option<ToolsWindowSelection>, AppError> {
     require_tools_window(&window)?;
     Ok(state
-        .0
+        .selection
         .lock()
         .map_err(|_| AppError::window("Tools window selection is unavailable"))?
         .clone())
@@ -104,7 +139,7 @@ fn open_on_main(app: &AppHandle, selection: Option<ToolsWindowSelection>) -> Res
     if let Some(selection) = selection {
         let state = app.state::<ToolsWindowState>();
         *state
-            .0
+            .selection
             .lock()
             .map_err(|_| AppError::window("Tools window selection is unavailable"))? =
             Some(selection.clone());
@@ -115,11 +150,17 @@ fn open_on_main(app: &AppHandle, selection: Option<ToolsWindowSelection>) -> Res
     let tray = app.state::<TrayCoordinator>();
     tray.hide_popover_on_main(app);
     tray.sync_dock_visibility_on_main(app, Some(true));
+    app.state::<ToolsWindowState>()
+        .shown
+        .store(true, Ordering::Release);
     window_motion::activate_and_focus_main_on_main(&window);
     Ok(())
 }
 
 pub fn hide_on_main(app: &AppHandle) {
+    app.state::<ToolsWindowState>()
+        .shown
+        .store(false, Ordering::Release);
     if let Some(window) = app.get_webview_window(TOOLS_WINDOW_LABEL) {
         let _ = window.hide();
     }
@@ -128,7 +169,31 @@ pub fn hide_on_main(app: &AppHandle) {
 }
 
 pub fn destroy_on_main(app: &AppHandle) {
+    app.state::<ToolsWindowState>()
+        .shown
+        .store(false, Ordering::Release);
     if let Some(window) = app.get_webview_window(TOOLS_WINDOW_LABEL) {
         let _ = window.destroy();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn live_logs_require_a_visible_matching_instance() {
+        let state = ToolsWindowState::default();
+        *state.log_target.lock().unwrap() = Some(GetRunLogsRequest {
+            process_id: "dev".into(),
+            generation: 7,
+        });
+        assert!(!state.follows("dev", 7));
+        state.shown.store(true, Ordering::Release);
+        assert!(state.follows("dev", 7));
+        assert!(!state.follows("dev", 8));
+        assert!(!state.follows("other", 7));
+        *state.log_target.lock().unwrap() = None;
+        assert!(!state.follows("dev", 7));
     }
 }
