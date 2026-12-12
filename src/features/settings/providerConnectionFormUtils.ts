@@ -8,7 +8,7 @@ import type {
   TestConnectionInput,
   UpdateProviderConnectionInput,
 } from '../../../shared/model-protocol';
-import type { OverlayVariant } from '../../ui/controls';
+import type { OverlayVariant } from '../../ui/Overlay';
 import type { ModelConfiguration, ProviderConnection } from './modelProviders';
 
 export const REVEAL_AUTO_HIDE_MS = 30_000;

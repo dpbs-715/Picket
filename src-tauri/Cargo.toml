@@ -69,4 +69,6 @@ objc2-quartz-core = { version = "0.3", default-features = false, features = [
 
 [dev-dependencies]
 syn = { version = "2", features = ["full", "visit"] }
-ts-rs = "12"
+# Keep serde-compat. protocol_export::serde_compat rejects unreviewed attributes
+# instead of ts-rs 12 warning for every decoder-only fallback and strict enum.
+ts-rs = { version = "12", features = ["no-serde-warnings"] }

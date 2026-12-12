@@ -5,7 +5,7 @@ import type { SkillsStateSnapshot } from '../../../shared/skills-protocol';
 import type { AppTheme } from '../../../shared/theme-protocol';
 import type { UpdateStateSnapshot } from '../../../shared/update-protocol';
 import { useI18n } from '../../i18n';
-import { Overlay, type OverlayVariant } from '../../ui/controls';
+import { Overlay, type OverlayVariant } from '../../ui/Overlay';
 import { useInstantMotion } from '../../ui/motion';
 import { Alert } from '../../ui/shadcn/alert';
 import { Tabs, TabsContent, TabsIndicator, TabsList, TabsTrigger } from '../../ui/shadcn/tabs';

@@ -5,6 +5,8 @@
 //! - Running plain `cargo test` exports into an isolated temporary directory and verifies
 //!   byte-for-byte parity against `../shared/generated/` without mutating the working tree.
 
+mod serde_compat;
+
 use crate::{
     actions::types::PersistedCustomAction,
     actions::{
@@ -317,6 +319,8 @@ fn read_ts_tree(dir: &Path) -> BTreeMap<String, String> {
 
 #[test]
 fn export_ts_protocol_bindings() {
+    // Validate before a sync can replace any existing binding.
+    serde_compat::check_sources(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src"));
     if let Ok(target) = std::env::var("PICKET_TS_EXPORT_DIR")
         && !target.trim().is_empty()
     {

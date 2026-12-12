@@ -9,7 +9,8 @@ import {
   type RunCommandIconId,
 } from '../../../shared/run-protocol';
 import { useI18n } from '../../i18n';
-import { Icon, Overlay } from '../../ui/controls';
+import { Icon } from '../../ui/controls';
+import { Overlay } from '../../ui/Overlay';
 import { Alert } from '../../ui/shadcn/alert';
 import { Button } from '../../ui/shadcn/button';
 import {

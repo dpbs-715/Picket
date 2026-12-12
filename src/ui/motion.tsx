@@ -1,7 +1,8 @@
 import { AnimatePresence, LazyMotion, MotionConfig, domAnimation, m } from 'motion/react';
-import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
-import { prefersReducedMotion } from '../desktop/window';
+import { useInstantMotion } from './useInstantMotion';
+
+export { isInstantMotionEnabled, useInstantMotion } from './useInstantMotion';
 
 export const MOTION_EASE = [0.22, 1, 0.36, 1] as const;
 
@@ -11,50 +12,6 @@ export const MOTION_DURATION = {
   overlay: 0.17,
   window: 0.185,
 } as const;
-
-function isDocumentHidden(): boolean {
-  return typeof document !== 'undefined' && document.visibilityState === 'hidden';
-}
-
-export function isInstantMotionEnabled(): boolean {
-  if (
-    typeof globalThis !== 'undefined'
-    && Boolean((globalThis as { __PICKET_INSTANT_MOTION__?: boolean }).__PICKET_INSTANT_MOTION__)
-  ) {
-    return true;
-  }
-  return prefersReducedMotion() || isDocumentHidden();
-}
-
-export function useInstantMotion({ respectReducedMotion = true }: { respectReducedMotion?: boolean } = {}): boolean {
-  const [reduced, setReduced] = useState<boolean>(() => respectReducedMotion && prefersReducedMotion());
-  const [hidden, setHidden] = useState<boolean>(() => isDocumentHidden());
-
-  useEffect(() => {
-    if (!respectReducedMotion || typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
-    const query = window.matchMedia('(prefers-reduced-motion: reduce)');
-    const sync = () => setReduced(query.matches);
-    sync();
-    query.addEventListener('change', sync);
-    return () => query.removeEventListener('change', sync);
-  }, [respectReducedMotion]);
-
-  useEffect(() => {
-    if (typeof document === 'undefined') return;
-    const sync = () => setHidden(document.visibilityState === 'hidden');
-    sync();
-    document.addEventListener('visibilitychange', sync);
-    return () => document.removeEventListener('visibilitychange', sync);
-  }, []);
-
-  if (
-    typeof globalThis !== 'undefined'
-    && Boolean((globalThis as { __PICKET_INSTANT_MOTION__?: boolean }).__PICKET_INSTANT_MOTION__)
-  ) {
-    return true;
-  }
-  return (respectReducedMotion && reduced) || hidden;
-}
 
 export function MotionRoot({ children }: { children: ReactNode }) {
   const instant = useInstantMotion();

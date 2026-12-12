@@ -1,6 +1,6 @@
 // Adapted from shadcn/ui's Base UI Collapsible (MIT; see ../LICENSE.md).
 import { Collapsible as CollapsiblePrimitive } from '@base-ui/react/collapsible';
-import { useInstantMotion } from '../../motion';
+import { useInstantMotion } from '../../useInstantMotion';
 import './collapsible.css';
 
 export function Collapsible(props: CollapsiblePrimitive.Root.Props) {

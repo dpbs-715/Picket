@@ -300,13 +300,16 @@ fn rust_authoritative_tray_snapshot_picks_most_urgent_worktree_and_counts_local_
         &sessions,
         vec![],
         Some("wt-main"),
-        LanguageKind::En,
+        LanguageKind::Zh,
         ThemeKind::Dark,
         true,
         false,
     );
+    assert_eq!(built.locale, LanguageKind::Zh);
     assert_eq!(built.repositories.len(), 1);
     let item = &built.repositories[0];
+    assert_eq!(item.repository_id, "repo-1");
+    assert_eq!(item.worktree_count, 2);
     assert_eq!(item.worktree_id, "wt-feat");
     assert_eq!(item.branch, "feat/tray");
     assert_eq!(item.change_count, 1);

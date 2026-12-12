@@ -4,7 +4,8 @@ import type {
   RemoteModelOption,
 } from '../../../shared/model-protocol';
 import { useI18n } from '../../i18n';
-import { HelpTip, Overlay } from '../../ui/controls';
+import { HelpTip } from '../../ui/controls';
+import { Overlay } from '../../ui/Overlay';
 import { MOTION_DURATION, MOTION_EASE, m, useInstantMotion } from '../../ui/motion';
 import { Alert } from '../../ui/shadcn/alert';
 import { Button } from '../../ui/shadcn/button';

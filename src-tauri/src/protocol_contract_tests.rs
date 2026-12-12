@@ -628,6 +628,37 @@ fn run_instance_requests_require_the_rendered_generation() {
 }
 
 #[test]
+fn decoder_only_serde_rules_keep_defaults_and_strict_tagged_inputs() {
+    use crate::actions::types::ActionApprovalMode;
+    use serde_json::json;
+
+    let mut input: Value = serde_json::from_str(WORKBENCH_SAVE_FIXTURE).unwrap();
+    for key in [
+        "locale",
+        "theme",
+        "defaultCommitLanguage",
+        "actionApprovalMode",
+    ] {
+        input[key] = Value::Null;
+    }
+    let decoded: WorkbenchSaveRequest = serde_json::from_value(input.clone()).unwrap();
+    assert_eq!(decoded.locale, LanguageKind::En);
+    assert_eq!(decoded.default_commit_language, LanguageKind::En);
+    assert_eq!(decoded.theme, ThemeKind::System);
+    assert_eq!(decoded.action_approval_mode, ActionApprovalMode::Auto);
+    input["actionApprovalMode"] = json!("unsupported");
+    let decoded: WorkbenchSaveRequest = serde_json::from_value(input.clone()).unwrap();
+    assert_eq!(decoded.action_approval_mode, ActionApprovalMode::Auto);
+    input["locale"] = json!("unsupported");
+    assert!(serde_json::from_value::<WorkbenchSaveRequest>(input).is_err());
+
+    let mut action = json!({"kind": "retryPush", "setUpstreamRemote": "origin"});
+    assert!(serde_json::from_value::<SessionRecoveryAction>(action.clone()).is_ok());
+    action["extra"] = json!(true);
+    assert!(serde_json::from_value::<SessionRecoveryAction>(action).is_err());
+}
+
+#[test]
 fn tray_state_and_workbench_save_roundtrip_shared_golden_contracts() {
     let tray: TrayStateSnapshot = serde_json::from_str(TRAY_STATE_FIXTURE).unwrap();
     assert_eq!(tray.protocol_version, 1);

@@ -4,7 +4,8 @@ import type {
   CustomActionSyncResult,
 } from '../../../shared/custom-action-protocol';
 import { useI18n } from '../../i18n';
-import { Icon, IconButton, Overlay } from '../../ui/controls';
+import { Icon, IconButton } from '../../ui/controls';
+import { Overlay } from '../../ui/Overlay';
 import { Badge } from '../../ui/shadcn/badge';
 import { Button } from '../../ui/shadcn/button';
 import { Empty, EmptyDescription, EmptyMedia } from '../../ui/shadcn/empty';

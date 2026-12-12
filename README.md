@@ -220,6 +220,8 @@ Built with **Tauri 2 (Rust)**, **React 19 + TypeScript**, and an isolated **Pi C
 
 For development guidance, see [AGENTS.md](AGENTS.md). `pnpm check` includes the architecture tests in Vitest and Rust. They check imports across the WebView, shared protocols and sidecar, keep workbench state independent of UI and native adapters, and prevent the Git repository layer from depending on workbench or action orchestration.
 
+`pnpm protocol:check` and `pnpm protocol:sync` check Serde attributes on exported types before generation. Review new attributes in `src-tauri/src/protocol_export/serde_compat.rs` and test their wire behavior. `pnpm ui:verify` reports the initial JavaScript bytes per window, including shared imports, and checks chunk sizes and window dependencies.
+
 Pull requests and pushes to `main` run these checks, browser tests, a local app build and native package verification on macOS arm64. This workflow does not sign updates, upload artifacts or publish releases.
 
 ```bash

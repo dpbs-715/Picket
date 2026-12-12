@@ -1,9 +1,15 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MOTION_DURATION, MOTION_EASE, isInstantMotionEnabled } from './motion';
 
 describe('shared motion configuration', () => {
   afterEach(() => {
+    vi.unstubAllGlobals();
     delete (globalThis as { __PICKET_INSTANT_MOTION__?: boolean }).__PICKET_INSTANT_MOTION__;
+  });
+
+  it('respects the system reduced-motion preference without a native window controller', () => {
+    vi.stubGlobal('window', { matchMedia: (query: string) => ({ matches: query === '(prefers-reduced-motion: reduce)' }) });
+    expect(isInstantMotionEnabled()).toBe(true);
   });
 
   it('keeps crisp deceleration curve and restrained durations under 200ms', () => {

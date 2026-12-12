@@ -1,4 +1,5 @@
 import { isTauri } from '@tauri-apps/api/core';
+import { prefersReducedMotion } from './accessibility';
 import { invokeDesktop } from './errors';
 import { LogicalPosition, LogicalSize, PhysicalPosition } from '@tauri-apps/api/dpi';
 import { getCurrentWindow } from '@tauri-apps/api/window';
@@ -23,12 +24,6 @@ export interface AnimateWindowFrameReply {
   position: WindowPosition;
   size: WindowSize;
   animated: boolean;
-}
-
-export function prefersReducedMotion(): boolean {
-  return typeof window !== 'undefined'
-    && typeof window.matchMedia === 'function'
-    && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
 export interface MonitorWorkArea {

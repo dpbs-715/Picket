@@ -220,6 +220,8 @@ pnpm desktop dev
 
 开发约定见 [AGENTS.md](AGENTS.md)。`pnpm check` 通过 Vitest 和 Rust 测试检查模块依赖，防止网页视图、共享协议和 Pi 侧车互相引入实现代码，避免工作台状态依赖界面或桌面适配器，也避免 Git 仓库层反过来依赖工作台或任务调度。
 
+`pnpm protocol:check` 和 `pnpm protocol:sync` 会在生成前检查导出类型的 Serde 属性。引入新属性时，请在 `src-tauri/src/protocol_export/serde_compat.rs` 中核对其用途，并测试实际传输的数据。`pnpm ui:verify` 会统计每个窗口初始加载的 JavaScript 字节数（含共享依赖），并检查分包大小和窗口依赖。
+
 提交 PR 或向 `main` 推送时，CI 会在 macOS arm64 上依次运行项目检查、浏览器测试、本地应用构建和原生包验证。这个流程不会为更新签名、上传构建产物或发布版本。
 
 ```bash

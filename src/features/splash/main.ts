@@ -1,7 +1,7 @@
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import type { ResolvedTheme } from '../../../shared/theme-protocol';
-import { applyDocumentTheme, readSystemPrefersDark } from '../../ui/theme';
+import { applyDocumentTheme, readSystemPrefersDark } from '../../ui/theme/document';
 import './splash.css';
 import { WhaleSplashStage } from './WhaleSplashStage';
 import type { SplashLaunchPlan } from './whaleMath';

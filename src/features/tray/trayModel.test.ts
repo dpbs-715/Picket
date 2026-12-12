@@ -1,11 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { TrayRepositorySummary } from '../../../shared/tray-protocol';
-import { emptyWorkbench, type WorkbenchState } from '../workbench/state/workbench';
-import {
-  buildTrayStateSnapshot,
-  partitionTrayRepositories,
-  sortTrayRepositories,
-} from './trayModel';
+import trayFixture from '../../../shared/fixtures/tray-state.json';
+import { isTrayRepoNeedsDock, partitionTrayRepositories, sortTrayRepositories } from './trayModel';
 
 function makeRepo(
   name: string,
@@ -119,71 +115,14 @@ describe('tray menu bar state sorting and clean-workspace auto-folding', () => {
     expect(result.foldedClean).toHaveLength(0);
   });
 
-  it('builds a snapshot prioritizing urgent worktrees per repository and excluding local keep from normal change count', () => {
-    const base: WorkbenchState = {
-      ...emptyWorkbench(),
-      locale: 'zh',
-      activeWorktreeId: 'wt-main',
-      repositories: [
-        { id: 'repo-1', name: 'Picket', branches: [{ name: 'main', worktreeId: 'wt-main' }] },
-      ],
-      worktrees: [
-        {
-          repositoryId: 'repo-1',
-          worktreeId: 'wt-main',
-          sessionId: 's-main',
-          scopeVersion: 'v1',
-          label: 'main',
-          path: '/tmp/picket',
-          branch: 'main',
-          remote: { kind: 'tracked', branch: 'origin/main', ahead: 1, behind: 0 },
-          files: [
-            { id: 'a.ts', path: 'a.ts', status: 'M', range: { kind: 'unstaged', added: 2, removed: 0 } },
-            { id: 'local.env', path: 'local.env', status: 'M', localKeep: true, range: { kind: 'unstaged', added: 1, removed: 0 } },
-          ],
-          selectedIds: ['a.ts'],
-          prompt: { text: '', revision: 0 },
-          sessionStatus: 'idle',
-          messages: [],
-          dockExpanded: false,
-          replies: {},
-        },
-        {
-          repositoryId: 'repo-1',
-          worktreeId: 'wt-feat',
-          sessionId: 's-feat',
-          scopeVersion: 'v2',
-          label: 'feat/tray',
-          path: '/tmp/picket-wt',
-          branch: 'feat/tray',
-          remote: { kind: 'missing', reason: 'none' },
-          files: [
-            { id: 'b.ts', path: 'b.ts', status: 'M', range: { kind: 'unstaged', added: 5, removed: 1 } },
-          ],
-          selectedIds: ['b.ts'],
-          prompt: { text: '', revision: 0 },
-          sessionStatus: 'needsDecision',
-          messages: [
-            { id: 'm1', kind: 'question', title: 'Confirm .env exclusion', description: 'Check file' },
-          ],
-          dockExpanded: false,
-          replies: {},
-        },
-      ],
-    };
-
-    const snap = buildTrayStateSnapshot(base, { hasUpdate: true, refreshing: false });
-    expect(snap.locale).toBe('zh');
-    expect(snap.hasUpdate).toBe(true);
-    expect(snap.repositories).toHaveLength(1);
-    expect(snap.repositories[0]).toMatchObject({
-      repositoryId: 'repo-1',
-      worktreeId: 'wt-feat',
-      branch: 'feat/tray',
-      worktreeCount: 2,
-      changeCount: 1,
-      sessionStatus: 'needsDecision',
-      statusDetail: 'Confirm .env exclusion',
+  it('prioritizes the Rust tray snapshot without recomputing its target, status or Local Keep counts', () => {
+    const urgent = trayFixture.repositories[0] as TrayRepositorySummary;
+    const { primary } = partitionTrayRepositories([makeRepo('changed', { changeCount: 5 }), urgent]);
+    expect(primary[0]).toBe(urgent);
+    expect(isTrayRepoNeedsDock(primary[0])).toBe(true);
+    expect(primary[0]).toMatchObject({
+      worktreeId: 'wt-orders-main', branch: 'feat/pay', changeCount: 1, localKeepCount: 2,
+      sessionStatus: 'needsDecision', statusDetail: 'Include release notes in this commit?',
     });
   });
 });

@@ -6,7 +6,8 @@ import { Button } from '../../ui/shadcn/button';
 import { Spinner } from '../../ui/shadcn/spinner';
 import { Field, FieldLabel } from '../../ui/shadcn/field';
 import { Input } from '../../ui/shadcn/input';
-import { HelpTip, IconButton, Overlay } from '../../ui/controls';
+import { HelpTip, IconButton } from '../../ui/controls';
+import { Overlay } from '../../ui/Overlay';
 import { MOTION_DURATION, MOTION_EASE, m, useInstantMotion } from '../../ui/motion';
 import { editProviderConnectionInput, providerFor } from './modelProviders';
 import {

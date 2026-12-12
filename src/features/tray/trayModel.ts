@@ -1,10 +1,4 @@
-import type {
-  TrayRepositorySummary,
-  TraySessionStatus,
-  TrayStateSnapshot,
-} from '../../../shared/tray-protocol';
-import { getMessages } from '../../i18n/messages';
-import { orderedMessages, type WorkbenchState, type Worktree } from '../workbench/state/workbench';
+import type { TrayRepositorySummary, TraySessionStatus } from '../../../shared/tray-protocol';
 
 export const AUTO_FOLD_REPO_THRESHOLD = 5;
 
@@ -36,100 +30,6 @@ export function isTrayRepoCleanIdle(repo: TrayRepositorySummary): boolean {
     && repo.changeCount === 0
     && repo.ahead === 0
     && repo.behind === 0;
-}
-
-function effectiveSessionStatus(tree: Worktree): TraySessionStatus {
-  return tree.sessionStatus;
-}
-
-function worktreePriorityScore(tree: Worktree, isActive: boolean): number {
-  const status = effectiveSessionStatus(tree);
-  if (URGENT_RANK[status] < 5) return URGENT_RANK[status];
-  if (tree.readError) return 10;
-  const normalChanges = tree.files.filter((file) => !file.localKeep).length;
-  const syncCount = tree.remote.kind === 'tracked' ? tree.remote.ahead + tree.remote.behind : 0;
-  if (normalChanges > 0 || tree.submoduleChanges?.length || syncCount > 0 || tree.detached) {
-    return isActive ? 15 : 20;
-  }
-  return isActive ? 25 : 30;
-}
-
-function summarizeWorktree(
-  repoName: string,
-  worktreeCount: number,
-  tree: Worktree,
-  active: boolean,
-  locale: WorkbenchState['locale'],
-): TrayRepositorySummary {
-  const sessionStatus = effectiveSessionStatus(tree);
-  const normalChanges = tree.files.filter((file) => !file.localKeep).length;
-  const localKeepCount = tree.files.length - normalChanges;
-  const hasUpstream = tree.remote.kind === 'tracked';
-  const ahead = tree.remote.kind === 'tracked' ? tree.remote.ahead : 0;
-  const behind = tree.remote.kind === 'tracked' ? tree.remote.behind : 0;
-  const readError = tree.readError?.kind === 'notInitialized'
-    ? getMessages(locale).changes.gitNotInitializedTitle
-    : tree.readError?.detail;
-  const topMsg = orderedMessages(tree.messages)[0];
-  const statusDetail = URGENT_RANK[sessionStatus] < 5 && topMsg?.title
-    ? topMsg.title
-    : undefined;
-
-  return {
-    repositoryId: tree.repositoryId,
-    worktreeId: tree.worktreeId,
-    name: repoName,
-    branch: tree.branch,
-    detached: Boolean(tree.detached),
-    ahead,
-    behind,
-    hasUpstream,
-    changeCount: normalChanges + (tree.submoduleChanges?.length ?? 0),
-    localKeepCount,
-    worktreeCount,
-    active,
-    ...(readError ? { readError } : {}),
-    sessionStatus,
-    ...(statusDetail ? { statusDetail } : {}),
-  };
-}
-
-export function buildTrayStateSnapshot(
-  state: WorkbenchState,
-  options: { hasUpdate: boolean; refreshing: boolean },
-): TrayStateSnapshot {
-  const repositories: TrayRepositorySummary[] = [];
-  for (const repo of state.repositories) {
-    const trees = state.worktrees.filter((tree) => tree.repositoryId === repo.id);
-    if (trees.length === 0) continue;
-    const activeTree = trees.find((tree) => tree.worktreeId === state.activeWorktreeId);
-    let representative = activeTree ?? trees[0];
-    let bestScore = worktreePriorityScore(representative, representative === activeTree);
-    for (const candidate of trees) {
-      const score = worktreePriorityScore(candidate, candidate === activeTree);
-      if (score < bestScore) {
-        bestScore = score;
-        representative = candidate;
-      }
-    }
-    repositories.push(
-      summarizeWorktree(
-        repo.name,
-        trees.length,
-        representative,
-        representative.worktreeId === state.activeWorktreeId,
-        state.locale,
-      ),
-    );
-  }
-  return {
-    protocolVersion: 1,
-    locale: state.locale,
-    theme: state.theme,
-    hasUpdate: options.hasUpdate,
-    refreshing: options.refreshing,
-    repositories,
-  };
 }
 
 function repoSortTuple(repo: TrayRepositorySummary): [number, number, number] {

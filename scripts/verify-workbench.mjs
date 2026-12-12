@@ -8,6 +8,7 @@ import { verifyBranchMenuFocus } from './verify-branch-menu-focus.mjs';
 import { verifyGitHistory } from './verify-git-history.mjs';
 import { verifyProgressButton } from './verify-progress-button.mjs';
 import { verifyRunLogTabs } from './verify-run-log-tabs.mjs';
+import { verifyWindowBundles } from './verify-window-bundles.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const chromePath = process.env.CHROME_PATH ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
@@ -297,10 +298,16 @@ try {
   if (browserErrors.length) throw new Error(`Viewport geometry browser console errors:\n${browserErrors.join('\n')}`);
   console.log(JSON.stringify({ minFullViewport400x480Verified: true, fileDiffButtonPressVerified: true, compactViewport400x86Verified: true, branchMenuFocusVerified: true, progressHoverAppearanceCases, runLogTabsVerified: true, gitLogVerified: true }));
   const { build } = await import('vite');
-  const production = await build({ root, logLevel: 'warn', build: { write: false } });
+  let chunkLimitKB;
+  const production = await build({
+    root, logLevel: 'warn', build: { write: false },
+    plugins: [{ name: 'read-chunk-budget', configResolved(config) { chunkLimitKB = config.build.chunkSizeWarningLimit; } }],
+  });
   const builds = Array.isArray(production) ? production : [production];
   const output = builds.flatMap((entry) => entry.output);
-  const modules = output.filter((entry) => entry.type === 'chunk').flatMap((chunk) => chunk.moduleIds);
+  const chunks = output.filter((entry) => entry.type === 'chunk');
+  const initialJsBytes = verifyWindowBundles(chunks, chunkLimitKB);
+  const modules = chunks.flatMap((chunk) => chunk.moduleIds);
   assert(!modules.some((path) => /\/testing\/|\.test\.|\/Foundation\.tsx/.test(path)), 'Development fixtures or Foundation diagnostic page leaked into production build');
   assert(!output.some((entry) => entry.fileName === 'dev.html'), 'dev.html leaked into production build');
   // When stylesheets are concatenated, a stray heredoc terminator joins the next selector.
@@ -311,7 +318,7 @@ try {
       `Stray EOF marker changes the next selector in ${asset.fileName}`,
     );
   }
-  console.log(JSON.stringify({ productionModules: modules.length, developmentFixturesExcluded: true, productionBuildWritten: false }));
+  console.log(JSON.stringify({ productionModules: modules.length, initialJsBytes, developmentFixturesExcluded: true, productionBuildWritten: false }));
   if (screenshotDestination) {
     const destination = screenshotDestination;
     for (const scenario of ['empty', 'clean', 'local-keep-only', 'running', 'question', 'typing', 'done', 'rich-card', 'push-failed', 'conflict', 'manual', 'resolved', 'no-model', 'single', 'long-paths']) {

@@ -7,7 +7,7 @@ import type {
   TestConnectionInput,
 } from '../../../shared/model-protocol';
 import { useI18n } from '../../i18n';
-import { Overlay, type OverlayVariant } from '../../ui/controls';
+import { Overlay, type OverlayVariant } from '../../ui/Overlay';
 import { MOTION_DURATION, MOTION_EASE, m, useInstantMotion } from '../../ui/motion';
 import { Alert } from '../../ui/shadcn/alert';
 import { Button } from '../../ui/shadcn/button';

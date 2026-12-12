@@ -41,7 +41,18 @@ export default defineConfig({
   clearScreen: false,
   build: {
     outDir: process.env.PICKET_DIST_DIR || 'dist',
-    rollupOptions: {
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          // Share primitives only among the windows that use them. A single vendor
+          // chunk would also preload workbench menus and forms in the tray.
+          groups: [{
+            name: 'base-ui',
+            test: /node_modules[\\/]@base-ui[\\/]/,
+            entriesAware: true,
+          }],
+        },
+      },
       input: {
         main: resolve(rootDir, 'index.html'),
         splash: resolve(rootDir, 'splash.html'),
