@@ -5,7 +5,7 @@ use crate::{
     repository::RepositoryStore,
     storage,
 };
-use std::{collections::HashSet, fs, path::Path};
+use std::{fs, path::Path};
 
 impl WorkbenchPersistence {
     pub(crate) async fn remove_opened_repository(
@@ -18,27 +18,14 @@ impl WorkbenchPersistence {
     ) -> Result<(), AppError> {
         // Like startup restore, take the save lock before the repository lock. Neither a save nor a
         // refresh may re-register this repository between forgetting it on disk and closing it.
-        let _save_guard = self.last_revision.lock().await;
+        let mut writer = self.writer.lock().await;
         let _registration_guard = store
             .lock_open_repository(repository_id, locale)
             .await
             .map_err(|msg| AppError::repository(AppErrorCode::RepoInvalidTarget, msg))?;
-        let worktree_ids: HashSet<String> = store
-            .inner
-            .repositories
-            .lock()
-            .map_err(|_| AppError::internal("Repository registry is unavailable"))?
-            .get(repository_id)
-            .ok_or_else(|| {
-                AppError::repository(
-                    AppErrorCode::RepoInvalidTarget,
-                    i18n::repository::repo_not_opened_error(locale),
-                )
-            })?
-            .paths
-            .keys()
-            .cloned()
-            .collect();
+        let worktree_ids = store
+            .registered_worktrees(repository_id)
+            .map_err(AppError::internal)?;
         confirm_idle()?;
 
         let storage_dir = storage_dir.to_owned();
@@ -73,18 +60,12 @@ impl WorkbenchPersistence {
         .await
         .map_err(AppError::storage)?;
 
-        let mut order = store
-            .inner
-            .opened_order
-            .lock()
-            .map_err(|_| AppError::internal("Repository order registry is unavailable"))?;
-        let mut repositories = store
-            .inner
-            .repositories
-            .lock()
-            .map_err(|_| AppError::internal("Repository registry is unavailable"))?;
-        repositories.remove(repository_id);
-        order.retain(|id| id != repository_id);
+        store
+            .unregister_locked(repository_id)
+            .map_err(AppError::internal)?;
+        writer
+            .deferred
+            .retain(|repo| repo.repository_id != repository_id);
         Ok(())
     }
 }

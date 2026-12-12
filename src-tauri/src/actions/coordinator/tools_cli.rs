@@ -20,8 +20,9 @@ use crate::{
         profile::ActionProfileKind,
         session_store::{self, SubmitSessionLedger},
         types::{
-            CPushQaItem, CliEnvSnapshot, MessageUserRequest, WorkflowMessageFileChip,
-            WorkflowMessageProgress, WorkflowTimelineItem, WorkflowUiMessage,
+            ActionSessionStatus, CPushQaItem, CliEnvSnapshot, MessageUserRequest,
+            WorkflowMessageFileChip, WorkflowMessageProgress, WorkflowTimelineItem,
+            WorkflowUiMessage,
         },
     },
     i18n,
@@ -237,7 +238,7 @@ pub(super) async fn handle_install_platform_cli(
     let label_s = ctx.action_label.clone();
     match install_platform_cli(&tool, &ctx.root, override_dirs.as_deref(), move |line| {
         emit_stream(
-            "running",
+            ActionSessionStatus::Running,
             None,
             Some(WorkflowUiMessage {
                 id: format!("progress-{run_id_s}"),
@@ -323,7 +324,7 @@ pub(super) async fn handle_message_user(
         };
         let progress = (!is_cpush).then(|| WorkflowMessageProgress::stage(card.title.clone()));
         (ctx.emit)(
-            "running",
+            ActionSessionStatus::Running,
             None,
             Some(WorkflowUiMessage {
                 id: msg_id,
@@ -342,7 +343,7 @@ pub(super) async fn handle_message_user(
             None,
         );
         if !is_cpush {
-            ctx.persist("running", card.title).await;
+            ctx.persist_progress(card.title).await;
             return PiToolExecutionResult {
                 ok: true,
                 content: "{\"displayed\":true}".into(),
@@ -441,7 +442,7 @@ pub(super) async fn handle_message_user(
         counts.agent_questions = counts.agent_questions.saturating_add(1);
     }
     (ctx.emit)(
-        "needsDecision",
+        ActionSessionStatus::NeedsDecision,
         Some(call_id.to_owned()),
         Some(WorkflowUiMessage {
             id: q_id.clone(),
@@ -459,7 +460,7 @@ pub(super) async fn handle_message_user(
         }),
         None,
     );
-    ctx.persist("needsDecision", desc).await;
+    ctx.persist_progress(desc).await;
     match waiter.wait().await {
         Ok(response) => {
             if is_cpush {
@@ -520,7 +521,7 @@ pub(super) async fn handle_message_user(
 
             if is_cpush {
                 (ctx.emit)(
-                    "running",
+                    ActionSessionStatus::Running,
                     None,
                     Some(WorkflowUiMessage {
                         id: format!("progress-replan-{}-{call_id}", ctx.request_id),
@@ -544,10 +545,12 @@ pub(super) async fn handle_message_user(
                     None,
                 );
             } else {
-                ctx.persist("running", String::new()).await;
+                if let Err(error) = ctx.checkpoint().await {
+                    return error;
+                }
                 let resuming_label = i18n::actions::action_resuming_label(ctx.locale).to_owned();
                 (ctx.emit)(
-                    "running",
+                    ActionSessionStatus::Running,
                     None,
                     Some(WorkflowUiMessage {
                         id: format!("progress-{}", ctx.run_id),
@@ -707,8 +710,8 @@ pub(super) async fn execute_action_git(
                     status_label,
                 );
             }
-            if should_persist {
-                ctx.persist("running", String::new()).await;
+            if should_persist && let Err(error) = ctx.checkpoint().await {
+                return error;
             }
             let body = format!(
                 "exitCode: {:?}\nstdout:\n{}\nstderr:\n{}",
@@ -884,8 +887,11 @@ pub(super) async fn handle_run_platform_cli(
                     status_label,
                 );
             }
-            if out.success && has_links {
-                ctx.persist("running", String::new()).await;
+            if out.success
+                && has_links
+                && let Err(error) = ctx.checkpoint().await
+            {
+                return error;
             }
             let body = format!(
                 "exitCode: {:?}\nstdout:\n{}\nstderr:\n{}",

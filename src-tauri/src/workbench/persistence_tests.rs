@@ -1,6 +1,54 @@
-use super::{persistence::WorkbenchPersistence, smoke::Fixture, *};
-use crate::{actions::types::ActionApprovalMode, i18n::LanguageKind};
-use std::os::unix::fs::PermissionsExt;
+use super::{WorkbenchPersistence, persistence, types::*};
+use crate::{
+    actions::types::{ActionApprovalMode, PersistedCustomAction, compute_prompt_hash},
+    i18n::LanguageKind,
+    repository::{
+        RepositoryStore,
+        smoke::Fixture,
+        types::{EditorKind, ReadTarget},
+    },
+};
+use std::{fs, os::unix::fs::PermissionsExt};
+
+#[tokio::test]
+async fn a_new_window_owns_a_fresh_save_sequence_and_fences_old_requests() {
+    let data = tempfile::tempdir().unwrap();
+    let service = WorkbenchPersistence::default();
+    let store = RepositoryStore::default();
+    let mut request: WorkbenchSaveRequest =
+        serde_json::from_str(include_str!("../../../shared/fixtures/workbench-save.json")).unwrap();
+    let first = service.restore(data.path(), &store).await.unwrap();
+    request.writer_id = first.writer_id;
+    request.revision = 7;
+    request.empty_prompt = "old".into();
+    assert!(
+        service
+            .save(data.path(), &store, request.clone())
+            .await
+            .unwrap()
+    );
+    let next = service.restore(data.path(), &store).await.unwrap();
+    assert_eq!(next.empty_prompt, "old");
+    assert_ne!(first.writer_id, next.writer_id);
+    let mut delayed = request.clone();
+    delayed.revision = 100;
+    request.writer_id = next.writer_id;
+    request.revision = 1;
+    request.empty_prompt = "new".into();
+    assert!(
+        service
+            .save(data.path(), &store, request.clone())
+            .await
+            .unwrap()
+    );
+    assert!(!service.save(data.path(), &store, delayed).await.unwrap());
+    assert!(!service.save(data.path(), &store, request).await.unwrap());
+    let disk = WorkbenchPersistence::default()
+        .restore(data.path(), &RepositoryStore::default())
+        .await
+        .unwrap();
+    assert_eq!(disk.empty_prompt, "new");
+}
 
 #[tokio::test]
 async fn workbench_autosave_leaves_the_liquid_glass_preference_unset() {
@@ -143,6 +191,7 @@ async fn persists_and_cold_restores_editor_repositories_and_per_worktree_prompts
             storage.path(),
             &store,
             WorkbenchSaveRequest {
+                writer_id: initial.writer_id,
                 revision: 2,
                 locale: LanguageKind::Zh,
                 theme: ThemeKind::Light,
@@ -204,6 +253,7 @@ async fn persists_and_cold_restores_editor_repositories_and_per_worktree_prompts
             storage.path(),
             &store,
             WorkbenchSaveRequest {
+                writer_id: initial.writer_id,
                 revision: 1,
                 locale: LanguageKind::En,
                 theme: ThemeKind::Dark,
@@ -305,6 +355,7 @@ async fn preserves_unavailable_repository_prompts_upgrades_v1_discarding_legacy_
             storage.path(),
             &store,
             WorkbenchSaveRequest {
+                writer_id: 0,
                 revision: 1,
                 locale: LanguageKind::En,
                 theme: ThemeKind::System,
@@ -370,6 +421,7 @@ async fn preserves_unavailable_repository_prompts_upgrades_v1_discarding_legacy_
             storage.path(),
             &cold_store,
             WorkbenchSaveRequest {
+                writer_id: missing_restore.writer_id,
                 revision: 1,
                 locale: LanguageKind::Zh,
                 theme: ThemeKind::Dark,
@@ -418,6 +470,7 @@ async fn preserves_unavailable_repository_prompts_upgrades_v1_discarding_legacy_
                 storage.path(),
                 &RepositoryStore::default(),
                 WorkbenchSaveRequest {
+                    writer_id: 0,
                     revision: 2,
                     locale: LanguageKind::En,
                     theme: ThemeKind::System,
@@ -464,6 +517,7 @@ async fn preserves_unavailable_repository_prompts_upgrades_v1_discarding_legacy_
                 storage.path(),
                 &RepositoryStore::default(),
                 WorkbenchSaveRequest {
+                    writer_id: 0,
                     revision: 3,
                     locale: LanguageKind::En,
                     theme: ThemeKind::System,
@@ -600,7 +654,8 @@ async fn persists_local_keep_by_canonical_common_dir_across_worktrees_restarts_a
     let persistence = WorkbenchPersistence::default();
 
     // Isolate test repo from host-level global gitignore patterns:
-    super::smoke::git(&fixture.root, &["config", "core.excludesFile", "/dev/null"]).unwrap();
+    crate::repository::smoke::git(&fixture.root, &["config", "core.excludesFile", "/dev/null"])
+        .unwrap();
 
     // Create an untracked local note in BOTH worktrees of the same repository:
     fs::write(fixture.root.join("dev-notes.txt"), "# main local note\n").unwrap();
@@ -608,7 +663,8 @@ async fn persists_local_keep_by_canonical_common_dir_across_worktrees_restarts_a
 
     let exclude_path = fixture.root.join(".git/info/exclude");
     let orig_exclude = fs::read(&exclude_path).unwrap();
-    let orig_index = super::smoke::git(&fixture.root, &["ls-files", "--stage", "-z"]).unwrap();
+    let orig_index =
+        crate::repository::smoke::git(&fixture.root, &["ls-files", "--stage", "-z"]).unwrap();
 
     let opened = store.open(&fixture.root).await.unwrap();
     let main_tree = opened
@@ -674,10 +730,10 @@ async fn persists_local_keep_by_canonical_common_dir_across_worktrees_restarts_a
     assert_eq!(fs::read(&exclude_path).unwrap(), orig_exclude);
     assert!(!fixture.root.join(".gitignore").exists());
     assert_eq!(
-        super::smoke::git(&fixture.root, &["ls-files", "--stage", "-z"]).unwrap(),
+        crate::repository::smoke::git(&fixture.root, &["ls-files", "--stage", "-z"]).unwrap(),
         orig_index
     );
-    let flags = super::smoke::git(&fixture.root, &["ls-files", "-v", "-z"]).unwrap();
+    let flags = crate::repository::smoke::git(&fixture.root, &["ls-files", "-v", "-z"]).unwrap();
     assert!(
         flags
             .split(|b| *b == 0)
@@ -776,7 +832,8 @@ async fn persists_local_keep_by_canonical_common_dir_across_worktrees_restarts_a
         .set_local_keep(&target, &["pnpm-lock.yaml".into()], true, LanguageKind::En)
         .await
         .unwrap();
-    super::smoke::git(&fixture.root, &["mv", "--", "pnpm-lock.yaml", "moved.lock"]).unwrap();
+    crate::repository::smoke::git(&fixture.root, &["mv", "--", "pnpm-lock.yaml", "moved.lock"])
+        .unwrap();
     let renamed_snap = cold_store.refresh(&target).await.unwrap();
     let renamed_main = renamed_snap
         .worktrees
@@ -803,13 +860,14 @@ async fn persists_custom_actions_cold_restores_and_invalidates_stale_write_trust
     let opened = store.open(&fixture.root).await.unwrap();
 
     let trusted_prompt = "git tag v0.2.0 && git push origin v0.2.0";
-    let valid_hash = persistence::compute_custom_action_prompt_hash(trusted_prompt);
+    let valid_hash = compute_prompt_hash(trusted_prompt);
 
     persistence
         .save(
             storage.path(),
             &store,
             WorkbenchSaveRequest {
+                writer_id: 0,
                 revision: 1,
                 locale: LanguageKind::En,
                 theme: ThemeKind::Dark,

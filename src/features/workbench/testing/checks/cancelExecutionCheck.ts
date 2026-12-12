@@ -1,5 +1,5 @@
 import { act } from 'react';
-import { disconnectedBackend } from '../../commands';
+import { disconnectedBackend } from '../backend';
 import { fixture } from '../fixtures';
 import { assert, clickElement, type BrowserCheckHarness } from './harness';
 

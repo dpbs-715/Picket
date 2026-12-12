@@ -436,6 +436,29 @@ async fn splits_commits_reconfirms_out_of_scope_recovers_from_step2_hook_failure
         .await
         .unwrap();
     assert_eq!(dup.session.run_id, paused.session.run_id);
+    let mut stale = start_req.clone();
+    stale.target.scope_version = "different-scope".into();
+    let mismatch = coordinator
+        .start_action(
+            temp.path(),
+            &paths,
+            &supervisor,
+            &models,
+            &repo_store,
+            &stale,
+            |_| panic!("a duplicate must not launch Pi"),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(
+        mismatch.code,
+        crate::error::AppErrorCode::ActionInvalidInput
+    );
+    assert!(!coordinator.has_active_operation());
+    assert_eq!(
+        text_git(&fixture.root, &["rev-list", "--count", "HEAD"]),
+        "2"
+    );
 
     let second_err = coordinator
         .start_action(
@@ -512,8 +535,10 @@ async fn splits_commits_reconfirms_out_of_scope_recovers_from_step2_hook_failure
     // Cold-restart recovers the completed session summary from action-sessions.json v2:
     let cold = CustomActionCoordinator::default();
     let live_snap = repo_store.refresh(&target).await.unwrap();
-    let (restored_sessions, restore_warn) =
-        cold.restore_cpush(temp.path(), &[live_snap]).await.unwrap();
+    let (restored_sessions, restore_warn) = cold
+        .restore_cpush(temp.path(), &repo_store, &[live_snap])
+        .await
+        .unwrap();
     assert_eq!(restore_warn, None);
     assert_eq!(restored_sessions.len(), 1);
     assert_eq!(restored_sessions[0].commits.len(), 2);
@@ -1022,6 +1047,7 @@ async fn cpush_guards_unauthorized_prompt_supports_cancel_disabled_skills_and_pe
     let before_dismiss = CustomActionCoordinator::default()
         .restore_all_sessions_async(
             temp.path(),
+            &repo_store,
             std::slice::from_ref(&snapshot),
             LanguageKind::En,
         )
@@ -1070,7 +1096,7 @@ async fn cpush_guards_unauthorized_prompt_supports_cancel_disabled_skills_and_pe
     );
 
     let after_dismiss = CustomActionCoordinator::default()
-        .restore_all_sessions_async(temp.path(), &[snapshot], LanguageKind::En)
+        .restore_all_sessions_async(temp.path(), &repo_store, &[snapshot], LanguageKind::En)
         .await
         .unwrap()
         .0;
@@ -1592,7 +1618,7 @@ async fn cpush_supports_local_only_commit_on_demand_diff_and_legacy_cpush_sessio
 
     let migrated_coord = CustomActionCoordinator::default();
     let (cpush_restored, warn) = migrated_coord
-        .restore_all_sessions_async(legacy_dir.path(), &[], LanguageKind::En)
+        .restore_all_sessions_async(legacy_dir.path(), &repo_store, &[], LanguageKind::En)
         .await
         .unwrap();
     assert_eq!(warn, None);

@@ -9,8 +9,7 @@ import {
   type WorkbenchSaveRequest,
 } from '../../../../shared/workbench-persistence-protocol';
 import { computeNormalUnselectedIds, defaultWindowPreferences } from './selectors';
-import { toActiveActionRun, toWorktreeSessionStatus } from './sessionSync';
-import { mergeSnapshot, normalizeWorktreeLocalKeep, projectWorktree, readScopeVersion } from './snapshotMerge';
+import { restoreRepositories } from './restoreRepositories';
 import type { EditorId, RepositorySettings, WorkbenchState, Worktree } from './types';
 
 export interface PersistenceKeySnapshot {
@@ -165,8 +164,6 @@ export function serializeWorkbenchPersistence(state: WorkbenchState, revision: n
 }
 
 export function hydrateWorkbench(state: WorkbenchState, restored: WorkbenchRestoreReply): WorkbenchState {
-  const persistedByWorktree = new Map(restored.worktrees.map((item) => [item.worktreeId, item]));
-  const actionByWorktree = new Map((restored.actionSessions ?? []).map((item) => [item.worktreeId, item]));
   const userEditedEmpty = state.emptyPrompt.length > 0;
   const hydratedConnections = restored.connections === undefined
     ? state.connections
@@ -279,87 +276,19 @@ export function hydrateWorkbench(state: WorkbenchState, restored: WorkbenchResto
     models: hydratedModels,
     activeModelId: hydratedActiveModelId,
   };
-  for (const snapshot of restored.snapshots) {
-    if (next.repositories.some((repo) => repo.id === snapshot.repository.id)) {
-      next = mergeSnapshot(next, snapshot, false);
-      continue;
-    }
-    const repoKeepPaths = repositorySettings[snapshot.repository.id]?.localKeepPaths ?? [];
-    const keepSet = new Set(repoKeepPaths);
-    const hasSnapshotKeepList = snapshot.repository.localKeepPaths !== undefined || repoKeepPaths.length > 0;
-    const worktrees = snapshot.worktrees.map((rawIncoming): Worktree => {
-      const incoming = normalizeWorktreeLocalKeep(rawIncoming, keepSet, hasSnapshotKeepList);
-      const base = projectWorktree(incoming);
-      const saved = persistedByWorktree.get(incoming.worktreeId);
-      const savedAction = actionByWorktree.get(incoming.worktreeId);
-      const withSavedPrompt: Worktree = !saved ? base : incoming.readError || saved.repositoryId !== incoming.repositoryId
-        ? { ...base, prompt: { text: saved.promptText, revision: 0 } }
-        : (() => {
-        let selectedIds = saved.unselectedIds !== undefined
-          ? (() => {
-              const savedSelectedSet = new Set(saved.selectedIds);
-              const savedUnselectedSet = new Set(saved.unselectedIds);
-              return incoming.files
-                .filter((file) => (file.localKeep || file.submodule ? savedSelectedSet.has(file.id) : !savedUnselectedSet.has(file.id)))
-                .map((file) => file.id);
-            })()
-          : saved.selectedIds.filter((id) => incoming.files.some((file) => file.id === id));
-        const submoduleIds = new Set(incoming.files.filter((file) => file.submodule).map((file) => file.id));
-        if (submoduleIds.size && readScopeVersion({ ...base, selectedIds }) !== saved.scopeVersion) {
-          selectedIds = selectedIds.filter((id) => !submoduleIds.has(id));
-        }
-        const unselectedIds = computeNormalUnselectedIds(incoming.files, selectedIds);
-        const scopeVersion = readScopeVersion({ ...base, selectedIds });
-        return {
-          ...base,
-          selectedIds,
-          unselectedIds,
-          scopeVersion,
-          prompt: { text: saved.promptText, revision: 0 },
-        };
-      })();
-      if (savedAction && !incoming.readError && savedAction.repositoryId === incoming.repositoryId
-        && (savedAction.gitMetadataId === undefined || savedAction.gitMetadataId === incoming.gitMetadataId)
-        && (savedAction.gitMetadataId !== undefined || incoming.head !== null || !savedAction.commits.length)
-        && (savedAction.status !== 'idle' || Boolean(savedAction.message))) {
-        const nextStatus = toWorktreeSessionStatus(savedAction.status);
-        const keepRun = savedAction.status !== 'idle'
-          && savedAction.status !== 'cancelled'
-          && !(savedAction.status === 'failed' && !savedAction.message);
-        return {
-          ...withSavedPrompt,
-          sessionId: savedAction.sessionId || withSavedPrompt.sessionId,
-          sessionStatus: nextStatus,
-          messages: savedAction.message ? [savedAction.message] : [],
-          dockExpanded: false,
-          activeRun: keepRun
-            // The restored draft may have been written for the next run. Its new
-            // in-memory revision cannot prove it was the draft used by this run.
-            ? toActiveActionRun(savedAction, withSavedPrompt.sessionId, withSavedPrompt.scopeVersion)
-            : undefined,
-        };
-      }
-      return withSavedPrompt;
-    });
-    next = {
-      ...next,
-      repositories: [
-        ...next.repositories,
-        {
-          ...snapshot.repository,
-          ...(repoKeepPaths.length ? { localKeepPaths: repoKeepPaths } : { localKeepPaths: undefined }),
-          readSequence: snapshot.readSequence,
-        },
-      ],
-      worktrees: [...next.worktrees, ...worktrees],
-    };
-  }
+  const drafts = new Map(restored.worktrees.map((tree) => [tree.worktreeId, tree]));
+  next = restoreRepositories(next, restored.snapshots, drafts, restored.actionSessions ?? []);
   // A folder whose .git is gone may not have a startup snapshot. Keep its saved
   // draft available by path ID until the user can open it again.
   const openIds = new Set(next.worktrees.map((tree) => tree.worktreeId));
   const unopenedPrompts = Object.fromEntries(restored.worktrees.flatMap((tree) =>
     !openIds.has(tree.worktreeId) && tree.promptText ? [[tree.worktreeId, tree.promptText]] : []));
   if (Object.keys(unopenedPrompts).length) next = { ...next, unopenedPrompts };
+  next.deferredRestore = restored.writerId && restored.repositoryOrder?.length ? {
+    writerId: restored.writerId,
+    order: restored.repositoryOrder,
+    drafts,
+  } : undefined;
   if (state.navigationRevision === 0 && state.activeWorktreeId === null) {
     next = {
       ...next,

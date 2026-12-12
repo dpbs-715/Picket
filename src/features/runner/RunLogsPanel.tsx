@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import { isRunProcessActive, type RunLogBatchEvent, type RunLogLine, type RunProcessSnapshot } from '../../../shared/run-protocol';
+import type { RunProcessTarget } from '../../../shared/run-process-protocol';
 import { useI18n } from '../../i18n';
 import { Icon } from '../../ui/controls';
 import { Badge } from '../../ui/shadcn/badge';
@@ -11,10 +12,10 @@ import { useRunLogBuckets } from './useRunLogBuckets';
 
 export interface RunLogsPanelProps {
   process: RunProcessSnapshot | undefined;
-  loadLogs: (processId: string) => Promise<RunLogLine[]>;
+  loadLogs: (target: RunProcessTarget) => Promise<RunLogLine[]>;
   subscribeLogs: (receive: (batch: RunLogBatchEvent) => void) => () => void;
-  onStop: (processId: string) => Promise<void>;
-  onClear: (processId: string) => Promise<boolean>;
+  onStop: (target: RunProcessTarget) => Promise<void>;
+  onClear: (target: RunProcessTarget) => Promise<boolean>;
   onOpenUrl: (url: string) => Promise<void>;
 }
 
@@ -41,7 +42,8 @@ export function RunLogsPanel({ process, loadLogs, subscribeLogs, onStop, onClear
 
   const lines = bucket?.lines ?? EMPTY_LINES;
   const isActive = isRunProcessActive(process.status);
-  const pendingAction = pendingActions.get(process.processId);
+  const instance = `${generation}:${process.processId}`;
+  const pendingAction = pendingActions.get(instance);
   const statusText = {
     starting: t.statusStarting,
     running: t.statusRunning,
@@ -52,23 +54,23 @@ export function RunLogsPanel({ process, loadLogs, subscribeLogs, onStop, onClear
   const location = process.cwd === '.' ? process.repositoryName : `${process.repositoryName} / ${process.cwd}`;
 
   async function runAction(action: RunLogAction) {
-    if (!processId || !process || actionLock.current.has(processId)) return;
+    if (!processId || !process || actionLock.current.has(instance)) return;
     if (action === 'stop' ? !isActive || process.status === 'stopping' : !lines.length) return;
-    actionLock.current.set(processId, action);
+    actionLock.current.set(instance, action);
     setPendingActions(new Map(actionLock.current));
     try {
       if (action === 'stop') {
-        await onStop(processId);
+        await onStop({ processId, generation });
       } else {
         const watermark = lastReceivedSeq(processId, generation);
-        if (await onClear(processId)) {
+        if (await onClear({ processId, generation })) {
           clearThrough(processId, generation, watermark);
         }
       }
     } catch {
       // A failed command must not change the displayed process state or erase output.
     } finally {
-      actionLock.current.delete(processId);
+      actionLock.current.delete(instance);
       setPendingActions(new Map(actionLock.current));
     }
   }
@@ -129,7 +131,7 @@ export function RunLogsPanel({ process, loadLogs, subscribeLogs, onStop, onClear
           )}
         </div>
       </div>
-      <RunLogsOutput key={process.processId} lines={lines} />
+      <RunLogsOutput key={instance} lines={lines} />
     </section>
   );
 }

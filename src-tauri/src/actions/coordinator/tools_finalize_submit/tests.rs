@@ -147,7 +147,7 @@ async fn cleanup_follows_approval_mode_and_protects_local_drafts_and_advancing_b
             store: store.clone(),
             profile: ActionProfileKind::CustomAction.profile(),
             emit: Arc::new(move |status, call, message, _| {
-                if status != "needsDecision" {
+                if status != crate::actions::types::ActionSessionStatus::NeedsDecision {
                     return;
                 }
                 assert!(
@@ -317,6 +317,7 @@ async fn cleanup_follows_approval_mode_and_protects_local_drafts_and_advancing_b
             let (sessions, _) = restored
                 .restore_all_sessions_async(
                     &ctx.storage_dir,
+                    &ctx.store,
                     std::slice::from_ref(&snapshot),
                     LanguageKind::En,
                 )

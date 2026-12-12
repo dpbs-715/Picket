@@ -105,6 +105,7 @@ export interface RunnerMessages {
     trayStopButton: string;
     trayOpenLogsTitle: string;
     startedNotice: (label: string) => string;
+    instanceReplaced: string;
     stoppedNotice: (label: string) => string;
     stoppedAllNotice: (count: number) => string;
     restartedNotice: (label: string) => string;
@@ -237,6 +238,7 @@ export const runnerEn: RunnerMessages = {
     trayStopButton: 'Stop',
     trayOpenLogsTitle: 'Open Run Logs',
     startedNotice: (label) => `Started ${label}.`,
+    instanceReplaced: 'This service has restarted. The new process was left untouched.',
     stoppedNotice: (label) => `Stopped ${label}.`,
     stoppedAllNotice: (count) => `Stopped ${count} running service${count === 1 ? '' : 's'}.`,
     restartedNotice: (label) => `Restarted ${label}.`,
@@ -365,6 +367,7 @@ export const runnerZh: RunnerMessages = {
     trayStopButton: '停止',
     trayOpenLogsTitle: '查看运行日志',
     startedNotice: (label) => `已启动「${label}」。`,
+    instanceReplaced: '服务已重新启动，本次操作未影响新进程。',
     stoppedNotice: (label) => `已停止「${label}」。`,
     stoppedAllNotice: (count) => `已停止全部 ${count} 个运行中服务。`,
     restartedNotice: (label) => `已重启「${label}」。`,

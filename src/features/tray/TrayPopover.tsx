@@ -3,6 +3,7 @@ import { DEFAULT_APP_THEME } from '../../../shared/theme-protocol';
 import type {
   TrayMainWindowAction,
   TrayRepositorySummary,
+  TrayRunningServiceSummary,
   TrayStateSnapshot,
 } from '../../../shared/tray-protocol';
 import { getMessages, I18nProvider, useI18n, type Messages } from '../../i18n';
@@ -23,7 +24,7 @@ export interface TrayPopoverProps {
   onRefresh: () => void;
   onOpenSettings: () => void;
   onOpenMainWindow: (action?: TrayMainWindowAction) => void;
-  onStopRunService?: (processId: string) => void | Promise<unknown>;
+  onStopRunService?: (service: TrayRunningServiceSummary) => void | Promise<unknown>;
   onOpenRunLogs?: (processId: string) => void;
   onQuit: () => void;
   onDismiss: () => void;
@@ -206,12 +207,13 @@ export function TrayPopover({
     return () => observer.disconnect();
   }, [primary.length, foldedClean.length, cleanExpanded, snapshot.repositories.length, runningServices.length]);
 
-  async function stopService(processId: string) {
+  async function stopService(service: TrayRunningServiceSummary) {
+    const { processId } = service;
     if (!onStopRunService || pendingStops.current.has(processId)) return;
     pendingStops.current.add(processId);
     setStoppingIds(new Set(pendingStops.current));
     try {
-      await onStopRunService(processId);
+      await onStopRunService(service);
     } catch {
       // Rust remains the source of the running state. A failed stop can be retried.
     } finally {
@@ -301,7 +303,7 @@ export function TrayPopover({
                           className="tray-stop-btn"
                           disabled={!onStopRunService || svc.status === 'stopping' || stoppingIds.has(svc.processId)}
                           aria-busy={stoppingIds.has(svc.processId) || undefined}
-                          onClick={() => void stopService(svc.processId)}
+                          onClick={() => void stopService(svc)}
                         >
                           {stoppingIds.has(svc.processId) ? <Spinner /> : <Icon name="square" />}
                           <span>{runText.trayStopButton}</span>

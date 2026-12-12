@@ -23,7 +23,7 @@ import type { ModelConfiguration } from '../../settings/modelProviders';
 import { ProviderConnectionForm } from '../../settings/ProviderConnectionForm';
 import { SettingsPanel } from '../../settings/SettingsPanel';
 import { useLiquidGlass } from '../../settings/useLiquidGlass';
-import type { WorkbenchBackend } from '../commands';
+import type { WorkbenchServices } from '../services';
 import {
   computeSyncCustomActionAcrossRepos,
   targetOf,
@@ -46,7 +46,7 @@ import type {
 
 interface Props {
   state: WorkbenchState;
-  backend: WorkbenchBackend;
+  backend: Pick<WorkbenchServices, 'workspace' | 'actions' | 'runner' | 'models'>;
   presentation: WorkbenchPresentation;
   settingsSession: SettingsSession | null;
   settingsOpen: boolean;
@@ -144,7 +144,7 @@ export function WorkbenchOverlays({
   notify,
 }: Props) {
   const t = getMessages(state.locale);
-  const liquidGlass = useLiquidGlass(state.liquidGlass, backend.setLiquidGlass, (enabled) => {
+  const liquidGlass = useLiquidGlass(state.liquidGlass, backend.workspace.setLiquidGlass, (enabled) => {
     dispatch({ type: 'liquidGlass', enabled });
   });
   const modelOverlayOpen = modelOverlay.kind !== 'closed';
@@ -242,7 +242,7 @@ export function WorkbenchOverlays({
               initialMode={item.kind === 'create' ? item.mode : 'manual'}
               otherRepositories={otherRepositories}
               hasModel={!!model}
-              canGenerateWithPi={Boolean(model && backend.generateCustomAction)}
+              canGenerateWithPi={Boolean(model && backend.actions.generateCustomAction)}
               onBack={hasParent ? () => setActionStack((prev) => prev.slice(0, -1)) : undefined}
               backLabel={hasParent ? t.actions.manageModalTitle : undefined}
               onClose={() => setActionStack([])}
@@ -289,8 +289,8 @@ export function WorkbenchOverlays({
               onResetWriteTrust={(actionId) => {
                 dispatch({ type: 'resetCustomActionWriteTrust', repositoryId: worktree.repositoryId, actionId });
               }}
-              onGenerateWithPi={backend.generateCustomAction && model
-                ? (requestId, userRequest, onProgress) => backend.generateCustomAction!(
+              onGenerateWithPi={backend.actions.generateCustomAction && model
+                ? (requestId, userRequest, onProgress) => backend.actions.generateCustomAction!(
                     {
                       requestId,
                       target: targetOf(worktree),
@@ -302,8 +302,8 @@ export function WorkbenchOverlays({
                     onProgress,
                   )
                 : undefined}
-              onRespondGenerateQuestion={backend.respondActionQuestion
-                ? (runId, callId, response) => backend.respondActionQuestion!({
+              onRespondGenerateQuestion={backend.actions.respondActionQuestion
+                ? (runId, callId, response) => backend.actions.respondActionQuestion!({
                     requestId: crypto.randomUUID(),
                     runId,
                     callId,
@@ -312,7 +312,7 @@ export function WorkbenchOverlays({
                   })
                 : undefined}
               onCancelGenerate={(runId) => {
-                void backend.cancelAction?.(runId).catch(() => {});
+                void backend.actions.cancelAction?.(runId).catch(() => {});
               }}
             />
           );
@@ -357,12 +357,12 @@ export function WorkbenchOverlays({
             repositoryName={repository.name}
             existingCommands={activeRepoRunCommands}
             hasModel={!!model}
-            canDiscover={Boolean(backend.discoverRunCommands && model)}
+            canDiscover={Boolean(backend.runner.discoverRunCommands && model)}
             covered={modelOverlayOpen}
             onClose={() => setRunOverlay({ kind: 'closed' })}
             onConfigureModel={() => setModelOverlay({ kind: 'createProvider', keepActiveModel: state.models.length > 0 })}
             onAddManual={() => setRunOverlay({ kind: 'create' })}
-            onDiscover={(requestId, onProgress) => backend.discoverRunCommands!(
+            onDiscover={(requestId, onProgress) => backend.runner.discoverRunCommands!(
               {
                 requestId,
                 target: targetOf(worktree),
@@ -373,7 +373,7 @@ export function WorkbenchOverlays({
               onProgress,
             )}
             onCancelDiscover={(requestId) => {
-              void backend.cancelDiscoverRunCommands?.(requestId).catch(() => {});
+              void backend.runner.cancelDiscoverRunCommands?.(requestId).catch(() => {});
             }}
             onAddCommands={(commands) => {
               const seenIds = new Set(activeRepoRunCommands.map((item) => item.id));
@@ -440,11 +440,11 @@ export function WorkbenchOverlays({
               else if (actionOverlayOpen) setActionStack([]);
               else if (runOverlayOpen) setRunOverlay({ kind: 'closed' });
             }}
-            test={(input) => backend.testModel({ ...input, locale: state.locale })}
-            listModels={backend.listProviderModels
-              ? (input) => backend.listProviderModels!({ ...input, locale: state.locale })
+            test={(input) => backend.models.testModel({ ...input, locale: state.locale })}
+            listModels={backend.models.listProviderModels
+              ? (input) => backend.models.listProviderModels!({ ...input, locale: state.locale })
               : undefined}
-            create={(input) => backend.createProviderConnection({ ...input, locale: state.locale })}
+            create={(input) => backend.models.createProviderConnection({ ...input, locale: state.locale })}
             onCreated={(reply) => {
               const closeSettingsAfter = !modelOverlay.keepActiveModel;
               dispatch({
@@ -478,11 +478,11 @@ export function WorkbenchOverlays({
               setModelOverlay({ kind: 'closed' });
               if (settingsOpen) void onCloseSettings();
             }}
-            test={(input) => backend.testModel({ ...input, locale: state.locale })}
-            update={(input) => backend.updateProviderConnection({ ...input, locale: state.locale })}
+            test={(input) => backend.models.testModel({ ...input, locale: state.locale })}
+            update={(input) => backend.models.updateProviderConnection({ ...input, locale: state.locale })}
             revealApiKey={
-              backend.revealProviderApiKey
-                ? (connectionId) => backend.revealProviderApiKey!(connectionId, state.locale)
+              backend.models.revealProviderApiKey
+                ? (connectionId) => backend.models.revealProviderApiKey!(connectionId, state.locale)
                 : undefined
             }
             onKeyHintResolved={(connectionId, keyHint) =>
@@ -519,11 +519,11 @@ export function WorkbenchOverlays({
               setModelOverlay({ kind: 'closed' });
               if (settingsOpen) void onCloseSettings();
             }}
-            test={(input) => backend.testModel({ ...input, locale: state.locale })}
-            listModels={backend.listProviderModels
-              ? (input) => backend.listProviderModels!({ ...input, locale: state.locale })
+            test={(input) => backend.models.testModel({ ...input, locale: state.locale })}
+            listModels={backend.models.listProviderModels
+              ? (input) => backend.models.listProviderModels!({ ...input, locale: state.locale })
               : undefined}
-            save={(input) => backend.saveModel({ ...input, locale: state.locale })}
+            save={(input) => backend.models.saveModel({ ...input, locale: state.locale })}
             onSaved={(reply) => {
               dispatch({
                 type: 'catalogSynced',

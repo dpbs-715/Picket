@@ -21,42 +21,46 @@ import {
   type StopRunCommandRequest,
   type UserEnvSummary,
 } from '../../shared/run-protocol';
+import { decodeRunLogs, decodeRunLogBatch, decodeRunProcesses, decodeRunProcessSnapshot } from '../../shared/run-process-protocol';
 import { invokeDesktop } from './errors';
 
 export async function listDesktopRunProcesses(): Promise<RunProcessSnapshot[]> {
   if (!isTauri()) return [];
-  const raw = await invokeDesktop<RunProcessSnapshot[]>('list_run_processes');
-  return Array.isArray(raw) ? raw : [];
+  return decodeRunProcesses(await invokeDesktop('list_run_processes'));
 }
 
 export async function startDesktopRunCommand(
   request: StartRunCommandRequest,
 ): Promise<RunProcessSnapshot> {
-  return invokeDesktop<RunProcessSnapshot>('start_run_command', { request });
+  return decodeRunProcessSnapshot(await invokeDesktop('start_run_command', { request }));
 }
 
 export async function stopDesktopRunCommand(
   request: StopRunCommandRequest,
 ): Promise<RunProcessSnapshot> {
-  return invokeDesktop<RunProcessSnapshot>('stop_run_command', { request });
+  const stopped = decodeRunProcessSnapshot(await invokeDesktop('stop_run_command', { request }));
+  if (stopped.processId !== request.processId || stopped.generation !== request.generation) throw new Error('Mismatched stop response.');
+  return stopped;
 }
 
 export async function restartDesktopRunCommand(
   request: RestartRunCommandRequest,
 ): Promise<RunProcessSnapshot> {
-  return invokeDesktop<RunProcessSnapshot>('restart_run_command', { request });
+  const started = decodeRunProcessSnapshot(await invokeDesktop('restart_run_command', { request }));
+  if (started.generation <= request.generation) throw new Error('Stale restart response.');
+  return started;
 }
 
 export async function getDesktopRunProcessLogs(
   request: GetRunLogsRequest,
 ): Promise<RunProcessLogsReply> {
-  return invokeDesktop<RunProcessLogsReply>('get_run_process_logs', { request });
+  return decodeRunLogs(await invokeDesktop('get_run_process_logs', { request }), request);
 }
 
 export async function clearDesktopRunProcessLogs(
   request: ClearRunLogsRequest,
 ): Promise<boolean> {
-  return Boolean(await invokeDesktop<boolean>('clear_run_process_logs', { request }));
+  return (await invokeDesktop('clear_run_process_logs', { request })) === true;
 }
 
 export async function openDesktopRunLogsWindow(
@@ -113,10 +117,11 @@ export function subscribeDesktopRunState(
   if (!isTauri()) return () => {};
   let disposed = false;
   let unlisten: (() => void) | null = null;
-  void listen<RunProcessSnapshot[]>(RUN_STATE_EVENT, (event) => {
-    if (!disposed && Array.isArray(event.payload)) {
-      receive(event.payload);
-    }
+  void listen<unknown>(RUN_STATE_EVENT, (event) => {
+    if (disposed) return;
+    let next: RunProcessSnapshot[];
+    try { next = decodeRunProcesses(event.payload); } catch { return; }
+    receive(next);
   }).then((fn) => {
     if (disposed) fn();
     else unlisten = fn;
@@ -133,10 +138,11 @@ export function subscribeDesktopRunLogBatch(
   if (!isTauri()) return () => {};
   let disposed = false;
   let unlisten: (() => void) | null = null;
-  void listen<RunLogBatchEvent>(RUN_LOG_BATCH_EVENT, (event) => {
-    if (!disposed && event.payload) {
-      receive(event.payload);
-    }
+  void listen<unknown>(RUN_LOG_BATCH_EVENT, (event) => {
+    if (disposed) return;
+    let next: RunLogBatchEvent;
+    try { next = decodeRunLogBatch(event.payload); } catch { return; }
+    receive(next);
   }).then((fn) => {
     if (disposed) fn();
     else unlisten = fn;

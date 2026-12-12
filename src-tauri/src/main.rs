@@ -1,5 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod actions;
+#[cfg(test)]
+mod architecture;
 mod bounded_cache;
 mod command_output;
 mod commands;
@@ -27,6 +29,7 @@ mod tools_window;
 mod tray;
 mod updater;
 mod window_motion;
+mod workbench;
 
 use actions::CustomActionCoordinator;
 use commands::{RepositoryPicker, picket_data_dir};
@@ -37,10 +40,11 @@ use models::store::ModelStore;
 #[cfg(feature = "smoke-harness")]
 use pi_runtime::PiPaths;
 use pi_runtime::PiSupervisor;
-use repository::{RepositoryStore, editor::EditorLauncher, persistence::WorkbenchPersistence};
+use repository::{RepositoryStore, editor::EditorLauncher};
 use skills::SkillManager;
 use tauri::Manager;
 use updater::UpdateManager;
+use workbench::WorkbenchPersistence;
 
 #[cfg(feature = "smoke-harness")]
 fn run_foundation_smoke() {
@@ -85,13 +89,14 @@ fn main() {
         .manage(RepositoryStore::with_write_coordinator(repo_writes.clone()))
         .manage(EditorLauncher::default())
         .manage(WorkbenchPersistence::default())
+        .manage(commands::workbench::WorkbenchConnection::default())
         .manage(ModelStore::default())
         .manage(RepositoryPicker::default())
         .manage(PiSupervisor::default())
-        .manage(CustomActionCoordinator::new(
-            repo_writes,
-            run_processes.user_env_cache().clone(),
-        ))
+        .manage(
+            CustomActionCoordinator::new(repo_writes, run_processes.user_env_cache().clone())
+                .with_approval_reader(workbench::persistence::read_persisted_action_approval_mode),
+        )
         .manage(run_processes)
         .manage(tools_window::ToolsWindowState::default())
         .manage(SkillManager::default())
@@ -174,8 +179,9 @@ fn main() {
                 commands::git_history::get_git_history_detail,
                 commands::git_history::open_git_history_diff,
                 tools_window::get_tools_window_selection,
-                commands::repository::load_workbench_state,
-                commands::repository::save_workbench_state,
+                commands::workbench::load_workbench_state,
+                commands::workbench::save_workbench_state,
+                commands::workbench::finish_workbench_restore,
                 commands::models::test_model_connection,
                 commands::models::list_provider_models,
                 commands::models::create_provider_connection,

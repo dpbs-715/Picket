@@ -403,7 +403,7 @@ async fn spawns_streams_logs_extracts_urls_enforces_single_instance_and_kills_pr
 
     // Stop the process and verify BOTH parent and grandchild processes are terminated cleanly:
     let stopped = manager
-        .stop_process(&process_id, LanguageKind::En, None)
+        .stop_process(&process_id, started.generation, LanguageKind::En, None)
         .await
         .unwrap();
     assert_eq!(stopped.status, RunProcessStatus::Exited);
@@ -432,7 +432,7 @@ async fn spawns_streams_logs_extracts_urls_enforces_single_instance_and_kills_pr
     }
 
     // Clear logs works cleanly:
-    assert!(manager.clear_logs(&process_id, None));
+    assert!(manager.clear_logs(&process_id, started.generation, None));
     let after_clear = manager.get_logs(&process_id);
     assert!(after_clear.lines.is_empty());
     assert!(after_clear.process.and_then(|p| p.last_log_line).is_none());
@@ -513,8 +513,9 @@ async fn force_kills_entire_process_group_including_sigterm_ignoring_grandchild(
     assert!(is_pid_alive(grandchild_pid));
 
     let process_id = make_process_id("wt-run-test", "cmd-stubborn");
+    let generation = manager.active_snapshots()[0].generation;
     let stopped = manager
-        .stop_process(&process_id, LanguageKind::En, None)
+        .stop_process(&process_id, generation, LanguageKind::En, None)
         .await
         .unwrap();
     assert_eq!(stopped.status, RunProcessStatus::Exited);
@@ -587,9 +588,10 @@ async fn cancels_starting_process_immediately_without_spawning_child() {
         "process must enter Starting state before cancel"
     );
 
+    let generation = manager.active_snapshots()[0].generation;
     let t0 = Instant::now();
     let stopped = manager
-        .stop_process(&process_id, LanguageKind::En, None)
+        .stop_process(&process_id, generation, LanguageKind::En, None)
         .await
         .unwrap();
     assert!(
@@ -983,7 +985,7 @@ async fn manual_stop_preserves_pre_stop_preview_and_clears_shutdown_exit_code() 
         icon: None,
         env: vec![],
     };
-    manager
+    let started = manager
         .start_command(make_ctx(&work), stop_cmd, vec![], LanguageKind::En, None)
         .await
         .unwrap();
@@ -1006,7 +1008,7 @@ async fn manual_stop_preserves_pre_stop_preview_and_clears_shutdown_exit_code() 
     assert!(saw_ready, "expected ready preview line before manual stop");
 
     let stopped = manager
-        .stop_process(&stop_pid, LanguageKind::En, None)
+        .stop_process(&stop_pid, started.generation, LanguageKind::En, None)
         .await
         .unwrap();
     assert_eq!(stopped.status, RunProcessStatus::Exited);
@@ -1172,6 +1174,7 @@ async fn restart_validates_before_stopping_increments_generation_and_shutdown_bl
     let bad_restart = manager
         .restart_command(
             make_ctx(&work),
+            first.generation,
             PersistedRunCommand {
                 cwd: Some("../outside".into()),
                 ..cmd.clone()
@@ -1193,11 +1196,58 @@ async fn restart_validates_before_stopping_increments_generation_and_shutdown_bl
 
     // Valid restart increments generation to 2:
     let second = manager
-        .restart_command(make_ctx(&work), cmd.clone(), vec![], LanguageKind::En, None)
+        .restart_command(
+            make_ctx(&work),
+            first.generation,
+            cmd.clone(),
+            vec![],
+            LanguageKind::En,
+            None,
+        )
         .await
         .unwrap();
     assert_eq!(second.generation, 2);
     assert_eq!(second.status, RunProcessStatus::Running);
+    assert_eq!(first.process_id, second.process_id);
+    assert_eq!(
+        manager.tray_running_services()[0].generation,
+        second.generation
+    );
+    let old = &first.process_id;
+    let lines = manager.logs_for_instance(old, second.generation).lines;
+    assert!(!lines.is_empty());
+    assert!(
+        manager
+            .logs_for_instance(old, first.generation)
+            .process
+            .is_none()
+    );
+    assert!(!manager.clear_logs(old, first.generation, None));
+    assert!(
+        manager
+            .stop_process(old, first.generation, LanguageKind::En, None)
+            .await
+            .is_err()
+    );
+    assert!(
+        manager
+            .restart_command(
+                make_ctx(&work),
+                first.generation,
+                cmd.clone(),
+                vec![],
+                LanguageKind::En,
+                None
+            )
+            .await
+            .is_err()
+    );
+    assert_eq!(manager.active_snapshots()[0].pid, second.pid);
+    assert_eq!(manager.get_logs(old).lines, lines);
+    assert!(manager.clear_logs(old, second.generation, None));
+    let cleared = manager.get_logs(old);
+    assert!(cleared.lines.is_empty());
+    assert!(cleared.process.unwrap().revision > second.revision);
 
     // shutdown_all sets the closing gate and rejects subsequent start_command calls:
     manager.shutdown_all().await;

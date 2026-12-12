@@ -188,6 +188,22 @@ pub fn cpush_step_scope(locale: LanguageKind, current: usize, total: usize) -> S
     }
 }
 
+pub const fn unverified_commit_title(locale: LanguageKind) -> &'static str {
+    tr(
+        locale,
+        "Could not verify the interrupted commit",
+        "无法核实中断时的提交",
+    )
+}
+
+pub const fn unverified_commit_description(locale: LanguageKind) -> &'static str {
+    tr(
+        locale,
+        "Check the branch and Git history before starting again. No additional commit was credited or pushed.",
+        "请先检查分支和 Git 历史再重新开始。未将其他提交计入任务，也未推送。",
+    )
+}
+
 pub const fn cpush_interrupted_push_title(locale: LanguageKind) -> &'static str {
     tr(
         locale,

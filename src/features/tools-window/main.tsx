@@ -2,7 +2,7 @@ import { isTauri } from '@tauri-apps/api/core';
 import { StrictMode, useCallback, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { GitHistoryContext } from '../../../shared/git-history-protocol';
-import type { RunProcessSnapshot } from '../../../shared/run-protocol';
+import type { RunProcessTarget } from '../../../shared/run-process-protocol';
 import { DEFAULT_APP_THEME } from '../../../shared/theme-protocol';
 import type { TrayStateSnapshot } from '../../../shared/tray-protocol';
 import {
@@ -14,6 +14,7 @@ import { readTrayState, subscribeTrayState } from '../../desktop/tray';
 import { getMessages } from '../../i18n';
 import { GitHistoryPanel } from '../git-history/GitHistoryPanel';
 import { RunLogsPanel } from '../runner/RunLogsPanel';
+import { useRunSnapshots } from '../runner/useRunSnapshots';
 import '../runner/logs.css';
 import { describeHistoryTabs, describeRunTabs, historyTabId, runTabId } from './toolTabs';
 import { ToolsWindow } from './ToolsWindow';
@@ -23,7 +24,7 @@ function ToolsWindowApp() {
     locale: 'en',
     theme: DEFAULT_APP_THEME,
   });
-  const [processes, setProcesses] = useState<RunProcessSnapshot[]>([]);
+  const { processes, upsertProcess } = useRunSnapshots(listDesktopRunProcesses, subscribeDesktopRunState);
   const [histories, setHistories] = useState<GitHistoryContext[]>([]);
   const [selectedId, selectTab] = useState<string | null>(null);
   const [closedRunTabs, setClosedRunTabs] = useState<ReadonlySet<string>>(() => new Set());
@@ -32,7 +33,6 @@ function ToolsWindowApp() {
     if (!isTauri()) return;
     let mounted = true;
     let receivedLiveTray = false;
-    let receivedLiveState = false;
     const applyAppearance = ({ locale, theme, liquidGlass }: TrayStateSnapshot) => {
       setAppearance({ locale, theme, liquidGlass });
     };
@@ -40,11 +40,6 @@ function ToolsWindowApp() {
       if (!mounted) return;
       receivedLiveTray = true;
       applyAppearance(tray);
-    });
-    const unsubState = subscribeDesktopRunState((snapshots) => {
-      if (!mounted) return;
-      receivedLiveState = true;
-      setProcesses(snapshots);
     });
     const unsubSelect = subscribeToolsWindowSelection((selection) => {
       if (!mounted) return;
@@ -75,15 +70,13 @@ function ToolsWindowApp() {
     void readTrayState().then((tray) => {
       if (mounted && !receivedLiveTray) applyAppearance(tray);
     }).catch(() => {});
-    void listDesktopRunProcesses().then((snapshots) => {
-      if (mounted && !receivedLiveState) setProcesses(snapshots);
-    }).catch(() => {});
-    return () => { mounted = false; unsubTray(); unsubState(); unsubSelect(); };
+    return () => { mounted = false; unsubTray(); unsubSelect(); };
   }, []);
 
-  const loadLogs = useCallback(async (processId: string) => (await getDesktopRunProcessLogs({ processId })).lines, []);
-  const stop = useCallback(async (processId: string) => { await stopDesktopRunCommand({ processId, locale }); }, [locale]);
-  const clear = useCallback((processId: string) => clearDesktopRunProcessLogs({ processId }), []);
+  const loadLogs = useCallback(async (target: RunProcessTarget) => (await getDesktopRunProcessLogs(target)).lines, []);
+  const stop = useCallback(async (target: RunProcessTarget) => {
+    upsertProcess(await stopDesktopRunCommand({ ...target, locale }));
+  }, [locale, upsertProcess]);
   const openUrl = useCallback((url: string) => openDesktopRunLocalUrl({ url, locale }), [locale]);
 
   const visibleProcesses = processes.filter((process) => !closedRunTabs.has(runTabId(process.processId)));
@@ -101,7 +94,7 @@ function ToolsWindowApp() {
         selectTab(nextId);
       }}>
       <div className="tools-window-pane" hidden={activeId !== null && !process}>
-        <RunLogsPanel process={process} loadLogs={loadLogs} subscribeLogs={subscribeDesktopRunLogBatch} onStop={stop} onClear={clear} onOpenUrl={openUrl} />
+        <RunLogsPanel process={process} loadLogs={loadLogs} subscribeLogs={subscribeDesktopRunLogBatch} onStop={stop} onClear={clearDesktopRunProcessLogs} onOpenUrl={openUrl} />
       </div>
       {histories.map((history) => {
         const id = historyTabId(history.target.repositoryId);

@@ -388,6 +388,9 @@ pub(super) async fn finalize_submit_cleanup(
             label,
         )
         .await;
+        if result.is_checkpoint_failure() {
+            return result;
+        }
         if !result.ok || result.is_error {
             return PiToolExecutionResult::success(
                 json!({
@@ -431,6 +434,9 @@ pub(super) async fn finalize_submit_cleanup(
                 &format!("push {} :refs/heads/{}", deletion.remote, deletion.branch),
             );
             let result = execute_action_git(ctx, &ctx.root, &deletion.args, false, label).await;
+            if result.is_checkpoint_failure() {
+                return result;
+            }
             remote_results.push(json!({
                 "remote": deletion.remote, "branch": deletion.branch,
                 "deleted": result.ok && !result.is_error,

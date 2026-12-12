@@ -1,6 +1,6 @@
 //! Platform-independent window geometry types, validation, and coordinate transforms.
 
-use crate::repository::types::WindowPosition;
+use crate::workbench::types::WindowPosition;
 use serde::{Deserialize, Serialize};
 
 pub(super) const MIN_WINDOW_WIDTH: f64 = 400.0;

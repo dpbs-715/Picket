@@ -3,6 +3,7 @@
 //! `editedPaths`), verifying Tier-2 confirmation + prompt-hash trust, Local Keep & unselected
 //! draft protection, tamper detection, and exact-scope Git commits.
 
+mod checkpoints;
 mod file_and_shell;
 mod output_safety;
 
@@ -857,6 +858,7 @@ echo "formatted"
             next_step_index: 0,
             committed_file_ids: vec![],
             status: ActionSessionStatus::Done,
+            step: None,
             pending_call_id: None,
             updated_at_ms: now_millis(),
             summary: "Wrote draft release note.".into(),
@@ -1716,7 +1718,7 @@ async fn action_approval_modes_enforce_ask_auto_allow_all_and_preserve_redlines(
     // 2. Auto mode auto-allows AllowTier1 & routine edits, while STILL prompting HighRiskWrite (`tag -f`):
     ctx.approval_mode = ActionApprovalMode::Auto;
     run_state.lock().unwrap().prompt_counts = Some(PromptCounts::default());
-    ctx.persist("running", String::new()).await;
+    ctx.checkpoint().await.unwrap();
     let load_counts = || {
         find_session_by_run_id(
             &storage,

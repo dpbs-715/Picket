@@ -1,6 +1,7 @@
 #[cfg(any(test, feature = "smoke-harness"))]
 use super::process::PROBE_TIMEOUT;
 use super::{
+    PiToolName,
     process::{
         CANCEL_SETTLE_TIMEOUT, EXIT_TIMEOUT, MAX_TASK_TOTAL_TIMEOUT, PROTOCOL_VERSION,
         START_TIMEOUT, SpawnedPiProcess, next_event, write_command,
@@ -368,7 +369,7 @@ impl PiSupervisor {
         mut on_tool_call: F,
     ) -> Result<PiTaskOutcome, AppError>
     where
-        F: FnMut(String, String, Value) -> Fut + Send,
+        F: FnMut(String, PiToolName, Value) -> Fut + Send,
         Fut: Future<Output = PiToolExecutionResult> + Send,
     {
         let locale = command.locale();
@@ -458,6 +459,7 @@ impl PiSupervisor {
                     AppError::model(AppErrorCode::PiRuntimeError, msg)
                 })?;
             let mut cancel_sent = false;
+            let mut dispatched_calls = HashSet::new();
             loop {
                 if remaining_budget.is_zero() {
                     explicit_error = true;
@@ -539,19 +541,17 @@ impl PiSupervisor {
                         args,
                         ..
                     } => {
-                        // Pause the active LLM execution budget while host tools (including
-                        // blocking `message_user` questionnaires and Tier-2 human approvals) run.
-                        // Git-mutating tools are non-interruptible once started so we never drop
-                        // an in-flight commit, rebase, push, or worktree cleanup mid-write.
-                        let non_interruptible = matches!(
-                            tool_name.as_str(),
-                            "commit_exact_scope"
-                                | "sync_and_push"
-                                | "manage_submit_worktree"
-                                | "cleanup_submit_duplicates"
-                                | "finalize_submit_cleanup"
-                        );
-                        let tool_future = on_tool_call(call_id.clone(), tool_name, args);
+                        if cancel_sent { continue; }
+                        // A call ID belongs to this request only. Never replay a host write,
+                        // even after the original result has been delivered.
+                        if call_id.is_empty() || call_id.trim() != call_id || !dispatched_calls.insert(call_id.clone()) {
+                            explicit_error = true;
+                            return Err(AppError::model(AppErrorCode::PiRuntimeError,
+                                i18n::pi::pi_unexpected_control_event(locale)));
+                        }
+                        // Host tool execution (including user approval) pauses the model budget.
+                        let non_interruptible = tool_name.finish_before_cancel();
+                        let tool_future = on_tool_call(call_id.clone(), tool_name, Value::Object(args));
                         tokio::pin!(tool_future);
                         let outcome = tokio::select! {
                             biased;
@@ -573,6 +573,10 @@ impl PiSupervisor {
                             }
                             result = &mut tool_future => result,
                         };
+                        if outcome.is_checkpoint_failure() {
+                            explicit_error = true;
+                            return Err(AppError::storage(outcome.content));
+                        }
                         if outcome.is_error
                             && let Some(message) = outcome.details.as_ref()
                                 .and_then(|details| details.get("stopOnPolicyRejection"))
@@ -617,7 +621,7 @@ impl PiSupervisor {
                         ..
                     } => {
                         explicit_error = true;
-                        return Err(AppError::from_pi_error_code(error_code.as_deref(), message));
+                        return Err(AppError::from_pi_error_code(error_code, message));
                     }
                     _ => {}
                 }

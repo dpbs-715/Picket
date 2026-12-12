@@ -1,0 +1,17 @@
+{
+  "snapshot": {
+    "processId": "wt-main::api", "generation": 8, "revision": 11,
+    "repositoryId": "orders", "repositoryName": "Orders", "worktreeId": "wt-main",
+    "worktreeLabel": "main", "commandId": "api", "label": "API", "command": "pnpm dev",
+    "cwd": ".", "status": "running", "startedAtMs": 1234, "detectedUrls": [], "logLineCount": 1
+  },
+  "target": { "processId": "wt-main::api", "generation": 8 },
+  "restart": {
+    "target": { "repositoryId": "orders", "worktreeId": "wt-main", "sessionId": "session", "scopeVersion": "v1" },
+    "command": { "id": "api", "label": "API", "command": "pnpm dev" }, "generation": 8
+  },
+  "batch": {
+    "processId": "wt-main::api", "generation": 8, "lines": [{ "seq": 1, "stream": "stdout", "text": "ready", "timestampMs": 1235 }],
+    "detectedUrls": [], "logLineCount": 1
+  }
+}

@@ -127,6 +127,7 @@ impl ManagedProcess {
             }
         }
         self.snapshot.log_line_count = self.logs.len() as u32;
+        self.snapshot.revision += 1;
         line
     }
 }
@@ -158,6 +159,13 @@ impl Default for ManagerInner {
 #[derive(Clone, Default)]
 pub struct RunProcessManager {
     inner: Arc<ManagerInner>,
+}
+
+fn stale_instance(locale: LanguageKind) -> AppError {
+    AppError::runner(
+        AppErrorCode::RunnerNotFound,
+        i18n::runner::process_replaced(locale),
+    )
 }
 
 fn resolve_worktree_cwd(
@@ -391,6 +399,7 @@ impl RunProcessManager {
             .into_iter()
             .map(|snap| TrayRunningServiceSummary {
                 process_id: snap.process_id,
+                generation: snap.generation,
                 repository_id: snap.repository_id,
                 repository_name: snap.repository_name,
                 worktree_id: snap.worktree_id,
@@ -401,14 +410,30 @@ impl RunProcessManager {
             .collect()
     }
 
+    #[cfg(test)]
     pub fn get_logs(&self, process_id: &str) -> RunProcessLogsReply {
+        self.logs_for_generation(process_id, None)
+    }
+
+    pub fn logs_for_instance(&self, process_id: &str, generation: u64) -> RunProcessLogsReply {
+        self.logs_for_generation(process_id, Some(generation))
+    }
+
+    fn logs_for_generation(
+        &self,
+        process_id: &str,
+        generation: Option<u64>,
+    ) -> RunProcessLogsReply {
         let Ok(guard) = self.inner.processes.lock() else {
             return RunProcessLogsReply {
                 process: None,
                 lines: Vec::new(),
             };
         };
-        match guard.get(process_id) {
+        match guard
+            .get(process_id)
+            .filter(|entry| generation.is_none_or(|id| id == entry.generation))
+        {
             Some(entry) => RunProcessLogsReply {
                 process: Some(entry.snapshot.clone()),
                 lines: entry.logs.iter().cloned().collect(),
@@ -420,14 +445,18 @@ impl RunProcessManager {
         }
     }
 
-    pub fn clear_logs(&self, process_id: &str, app: Option<&AppHandle>) -> bool {
+    pub fn clear_logs(&self, process_id: &str, generation: u64, app: Option<&AppHandle>) -> bool {
         let cleared = {
             let Ok(mut guard) = self.inner.processes.lock() else {
                 return false;
             };
-            let Some(entry) = guard.get_mut(process_id) else {
+            let Some(entry) = guard
+                .get_mut(process_id)
+                .filter(|entry| entry.generation == generation)
+            else {
                 return false;
             };
+            entry.snapshot.revision += 1;
             entry.logs.clear();
             entry.log_bytes = 0;
             entry.snapshot.log_line_count = 0;
@@ -487,6 +516,19 @@ impl RunProcessManager {
         locale: LanguageKind,
         app: Option<AppHandle>,
     ) -> Result<RunProcessSnapshot, AppError> {
+        self.launch(ctx, raw_command, raw_shared_env, locale, app, None)
+            .await
+    }
+
+    async fn launch(
+        &self,
+        ctx: RunTargetContext,
+        raw_command: PersistedRunCommand,
+        raw_shared_env: Vec<RunEnvEntry>,
+        locale: LanguageKind,
+        app: Option<AppHandle>,
+        replacing: Option<u64>,
+    ) -> Result<RunProcessSnapshot, AppError> {
         let clean = sanitize_run_command(raw_command).ok_or_else(|| {
             AppError::runner(
                 AppErrorCode::RunnerInvalidInput,
@@ -503,7 +545,7 @@ impl RunProcessManager {
         let (resolved_cwd, display_cwd) =
             resolve_worktree_cwd(&ctx.worktree_root, clean.cwd.as_deref(), locale)?;
         let process_id = make_process_id(&ctx.worktree_id, &clean.id);
-        let generation = self.inner.generation_seq.fetch_add(1, Ordering::SeqCst);
+        let generation;
         let exit_notify = Arc::new(Notify::new());
         let done_notify = Arc::new(Notify::new());
         let (cancel_tx, mut cancel_rx) = watch::channel(false);
@@ -521,6 +563,11 @@ impl RunProcessManager {
                     "Run process manager is shutting down.",
                 ));
             }
+            if let Some(expected) = replacing
+                && guard.get(&process_id).map(|p| p.generation) != Some(expected)
+            {
+                return Err(stale_instance(locale));
+            }
             if let Some(existing) = guard.get(&process_id)
                 && existing.snapshot.status.is_active()
             {
@@ -529,9 +576,11 @@ impl RunProcessManager {
                     i18n::runner::already_running(locale, &clean.label),
                 ));
             }
+            generation = self.inner.generation_seq.fetch_add(1, Ordering::SeqCst);
             let snapshot = RunProcessSnapshot {
                 process_id: process_id.clone(),
                 generation,
+                revision: 0,
                 repository_id: ctx.repository_id.clone(),
                 repository_name: ctx.repository_name.clone(),
                 worktree_id: ctx.worktree_id.clone(),
@@ -799,6 +848,7 @@ impl RunProcessManager {
                 entry.reaped_signal = signal;
                 entry.reaped_error = failed_msg.clone();
                 entry.snapshot.pid = None;
+                entry.snapshot.revision += 1;
                 entry.exit_notify.notify_waiters();
                 entry.stop_in_progress || !entry.snapshot.status.is_active()
             };
@@ -880,7 +930,10 @@ impl RunProcessManager {
                     i18n::runner::process_not_found(locale),
                 ));
             };
-            if entry.generation != generation || !entry.snapshot.status.is_active() {
+            if entry.generation != generation {
+                return Err(stale_instance(locale));
+            }
+            if !entry.snapshot.status.is_active() {
                 return Ok(entry.snapshot.clone());
             }
             entry.stop_in_progress = false;
@@ -1071,6 +1124,7 @@ impl RunProcessManager {
     pub async fn stop_process(
         &self,
         process_id: &str,
+        generation: u64,
         locale: LanguageKind,
         app: Option<AppHandle>,
     ) -> Result<RunProcessSnapshot, AppError> {
@@ -1101,6 +1155,9 @@ impl RunProcessManager {
                     i18n::runner::process_not_found(locale),
                 ));
             };
+            if entry.generation != generation {
+                return Err(stale_instance(locale));
+            }
             if !entry.snapshot.status.is_active() {
                 StopAction::AlreadyDone(Box::new(entry.snapshot.clone()))
             } else if entry.stop_in_progress {
@@ -1277,7 +1334,11 @@ impl RunProcessManager {
             .processes
             .lock()
             .ok()
-            .and_then(|g| g.get(process_id).map(|e| e.snapshot.clone()))
+            .and_then(|g| {
+                g.get(process_id)
+                    .filter(|e| e.generation == generation)
+                    .map(|e| e.snapshot.clone())
+            })
             .ok_or_else(|| {
                 AppError::runner(
                     AppErrorCode::RunnerNotFound,
@@ -1290,6 +1351,7 @@ impl RunProcessManager {
     pub async fn restart_command(
         &self,
         ctx: RunTargetContext,
+        generation: u64,
         command: PersistedRunCommand,
         shared_env: Vec<RunEnvEntry>,
         locale: LanguageKind,
@@ -1317,17 +1379,10 @@ impl RunProcessManager {
         let _ = resolve_worktree_cwd(&ctx.worktree_root, clean.cwd.as_deref(), locale)?;
 
         let process_id = make_process_id(&ctx.worktree_id, &clean.id);
-        let is_active = self
-            .inner
-            .processes
-            .lock()
-            .ok()
-            .and_then(|g| g.get(&process_id).map(|e| e.snapshot.status.is_active()))
-            .unwrap_or(false);
-        if is_active {
-            let _ = self.stop_process(&process_id, locale, app.clone()).await;
-        }
-        self.start_command(ctx, clean, shared_env, locale, app)
+        self.stop_process(&process_id, generation, locale, app.clone())
+            .await?;
+        // Another window might have started and even exited a replacement during the wait.
+        self.launch(ctx, clean, shared_env, locale, app, Some(generation))
             .await
     }
 
@@ -1341,20 +1396,21 @@ impl RunProcessManager {
             self.inner.closing.store(true, Ordering::SeqCst);
         }
         loop {
-            let active_ids: Vec<String> = self
-                .active_snapshots()
-                .into_iter()
-                .map(|snap| snap.process_id)
-                .collect();
-            if active_ids.is_empty() {
+            let active = self.active_snapshots();
+            if active.is_empty() {
                 break;
             }
             let mut join_set = tokio::task::JoinSet::new();
-            for process_id in active_ids {
+            for process in active {
                 let manager = self.clone();
                 join_set.spawn(async move {
                     let _ = manager
-                        .stop_process(&process_id, LanguageKind::En, None)
+                        .stop_process(
+                            &process.process_id,
+                            process.generation,
+                            LanguageKind::En,
+                            None,
+                        )
                         .await;
                 });
             }

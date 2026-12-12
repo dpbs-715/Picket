@@ -19,7 +19,7 @@ impl WorkbenchPersistence {
         locale: LanguageKind,
     ) -> Result<Option<bool>, String> {
         // Workbench autosaves preserve this independently edited preference.
-        let _save_guard = self.last_revision.lock().await;
+        let _save_guard = self.writer.lock().await;
         let storage_dir = storage_dir.to_owned();
         let path = storage_dir.join(STORAGE_FILE);
         storage::run_blocking_locked(path.clone(), move || {

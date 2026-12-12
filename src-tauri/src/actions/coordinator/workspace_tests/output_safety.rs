@@ -43,7 +43,7 @@ fn answer_on_confirmation(
     let run_id = ctx.run_id.clone();
     let root = ctx.root.clone();
     ctx.emit = Arc::new(move |status, call_id, _, _| {
-        if status != "needsDecision" {
+        if status != ActionSessionStatus::NeedsDecision {
             return;
         }
         before_answer(&root);
@@ -89,7 +89,8 @@ async fn both_ignored_output_writers_use_the_tool_less_auto_review_and_honor_den
         let server = LocalModelSseServer::start_with_text(answer).unwrap();
         ctx.approval_mode = ActionApprovalMode::Auto;
         ctx.output_reviewer = Some(reviewer(&ctx, &server));
-        ctx.emit = Arc::new(|status, _, _, _| assert_ne!(status, "needsDecision"));
+        ctx.emit =
+            Arc::new(|status, _, _, _| assert_ne!(status, ActionSessionStatus::NeedsDecision));
         let result = if use_edit {
             handle_edit_repo_file(
                 &ctx,

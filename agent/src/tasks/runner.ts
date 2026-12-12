@@ -66,17 +66,13 @@ async function prepareAgentTaskConfig(
   tools: AgentTool<any>[];
   guardPolicy: ToolLoopGuardPolicy;
 }> {
-  if (command.type === 'reviewIgnoredOutput') {
-    return {
-      prompts: buildOutputReviewPrompts(command),
-      tools: [],
-      guardPolicy: { kind: 'fixed', maxCalls: 0 },
-    };
-  }
   let profileId: AgentExecutionProfileId;
   let prompts: { systemPrompt: string; userPrompt: string };
 
-  if (command.type === 'testConnection') {
+  if (command.type === 'reviewIgnoredOutput') {
+    profileId = 'reviewIgnoredOutput';
+    prompts = buildOutputReviewPrompts(command);
+  } else if (command.type === 'testConnection') {
     profileId = 'testConnection';
     prompts = { systemPrompt: 'Reply with OK only.', userPrompt: 'Connection check.' };
   } else if (command.type === 'runCustomAction') {

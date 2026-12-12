@@ -8,7 +8,7 @@ import { ToolsWindow } from './ToolsWindow';
 it('keeps the original native drag regions when Git Log and run tabs share the window', () => {
   const t = getMessages('en');
   const runTabs = describeRunTabs([{
-    processId: 'dev', generation: 1, repositoryId: 'repo', repositoryName: 'Picket', worktreeId: 'main',
+    processId: 'dev', generation: 1, revision: 1, repositoryId: 'repo', repositoryName: 'Picket', worktreeId: 'main',
     worktreeLabel: 'Picket', commandId: 'dev', label: 'Desktop Dev', command: 'pnpm dev', cwd: '.',
     status: 'running', startedAtMs: 1, detectedUrls: [], logLineCount: 0,
   }], t.run);

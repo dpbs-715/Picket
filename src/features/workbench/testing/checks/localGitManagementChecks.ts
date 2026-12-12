@@ -2,7 +2,7 @@ import { act } from 'react';
 import type { Branch } from '../../../../../shared/generated';
 import type { LocalGitReply, LocalGitRequest } from '../../../../../shared/local-git-protocol';
 import { getMessages } from '../../../../i18n';
-import { disconnectedBackend, type WorkbenchBackend } from '../../commands';
+import { disconnectedBackend, type WorkbenchBackend } from '../backend';
 import { fixture } from '../fixtures';
 import { repositorySnapshot } from '../repository-fixture';
 import { assert, button, clickElement, createControlledWindow, pressKey, type, type BrowserCheckHarness } from './harness';

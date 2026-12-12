@@ -8,7 +8,8 @@ import type { CommitLanguage } from '../../../../shared/language-protocol';
 import type { MessageUserResponse } from '../../../../shared/message-user-protocol';
 import { getMessages } from '../../../i18n';
 import type { ModelConfiguration } from '../../settings/modelProviders';
-import { isRepositoryPickerCommand, type WorkbenchBackend, type WorkbenchCommand } from '../commands';
+import { isRepositoryPickerCommand, type WorkbenchCommand } from '../commands';
+import { executeCommand, type CommandServices } from '../services';
 import {
   computeSyncCustomActionAcrossRepos,
   isActiveSession,
@@ -34,7 +35,7 @@ interface UseWorkbenchCommandsParams {
   promptText: string;
   compactMode: boolean;
   viewKey: string;
-  backend: WorkbenchBackend;
+  backend: CommandServices;
   dispatch: WorkbenchDispatch;
   notify: NotifyFn;
   isEditingCommitInput: () => boolean;
@@ -85,10 +86,10 @@ export function useWorkbenchCommands({
     }
 
     try {
-      const reply = await backend.execute(command);
+      const reply = await executeCommand(backend, command);
       const accepted = applyCommandReply(command, reply, targetKey, preserveFeedback, {
         latestState,
-        backend,
+        backend: backend.actions,
         dispatch,
         notify,
         isEditingCommitInput,
@@ -102,7 +103,7 @@ export function useWorkbenchCommands({
       applyCommandError(command, error, targetKey, {
         showInlineError: !!observers?.onReject,
         latestState,
-        backend,
+        backend: backend.repositories,
         dispatch,
         notify,
         triggerRefresh: (target) => {
@@ -119,7 +120,7 @@ export function useWorkbenchCommands({
   function switchWorktree(worktreeId: string, expand?: boolean) {
     dispatch({ type: 'switch', worktreeId, expand });
     const next = state.worktrees.find((tree) => tree.worktreeId === worktreeId);
-    if (backend.repositoryReadsAvailable && next) {
+    if (backend.repositories.repositoryReadsAvailable && next) {
       void execute({ kind: 'refresh', target: targetOf(next), requestId: crypto.randomUUID(), locale: state.locale });
     }
   }
@@ -128,7 +129,7 @@ export function useWorkbenchCommands({
     if (!worktree || !paths.length) return;
     const target = targetOf(worktree);
     dispatch({ type: 'localKeepUpdated', repositoryId: worktree.repositoryId, paths, keep });
-    if (backend.repositoryReadsAvailable) {
+    if (backend.repositories.repositoryReadsAvailable) {
       const requestId = crypto.randomUUID();
       latestLocalKeepRequestByRepo.current[worktree.repositoryId] = requestId;
       void execute(
@@ -357,13 +358,13 @@ function resolveSessionRecoveryAction(
     const id = worktree.worktreeId;
     const livePendingRunId = worktree.activeRun?.pendingCallId ? worktree.activeRun.runId : undefined;
     const livePendingCallId = worktree.activeRun?.pendingCallId;
-    if (livePendingRunId && livePendingCallId && answer.questionnaireResponse && backend.respondActionQuestion) {
+    if (livePendingRunId && livePendingCallId && answer.questionnaireResponse && backend.actions.respondActionQuestion) {
       const respKey = `${id}:respondActionQuestion`;
       if (inFlight.current.has(respKey)) return false;
       inFlight.current.add(respKey);
       setPending([...inFlight.current]);
       try {
-        const accepted = await backend.respondActionQuestion({
+        const accepted = await backend.actions.respondActionQuestion({
           requestId: crypto.randomUUID(),
           runId: livePendingRunId,
           callId: livePendingCallId,
@@ -402,10 +403,11 @@ function resolveSessionRecoveryAction(
   }
 
   async function cancelActiveCustomAction(): Promise<boolean> {
-    const runId = worktree?.activeRun?.runId;
-    if (!runId || !backend.cancelAction) return false;
+    const run = worktree?.activeRun;
+    if (worktree?.sessionStatus !== 'running' || run?.activity?.kind !== 'running' || !run.activity.canCancel || !backend.actions.cancelAction) return false;
+    const runId = run.runId;
     try {
-      await backend.cancelAction(runId);
+      await backend.actions.cancelAction(runId);
       return true;
     } catch (error) {
       const errText = error instanceof Error ? error.message : t.workbench.genericOperationFailed;

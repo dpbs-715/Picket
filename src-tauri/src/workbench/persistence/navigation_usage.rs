@@ -1,5 +1,5 @@
 use super::StoredRepository;
-use crate::repository::types::{PersistedRepositorySettings, PersistedRepositoryUsage};
+use crate::workbench::types::{PersistedRepositorySettings, PersistedRepositoryUsage};
 use std::collections::HashSet;
 
 // Keep the most recent branch names for each saved repository, even if some no longer exist.

@@ -8,4 +8,4 @@ import type { PersistedWindowPreferences } from "./PersistedWindowPreferences";
 import type { PersistedWorktreeState } from "./PersistedWorktreeState";
 import type { ThemeKind } from "./ThemeKind";
 
-export type WorkbenchSaveRequest = { revision: number, locale?: LanguageKind, theme?: ThemeKind, actionApprovalMode?: ActionApprovalMode, editor: EditorKind, defaultCommitLanguage?: LanguageKind, repositorySettings?: Array<PersistedRepositorySettings>, windowPreferences?: PersistedWindowPreferences, navigationUsage?: Array<PersistedRepositoryUsage>, activeWorktreeId: string | null, emptyPrompt: string, worktrees: Array<PersistedWorktreeState>, };
+export type WorkbenchSaveRequest = { writerId?: number, revision: number, locale?: LanguageKind, theme?: ThemeKind, actionApprovalMode?: ActionApprovalMode, editor: EditorKind, defaultCommitLanguage?: LanguageKind, repositorySettings?: Array<PersistedRepositorySettings>, windowPreferences?: PersistedWindowPreferences, navigationUsage?: Array<PersistedRepositoryUsage>, activeWorktreeId: string | null, emptyPrompt: string, worktrees: Array<PersistedWorktreeState>, };

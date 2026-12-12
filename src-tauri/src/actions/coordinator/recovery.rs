@@ -16,6 +16,7 @@ use crate::{
     i18n,
     models::store::ModelStore,
     pi_runtime::{PiPaths, PiSupervisor},
+    repo_lock::RepoWriteKind,
     repository::{
         self, RepositoryStore,
         remote::{PushDestination, RebaseSyncOutcome},
@@ -45,25 +46,18 @@ impl CustomActionCoordinator {
         let req_locale = request.locale.unwrap_or_default();
         repository::validate_request_id_with_locale(&request.request_id, req_locale)
             .map_err(|msg| AppError::action(AppErrorCode::ActionInvalidInput, msg))?;
-        let _repo_lease = self.inner.write_coordinator.try_acquire(
-            &request.target.repository_id,
-            if matches!(request.action, SessionRecoveryAction::ContinueSubmitCleanup) {
-                crate::repo_lock::RepoWriteKind::CustomAction
-            } else {
-                crate::repo_lock::RepoWriteKind::CPush
-            },
+        let kind = if matches!(request.action, SessionRecoveryAction::ContinueSubmitCleanup) {
+            RepoWriteKind::CustomAction
+        } else {
+            RepoWriteKind::CPush
+        };
+        let _admission = self.admit(&request.target, kind, req_locale).await?;
+        if let Some(existing_reply) = self.lookup_processed_request(
+            &request.request_id,
+            &request.target,
+            request.run_id.as_deref(),
             req_locale,
-        )?;
-        let wt_gate = self
-            .worktree_gate(&request.target.worktree_id)
-            .map_err(map_action)?;
-        let _wt_guard = wt_gate.lock_owned().await;
-        let _op_guard = self.track_operation();
-
-        if let Some(existing_reply) = self
-            .lookup_processed_request(&request.request_id)
-            .map_err(map_action)?
-        {
+        )? {
             return Ok(existing_reply);
         }
 
@@ -116,6 +110,20 @@ impl CustomActionCoordinator {
             ));
         }
         validate_first_push_recovery(&session, request)?;
+        if session.profile == ActionProfileKind::Cpush
+            && session.status == ActionSessionStatus::NeedsDecision
+            && session.next_step_index < session.planned_groups.len()
+            && !matches!(
+                request.action,
+                SessionRecoveryAction::DismissSession
+                    | SessionRecoveryAction::RetryRemainingCommits
+            )
+        {
+            return Err(AppError::action(
+                AppErrorCode::ActionInvalidInput,
+                i18n::cpush::cpush_unsupported_reply_state_error(locale),
+            ));
+        }
         if !matches!(request.action, SessionRecoveryAction::DismissSession) {
             self.validate_session_checkout(repo_store, &request.target, &session)
                 .await?;
@@ -313,21 +321,15 @@ impl CustomActionCoordinator {
         let locale = request.locale.unwrap_or_default();
         repository::validate_request_id_with_locale(&request.request_id, locale)
             .map_err(|msg| AppError::action(AppErrorCode::ActionInvalidInput, msg))?;
-        let _repo_lease = self.inner.write_coordinator.try_acquire(
-            &request.target.repository_id,
-            crate::repo_lock::RepoWriteKind::PullRebase,
+        let _admission = self
+            .admit(&request.target, RepoWriteKind::PullRebase, locale)
+            .await?;
+        if let Some(existing_reply) = self.lookup_processed_request(
+            &request.request_id,
+            &request.target,
+            Some(&request.request_id),
             locale,
-        )?;
-        let wt_gate = self
-            .worktree_gate(&request.target.worktree_id)
-            .map_err(map_action)?;
-        let _wt_guard = wt_gate.lock_owned().await;
-        let _op_guard = self.track_operation();
-
-        if let Some(existing_reply) = self
-            .lookup_processed_request(&request.request_id)
-            .map_err(map_action)?
-        {
+        )? {
             return Ok(existing_reply);
         }
         let (_, metadata_id) = repo_store
@@ -373,6 +375,7 @@ impl CustomActionCoordinator {
                     committed_file_ids: Vec::new(),
                     skipped_file_ids: Vec::new(),
                     status: ActionSessionStatus::Idle,
+                    activity: None,
                     pending_call_id: None,
                     summary: String::new(),
                     message: None,
@@ -432,6 +435,7 @@ impl CustomActionCoordinator {
                     next_step_index: 0,
                     committed_file_ids: Vec::new(),
                     status: ActionSessionStatus::Conflict,
+                    step: None,
                     pending_call_id: None,
                     updated_at_ms: session_store::now_millis(),
                     summary: String::new(),
@@ -503,15 +507,13 @@ impl CustomActionCoordinator {
             self.save_session_in_memory(session)?;
             self.persist_session(storage_dir, session).await?;
         } else if session.commits.is_empty() {
-            session.status = ActionSessionStatus::Idle;
-            session.can_retry_remaining = false;
+            session.transition(ActionSessionStatus::Idle);
             session.message = None;
             self.remove_session_in_memory(&session.worktree_id)?;
             self.remove_persisted_session(storage_dir, &session.worktree_id, Some(&session.run_id))
                 .await?;
         } else {
-            session.status = ActionSessionStatus::Done;
-            session.can_retry_remaining = false;
+            session.finish(ActionOutcome::KeptLocal);
             let commit_summaries = summarize_commits(&session.commits);
             let title = i18n::cpush::cpush_dismiss_kept_local_title(locale, session.commits.len());
             session.summary = title.clone();
@@ -613,7 +615,7 @@ impl CustomActionCoordinator {
         let read_target = session.read_target();
         let snapshot = repo_store.abort_active_rebase(&read_target, locale).await?;
         if session.commits.is_empty() {
-            session.status = ActionSessionStatus::Idle;
+            session.transition(ActionSessionStatus::Idle);
             session.message = None;
             self.remove_session_in_memory(&session.worktree_id)?;
             self.remove_persisted_session(storage_dir, &session.worktree_id, Some(&session.run_id))
@@ -666,9 +668,7 @@ impl CustomActionCoordinator {
             answer: i18n::cpush::cpush_option_manual_merge(locale).into(),
             option_id: Some("manual-merge".into()),
         });
-        session.status = ActionSessionStatus::WaitingManual;
-        session.pending_call_id = None;
-        session.can_retry_remaining = false;
+        session.transition(ActionSessionStatus::WaitingManual);
         session.timeline = vec![
             WorkflowTimelineItem {
                 state: "done".into(),

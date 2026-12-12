@@ -12,6 +12,7 @@
   "committedFileIds": ["file-order"],
   "skippedFileIds": [],
   "status": "done",
+  "activity": { "kind": "done", "outcome": "completed", "clearPrompt": false },
   "summary": "Created Issue #42 and opened PR #101",
   "message": {
     "id": "done-action-run-contract-action-1",

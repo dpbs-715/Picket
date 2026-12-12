@@ -1,3 +1,4 @@
+import type { RuntimeSkillOverrideCatalog } from '../../shared/pi-protocol';
 import {
   BUNDLED_SKILL_FILES,
   BUNDLED_SKILLS_MANIFEST,
@@ -10,19 +11,6 @@ export interface SkillDescriptor {
   description: string;
   source: 'override' | 'bundled';
   files: string[];
-}
-
-export interface RuntimeSkillOverrideEntry {
-  name: string;
-  description: string;
-  files: string[];
-}
-
-export interface RuntimeSkillOverrideCatalog {
-  sourceRepo?: string;
-  sourceCommit?: string;
-  skills: RuntimeSkillOverrideEntry[];
-  disabledSkills?: string[];
 }
 
 export type OverrideSkillDocReader = (skill: string, relativePath: string) => Promise<string | null>;

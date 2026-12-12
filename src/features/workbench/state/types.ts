@@ -1,5 +1,6 @@
 import type { ModelConfiguration, ProviderConnection } from '../../settings/modelProviders';
 import type {
+  ActionActivity,
   ActionApprovalMode,
   ActionCommandReply,
   ActionProfileKind,
@@ -21,6 +22,8 @@ import type { MessageUserCard, MessageUserRequest } from '../../../../shared/mes
 import type {
   PersistedRepositoryUsage,
   PersistedWindowPreferences,
+  PersistedWorktreeState,
+  WorkbenchRepositoryBatch,
   WindowPosition,
   WindowSize,
   WorkbenchRestoreReply,
@@ -60,6 +63,7 @@ export interface Message {
 
 export interface ActiveActionRun {
   profile: ActionProfileKind;
+  activity?: ActionActivity;
   runId: string;
   actionId: string;
   actionLabel: string;
@@ -137,6 +141,7 @@ export interface WorkbenchState {
   activeWorktreeId: string | null;
   emptyPrompt: string;
   unopenedPrompts?: Record<string, string>;
+  deferredRestore?: { writerId: number; order: string[]; drafts: ReadonlyMap<string, PersistedWorktreeState> };
   connections: ProviderConnection[];
   models: ModelConfiguration[];
   activeModelId: string | null;
@@ -196,6 +201,7 @@ export type WorkbenchEvent =
 
 export type WorkbenchAction =
   | { type: 'workbenchHydrated'; restored: WorkbenchRestoreReply }
+  | { type: 'workbenchRepositoriesRestored'; batch: WorkbenchRepositoryBatch }
   | {
       type: 'actionStarted';
       worktreeId: string;

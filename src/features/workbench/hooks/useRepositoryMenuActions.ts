@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import type { OpenRepositoryInFinderRequest } from '../../../../shared/generated';
 import type { AppLocale } from '../../../../shared/language-protocol';
 import { getMessages } from '../../../i18n';
-import type { WorkbenchBackend } from '../commands';
+import type { RepositoryService } from '../services';
 import type { Repository } from '../state/workbench';
 import { WORKBENCH_NOTICE_KEY, type NotifyFn, type WorkbenchDispatch } from '../types';
 
@@ -18,7 +18,7 @@ export interface RepositoryMenuActions {
 }
 
 export function useRepositoryMenuActions(
-  backend: WorkbenchBackend,
+  backend: Pick<RepositoryService, 'openRepositoryInFinder' | 'removeRepository'>,
   dispatch: WorkbenchDispatch,
   notify: NotifyFn,
 ): RepositoryMenuActions | undefined {

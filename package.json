@@ -17,6 +17,7 @@
     "desktop": "node scripts/desktop.mjs",
     "protocol:sync": "node scripts/protocol-codegen.mjs --sync",
     "protocol:check": "node scripts/protocol-codegen.mjs --check",
+    "architecture:check": "vitest run scripts/architecture && pnpm desktop test architecture::",
     "package:verify": "node scripts/verify-package.mjs",
     "ui:verify": "node scripts/verify-workbench.mjs",
     "release:bump": "node scripts/bump-release.mjs",

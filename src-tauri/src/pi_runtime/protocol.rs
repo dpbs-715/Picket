@@ -1,10 +1,13 @@
+use super::PiToolName;
 use crate::{
-    actions::types::ActionApprovalMode, i18n::LanguageKind, skills::RuntimeSkillOverrideCatalog,
+    actions::types::ActionApprovalMode, error::PiErrorCode, i18n::LanguageKind,
+    skills::RuntimeSkillOverrideCatalog,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct RequestContext {
     pub repository_id: String,
@@ -14,10 +17,13 @@ pub struct RequestContext {
 }
 
 #[derive(Clone, Debug, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(optional_fields))]
 #[serde(rename_all = "camelCase")]
 pub struct PiProviderSpec {
+    #[cfg_attr(test, ts(as = "crate::models::types::ProviderKind"))]
     pub provider: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(as = "Option<crate::models::types::ApiFormatKind>"))]
     pub api_format: Option<&'static str>,
     pub model_id: String,
     pub base_url: String,
@@ -29,6 +35,7 @@ pub struct PiProviderSpec {
 }
 
 #[derive(Clone, Debug, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(optional_fields))]
 #[serde(rename_all = "camelCase")]
 pub struct PiPlanFileEntry {
     pub file_id: String,
@@ -36,10 +43,15 @@ pub struct PiPlanFileEntry {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub previous_path: Option<String>,
     pub status: String,
+    #[cfg_attr(test, ts(type = "'partial' | 'staged' | 'unstaged'"))]
     pub range_kind: String,
+    #[cfg_attr(test, ts(type = "number"))]
     pub added: u64,
+    #[cfg_attr(test, ts(type = "number"))]
     pub removed: u64,
+    #[cfg_attr(test, ts(as = "Option<bool>", optional))]
     pub ignored_for_review: bool,
+    #[cfg_attr(test, ts(as = "Option<bool>", optional))]
     pub binary: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub patch: Option<String>,
@@ -48,6 +60,7 @@ pub struct PiPlanFileEntry {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub enum CustomActionRunMode {
     Cpush,
@@ -55,6 +68,7 @@ pub enum CustomActionRunMode {
 }
 
 #[derive(Clone, Debug, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(optional_fields))]
 #[serde(rename_all = "camelCase")]
 pub struct PiConflictFileSummary {
     pub file_id: String,
@@ -65,6 +79,7 @@ pub struct PiConflictFileSummary {
 }
 
 #[derive(Clone, Debug, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(optional_fields))]
 #[serde(rename_all = "camelCase")]
 pub struct OutputReviewIntent {
     pub action_prompt: String,
@@ -74,6 +89,7 @@ pub struct OutputReviewIntent {
 }
 
 #[derive(Clone, Debug, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(optional_fields))]
 #[serde(
     tag = "type",
     rename_all = "camelCase",
@@ -89,6 +105,7 @@ pub enum PiCommand {
         request_id: String,
         context: RequestContext,
         model: PiProviderSpec,
+        #[cfg_attr(test, ts(as = "Option<LanguageKind>", optional))]
         locale: LanguageKind,
     },
     ReviewIgnoredOutput {
@@ -97,6 +114,7 @@ pub enum PiCommand {
         model: Box<PiProviderSpec>,
         path: String,
         intent: OutputReviewIntent,
+        #[cfg_attr(test, ts(as = "Option<LanguageKind>", optional))]
         locale: LanguageKind,
     },
     RunCustomAction {
@@ -124,7 +142,9 @@ pub enum PiCommand {
         commits: Option<Vec<String>>,
         #[serde(skip_serializing_if = "Option::is_none")]
         conflict_files: Option<Vec<PiConflictFileSummary>>,
+        #[cfg_attr(test, ts(as = "Option<LanguageKind>", optional))]
         locale: LanguageKind,
+        #[cfg_attr(test, ts(as = "Option<LanguageKind>", optional))]
         commit_language: LanguageKind,
         #[serde(skip_serializing_if = "Option::is_none")]
         approval_mode: Option<ActionApprovalMode>,
@@ -142,6 +162,7 @@ pub enum PiCommand {
         branch: String,
         existing_labels: Vec<String>,
         user_request: String,
+        #[cfg_attr(test, ts(as = "Option<LanguageKind>", optional))]
         locale: LanguageKind,
         #[serde(skip_serializing_if = "Option::is_none")]
         skill_overrides: Option<RuntimeSkillOverrideCatalog>,
@@ -153,8 +174,10 @@ pub enum PiCommand {
         repository_name: String,
         project_files: Vec<String>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        #[cfg_attr(test, ts(as = "Option<Vec<String>>", optional))]
         workspace_modules: Vec<String>,
         existing_commands: Vec<String>,
+        #[cfg_attr(test, ts(as = "Option<LanguageKind>", optional))]
         locale: LanguageKind,
     },
     ToolResult {
@@ -163,6 +186,7 @@ pub enum PiCommand {
         ok: bool,
         content: String,
         #[serde(skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(type = "unknown", optional))]
         details: Option<Value>,
         #[serde(skip_serializing_if = "Option::is_none")]
         is_error: Option<bool>,
@@ -215,6 +239,24 @@ impl PiToolExecutionResult {
         }
     }
 
+    /// Host-only terminal error. Never let the model repeat a write to fix a failed save.
+    pub(crate) fn checkpoint_failure(message: &str) -> Self {
+        Self {
+            details: Some(serde_json::json!({"stopOnCheckpointFailure": true})),
+            ..Self::error(message)
+        }
+    }
+
+    pub(crate) fn is_checkpoint_failure(&self) -> bool {
+        self.is_error
+            && self
+                .details
+                .as_ref()
+                .and_then(|details| details.get("stopOnCheckpointFailure"))
+                .and_then(Value::as_bool)
+                == Some(true)
+    }
+
     pub fn policy_rejection(code: &str, content: impl Into<String>) -> Self {
         Self {
             details: Some(serde_json::json!({ "policyCode": code })),
@@ -224,6 +266,7 @@ impl PiToolExecutionResult {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PiActionLink {
     pub label: String,
@@ -231,6 +274,7 @@ pub struct PiActionLink {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PiCustomActionDraft {
     pub label: String,
@@ -239,6 +283,7 @@ pub struct PiCustomActionDraft {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(optional_fields))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PiDiscoveredRunCommand {
     pub label: String,
@@ -256,6 +301,7 @@ pub struct PiDiscoveredRunCommand {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(optional_fields))]
 #[serde(
     tag = "type",
     rename_all = "camelCase",
@@ -285,14 +331,15 @@ pub enum PiEvent {
         request_id: String,
         context: RequestContext,
         call_id: String,
-        tool_name: String,
-        args: Value,
+        tool_name: PiToolName,
+        #[cfg_attr(test, ts(type = "Record<string, unknown>"))]
+        args: serde_json::Map<String, Value>,
     },
     ToolProgress {
         request_id: String,
         context: RequestContext,
         call_id: String,
-        tool_name: String,
+        tool_name: PiToolName,
         status: String,
     },
     Completed {
@@ -329,7 +376,7 @@ pub enum PiEvent {
         context: RequestContext,
         message: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        error_code: Option<String>,
+        error_code: Option<PiErrorCode>,
     },
     ProtocolError {
         message: String,

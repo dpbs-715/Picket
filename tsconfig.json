@@ -15,5 +15,5 @@
     "noFallthroughCasesInSwitch": true,
     "types": ["node", "vite/client"]
   },
-  "include": ["src", "agent", "shared", "vite.config.ts"]
+  "include": ["src", "agent", "shared", "scripts/architecture", "vite.config.ts"]
 }

@@ -1,6 +1,6 @@
 import { act } from 'react';
 import { DEFAULT_SKILLS_SOURCE_REPO, SKILLS_PROTOCOL_VERSION, type SkillsStateSnapshot } from '../../../../../shared/skills-protocol';
-import { disconnectedBackend } from '../../commands';
+import { disconnectedBackend } from '../backend';
 import type { WorkbenchState } from '../../state/workbench';
 import { fixture } from '../fixtures';
 import { assert, checkboxState, click, clickElement, openSettingsTab, tick, type, type BrowserCheckHarness } from './harness';

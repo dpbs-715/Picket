@@ -6,7 +6,7 @@ import { MotionRoot } from '../../../../ui/motion';
 import { DiscoverRunCommandsModal } from '../../../runner/DiscoverRunCommandsModal';
 import { TrayPopover } from '../../../tray/TrayPopover';
 import trayStylesRaw from '../../../tray/tray.css?raw';
-import { disconnectedBackend, type WorkbenchBackend } from '../../commands';
+import { disconnectedBackend, type WorkbenchBackend } from '../backend';
 import { fixture } from '../fixtures';
 import { assert, button, clickElement, createControlledWindow, isPointerTarget, pressKey, text, tick, type, type BrowserCheckHarness } from './harness';
 
@@ -121,7 +121,7 @@ export async function runRunCommandsChecks(harness: BrowserCheckHarness) {
       startedCommands.push(request.command.command);
       const snap: RunProcessSnapshot = {
         processId: `${request.target.worktreeId}::${request.command.id}`,
-        generation: 1,
+        generation: startedCommands.length, revision: 1,
         repositoryId: request.target.repositoryId,
         repositoryName: 'orders-service',
         worktreeId: request.target.worktreeId,
@@ -145,13 +145,15 @@ export async function runRunCommandsChecks(harness: BrowserCheckHarness) {
       return snap;
     },
     async restartRunCommand(request) {
+      assert(request.generation === liveProcesses.find((p) => p.commandId === request.command.id)?.generation, 'Restart must target the rendered generation');
       return runBackend.startRunCommand!(request);
     },
     async stopRunCommand(request) {
       stoppedProcesses.push(request.processId);
       const prev = liveProcesses.find((p) => p.processId === request.processId)!;
+      assert(request.generation === prev.generation, 'Stop must target the rendered generation');
       const stopped: RunProcessSnapshot = {
-        ...prev,
+        ...prev, revision: prev.revision + 1,
         status: 'exited',
         pid: undefined,
         exitCode: 0,
@@ -212,8 +214,13 @@ export async function runRunCommandsChecks(harness: BrowserCheckHarness) {
   await clickElement(document.querySelector<HTMLButtonElement>('.run-log-pill')!);
   assert(openedLogs.length === 1 && openedLogs[0].length > 0, 'Clicking Logs pill must invoke openRunLogsWindow with processId');
 
-  // Restart Desktop Dev, then launch Web Dev more recently but with fewer starts.
+  // A delayed exit event for the previous process must not replace the new instance.
+  const oldProcess = liveProcesses[0];
   await clickElement(document.querySelector<HTMLButtonElement>('.run-restart-icon')!);
+  await act(async () => { notifyRunState?.([{ ...oldProcess, status: 'exited', revision: 99 }]); });
+  assert(document.querySelector('.run-restart-icon') && liveProcesses[0].generation > oldProcess.generation,
+    'A delayed exit from the old instance must not undo the restart');
+  // Launch Web Dev more recently but with fewer starts.
   await clickElement(document.querySelector<HTMLButtonElement>('.run-start-icon')!);
   await tick();
   const stopAllBtn = button('Stop All');
@@ -277,7 +284,7 @@ export async function runRunCommandsChecks(harness: BrowserCheckHarness) {
       const pid = `${request.target.worktreeId}::${request.command.id}`;
       const startingSnap: RunProcessSnapshot = {
         processId: pid,
-        generation: 1,
+        generation: 1, revision: 0,
         repositoryId: request.target.repositoryId,
         repositoryName: 'orders-service',
         worktreeId: request.target.worktreeId,
@@ -301,7 +308,7 @@ export async function runRunCommandsChecks(harness: BrowserCheckHarness) {
       startingCancelRequested = true;
       const prev = liveProcesses.find((p) => p.processId === request.processId)!;
       const cancelled: RunProcessSnapshot = {
-        ...prev,
+        ...prev, revision: prev.revision + 1,
         status: 'exited',
         endedAtMs: Date.now(),
       };
@@ -391,7 +398,7 @@ export async function runRunCommandsChecks(harness: BrowserCheckHarness) {
       multiSharedEnvSeen = request.sharedEnv;
       const snap: RunProcessSnapshot = {
         processId: `${request.target.worktreeId}::${request.command.id}`,
-        generation: 1,
+        generation: 1, revision: 1,
         repositoryId: request.target.repositoryId,
         repositoryName: 'scm-service',
         worktreeId: request.target.worktreeId,
@@ -514,7 +521,7 @@ export async function runRunCommandsChecks(harness: BrowserCheckHarness) {
     'Clicking a group header must collapse its idle services',
   );
   await act(async () => {
-    multiLiveProcesses = multiLiveProcesses.map((proc) => ({ ...proc, status: 'exited', pid: undefined }));
+    multiLiveProcesses = multiLiveProcesses.map((proc) => ({ ...proc, revision: proc.revision + 1, status: 'exited', pid: undefined }));
     notifyMultiState?.(multiLiveProcesses);
   });
   await clickElement(document.querySelector<HTMLButtonElement>('[data-run-group-toggle="Spring Boot"]')!);
@@ -601,7 +608,7 @@ export async function runRunCommandsChecks(harness: BrowserCheckHarness) {
     ],
     runningServices: [
       {
-        processId: 'wt-1::run-1',
+        processId: 'wt-1::run-1', generation: 12,
         repositoryId: 'repo-1',
         repositoryName: 'Picket',
         worktreeId: 'wt-1',
@@ -625,7 +632,7 @@ export async function runRunCommandsChecks(harness: BrowserCheckHarness) {
             runningServices: [
               ...traySnap.runningServices!,
               {
-                processId: 'wt-1::run-long',
+                processId: 'wt-1::run-long', generation: 13,
                 repositoryId: 'repo-1',
                 repositoryName: 'extremely-long-enterprise-microservice-repository-name',
                 worktreeId: 'wt-1',
@@ -638,8 +645,9 @@ export async function runRunCommandsChecks(harness: BrowserCheckHarness) {
           onRefresh: () => {},
           onOpenSettings: () => {},
           onOpenMainWindow: () => {},
-          onStopRunService: (pid) => {
-            trayEvents.push(`stop:${pid}`);
+          onStopRunService: ({ processId, generation }) => {
+            assert(generation === 12, 'Tray stop must use the displayed generation');
+            trayEvents.push(`stop:${processId}`);
             return new Promise<void>((resolve) => { finishTrayStop = resolve; });
           },
           onOpenRunLogs: (pid) => { trayEvents.push(`logs:${pid}`); },
@@ -712,7 +720,7 @@ export async function runRunCommandsChecks(harness: BrowserCheckHarness) {
     let discoverFailOnce = true;
     const a4RunningSnap: RunProcessSnapshot = {
       processId: `${a3State.worktrees[0].worktreeId}::run-a4`,
-      generation: 1,
+      generation: 1, revision: 1,
       repositoryId: a3RepoId,
       repositoryName: 'my-order-service',
       worktreeId: a3State.worktrees[0].worktreeId,
@@ -742,7 +750,7 @@ export async function runRunCommandsChecks(harness: BrowserCheckHarness) {
       async stopRunCommand(request) {
         a4StoppedIds.push(request.processId);
         const stopped: RunProcessSnapshot = {
-          ...a4RunningSnap,
+          ...a4RunningSnap, generation: request.generation, revision: 2,
           status: 'exited',
           pid: undefined,
           exitCode: 0,
@@ -814,15 +822,15 @@ export async function runRunCommandsChecks(harness: BrowserCheckHarness) {
     await tick();
     // Re-activate process in backend state & edit command via modal:
     a4StoppedIds = [];
-    a4Processes = [a4RunningSnap];
+    a4Processes = [{ ...a4RunningSnap, generation: 2 }];
     await act(async () => { a4Notify?.(a4Processes); });
     await tick();
     // Temporarily open Edit via stopped state, then emit running before clicking Delete to exercise running-delete guard:
-    await act(async () => { a4Notify?.([{ ...a4RunningSnap, status: 'exited' }]); });
+    await act(async () => { a4Notify?.([{ ...a4RunningSnap, generation: 2, revision: 2, status: 'exited' }]); });
     await tick();
     await clickElement(document.querySelector<HTMLButtonElement>('[aria-label="Edit"]')!);
     await tick();
-    await act(async () => { a4Notify?.([a4RunningSnap]); });
+    await act(async () => { a4Notify?.([{ ...a4RunningSnap, generation: 3 }]); });
     await tick();
     const deleteTrigger = button('Delete');
     await clickElement(deleteTrigger);

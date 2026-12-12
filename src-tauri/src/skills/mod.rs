@@ -20,6 +20,7 @@ pub(crate) const MAX_SKILL_FILE_BYTES: u64 = 256 * 1024;
 pub(crate) const MAX_SKILL_FILES_PER_SKILL: usize = 32;
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct RuntimeSkillOverrideEntry {
     pub name: String,
@@ -28,6 +29,7 @@ pub struct RuntimeSkillOverrideEntry {
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(optional_fields))]
 #[serde(rename_all = "camelCase")]
 pub struct RuntimeSkillOverrideCatalog {
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -36,6 +38,7 @@ pub struct RuntimeSkillOverrideCatalog {
     pub source_commit: Option<String>,
     pub skills: Vec<RuntimeSkillOverrideEntry>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(test, ts(as = "Option<Vec<String>>", optional))]
     pub disabled_skills: Vec<String>,
 }
 

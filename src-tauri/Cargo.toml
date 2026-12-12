@@ -68,4 +68,5 @@ objc2-quartz-core = { version = "0.3", default-features = false, features = [
 ] }
 
 [dev-dependencies]
+syn = { version = "2", features = ["full", "visit"] }
 ts-rs = "12"

@@ -2,9 +2,7 @@
 
 use super::{
     CustomActionCoordinator,
-    context::{
-        ActionRunState, ActionToolContext, ProgressEmitFn, parse_status_str, push_timeline_step,
-    },
+    context::{ActionRunState, ActionToolContext, ProgressEmitFn, push_timeline_step},
     tools_finalize_submit::finalize_submit_cleanup,
     tools_submit::handle_manage_submit_worktree,
 };
@@ -12,7 +10,7 @@ use crate::{
     actions::{cli_env::redact_sensitive_cli_output, types::*},
     error::{AppError, AppErrorCode},
     i18n::actions as copy,
-    repository::{RepositoryStore, persistence::read_persisted_action_approval_mode},
+    repository::RepositoryStore,
 };
 use serde::Deserialize;
 use serde_json::json;
@@ -59,8 +57,7 @@ pub(in crate::actions) fn offer_submit_cleanup(
         },
     ];
     let title = copy::submit_cleanup_pending(session.locale, &promotion.target_branch);
-    session.status = ActionSessionStatus::NeedsDecision;
-    session.pending_call_id = None;
+    session.transition(ActionSessionStatus::NeedsDecision);
     session.summary = reason.to_owned();
     session.card = None;
     session.message = Some(cleanup_message(
@@ -86,8 +83,7 @@ pub(super) fn is_submit_cleanup_message(session: &StoredActionSession) -> bool {
 
 pub(super) fn finish_submit_cleanup(session: &mut StoredActionSession, description: String) {
     let title = copy::submit_cleanup_finished(session.locale).to_owned();
-    session.status = ActionSessionStatus::Done;
-    session.pending_call_id = None;
+    session.finish(ActionOutcome::Completed);
     session.summary = title.clone();
     session.card = None;
     session.message = Some(cleanup_message(session, "done", title, description, None));
@@ -167,7 +163,9 @@ impl CustomActionCoordinator {
             .prompt_counts
             .map_or(ActionApprovalMode::Ask, |counts| counts.approval_mode);
         let approval_mode = if original_mode == ActionApprovalMode::AllowAll {
-            read_persisted_action_approval_mode(storage_dir).unwrap_or(original_mode)
+            self.approval_reader
+                .and_then(|read| read(storage_dir))
+                .unwrap_or(original_mode)
         } else {
             original_mode
         };
@@ -184,6 +182,7 @@ impl CustomActionCoordinator {
             ..Default::default()
         };
         state.sync_from_stored(session);
+        state.running_phase = Some(ActionPhase::SubmitCleanup);
         let state = Arc::new(Mutex::new(state));
         let (progress_tx, mut progress_rx) = tokio::sync::mpsc::unbounded_channel();
         let emit: ProgressEmitFn = {
@@ -193,11 +192,10 @@ impl CustomActionCoordinator {
             Arc::new(
                 move |status, pending_call_id, message, repository_snapshot| {
                     let Ok(mut state) = state.lock() else { return };
-                    state.status = parse_status_str(status);
-                    state.pending_call_id = pending_call_id;
-                    if message.is_some() {
-                        state.message = message;
-                    } else if state.status == ActionSessionStatus::Running
+                    let replace_question =
+                        message.is_none() && status == ActionSessionStatus::Running;
+                    state.apply_progress(status, pending_call_id, message);
+                    if replace_question
                         && state
                             .message
                             .as_ref()
@@ -212,7 +210,11 @@ impl CustomActionCoordinator {
                         ));
                     }
                     let mut stored = source.clone();
-                    stored.status = state.status;
+                    if state.status == ActionSessionStatus::Running {
+                        stored.begin_phase(ActionPhase::SubmitCleanup);
+                    } else {
+                        stored.transition(state.status);
+                    }
                     stored.pending_call_id = state.pending_call_id.clone();
                     stored.message = state.message.clone();
                     stored.timeline = state.timeline.clone();
@@ -256,7 +258,7 @@ impl CustomActionCoordinator {
         };
         let checking = copy::submit_cleanup_running(locale).to_owned();
         (ctx.emit)(
-            "running",
+            ActionSessionStatus::Running,
             None,
             Some(cleanup_message(
                 session,
@@ -281,10 +283,15 @@ impl CustomActionCoordinator {
             }
         };
 
-        let mut stored = state
-            .lock()
-            .map_err(|_| AppError::internal("Session state is unavailable"))?
-            .to_stored_session(&ctx.persist_meta());
+        let mut stored = {
+            let mut state = state
+                .lock()
+                .map_err(|_| AppError::internal("Session state is unavailable"))?;
+            if let Some(reply) = state.settled_reply.take() {
+                return Ok(reply);
+            }
+            state.to_stored_session(&ctx.persist_meta())
+        };
         match result {
             Ok(description) => finish_submit_cleanup(&mut stored, description),
             Err(reason) => {
@@ -296,10 +303,9 @@ impl CustomActionCoordinator {
                 }
             }
         }
-        self.persist_session(storage_dir, &stored)
+        self.publish_outcome(storage_dir, &mut stored)
             .await
-            .map_err(AppError::storage)?;
-        self.save_session_in_memory(&stored).map_err(to_error)?;
+            .map_err(to_error)?;
         Ok(ActionCommandReply {
             protocol_version: ACTION_PROTOCOL_VERSION,
             kind: "action",

@@ -10,7 +10,7 @@ import {
   type RunProcessSnapshot,
 } from '../../../shared/run-protocol';
 import { applyClearToBucket, applyLogBatchToBucket, mergeLoadedLogBucket } from './runLogBuffer';
-import { isNewerProcessSnapshot } from '../workbench/hooks/useRunProcesses';
+import { isNewerProcessSnapshot, mergeRunProcesses } from './processSnapshots';
 import { decodeWorkbenchRestoreReply } from '../../../shared/workbench-persistence-protocol';
 import {
   buildDiscoverRunCommandsPrompts,
@@ -267,7 +267,7 @@ describe('run-protocol and workbench run commands state', () => {
 
     const baseSnap: RunProcessSnapshot = {
       processId: 'wt-1::cmd-1',
-      generation: 1,
+      generation: 1, revision: 5,
       repositoryId: 'repo-1',
       repositoryName: 'demo',
       worktreeId: 'wt-1',
@@ -284,7 +284,13 @@ describe('run-protocol and workbench run commands state', () => {
     // Older status ('starting') of same generation cannot overwrite 'running':
     expect(isNewerProcessSnapshot({ ...baseSnap, status: 'starting' }, baseSnap)).toBe(false);
     // Terminal 'exited' of same generation supersedes 'running':
-    expect(isNewerProcessSnapshot({ ...baseSnap, status: 'exited' }, baseSnap)).toBe(true);
+    expect(isNewerProcessSnapshot({ ...baseSnap, revision: 6, status: 'exited' }, baseSnap)).toBe(true);
+    const cleared = { ...baseSnap, revision: 6, logLineCount: 0 };
+    const restarted = { ...baseSnap, generation: 2, revision: 0, logLineCount: 0 };
+    expect(mergeRunProcesses([baseSnap], [cleared])).toEqual([cleared]);
+    expect(mergeRunProcesses([cleared], [baseSnap])).toEqual([cleared]);
+    expect(mergeRunProcesses([restarted], [cleared])).toEqual([restarted]);
+    expect(mergeRunProcesses([restarted], [])).toEqual([restarted]);
     // Newer generation supersedes exited older generation:
     expect(
       isNewerProcessSnapshot(

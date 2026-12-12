@@ -4,9 +4,12 @@ import { decodeActionSessionSnapshot, isMatchingActionTarget, type SessionRecove
 import { decodeGitHistoryDetail, decodeGitHistoryPage, decodeToolsWindowSelection } from './git-history-protocol';
 import { decodeGitReadReply } from './git-read-protocol';
 import { decodeCloneDestination, decodeCloneProgress, decodeCloneReply } from './repository-clone-protocol';
-import type { TrayStateSnapshot } from './tray-protocol';
+import { hasValidRunTargets, type TrayStateSnapshot } from './tray-protocol';
+import runFixture from './fixtures/run-instance.json';
+import { decodeRunLogs, decodeRunLogBatch, decodeRunProcesses, runTarget } from './run-process-protocol';
 import {
   decodeWorkbenchRestoreReply,
+  decodeWorkbenchRepositoryBatch,
   WORKBENCH_PERSISTENCE_PROTOCOL_VERSION,
   type WorkbenchSaveRequest,
 } from './workbench-persistence-protocol';
@@ -52,6 +55,12 @@ describe('Cross-language TS <-> Rust protocol golden contracts', () => {
     expect(decoded.runId).toBe('run-contract-action-1');
     expect(decoded.profile).toBe('customAction');
     expect(decoded.status).toBe('done');
+    expect(decoded.activity).toEqual({ kind: 'done', outcome: 'completed', clearPrompt: false });
+    const activity = { kind: 'running', phase: 'committing', canCancel: false };
+    expect(decodeActionSessionSnapshot({ ...decoded, status: 'running', activity }).activity).toEqual(activity);
+    expect(() => decodeActionSessionSnapshot({ ...decoded, activity })).toThrow();
+    expect(() => decodeActionSessionSnapshot({ ...decoded, status: 'running', activity: { ...activity, phase: 'wrong' } })).toThrow();
+    expect(() => decodeActionSessionSnapshot({ ...decoded, activity: { kind: 'done', outcome: 'keptLocal', clearPrompt: 1 } })).toThrow();
     expect(decoded.links).toHaveLength(2);
     expect(decoded.commits).toHaveLength(1);
   });
@@ -74,6 +83,7 @@ describe('Cross-language TS <-> Rust protocol golden contracts', () => {
     const actionRaw = readFixture('action-session.json');
     const restored = decodeWorkbenchRestoreReply({
       protocolVersion: WORKBENCH_PERSISTENCE_PROTOCOL_VERSION,
+      writerId: 2,
       locale: saveRaw.locale,
       theme: saveRaw.theme,
       editor: saveRaw.editor,
@@ -91,6 +101,18 @@ describe('Cross-language TS <-> Rust protocol golden contracts', () => {
     });
     expect(restored.locale).toBe('zh');
     expect(restored.actionSessions).toHaveLength(2);
+    expect(restored.writerId).toBe(2);
+    const order = ['repo-orders', 'repo-cli'];
+    expect(decodeWorkbenchRestoreReply({ ...restored, repositoryOrder: order }).repositoryOrder).toEqual(order);
+    expect(() => decodeWorkbenchRestoreReply({ ...restored, repositoryOrder: ['repo-orders', 'repo-orders'] })).toThrow();
+    const batch = { writerId: 2, snapshots: [readDecoded.snapshot], actionSessions: [actionRaw], warning: null };
+    expect(decodeWorkbenchRepositoryBatch(batch, 2).snapshots).toEqual(restored.snapshots);
+    expect(() => decodeWorkbenchRepositoryBatch(batch, 1)).toThrow();
+    expect(() => decodeWorkbenchRepositoryBatch({ ...batch, snapshots: [] }, 2)).toThrow();
+    expect(() => decodeWorkbenchRepositoryBatch({ ...batch, snapshots: [readDecoded.snapshot, readDecoded.snapshot] }, 2)).toThrow();
+    for (const writerId of [0, -1, 0x1_0000_0000, 0.1, '1']) {
+      expect(() => decodeWorkbenchRestoreReply({ ...restored, writerId })).toThrow();
+    }
     expect(restored.snapshots).toHaveLength(1);
     expect(restored.navigationUsage).toEqual(saveRaw.navigationUsage);
     expect(() => decodeWorkbenchRestoreReply({
@@ -131,11 +153,29 @@ describe('Cross-language TS <-> Rust protocol golden contracts', () => {
     expect(() => decodeGitHistoryPage({ ...page, commits: [{ ...page.commits[0], parents: ['HEAD~1'] }] })).toThrow();
   });
 
+  it('binds log reads and controls to one valid run generation', () => {
+    const { snapshot, batch, target } = runFixture;
+    expect(runTarget(decodeRunProcesses([snapshot])[0])).toEqual(target);
+    expect(decodeRunLogBatch(batch).generation).toBe(target.generation);
+    expect(decodeRunLogs({ process: snapshot, lines: batch.lines }, target).lines).toEqual(batch.lines);
+    expect(() => decodeRunLogs({ process: snapshot, lines: batch.lines }, { ...target, generation: 1 })).toThrow();
+    expect(() => decodeRunLogs({ lines: batch.lines }, target)).toThrow();
+    expect(() => decodeRunProcesses([{ ...snapshot, revision: -1 }])).toThrow();
+    expect(() => decodeRunProcesses([snapshot, snapshot])).toThrow();
+    for (const generation of [undefined, 0, '8', 1.5]) {
+      expect(() => decodeRunProcesses([{ ...snapshot, generation }])).toThrow();
+      expect(() => decodeRunLogBatch({ ...batch, generation })).toThrow();
+    }
+  });
+
   it('validates golden TrayStateSnapshot fixture shape', () => {
     const tray = readFixture('tray-state.json') as TrayStateSnapshot;
     expect(tray.protocolVersion).toBe(1);
     expect(tray.liquidGlass).toBe(true);
     expect(tray.hasUpdate).toBe(true);
+    expect(hasValidRunTargets(tray)).toBe(true);
+    expect(tray.runningServices?.[0].generation).toBe(3);
+    expect(hasValidRunTargets({ ...tray, runningServices: [{ ...tray.runningServices![0], generation: 0 }] })).toBe(false);
     expect(tray.repositories[0]).toMatchObject({
       repositoryId: 'repo-orders',
       sessionStatus: 'needsDecision',

@@ -7,7 +7,7 @@ function installRunLogsFixture() {
     ['preview', 'Development Server (test-server)', 'pnpm preview', 'failed', 'Preview Workspace with a Long Repository Name'],
   ].map(([processId, label, command, status, repositoryName]) => ({
     processId, label, command, status, repositoryName,
-    generation: 1, repositoryId: repositoryName, worktreeId: 'main', worktreeLabel: 'main', commandId: processId,
+    generation: 1, revision: 1, repositoryId: repositoryName, worktreeId: 'main', worktreeLabel: 'main', commandId: processId,
     cwd: processId === 'preview' ? 'apps/integration/frontend/demos/public-preview' : '.',
     startedAtMs: 1, detectedUrls: [], logLineCount: 1,
   }));
@@ -52,10 +52,13 @@ function installRunLogsFixture() {
         case 'read_tray_state': return { locale: 'en', theme: 'dark', liquidGlass: true };
         case 'list_run_processes': return processes;
         case 'get_tools_window_selection': return { kind: 'runLogs', processId: 'build' };
-        case 'get_run_process_logs': return { lines: lines.get(args.request.processId) };
+        case 'get_run_process_logs': return {
+          process: processes.find((p) => p.processId === args.request.processId && p.generation === args.request.generation),
+          lines: lines.get(args.request.processId),
+        };
         case 'open_run_local_url': openedUrls.push(args.request); return;
         case 'clear_run_process_logs':
-          processControls.push([command, args.request.processId]);
+          processControls.push([command, args.request.processId, args.request.generation]);
           return new Promise((resolve) => { finishClear = resolve; });
         default:
           processControls.push([command, args?.request?.processId]);
@@ -66,7 +69,7 @@ function installRunLogsFixture() {
   window.runLogsFixture = {
     processControls, openedUrls,
     completeClear(accepted) { finishClear(accepted); },
-    refreshProcesses() { emit('picket:run-state', processes.map((process) => ({ ...process, logLineCount: 2 }))); },
+    refreshProcesses() { emit('picket:run-state', processes.map((process) => ({ ...process, revision: 2, logLineCount: 2 }))); },
     openLogs(processId) { emit('picket:tools-window-select', { kind: 'runLogs', processId }); },
     setAppearance(locale, theme, liquidGlass = true) { emit('picket:tray-state', { locale, theme, liquidGlass }); },
     appendOutput(processId, output) {
@@ -74,7 +77,7 @@ function installRunLogsFixture() {
       const lastSeq = saved.at(-1)?.seq ?? 0;
       const batch = output.map((text, index) => ({ seq: lastSeq + index + 1, stream: 'stdout', text, timestampMs: 2 }));
       saved.push(...batch);
-      emit('picket:run-log-batch', { processId, generation: 1, lines: batch, logLineCount: Math.min(saved.length, 2000) });
+      emit('picket:run-log-batch', { processId, generation: 1, lines: batch, detectedUrls: [], logLineCount: Math.min(saved.length, 2000) });
     },
   };
 }
@@ -303,7 +306,7 @@ export async function verifyRunLogTabs({ send, evaluate, navigate, capture }) {
     return document.querySelectorAll('.run-logs-btn:disabled').length === 2
       && spinner && getComputedStyle(spinner).animationName === 'picket-spin';
   })()`, 'A pending Clear must lock both process controls and use the shared spinner animation');
-  assert.deepEqual(await evaluate('window.runLogsFixture.processControls'), [['clear_run_process_logs', 'dev']]);
+  assert.deepEqual(await evaluate('window.runLogsFixture.processControls'), [['clear_run_process_logs', 'dev', 1]]);
   await evaluate(`window.runLogsFixture.completeClear(false)`);
   await waitFor(`!document.querySelector('.run-logs-btn').disabled
     && document.querySelector('[role="log"]').textContent.includes('Long tail output')`, 'A rejected Clear should keep the output and allow retry');

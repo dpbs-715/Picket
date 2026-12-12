@@ -1,9 +1,8 @@
 import { act, createElement } from 'react';
 import type { GitOpenFileReply } from '../../../../../shared/ide-protocol';
 import type { WorkbenchRestoreReply } from '../../../../../shared/workbench-persistence-protocol';
-import { Workbench } from '../../Workbench';
 import { ROW_HEIGHT_LIST_FILE_PX } from '../../components/changesPanelVirtual';
-import { disconnectedBackend } from '../../commands';
+import { Workbench, disconnectedBackend } from '../backend';
 import { fixture } from '../fixtures';
 import { repositorySnapshot } from '../repository-fixture';
 import { assert, checkboxState, click, clickElement, pressKey, text, tick, type BrowserCheckHarness } from './harness';

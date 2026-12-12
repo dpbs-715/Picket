@@ -1,7 +1,7 @@
 import { useRef, useState, type RefObject } from 'react';
 import type { CloneDestination, CloneOutcome, CloneProgress, RepositorySnapshot } from '../../../../shared/generated';
 import { getMessages } from '../../../i18n';
-import type { RepositoryCloneBackend } from '../commands';
+import type { RepositoryCloneBackend } from '../services';
 import type { WorkbenchState } from '../state/workbench';
 
 export type CloneStage =

@@ -12,9 +12,10 @@ use super::{
 use crate::{
     i18n::LanguageKind,
     repository::types::{
-        Change, Range, Remote, RepositoryInfo, RepositorySnapshot, ThemeKind, WorktreeSnapshot,
+        Change, Range, Remote, RepositoryInfo, RepositorySnapshot, WorktreeSnapshot,
     },
     window_motion::MonitorWorkArea,
+    workbench::types::ThemeKind,
 };
 use std::collections::HashMap;
 use tauri::{PhysicalPosition, PhysicalSize, Position, Rect, Size};

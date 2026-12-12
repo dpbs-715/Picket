@@ -139,8 +139,7 @@ impl<'a> IgnoredOutput<'a> {
                 i18n::actions::action_edited_file_label(ctx.locale, self.path),
             );
         }
-        ctx.persist("running", String::new()).await;
-        Ok(())
+        ctx.checkpoint().await
     }
 }
 

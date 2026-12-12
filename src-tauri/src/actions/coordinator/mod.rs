@@ -7,6 +7,7 @@
 mod checkpoint;
 mod conflict_flow;
 mod context;
+mod durability;
 mod generator;
 mod links;
 mod output_review;
@@ -60,6 +61,7 @@ pub(super) struct CoordinatorInner {
     active_pi_requests: Mutex<HashMap<String, String>>,
     override_cli_dirs: Mutex<Option<Vec<PathBuf>>>,
     worktree_gates: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
+    session_bootstrap: tokio::sync::Mutex<bool>,
     pub(super) active_sessions: Mutex<HashMap<String, StoredActionSession>>,
     pub(super) processed_requests: Mutex<BoundedMap<String, ActionCommandReply>>,
 }
@@ -80,6 +82,7 @@ impl CoordinatorInner {
             active_pi_requests: Mutex::default(),
             override_cli_dirs: Mutex::default(),
             worktree_gates: Mutex::default(),
+            session_bootstrap: tokio::sync::Mutex::default(),
             active_sessions: Mutex::default(),
             processed_requests: Mutex::new(BoundedMap::with_capacity(MAX_PROCESSED_REQUESTS)),
         }
@@ -89,6 +92,7 @@ impl CoordinatorInner {
 #[derive(Clone, Default)]
 pub struct CustomActionCoordinator {
     pub(super) inner: Arc<CoordinatorInner>,
+    approval_reader: Option<fn(&std::path::Path) -> Option<ActionApprovalMode>>,
 }
 
 pub(crate) struct ActiveOperationGuard {
@@ -123,7 +127,16 @@ impl CustomActionCoordinator {
     pub fn new(write_coordinator: RepoWriteCoordinator, user_env: UserEnvCache) -> Self {
         Self {
             inner: Arc::new(CoordinatorInner::new(write_coordinator, user_env)),
+            approval_reader: None,
         }
+    }
+
+    pub(crate) fn with_approval_reader(
+        mut self,
+        reader: fn(&std::path::Path) -> Option<ActionApprovalMode>,
+    ) -> Self {
+        self.approval_reader = Some(reader);
+        self
     }
 
     pub fn has_active_operation(&self) -> bool {

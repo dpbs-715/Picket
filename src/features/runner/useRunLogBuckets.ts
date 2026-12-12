@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { RunLogBatchEvent, RunLogLine } from '../../../shared/run-protocol';
+import type { RunProcessTarget } from '../../../shared/run-process-protocol';
 import { applyClearToBucket, applyLogBatchToBucket, mergeLoadedLogBucket, type RunLogBucket } from './runLogBuffer';
 
 export function useRunLogBuckets(
   processId: string | undefined,
   generation: number,
-  loadLogs: (processId: string) => Promise<RunLogLine[]>,
+  loadLogs: (target: RunProcessTarget) => Promise<RunLogLine[]>,
   subscribeLogs: (receive: (batch: RunLogBatchEvent) => void) => () => void,
 ) {
   const live = useRef(new Map<string, RunLogBucket>());
@@ -36,7 +37,7 @@ export function useRunLogBuckets(
   }, []);
 
   useEffect(() => subscribeLogs((batch) => {
-    update(batch.processId, (previous) => applyLogBatchToBucket(previous, batch.generation ?? 0, batch.lines, batch.logLineCount));
+    update(batch.processId, (previous) => applyLogBatchToBucket(previous, batch.generation, batch.lines, batch.logLineCount));
   }), [subscribeLogs, update]);
 
   useEffect(() => {
@@ -45,7 +46,7 @@ export function useRunLogBuckets(
     update(processId, (previous) => previous && previous.generation < generation
       ? { generation, discardedSeq: 0, lines: [] }
       : previous);
-    void loadLogs(processId).then((lines) => {
+    void loadLogs({ processId, generation }).then((lines) => {
       if (!active) return;
       update(processId, (previous) => previous && previous.generation > generation
         ? previous

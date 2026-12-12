@@ -1,22 +1,16 @@
-//! Repository refresh, branch, editor, local-keep, and workbench persistence IPC commands.
-
+//! Repository refresh, branch, editor and Local Keep IPC commands.
 use super::picket_data_dir;
-#[cfg(feature = "smoke-harness")]
-use crate::lifecycle::DesktopLifecycle;
 use crate::{
-    actions::CustomActionCoordinator,
     error::{AppError, AppErrorCode},
-    models::store::ModelStore,
     repository::{
         self, RepositoryStore,
         editor::EditorLauncher,
-        persistence::WorkbenchPersistence,
         types::{
             BranchReply, BranchRequest, LocalKeepReply, LocalKeepRequest, OpenFileReply,
-            OpenFileRequest, ReadReply, RefreshRequest, WorkbenchRestoreReply,
-            WorkbenchSaveRequest,
+            OpenFileRequest, ReadReply, RefreshRequest,
         },
     },
+    workbench::WorkbenchPersistence,
 };
 use tauri::{Manager, State};
 
@@ -133,112 +127,4 @@ pub async fn open_in_editor(
         action: outcome.action,
         line: outcome.line,
     })
-}
-
-#[tauri::command]
-pub async fn load_workbench_state(
-    app: tauri::AppHandle,
-    store: State<'_, RepositoryStore>,
-    launcher: State<'_, EditorLauncher>,
-    persistence: State<'_, WorkbenchPersistence>,
-    models: State<'_, ModelStore>,
-    actions: State<'_, CustomActionCoordinator>,
-) -> Result<WorkbenchRestoreReply, AppError> {
-    let data_dir = picket_data_dir().map_err(AppError::storage)?;
-    #[cfg(feature = "smoke-harness")]
-    {
-        let lifecycle = app.state::<DesktopLifecycle>();
-        if lifecycle.ui_smoke && !lifecycle.restart_smoke {
-            let (_, editor_bin) = app
-                .state::<repository::smoke::SmokeState>()
-                .path_and_editor_bin()
-                .map_err(AppError::storage)?;
-            launcher
-                .set_search_dirs(Some(vec![editor_bin]))
-                .map_err(AppError::storage)?;
-        }
-    }
-    let mut restored = persistence
-        .restore(&data_dir, &store)
-        .await
-        .map_err(AppError::storage)?;
-    #[cfg(feature = "smoke-harness")]
-    {
-        let lifecycle = app.state::<DesktopLifecycle>();
-        if lifecycle.restart_smoke
-            && let Some(first_snap) = restored.snapshots.first()
-            && let Some(first_wt) = first_snap.worktrees.first()
-            && let Some(parent) = std::path::Path::new(&first_wt.path).parent()
-        {
-            launcher
-                .set_search_dirs(Some(vec![parent.join("editor-bin")]))
-                .map_err(AppError::storage)?;
-        }
-    }
-    let installed = launcher.detect_installed_editors();
-    if !installed.is_empty() {
-        if !installed.contains(&restored.editor) {
-            restored.editor = installed[0];
-        }
-        for item in &mut restored.repository_settings {
-            if !installed.contains(&item.editor) {
-                item.editor = installed[0];
-            }
-        }
-    }
-    restored.installed_editors = Some(installed);
-    restored.liquid_glass = app
-        .state::<crate::window_motion::appearance::AppearanceState>()
-        .preferences()
-        .1;
-
-    let catalog = models
-        .restore_with_locale(&data_dir, restored.locale)
-        .await
-        .map_err(AppError::storage)?;
-    restored.connections = Some(catalog.connections);
-    restored.models = Some(catalog.models);
-    restored.active_model_id = Some(catalog.active_model_id);
-    if let Some(m_warn) = catalog.warning {
-        restored.warning = Some(match restored.warning {
-            Some(existing) => format!("{existing} {m_warn}"),
-            None => m_warn,
-        });
-    }
-    let (action_sessions, session_warning) = actions
-        .restore_all_sessions_async(&data_dir, &restored.snapshots, restored.locale)
-        .await
-        .map_err(AppError::storage)?;
-    restored.action_sessions = Some(action_sessions);
-    if let Some(s_warn) = session_warning {
-        restored.warning = Some(match restored.warning {
-            Some(existing) => format!("{existing} {s_warn}"),
-            None => s_warn,
-        });
-    }
-    app.state::<crate::tray::TrayCoordinator>().set_ui_context(
-        &app,
-        Some(restored.locale),
-        Some(restored.active_worktree_id.clone()),
-    );
-    Ok(restored)
-}
-
-#[tauri::command]
-pub async fn save_workbench_state(
-    app: tauri::AppHandle,
-    store: State<'_, RepositoryStore>,
-    persistence: State<'_, WorkbenchPersistence>,
-    request: WorkbenchSaveRequest,
-) -> Result<(), AppError> {
-    let locale = request.locale;
-    let active_wt = request.active_worktree_id.clone();
-    let data_dir = picket_data_dir().map_err(AppError::storage)?;
-    persistence
-        .save(&data_dir, &store, request)
-        .await
-        .map_err(AppError::storage)?;
-    app.state::<crate::tray::TrayCoordinator>()
-        .set_ui_context(&app, Some(locale), Some(active_wt));
-    Ok(())
 }

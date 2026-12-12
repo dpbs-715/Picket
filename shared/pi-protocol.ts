@@ -1,223 +1,36 @@
 import pkg from '../package.json';
-import { isAppLocale, type AppLocale, type CommitLanguage } from './language-protocol';
-import {
-  isModelApiFormat,
-  isModelProviderId,
-  type ModelApiFormat,
-  type ModelProviderId,
-} from './model-protocol';
+import type {
+  PiCommand, PiConflictFileSummary, PiEvent, PiPlanFileEntry, PiProviderSpec, RequestContext,
+  RuntimeSkillOverrideCatalog, RuntimeSkillOverrideEntry,
+} from './generated';
+import { PI_RUNTIME } from './generated/PiRuntime';
+import { isAppLocale } from './language-protocol';
+import { isModelApiFormat, isModelProviderId } from './model-protocol';
 
-export const PI_PROTOCOL_VERSION = 1;
+export type {
+  PiActionLink, PiCommand, PiConflictFileSummary, PiCustomActionDraft, PiDiscoveredRunCommand,
+  PiErrorCode, PiEvent, PiPlanFileEntry, PiProviderSpec, PiToolName, RequestContext,
+  RuntimeSkillOverrideCatalog, RuntimeSkillOverrideEntry,
+} from './generated';
+
+export const PI_PROTOCOL_VERSION = PI_RUNTIME.version;
 export const PI_CORE_VERSION: string = pkg.dependencies['@earendil-works/pi-agent-core'];
 export const FOUNDATION_SCOPE_VERSION = 'foundation-v1';
-export const MAX_PROTOCOL_LINE_BYTES = 2 * 1024 * 1024;
-export const MAX_COMMAND_LINE_BYTES = 2 * 1024 * 1024;
+export const MAX_PROTOCOL_LINE_BYTES = PI_RUNTIME.maxLineBytes;
+export const MAX_COMMAND_LINE_BYTES = PI_RUNTIME.maxLineBytes;
 
-export interface RequestContext {
-  repositoryId: string;
-  worktreeId: string;
-  sessionId: string;
-  scopeVersion: string;
-}
-
-export interface PiProviderSpec {
-  provider: ModelProviderId;
-  apiFormat?: ModelApiFormat;
-  modelId: string;
-  baseUrl: string;
-  apiKey: string;
-  contextWindow?: number;
-  maxOutputTokens?: number;
-}
-
-export interface PiPlanFileEntry {
-  fileId: string;
-  path: string;
-  previousPath?: string;
-  status: string;
-  rangeKind: 'partial' | 'staged' | 'unstaged';
-  added: number;
-  removed: number;
-  ignoredForReview?: boolean;
-  binary?: boolean;
-  patch?: string;
-  skipReason?: string;
-}
-
-export type CustomActionRunMode = 'customAction' | 'cpush' | 'resolveConflict';
-
-export interface PiConflictFileSummary {
-  fileId: string;
-  path: string;
-  lineCount: number;
-  hasBase?: boolean;
-}
-
-export interface ProbeRequest {
-  type: 'probe';
-  requestId: string;
-  context: RequestContext;
-}
-
-export interface TestConnectionRequest {
-  type: 'testConnection';
-  requestId: string;
-  context: RequestContext;
-  model: PiProviderSpec;
-  locale?: AppLocale;
-}
-
-export interface RuntimeSkillOverrideEntry {
-  name: string;
-  description: string;
-  files: string[];
-}
-
-export interface RuntimeSkillOverrideCatalog {
-  sourceRepo?: string;
-  sourceCommit?: string;
-  skills: RuntimeSkillOverrideEntry[];
-  disabledSkills?: string[];
-}
-
-export interface RunCustomActionCommand {
-  type: 'runCustomAction';
-  mode?: CustomActionRunMode;
-  requestId: string;
-  context: RequestContext;
-  model: PiProviderSpec;
-  branch: string;
-  detached: boolean;
-  remoteBranches: string[];
-  actionLabel: string;
-  actionPrompt: string;
-  extraPrompt: string;
-  followUpPrompt?: string;
-  selectedFiles: PiPlanFileEntry[];
-  unselectedPaths: string[];
-  localKeepPaths: string[];
-  recentCommits?: string[];
-  pushAuthorized?: boolean;
-  upstream?: string;
-  commits?: string[];
-  conflictFiles?: PiConflictFileSummary[];
-  locale?: AppLocale;
-  commitLanguage?: CommitLanguage;
-  approvalMode?: 'ask' | 'auto' | 'allowAll';
-  skillOverrides?: RuntimeSkillOverrideCatalog;
-  previousCheckpoint?: string;
-}
-
-export interface GenerateCustomActionCommand {
-  type: 'generateCustomAction';
-  requestId: string;
-  context: RequestContext;
-  model: PiProviderSpec;
-  branch: string;
-  existingLabels: string[];
-  userRequest: string;
-  locale?: AppLocale;
-  skillOverrides?: RuntimeSkillOverrideCatalog;
-}
-
-export interface DiscoverRunCommandsCommand {
-  type: 'discoverRunCommands';
-  requestId: string;
-  context: RequestContext;
-  model: PiProviderSpec;
-  repositoryName: string;
-  projectFiles: string[];
-  workspaceModules?: string[];
-  existingCommands: string[];
-  locale?: AppLocale;
-}
-
-export interface ReviewIgnoredOutputCommand {
-  type: 'reviewIgnoredOutput';
-  requestId: string;
-  context: RequestContext;
-  model: PiProviderSpec;
-  path: string;
-  intent: { actionPrompt: string; extraPrompt: string; followUpPrompt?: string };
-  locale?: AppLocale;
-}
-
-export type PiTaskRequest =
-  | ProbeRequest
-  | TestConnectionRequest
-  | ReviewIgnoredOutputCommand
-  | RunCustomActionCommand
-  | GenerateCustomActionCommand
-  | DiscoverRunCommandsCommand;
-
-export interface PiToolResultCommand {
-  type: 'toolResult';
-  requestId: string;
-  callId: string;
-  ok: boolean;
-  content: string;
-  details?: unknown;
-  isError?: boolean;
-}
-
-export type PiCommand = PiTaskRequest
-  | PiToolResultCommand
-  | { type: 'cancel'; requestId: string }
-  | { type: 'shutdown' };
-
-export interface PiActionLink {
-  label: string;
-  url: string;
-}
-
-export interface PiCustomActionDraft {
-  label: string;
-  prompt: string;
-  summary: string;
-}
-
-export interface PiDiscoveredRunCommand {
-  label: string;
-  command: string;
-  cwd?: string;
-  group?: string;
-  icon?: string;
-  description: string;
-  category: string;
-}
-
-export type PiErrorCode =
-  | 'modelAuthFailed'
-  | 'modelEndpointNotFound'
-  | 'modelRateLimited'
-  | 'modelServiceError'
-  | 'modelConnectionFailed'
-  | 'modelTimeout'
-  | 'modelToolsUnsupported'
-  | 'modelInvalidConfig'
-  | 'modelRequestFailed'
-  | 'piRuntimeError';
-
-export type ProbeEvent = {
-  requestId: string;
-  context: RequestContext;
-} & (
-  | { type: 'started' }
-  | { type: 'activity' }
-  | { type: 'textDelta'; delta: string }
-  | { type: 'toolCall'; callId: string; toolName: string; args: Record<string, unknown> }
-  | { type: 'toolProgress'; callId: string; toolName: string; status: string }
-  | { type: 'completed'; text: string }
-  | { type: 'customActionCompleted'; summary: string; links: PiActionLink[] }
-  | { type: 'customActionDrafted'; draft: PiCustomActionDraft }
-  | { type: 'runCommandsDiscovered'; summary: string; commands: PiDiscoveredRunCommand[] }
-  | { type: 'cancelled' }
-  | { type: 'failed'; message: string; errorCode?: PiErrorCode }
-);
-
-export type PiEvent = ProbeEvent
-  | { type: 'ready'; protocolVersion: number; piCoreVersion: string; nodeVersion: string; pid: number }
-  | { type: 'protocolError'; message: string };
+type CommandOf<K extends PiCommand['type']> = Extract<PiCommand, { type: K }>;
+export type ProbeRequest = CommandOf<'probe'>;
+export type TestConnectionRequest = CommandOf<'testConnection'>;
+export type ReviewIgnoredOutputCommand = CommandOf<'reviewIgnoredOutput'>;
+export type RunCustomActionCommand = CommandOf<'runCustomAction'>;
+export type GenerateCustomActionCommand = CommandOf<'generateCustomAction'>;
+export type DiscoverRunCommandsCommand = CommandOf<'discoverRunCommands'>;
+export type PiToolResultCommand = CommandOf<'toolResult'>;
+export type PiTaskRequest = Extract<PiCommand, { context: RequestContext }>;
+export type ProbeEvent = Extract<PiEvent, { context: RequestContext }>;
+// The v1 host omits mode for ordinary actions. Accept the explicit legacy spelling too.
+export type CustomActionRunMode = NonNullable<RunCustomActionCommand['mode']> | 'customAction';
 
 function decodeRequestContext(value: unknown): RequestContext {
   if (!isRecord(value)

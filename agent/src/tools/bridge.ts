@@ -1,4 +1,4 @@
-import type { PiActionLink, PiToolResultCommand, ProbeEvent, RequestContext } from '../../../shared/pi-protocol';
+import type { PiActionLink, PiToolName, PiToolResultCommand, ProbeEvent, RequestContext } from '../../../shared/pi-protocol';
 
 export interface HostSettledOutcome {
   summary: string;
@@ -50,7 +50,7 @@ export class ToolBridge {
   }
 
   invokeHostTool(
-    toolName: string,
+    toolName: PiToolName,
     args: Record<string, unknown>,
     signal?: AbortSignal,
   ): Promise<PiToolResultCommand> {
@@ -88,7 +88,7 @@ export class ToolBridge {
     });
   }
 
-  emitProgress(callId: string, toolName: string, status: string): void {
+  emitProgress(callId: string, toolName: PiToolName, status: string): void {
     if (this.aborted) return;
     this.emit({
       ...this.envelope,
@@ -100,6 +100,8 @@ export class ToolBridge {
   }
 
   deliverToolResult(result: PiToolResultCommand): boolean {
+    // A replacement task starts its call counter at tc-1 again.
+    if (result.requestId !== this.envelope.requestId) return false;
     const entry = this.pending.get(result.callId);
     if (!entry) return false;
     this.pending.delete(result.callId);

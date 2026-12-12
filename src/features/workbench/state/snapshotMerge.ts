@@ -2,6 +2,7 @@ import type { GitBranchReply } from '../../../../shared/git-branch-protocol';
 import type { LocalGitReply } from '../../../../shared/local-git-protocol';
 import { isValidRepoRelativePath } from '../../../../shared/git-read-protocol';
 import type { GitLocalKeepReply, GitReadReply, GitRepositorySnapshot, GitWorktree } from '../../../../shared/git-read-protocol';
+import type { PersistedWorktreeState } from '../../../../shared/workbench-persistence-protocol';
 import { getMessages } from '../../../i18n/messages';
 import { recordBranchVisit, recordRepositoryVisit } from './navigationUsage';
 import {
@@ -107,7 +108,29 @@ export function projectWorktree(
   return { ...projected, scopeVersion: readScopeVersion(projected) };
 }
 
-export function mergeSnapshot(state: WorkbenchState, snapshot: GitRepositorySnapshot, focus: boolean): WorkbenchState {
+function restoreDraft(tree: Worktree, saved?: PersistedWorktreeState): Worktree {
+  if (!saved) return tree;
+  const prompt = { text: saved.promptText, revision: 0 };
+  if (tree.readError || saved.repositoryId !== tree.repositoryId) return { ...tree, prompt };
+  const selected = new Set(saved.selectedIds);
+  const unselected = saved.unselectedIds && new Set(saved.unselectedIds);
+  let selectedIds = unselected
+    ? tree.files.filter((file) => file.localKeep || file.submodule ? selected.has(file.id) : !unselected.has(file.id)).map((file) => file.id)
+    : saved.selectedIds.filter((id) => tree.files.some((file) => file.id === id));
+  const pointers = new Set(tree.files.filter((file) => file.submodule).map((file) => file.id));
+  if (pointers.size && readScopeVersion({ ...tree, selectedIds }) !== saved.scopeVersion) {
+    selectedIds = selectedIds.filter((id) => !pointers.has(id));
+  }
+  return {
+    ...tree, prompt, selectedIds, unselectedIds: computeNormalUnselectedIds(tree.files, selectedIds),
+    scopeVersion: readScopeVersion({ ...tree, selectedIds }),
+  };
+}
+
+export function mergeSnapshot(
+  state: WorkbenchState, snapshot: GitRepositorySnapshot, focus: boolean,
+  drafts?: ReadonlyMap<string, PersistedWorktreeState>,
+): WorkbenchState {
   const previousRepository = state.repositories.find((repository) => repository.id === snapshot.repository.id);
   if ((previousRepository?.readSequence ?? -1) >= snapshot.readSequence) {
     return focus && state.worktrees.some((tree) => tree.worktreeId === snapshot.activeWorktreeId && tree.repositoryId === snapshot.repository.id)
@@ -134,6 +157,10 @@ export function mergeSnapshot(state: WorkbenchState, snapshot: GitRepositorySnap
     ...state.repositorySettings,
     [snapshot.repository.id]: nextRepoSetting,
   };
+  // A manual open may deliver the first live snapshot before the background scan.
+  // Apply its saved scope before autosave, never on a refresh or after removal.
+  const pending = state.deferredRestore;
+  const initialDrafts = drafts ?? (!previousRepository && pending?.order.includes(snapshot.repository.id) ? pending.drafts : undefined);
   const previousById = new Map(state.worktrees.map((tree) => [tree.worktreeId, tree]));
   const repoSequences = new Map(state.repositories.map((repo) => [repo.id, repo.readSequence ?? -1]));
   const sameRepository = state.worktrees.filter((tree) => tree.repositoryId === snapshot.repository.id);
@@ -146,12 +173,13 @@ export function mergeSnapshot(state: WorkbenchState, snapshot: GitRepositorySnap
     if (moved && (rawIncoming.readError || snapshot.readSequence <= (repoSequences.get(previous.repositoryId) ?? -1))) return [];
     if (previous && snapshot.readSequence <= (previous.readIssueSequence ?? -1)) return moved ? [] : [previous];
     const incoming = normalizeWorktreeLocalKeep(rawIncoming, keepSet, authoritative);
-    return [projectWorktree(incoming, previous, {
+    const tree = projectWorktree(incoming, previous, {
       emptyPromptText: state.unopenedPrompts?.[incoming.worktreeId]
         ?? (focus && !state.activeWorktreeId && incoming.worktreeId === snapshot.activeWorktreeId ? state.emptyPrompt : undefined),
       committedRemainder: effect?.worktreeId === incoming.worktreeId ? remaining : undefined,
       replacedRepository,
-    })];
+    });
+    return [previous ? tree : restoreDraft(tree, initialDrafts?.get(tree.worktreeId))];
   });
   const claimed = new Set(worktrees.map((tree) => tree.worktreeId));
   const otherWorktrees = state.worktrees.filter((tree) => tree.repositoryId !== snapshot.repository.id && !claimed.has(tree.worktreeId));

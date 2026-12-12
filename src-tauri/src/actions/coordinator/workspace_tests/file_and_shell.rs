@@ -256,7 +256,7 @@ async fn isolated_shell_in_ask_mode_displays_the_command_and_respects_the_answer
     let coordinator = ctx.coordinator.clone();
     let run_id = ctx.run_id.clone();
     ctx.emit = Arc::new(move |status, call_id, message, _| {
-        if status != "needsDecision" {
+        if status != ActionSessionStatus::NeedsDecision {
             return;
         }
         let card = message.unwrap().questionnaire.unwrap();
@@ -329,7 +329,8 @@ async fn isolated_shell_in_auto_and_allow_all_skips_confirmation_but_not_sandbox
     let (_tmp, mut ctx) = context().await;
     ctx.emit = Arc::new(|status, _, _, _| {
         assert_ne!(
-            status, "needsDecision",
+            status,
+            ActionSessionStatus::NeedsDecision,
             "routine isolated shell must not prompt in this mode"
         );
     });

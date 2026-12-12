@@ -13,6 +13,10 @@ export function removeRepositoryFromWorkbench(state: WorkbenchState, repositoryI
   delete repositoryBranches[repositoryId];
   return {
     ...state,
+    deferredRestore: state.deferredRestore && {
+      ...state.deferredRestore,
+      order: state.deferredRestore.order.filter((id) => id !== repositoryId),
+    },
     repositories,
     worktrees,
     repositoryReads,

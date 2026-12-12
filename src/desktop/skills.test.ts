@@ -5,7 +5,7 @@ import {
   SKILLS_PROTOCOL_VERSION,
   decodeSkillsStateSnapshot,
 } from '../../shared/skills-protocol';
-import { initialBrowserSkillsSnapshot } from './skills';
+import { initialBrowserSkillsSnapshot } from '../settingsDefaults';
 
 describe('skills protocol & browser fallback', () => {
   it('decodes a valid synced skills snapshot including optional commit and syncedAt', () => {

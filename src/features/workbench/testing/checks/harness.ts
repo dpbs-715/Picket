@@ -2,9 +2,7 @@ import { act, createElement } from 'react';
 import type { Root } from 'react-dom/client';
 import type { WindowController } from '../../../../desktop/window';
 import { getMessages, LANGUAGE_OPTIONS } from '../../../../i18n/messages';
-import { Workbench } from '../../Workbench';
-import { disconnectedBackend } from '../../commands';
-import type { WorkbenchBackend } from '../../commands';
+import { Workbench, disconnectedBackend, type WorkbenchBackend } from '../backend';
 import type { WorkbenchState } from '../../state/workbench';
 import { repositoryReply } from '../repository-fixture';
 

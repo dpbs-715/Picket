@@ -272,9 +272,7 @@ pub(crate) fn enter_conflict_state(
     extra_reason: Option<&str>,
 ) {
     let locale = session.locale;
-    session.status = ActionSessionStatus::Conflict;
-    session.pending_call_id = None;
-    session.can_retry_remaining = false;
+    session.transition(ActionSessionStatus::Conflict);
     session.auto_collapse = false;
 
     let names: Vec<&str> = conflicted_files.iter().map(|f| f.path.as_str()).collect();
@@ -324,9 +322,7 @@ pub(crate) fn enter_push_failed_state(
     title_override: Option<&str>,
 ) {
     let locale = session.locale;
-    session.status = ActionSessionStatus::PushFailed;
-    session.pending_call_id = None;
-    session.can_retry_remaining = false;
+    session.transition(ActionSessionStatus::PushFailed);
     session.auto_collapse = false;
 
     let mut timeline: Vec<WorkflowTimelineItem> = session
@@ -440,9 +436,7 @@ fn enter_push_destination_decision(
     mut options: Vec<WorkflowMessageOption>,
 ) {
     let locale = session.locale;
-    session.status = ActionSessionStatus::NeedsDecision;
-    session.pending_call_id = None;
-    session.can_retry_remaining = false;
+    session.transition(ActionSessionStatus::NeedsDecision);
     session.auto_collapse = false;
 
     let commit_summaries = summarize_commits(&session.commits);
@@ -509,9 +503,7 @@ pub(crate) fn mark_pushed_done(
     });
 
     session.timeline = timeline;
-    session.status = ActionSessionStatus::Done;
-    session.pending_call_id = None;
-    session.can_retry_remaining = false;
+    session.finish(ActionOutcome::Pushed);
     session.auto_collapse = false;
     session.summary = title.clone();
 

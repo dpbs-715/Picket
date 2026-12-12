@@ -101,9 +101,11 @@ pub struct RunLogLine {
 #[serde(rename_all = "camelCase")]
 pub struct RunProcessSnapshot {
     pub process_id: String,
-    #[serde(default)]
     #[cfg_attr(test, ts(type = "number"))]
     pub generation: u64,
+    // Increases even when the ring buffer is full or cleared.
+    #[cfg_attr(test, ts(type = "number"))]
+    pub revision: u64,
     pub repository_id: String,
     pub repository_name: String,
     pub worktree_id: String,
@@ -176,6 +178,8 @@ pub struct StartRunCommandRequest {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct StopRunCommandRequest {
     pub process_id: String,
+    #[cfg_attr(test, ts(type = "number"))]
+    pub generation: u64,
     #[serde(default, deserialize_with = "deserialize_language_or_default")]
     #[cfg_attr(test, ts(as = "Option<LanguageKind>", optional))]
     pub locale: LanguageKind,
@@ -186,6 +190,8 @@ pub struct StopRunCommandRequest {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct RestartRunCommandRequest {
     pub target: ReadTarget,
+    #[cfg_attr(test, ts(type = "number"))]
+    pub generation: u64,
     pub command: PersistedRunCommand,
     #[serde(default)]
     #[cfg_attr(test, ts(as = "Option<Vec<RunEnvEntry>>", optional))]
@@ -200,6 +206,8 @@ pub struct RestartRunCommandRequest {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct GetRunLogsRequest {
     pub process_id: String,
+    #[cfg_attr(test, ts(type = "number"))]
+    pub generation: u64,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -216,6 +224,8 @@ pub struct RunProcessLogsReply {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ClearRunLogsRequest {
     pub process_id: String,
+    #[cfg_attr(test, ts(type = "number"))]
+    pub generation: u64,
 }
 
 #[derive(Clone, Debug, Deserialize)]

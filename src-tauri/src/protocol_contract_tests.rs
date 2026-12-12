@@ -21,10 +21,13 @@ use crate::{
     repository::types::{
         Branch, Change, EditorKind, OpenRepositoryInFinderRequest, Range, ReadReply, ReadTarget,
         Remote, RemoteBranch, RemoveRepositoryRequest, RepositoryInfo, RepositorySnapshot,
-        ThemeKind, WorkbenchSaveRequest, WorktreeSnapshot,
+        WorktreeSnapshot,
     },
     tools_window::ToolsWindowSelection,
     tray::{TraySessionStatus, TrayStateSnapshot},
+    workbench::types::{
+        FinishWorkbenchRestoreRequest, ThemeKind, WorkbenchRepositoryBatch, WorkbenchSaveRequest,
+    },
 };
 use serde_json::Value;
 
@@ -213,6 +216,7 @@ fn cpush_session_matches_shared_golden_contract() {
         committed_file_ids: vec!["file-order".into()],
         skipped_file_ids: vec![],
         status: ActionSessionStatus::NeedsDecision,
+        activity: None,
         pending_call_id: Some("tc-1".into()),
         summary: String::new(),
         message: Some(WorkflowUiMessage {
@@ -363,6 +367,10 @@ fn action_session_matches_shared_golden_contract() {
         committed_file_ids: vec!["file-order".into()],
         skipped_file_ids: vec![],
         status: ActionSessionStatus::Done,
+        activity: Some(crate::actions::types::ActionActivity::Done {
+            outcome: crate::actions::types::ActionOutcome::Completed,
+            clear_prompt: false,
+        }),
         pending_call_id: None,
         summary: "Created Issue #42 and opened PR #101".into(),
         message: Some(WorkflowUiMessage {
@@ -542,6 +550,81 @@ fn repository_read_reply_matches_shared_golden_contract() {
     };
 
     assert_eq!(serde_json::to_value(&sample).unwrap(), expected);
+    let mut request = serde_json::json!({"writerId":2, "locale":"zh"});
+    let decoded: FinishWorkbenchRestoreRequest = serde_json::from_value(request.clone()).unwrap();
+    assert_eq!(decoded.locale, LanguageKind::Zh);
+    request["rootPath"] = "/tmp/untrusted".into();
+    assert!(serde_json::from_value::<FinishWorkbenchRestoreRequest>(request).is_err());
+    let batch = WorkbenchRepositoryBatch {
+        writer_id: decoded.writer_id,
+        snapshots: vec![sample.snapshot.unwrap()],
+        action_sessions: vec![serde_json::from_str(ACTION_SESSION_FIXTURE).unwrap()],
+        warning: None,
+    };
+    assert_eq!(
+        serde_json::to_value(batch).unwrap(),
+        serde_json::json!({
+            "writerId":2, "snapshots":[expected["snapshot"]],
+            "actionSessions":[serde_json::from_str::<Value>(ACTION_SESSION_FIXTURE).unwrap()], "warning":null
+        })
+    );
+}
+
+#[test]
+fn run_instance_requests_require_the_rendered_generation() {
+    use crate::runner::{
+        ClearRunLogsRequest, GetRunLogsRequest, RestartRunCommandRequest, RunLogBatchEvent,
+        RunProcessSnapshot, StopRunCommandRequest,
+    };
+    let mut fixture: Value =
+        serde_json::from_str(include_str!("../../shared/fixtures/run-instance.json")).unwrap();
+    let snapshot: RunProcessSnapshot = serde_json::from_value(fixture["snapshot"].clone()).unwrap();
+    let batch: RunLogBatchEvent = serde_json::from_value(fixture["batch"].clone()).unwrap();
+    assert_eq!(batch.generation, snapshot.generation);
+    assert_eq!(
+        serde_json::to_value(&snapshot).unwrap(),
+        fixture["snapshot"]
+    );
+    assert_eq!(serde_json::to_value(batch).unwrap(), fixture["batch"]);
+    let target = &fixture["target"];
+    assert_eq!(
+        serde_json::from_value::<StopRunCommandRequest>(target.clone())
+            .unwrap()
+            .generation,
+        snapshot.generation
+    );
+    assert_eq!(
+        serde_json::from_value::<GetRunLogsRequest>(target.clone())
+            .unwrap()
+            .generation,
+        snapshot.generation
+    );
+    assert_eq!(
+        serde_json::from_value::<ClearRunLogsRequest>(target.clone())
+            .unwrap()
+            .generation,
+        snapshot.generation
+    );
+    assert_eq!(
+        serde_json::from_value::<RestartRunCommandRequest>(fixture["restart"].clone())
+            .unwrap()
+            .generation,
+        snapshot.generation
+    );
+    fixture["target"]
+        .as_object_mut()
+        .unwrap()
+        .remove("generation");
+    fixture["restart"]
+        .as_object_mut()
+        .unwrap()
+        .remove("generation");
+    assert!(serde_json::from_value::<StopRunCommandRequest>(fixture["target"].clone()).is_err());
+    assert!(serde_json::from_value::<GetRunLogsRequest>(fixture["target"].clone()).is_err());
+    assert!(serde_json::from_value::<ClearRunLogsRequest>(fixture["target"].clone()).is_err());
+    assert!(
+        serde_json::from_value::<RestartRunCommandRequest>(fixture["restart"].clone()).is_err()
+    );
 }
 
 #[test]
@@ -552,6 +635,7 @@ fn tray_state_and_workbench_save_roundtrip_shared_golden_contracts() {
     assert_eq!(tray.theme, ThemeKind::Dark);
     assert_eq!(tray.liquid_glass, Some(true));
     assert!(tray.has_update);
+    assert_eq!(tray.running_services[0].generation, 3);
     assert_eq!(tray.repositories.len(), 1);
     assert_eq!(
         tray.repositories[0].session_status,
@@ -564,6 +648,17 @@ fn tray_state_and_workbench_save_roundtrip_shared_golden_contracts() {
 
     let save_req: WorkbenchSaveRequest = serde_json::from_str(WORKBENCH_SAVE_FIXTURE).unwrap();
     assert_eq!(save_req.revision, 7);
+    assert_eq!(save_req.writer_id, 0);
+    let mut connected = serde_json::from_str::<Value>(WORKBENCH_SAVE_FIXTURE).unwrap();
+    connected["writerId"] = 2.into();
+    assert_eq!(
+        serde_json::from_value::<WorkbenchSaveRequest>(connected.clone())
+            .unwrap()
+            .writer_id,
+        2
+    );
+    connected["writerId"] = (-1).into();
+    assert!(serde_json::from_value::<WorkbenchSaveRequest>(connected).is_err());
     assert_eq!(save_req.locale, LanguageKind::Zh);
     assert_eq!(save_req.theme, ThemeKind::System);
     assert_eq!(save_req.editor, EditorKind::Rustrover);

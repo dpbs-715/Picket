@@ -1,7 +1,8 @@
 import type { MutableRefObject } from 'react';
 import { isDesktopCommandError, isModelCommandError } from '../../../desktop/errors';
 import { getMessages } from '../../../i18n';
-import { isRepositoryPickerCommand, type RepositoryPickerKind, type WorkbenchBackend, type WorkbenchCommand, type WorkbenchCommandReply } from '../commands';
+import { isRepositoryPickerCommand, type RepositoryPickerKind, type WorkbenchCommand, type WorkbenchCommandReply } from '../commands';
+import type { ActionService, RepositoryService } from '../services';
 import {
   editors,
   splitPath,
@@ -16,7 +17,7 @@ export interface CommandObservers {
 
 export interface CommandReplyContext {
   latestState: MutableRefObject<WorkbenchState>;
-  backend: WorkbenchBackend;
+  backend: Pick<ActionService, 'reconcileSession'>;
   dispatch: WorkbenchDispatch;
   notify: NotifyFn;
   isEditingCommitInput: () => boolean;
@@ -25,7 +26,7 @@ export interface CommandReplyContext {
 
 export interface CommandErrorContext {
   latestState: MutableRefObject<WorkbenchState>;
-  backend: WorkbenchBackend;
+  backend: Pick<RepositoryService, 'repositoryReadsAvailable'>;
   dispatch: WorkbenchDispatch;
   notify: NotifyFn;
   triggerRefresh: (target: Extract<WorkbenchCommand, { target: unknown }>['target']) => void;

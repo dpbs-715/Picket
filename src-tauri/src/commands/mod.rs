@@ -14,6 +14,7 @@ pub mod skills;
 #[cfg(feature = "smoke-harness")]
 pub mod smoke;
 pub mod updater;
+pub mod workbench;
 
 use crate::pi_runtime::PiPaths;
 use tauri::Manager;

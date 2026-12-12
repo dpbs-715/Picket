@@ -204,7 +204,7 @@ impl RepositoryStore {
             return Err(changed());
         }
         let snapshot = self
-            .read_repository_at(&path, locale, sequence)
+            .read_repository_at(&path, locale, sequence, Some(&target.repository_id))
             .await
             .map_err(failed)?;
         if snapshot.repository.id != target.repository_id {
@@ -242,7 +242,17 @@ impl RepositoryStore {
         root: &Path,
         locale: LanguageKind,
     ) -> Result<RepositorySnapshot> {
-        self.read_repository_at(root, locale, self.next_read_sequence())
+        self.read_repository_at(root, locale, self.next_read_sequence(), None)
+            .await
+    }
+
+    pub(super) async fn read_reserved_repository(
+        &self,
+        root: &Path,
+        locale: LanguageKind,
+        id: &str,
+    ) -> Result<RepositorySnapshot> {
+        self.read_repository_at(root, locale, self.next_read_sequence(), Some(id))
             .await
     }
 
@@ -251,6 +261,7 @@ impl RepositoryStore {
         root: &Path,
         locale: LanguageKind,
         sequence: u64,
+        expected_id: Option<&str>,
     ) -> Result<RepositorySnapshot> {
         let reader = self.inner.reader.with_locale(locale);
         let common = reader
@@ -262,6 +273,9 @@ impl RepositoryStore {
         let common = fs::canonicalize(common)
             .map_err(|_| "Cannot access Git common directory".to_string())?;
         let repository_id = identity("repo", &common);
+        if expected_id.is_some_and(|id| id != repository_id) {
+            return Err(i18n::repository::repo_identity_changed_error(locale).into());
+        }
         let git_metadata_id = git_directory_id(&common)?;
         let replaced = self
             .inner

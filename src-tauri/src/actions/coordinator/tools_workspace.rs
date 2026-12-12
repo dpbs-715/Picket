@@ -6,7 +6,7 @@ mod output;
 
 use super::context::{ActionToolContext, Tier2RiskLevel, WriteConfirmation, push_timeline_step};
 use crate::{
-    actions::executor::exec_controlled_git,
+    actions::{executor::exec_controlled_git, types::ActionSessionStatus},
     i18n,
     pi_runtime::PiToolExecutionResult,
     repository::{
@@ -374,8 +374,10 @@ pub(super) async fn handle_edit_repo_file(
         .refresh_with_locale(&ctx.target, ctx.locale)
         .await
         .ok();
-    (ctx.emit)("running", None, None, refreshed_snapshot);
-    ctx.persist("running", String::new()).await;
+    (ctx.emit)(ActionSessionStatus::Running, None, None, refreshed_snapshot);
+    if let Err(error) = ctx.checkpoint().await {
+        return error;
+    }
 
     PiToolExecutionResult::success(
         json!({
@@ -587,8 +589,10 @@ pub(super) async fn handle_write_repo_file(
         .refresh_with_locale(&ctx.target, ctx.locale)
         .await
         .ok();
-    (ctx.emit)("running", None, None, refreshed_snapshot);
-    ctx.persist("running", String::new()).await;
+    (ctx.emit)(ActionSessionStatus::Running, None, None, refreshed_snapshot);
+    if let Err(error) = ctx.checkpoint().await {
+        return error;
+    }
 
     PiToolExecutionResult::success(
         json!({

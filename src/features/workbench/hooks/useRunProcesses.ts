@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
+import { runTarget } from '../../../../shared/run-process-protocol';
 import {
   isRunProcessActive,
   makeRunProcessId,
@@ -6,37 +7,10 @@ import {
   type RunProcessSnapshot,
 } from '../../../../shared/run-protocol';
 import { getMessages } from '../../../i18n';
-import type { WorkbenchBackend } from '../commands';
+import { useRunSnapshots } from '../../runner/useRunSnapshots';
+import type { RunService } from '../services';
 import { runSharedEnvFor, targetOf, type WorkbenchState, type Worktree } from '../state/workbench';
 import type { NotifyFn, WorkbenchDispatch } from '../types';
-
-function processStatusRank(status: RunProcessSnapshot['status']): number {
-  switch (status) {
-    case 'starting':
-      return 0;
-    case 'running':
-      return 1;
-    case 'stopping':
-      return 2;
-    case 'exited':
-    case 'failed':
-      return 3;
-  }
-}
-
-export function isNewerProcessSnapshot(
-  next: RunProcessSnapshot,
-  existing: RunProcessSnapshot,
-): boolean {
-  const nextGen = next.generation ?? 0;
-  const prevGen = existing.generation ?? 0;
-  if (nextGen !== prevGen) return nextGen > prevGen;
-  if (next.startedAtMs !== existing.startedAtMs) return next.startedAtMs > existing.startedAtMs;
-  const nextRank = processStatusRank(next.status);
-  const prevRank = processStatusRank(existing.status);
-  if (nextRank !== prevRank) return nextRank > prevRank;
-  return next.logLineCount >= existing.logLineCount;
-}
 
 export interface RunProcessesController {
   processes: RunProcessSnapshot[];
@@ -44,10 +18,10 @@ export interface RunProcessesController {
   activeCountForWorktree: number;
   processForCommand: (commandId: string) => RunProcessSnapshot | undefined;
   start: (command: RunCommandConfig) => Promise<void>;
-  stop: (processId: string, label?: string) => Promise<void>;
+  stop: (process: RunProcessSnapshot) => Promise<void>;
   stopAll: () => Promise<void>;
   stopAllForCommand: (repositoryId: string, commandId: string) => Promise<boolean>;
-  restart: (command: RunCommandConfig) => Promise<void>;
+  restart: (command: RunCommandConfig, process: RunProcessSnapshot) => Promise<void>;
   openLogs: (processId?: string) => Promise<void>;
   openUrl: (url: string) => Promise<void>;
   refreshEnv: () => Promise<void>;
@@ -60,237 +34,127 @@ export function useRunProcesses({
   notify,
   dispatch,
 }: {
-  backend: WorkbenchBackend;
+  backend: RunService;
   state: WorkbenchState;
   worktree: Worktree | undefined;
   notify: NotifyFn;
   dispatch: WorkbenchDispatch;
 }): RunProcessesController {
-  const [processes, setProcesses] = useState<RunProcessSnapshot[]>([]);
+  const { processes, upsertProcess } = useRunSnapshots(backend.listRunProcesses, backend.subscribeRunState);
   const [busyIds, setBusyIds] = useState<string[]>([]);
-  const processesRef = useRef(processes);
-  processesRef.current = processes;
-  const inFlightRef = useRef(new Set<string>());
-
-  useEffect(() => {
-    let active = true;
-    let receivedLiveState = false;
-    const unsub = backend.subscribeRunState?.((next) => {
-      if (!active) return;
-      receivedLiveState = true;
-      setProcesses(next);
-    });
-    void backend.listRunProcesses?.()
-      .then((initial) => {
-        if (active && !receivedLiveState && Array.isArray(initial)) {
-          setProcesses(initial);
-        }
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-      unsub?.();
-    };
-  }, [backend]);
-
-  const upsertProcess = useCallback((snapshot: RunProcessSnapshot) => {
-    setProcesses((prev) => {
-      const existing = prev.find((item) => item.processId === snapshot.processId);
-      if (existing && !isNewerProcessSnapshot(snapshot, existing)) {
-        return prev;
-      }
-      const rest = prev.filter((item) => item.processId !== snapshot.processId);
-      return [snapshot, ...rest];
-    });
-  }, []);
+  const inFlight = useRef(new Set<string>());
+  const locale = state.locale;
+  const t = getMessages(locale).run;
 
   const withBusy = useCallback(async (key: string, fn: () => Promise<void>) => {
-    if (inFlightRef.current.has(key)) return;
-    inFlightRef.current.add(key);
-    setBusyIds((prev) => (prev.includes(key) ? prev : [...prev, key]));
+    if (inFlight.current.has(key)) return false;
+    inFlight.current.add(key);
+    setBusyIds([...inFlight.current]);
     try {
       await fn();
+      return true;
+    } catch (err) {
+      notify(err instanceof Error ? err.message : String(err), undefined, { tone: 'error' });
+      return false;
     } finally {
-      inFlightRef.current.delete(key);
-      setBusyIds((prev) => prev.filter((item) => item !== key));
+      inFlight.current.delete(key);
+      setBusyIds([...inFlight.current]);
     }
-  }, []);
+  }, [notify]);
 
-  const launch = useCallback(async (command: RunCommandConfig, operation: 'start' | 'restart') => {
-    const send = operation === 'start' ? backend.startRunCommand : backend.restartRunCommand;
-    if (!worktree || !send) return;
+  async function launch(command: RunCommandConfig, replacing?: RunProcessSnapshot) {
+    if (!worktree) return;
     const target = targetOf(worktree);
     const processId = makeRunProcessId(target.worktreeId, command.id);
+    if (replacing && (replacing.processId !== processId || replacing.repositoryId !== target.repositoryId)) return;
     const sharedEnv = runSharedEnvFor(state, target.repositoryId);
-    const t = getMessages(state.locale).run;
-    await withBusy(operation === 'start' ? processId : `restarting:${processId}`, async () => {
-      try {
-        const snapshot = await send.call(backend, {
-          target,
-          command,
-          ...(sharedEnv.length > 0 ? { sharedEnv } : {}),
-          locale: state.locale,
-        });
-        upsertProcess(snapshot);
-        if (snapshot.status === 'running' && snapshot.processId === processId
-          && snapshot.repositoryId === target.repositoryId && snapshot.worktreeId === target.worktreeId
-          && snapshot.commandId === command.id) {
-          dispatch({ type: 'runCommandStarted', target, commandId: command.id });
+    const request = { target, command, ...(sharedEnv.length > 0 ? { sharedEnv } : {}), locale };
+    await withBusy(replacing ? `restarting:${processId}` : processId, async () => {
+      const snapshot = replacing
+        ? await backend.restartRunCommand?.({ ...request, generation: replacing.generation })
+        : await backend.startRunCommand?.(request);
+      if (!snapshot || snapshot.processId !== processId || snapshot.repositoryId !== target.repositoryId
+        || snapshot.worktreeId !== target.worktreeId || snapshot.commandId !== command.id
+        || (replacing && snapshot.generation <= replacing.generation)) return;
+      const current = upsertProcess(snapshot);
+      if (current.generation !== snapshot.generation || !isRunProcessActive(current.status) || current.status === 'stopping') return;
+      if (snapshot.status === 'running') dispatch({ type: 'runCommandStarted', target, commandId: command.id });
+      if (snapshot.status === 'running' || snapshot.status === 'starting') {
+        notify(replacing ? t.restartedNotice(command.label) : t.startedNotice(command.label), target.worktreeId, { tone: 'success' });
+      }
+    });
+  }
+
+  // Capture the rendered instances, not whatever happens to occupy these slots
+  // when a confirmation, an earlier stop, or a retry finishes.
+  async function stopInstances(items: RunProcessSnapshot[], key: string, notice?: (count: number) => string) {
+    if (!items.length) return true;
+    const send = backend.stopRunCommand;
+    if (!send) return false;
+    return withBusy(key, async () => {
+      const results = await Promise.allSettled(items.map(async (item) => {
+        const snapshot = await send.call(backend, { ...runTarget(item), locale });
+        if (snapshot.processId !== item.processId || snapshot.generation !== item.generation || isRunProcessActive(snapshot.status)) {
+          throw new Error(getMessages(locale).workbench.genericOperationFailed);
         }
-        if (snapshot.status === 'running' || snapshot.status === 'starting') {
-          const text = operation === 'start' ? t.startedNotice(command.label) : t.restartedNotice(command.label);
-          notify(text, undefined, { tone: 'success' });
-        }
-      } catch (err) {
-        notify(err instanceof Error ? err.message : String(err), undefined, { tone: 'error' });
-      }
+        const current = upsertProcess(snapshot);
+        if (current.generation !== item.generation) throw new Error(t.instanceReplaced);
+      }));
+      const count = results.filter((r) => r.status === 'fulfilled').length;
+      if (notice && count) notify(notice(count), worktree?.worktreeId, { tone: 'info' });
+      const failure = results.find((r) => r.status === 'rejected');
+      if (failure) throw failure.reason;
     });
-  }, [backend, dispatch, notify, state, upsertProcess, withBusy, worktree]);
+  }
 
-  const start = useCallback((command: RunCommandConfig) => launch(command, 'start'), [launch]);
-  const restart = useCallback((command: RunCommandConfig) => launch(command, 'restart'), [launch]);
+  async function stop(process: RunProcessSnapshot) {
+    await stopInstances([process], `stopping:${process.processId}`, () => t.stoppedNotice(process.label));
+  }
 
-  const stop = useCallback(async (processId: string, label?: string) => {
-    if (!backend.stopRunCommand) return;
-    const t = getMessages(state.locale).run;
-    await withBusy(`stopping:${processId}`, async () => {
-      try {
-        const snapshot = await backend.stopRunCommand!({
-          processId,
-          locale: state.locale,
-        });
-        upsertProcess(snapshot);
-        if (label) {
-          notify(t.stoppedNotice(label), undefined, { tone: 'info' });
-        }
-      } catch (err) {
-        notify(err instanceof Error ? err.message : String(err), undefined, { tone: 'error' });
-      }
-    });
-  }, [backend, notify, state.locale, upsertProcess, withBusy]);
+  const active = processes.filter((p) => p.repositoryId === worktree?.repositoryId
+    && p.worktreeId === worktree.worktreeId && isRunProcessActive(p.status));
+  async function stopAll() {
+    await stopInstances(active, 'global:stopAll', (count) => t.stoppedAllNotice(count));
+  }
 
-  const stopAll = useCallback(async () => {
-    if (!worktree || !backend.stopRunCommand) return;
-    const activeItems = processesRef.current.filter(
-      (item) => item.worktreeId === worktree.worktreeId && isRunProcessActive(item.status),
-    );
-    if (activeItems.length === 0) return;
-    const t = getMessages(state.locale).run;
-    await withBusy('global:stopAll', async () => {
-      const results = await Promise.allSettled(
-        activeItems.map((item) =>
-          backend.stopRunCommand!({ processId: item.processId, locale: state.locale }).then((snap) => {
-            upsertProcess(snap);
-            return snap;
-          }),
-        ),
-      );
-      const stoppedCount = results.filter((r) => r.status === 'fulfilled').length;
-      if (stoppedCount > 0) {
-        notify(t.stoppedAllNotice(stoppedCount), undefined, { tone: 'info' });
-      }
-      const firstRejected = results.find((r): r is PromiseRejectedResult => r.status === 'rejected');
-      if (firstRejected) {
-        notify(
-          firstRejected.reason instanceof Error ? firstRejected.reason.message : String(firstRejected.reason),
-          undefined,
-          { tone: 'error' },
-        );
-      }
-    });
-  }, [backend, notify, state.locale, upsertProcess, withBusy, worktree]);
-
-  const stopAllForCommand = useCallback(async (repositoryId: string, commandId: string): Promise<boolean> => {
-    const activeItems = processesRef.current.filter(
-      (item) => item.repositoryId === repositoryId
-        && item.commandId === commandId
-        && isRunProcessActive(item.status),
-    );
-    if (activeItems.length === 0) return true;
-    if (!backend.stopRunCommand) return false;
-    let allStopped = true;
-    await withBusy(`stopCmd:${repositoryId}:${commandId}`, async () => {
-      const results = await Promise.allSettled(
-        activeItems.map((item) =>
-          backend.stopRunCommand!({ processId: item.processId, locale: state.locale }).then((snap) => {
-            upsertProcess(snap);
-            return snap;
-          }),
-        ),
-      );
-      const firstRejected = results.find((r): r is PromiseRejectedResult => r.status === 'rejected');
-      if (firstRejected) {
-        allStopped = false;
-        notify(
-          firstRejected.reason instanceof Error ? firstRejected.reason.message : String(firstRejected.reason),
-          undefined,
-          { tone: 'error' },
-        );
-      }
-    });
-    return allStopped;
-  }, [backend, notify, state.locale, upsertProcess, withBusy]);
+  function stopAllForCommand(repositoryId: string, commandId: string) {
+    const items = processes.filter((p) => p.repositoryId === repositoryId && p.commandId === commandId && isRunProcessActive(p.status));
+    return stopInstances(items, `stopCmd:${repositoryId}:${commandId}`);
+  }
 
   const openLogs = useCallback(async (processId?: string) => {
-    if (!backend.openRunLogsWindow) return;
     try {
-      await backend.openRunLogsWindow(processId ? { processId } : {});
+      await backend.openRunLogsWindow?.(processId ? { processId } : {});
     } catch (err) {
       notify(err instanceof Error ? err.message : String(err), undefined, { tone: 'error' });
     }
   }, [backend, notify]);
 
   const openUrl = useCallback(async (url: string) => {
-    if (!backend.openRunLocalUrl) return;
     try {
-      await backend.openRunLocalUrl({ url, locale: state.locale });
+      await backend.openRunLocalUrl?.({ url, locale });
     } catch (err) {
       notify(err instanceof Error ? err.message : String(err), undefined, { tone: 'error' });
     }
-  }, [backend, notify, state.locale]);
+  }, [backend, notify, locale]);
 
-  const refreshEnv = useCallback(async () => {
-    if (!backend.refreshUserShellEnv) return;
-    const t = getMessages(state.locale).run;
+  async function refreshEnv() {
     await withBusy('global:refreshEnv', async () => {
-      try {
-        const summary = await backend.refreshUserShellEnv!(state.locale);
-        notify(
-          summary.warning ?? t.refreshEnvDone(summary.shell, summary.pathCount),
-          undefined,
-          { tone: summary.warning ? 'warning' : 'success' },
-        );
-      } catch (err) {
-        notify(err instanceof Error ? err.message : String(err), undefined, { tone: 'error' });
-      }
+      const summary = await backend.refreshUserShellEnv?.(locale);
+      if (summary) notify(summary.warning ?? t.refreshEnvDone(summary.shell, summary.pathCount), undefined,
+        { tone: summary.warning ? 'warning' : 'success' });
     });
-  }, [backend, notify, state.locale, withBusy]);
+  }
 
-  const processForCommand = useCallback(
-    (commandId: string) => {
-      if (!worktree) return undefined;
-      const pid = makeRunProcessId(worktree.worktreeId, commandId);
-      return processes.find((item) => item.processId === pid);
-    },
-    [processes, worktree],
-  );
-
-  const activeCountForWorktree = worktree
-    ? processes.filter((item) => item.worktreeId === worktree.worktreeId && isRunProcessActive(item.status)).length
-    : 0;
+  function processForCommand(commandId: string) {
+    if (!worktree) return undefined;
+    const id = makeRunProcessId(worktree.worktreeId, commandId);
+    return processes.find((item) => item.processId === id && item.repositoryId === worktree.repositoryId);
+  }
 
   return {
-    processes,
-    busyIds,
-    activeCountForWorktree,
-    processForCommand,
-    start,
-    stop,
-    stopAll,
-    stopAllForCommand,
-    restart,
-    openLogs,
-    openUrl,
-    refreshEnv,
+    processes, busyIds, activeCountForWorktree: active.length, processForCommand,
+    start: (command) => launch(command), stop, stopAll, stopAllForCommand, restart: launch,
+    openLogs, openUrl, refreshEnv,
   };
 }

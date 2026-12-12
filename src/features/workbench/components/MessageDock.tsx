@@ -189,11 +189,10 @@ export function MessageDock(props: Props) {
   const isCancellableProgress = Boolean(
     primary
     && primary.kind === 'progress'
-    && activeRun
-    && props.onCancelCustomAction
-    && !primary.id.startsWith('progress-push-')
-    && !primary.id.startsWith('progress-submit-cleanup-')
-    && !primary.id.includes('-step-'),
+    && props.worktree.sessionStatus === 'running'
+    && activeRun?.activity?.kind === 'running'
+    && activeRun.activity.canCancel
+    && props.onCancelCustomAction,
   );
 
   const hasBottomTray = Boolean(

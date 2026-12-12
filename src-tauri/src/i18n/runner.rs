@@ -33,6 +33,14 @@ pub fn already_running(locale: LanguageKind, label: &str) -> String {
     }
 }
 
+pub fn process_replaced(locale: LanguageKind) -> &'static str {
+    tr(
+        locale,
+        "This service has restarted. The new process was left untouched.",
+        "服务已重新启动，本次操作未影响新进程。",
+    )
+}
+
 pub fn process_not_found(locale: LanguageKind) -> &'static str {
     tr(
         locale,

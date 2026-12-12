@@ -4,10 +4,9 @@
 
 use crate::{
     i18n::{self, LanguageKind},
-    repository::types::{
-        Remote, RepositorySnapshot, ThemeKind, WorktreeSnapshot, deserialize_theme_or_default,
-    },
+    repository::types::{Remote, RepositorySnapshot, WorktreeSnapshot},
     runner::RunProcessStatus,
+    workbench::types::{ThemeKind, deserialize_theme_or_default},
 };
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -74,6 +73,8 @@ pub struct TrayRepositorySummary {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct TrayRunningServiceSummary {
     pub process_id: String,
+    #[cfg_attr(test, ts(type = "number"))]
+    pub generation: u64,
     pub repository_id: String,
     pub repository_name: String,
     pub worktree_id: String,

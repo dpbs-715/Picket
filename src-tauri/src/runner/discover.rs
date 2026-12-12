@@ -14,12 +14,15 @@ use crate::{
     i18n,
     models::store::ModelStore,
     pi_runtime::{
-        PiCommand, PiPaths, PiSupervisor, PiTaskOutcome, PiToolExecutionResult, RequestContext,
+        PiCommand, PiPaths, PiSupervisor, PiTaskOutcome, PiToolExecutionResult, PiToolName,
+        RequestContext,
     },
     repository::{self, RepositoryStore},
 };
 use std::{collections::HashSet, fs, path::Path, sync::Arc, time::Duration};
 
+pub(crate) const DISCOVER_RUN_TOOLS: &[PiToolName] =
+    &[PiToolName::ReadRepoFile, PiToolName::SearchRepo];
 const DISCOVER_IDLE_TIMEOUT: Duration = Duration::from_secs(90);
 const MAX_SCAN_ENTRIES: usize = 60;
 
@@ -341,29 +344,23 @@ where
                 let cb = Arc::clone(&cb_clone);
                 let req_id = req_id_clone.clone();
                 async move {
-                    match tool_name.as_str() {
-                        "read_repo_file" | "search_repo" => {
-                            if let Some(path) = args.get("path").and_then(serde_json::Value::as_str)
-                            {
-                                let label = i18n::runner::discover_reading_file_label(locale, path);
-                                cb(DiscoverRunCommandsProgressEvent {
-                                    protocol_version: RUN_PROTOCOL_VERSION,
-                                    request_id: req_id,
-                                    status: "running",
-                                    status_label: label,
-                                });
-                            }
-                            match store
-                                .execute_read_tool(&target, &tool_name, &args, locale)
-                                .await
-                            {
-                                Ok(content) => PiToolExecutionResult::success(content),
-                                Err(err) => PiToolExecutionResult::error(err),
-                            }
-                        }
-                        other => PiToolExecutionResult::error(format!(
-                            "Tool `{other}` is not allowed during read-only run command discovery."
-                        )),
+                    if !DISCOVER_RUN_TOOLS.contains(&tool_name) {
+                        return PiToolExecutionResult::error(format!(
+                            "Tool `{tool_name}` is not allowed during read-only run command discovery."
+                        ));
+                    }
+                    if let Some(path) = args.get("path").and_then(serde_json::Value::as_str) {
+                        let label = i18n::runner::discover_reading_file_label(locale, path);
+                        cb(DiscoverRunCommandsProgressEvent {
+                            protocol_version: RUN_PROTOCOL_VERSION,
+                            request_id: req_id,
+                            status: "running",
+                            status_label: label,
+                        });
+                    }
+                    match store.execute_read_tool(&target, tool_name.as_str(), &args, locale).await {
+                        Ok(content) => PiToolExecutionResult::success(content),
+                        Err(err) => PiToolExecutionResult::error(err),
                     }
                 }
             },

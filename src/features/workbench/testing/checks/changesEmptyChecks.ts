@@ -1,5 +1,5 @@
 import { getMessages } from '../../../../i18n/messages';
-import { disconnectedBackend } from '../../commands';
+import { disconnectedBackend } from '../backend';
 import { fixture } from '../fixtures';
 import { assert, button, checkboxState, click, clickElement, createControlledWindow, type BrowserCheckHarness } from './harness';
 

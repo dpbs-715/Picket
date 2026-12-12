@@ -2,7 +2,7 @@ import { act } from 'react';
 import type { ActionCommandReply, ActionSessionSnapshot } from '../../../../../shared/custom-action-protocol';
 import type { AppLocale } from '../../../../../shared/language-protocol';
 import { getMessages } from '../../../../i18n/messages';
-import { disconnectedBackend } from '../../commands';
+import { disconnectedBackend } from '../backend';
 import type { WorkbenchEvent } from '../../state/workbench';
 import { fixture } from '../fixtures';
 import { repositorySnapshot } from '../repository-fixture';
@@ -101,13 +101,14 @@ async function checkCPushCompletion(harness: BrowserCheckHarness, locale: AppLoc
     status: 'running', summary: '', canRetryRemaining: false,
     timeline: [], qaLog: [], links: [], commits: [], message: null,
   };
-  const publishStep = (label: string, total: number) => act(async () => {
+  const publishStep = (phase: 'planning' | 'committing' | 'pushing', label: string, total: number) => act(async () => {
     receiveEvent!({
       type: 'actionProgress',
       progress: {
         protocolVersion: 2,
         session: {
           ...running,
+          activity: { kind: 'running', phase, canCancel: phase === 'planning' },
           timeline: [{ state: 'done', label: 'Read scope' }, { state: 'active', label }],
           message: {
             id: `progress-${runId}`, kind: 'progress', title: 'C-Push', description: label,
@@ -117,19 +118,22 @@ async function checkCPushCompletion(harness: BrowserCheckHarness, locale: AppLoc
       },
     });
   });
-  await publishStep('Planning split commits', 0);
+  await publishStep('planning', 'Planning split commits', 0);
   assert(
     document.querySelector('.d2-progress-label')?.textContent === 'Planning split commits'
       && !progressBar() && !document.querySelector('.d2-progress-step'),
     'An unmeasured stage must keep its pinned label without a bar or a timeline-based fraction',
   );
-  await publishStep('Writing commit 1/1', 1);
+  assert(document.querySelector('.message-expanded .d2-cancel-btn'), 'Planning may be cancelled');
+  await publishStep('committing', 'Writing commit 1/1', 1);
+  assert(!document.querySelector('.message-expanded .d2-cancel-btn'), 'The host blocked cancellation during a commit with an opaque message ID');
   assert(
     progressBar()?.getAttribute('aria-valuenow') === '0'
       && progressBar()?.getAttribute('aria-valuemax') === '1',
     'The bar must start at zero verified commits once the plan has an exact number of commits',
   );
-  await publishStep('Pushing to remote', 0);
+  await publishStep('pushing', 'Pushing to remote', 0);
+  assert(!document.querySelector('.message-expanded .d2-cancel-btn'), 'Push cannot be cancelled even with an opaque message ID');
   assert(!progressBar(), 'Pushing must show the current stage instead of resetting the commit count');
   await click(t.dock.collapseMessage);
   const footer = document.querySelector('.action-footer')!;
@@ -148,12 +152,12 @@ async function checkCPushCompletion(harness: BrowserCheckHarness, locale: AppLoc
   pushedSnapshot.worktrees[0].files = [];
   pushedSnapshot.worktrees[0].remote = { kind: 'tracked', branch: 'mirror/feat/pay', ahead: 0, behind: 0, localOnly: false };
   const pushing: ActionSessionSnapshot = {
-    ...running, committedFileIds: tree.selectedIds,
+    ...running, committedFileIds: tree.selectedIds, activity: { kind: 'running', phase: 'pushing', canCancel: false },
     commits: [{ oid: 'a19e7c2000', shortOid: 'a19e7c2', title: 'fix: update orders', branch: tree.branch, fileIds: tree.selectedIds }],
     message: { id: `progress-push-${runId}`, kind: 'progress', title: 'Pushing to remote', description: 'Uploading local commits.' },
   };
   const done: ActionSessionSnapshot = {
-    ...pushing, status: 'done',
+    ...pushing, status: 'done', activity: { kind: 'done', outcome: 'pushed', clearPrompt: true },
     message: { id: `done-${runId}`, kind: 'done', title: '1 commit pushed to mirror/feat/pay', description: 'Local and remote branches are synchronized.' },
   };
 

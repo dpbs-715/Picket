@@ -8,11 +8,11 @@ use crate::{
     repo_lock::{RepoWriteCoordinator, RepoWriteKind},
     repository::{
         RepositoryStore,
-        persistence::WorkbenchPersistence,
         types::{OpenRepositoryInFinderRequest, RemoveRepositoryRequest},
     },
     runner::RunProcessManager,
     tray::TrayCoordinator,
+    workbench::WorkbenchPersistence,
 };
 use tauri::{Manager, State};
 

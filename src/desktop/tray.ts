@@ -3,6 +3,7 @@ import { invokeDesktop } from './errors';
 import { listen } from '@tauri-apps/api/event';
 import type { GitRepositorySnapshot } from '../../shared/git-read-protocol';
 import {
+  hasValidRunTargets,
   TRAY_MAIN_ACTION_EVENT,
   TRAY_POPOVER_SHOWN_EVENT,
   TRAY_SNAPSHOTS_SYNCED_EVENT,
@@ -13,7 +14,9 @@ import {
 } from '../../shared/tray-protocol';
 
 export async function readTrayState(): Promise<TrayStateSnapshot> {
-  return invokeDesktop<TrayStateSnapshot>('read_tray_state');
+  const tray = await invokeDesktop<TrayStateSnapshot>('read_tray_state');
+  if (!hasValidRunTargets(tray)) throw new Error('Invalid run service in tray snapshot.');
+  return tray;
 }
 
 export async function syncTrayContext(context: TrayUiContextUpdate): Promise<void> {
@@ -70,7 +73,9 @@ function subscribeTauriEvent<T>(eventName: string, listener: (payload: T) => voi
 }
 
 export function subscribeTrayState(listener: (snapshot: TrayStateSnapshot) => void): () => void {
-  return subscribeTauriEvent<TrayStateSnapshot>(TRAY_STATE_EVENT, listener);
+  return subscribeTauriEvent<TrayStateSnapshot>(TRAY_STATE_EVENT, (snapshot) => {
+    if (hasValidRunTargets(snapshot)) listener(snapshot);
+  });
 }
 
 export function subscribeTrayPopoverShown(listener: () => void): () => void {

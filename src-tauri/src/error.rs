@@ -88,6 +88,25 @@ pub enum AppErrorCode {
     Internal,
 }
 
+/// Only model and runtime failures can originate in the sidecar. Unrecognized
+/// provider codes keep the existing generic request-failure fallback.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub enum PiErrorCode {
+    ModelAuthFailed,
+    ModelEndpointNotFound,
+    ModelRateLimited,
+    ModelServiceError,
+    ModelConnectionFailed,
+    ModelTimeout,
+    ModelToolsUnsupported,
+    ModelInvalidConfig,
+    PiRuntimeError,
+    #[serde(other)]
+    ModelRequestFailed,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Error)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(optional_fields))]
 #[error("{message}")]
@@ -199,19 +218,18 @@ impl AppError {
         )
     }
 
-    pub fn from_pi_error_code(error_code: Option<&str>, message: impl Into<String>) -> Self {
-        let code = match error_code {
-            Some("modelAuthFailed") => AppErrorCode::ModelAuthFailed,
-            Some("modelEndpointNotFound") => AppErrorCode::ModelEndpointNotFound,
-            Some("modelRateLimited") => AppErrorCode::ModelRateLimited,
-            Some("modelServiceError") => AppErrorCode::ModelServiceError,
-            Some("modelConnectionFailed") => AppErrorCode::ModelConnectionFailed,
-            Some("modelTimeout") => AppErrorCode::ModelTimeout,
-            Some("modelToolsUnsupported") => AppErrorCode::ModelToolsUnsupported,
-            Some("modelInvalidConfig") => AppErrorCode::ModelInvalidConfig,
-            Some("modelRequestFailed") => AppErrorCode::ModelRequestFailed,
-            Some("piRuntimeError") => AppErrorCode::PiRuntimeError,
-            _ => AppErrorCode::ModelRequestFailed,
+    pub fn from_pi_error_code(error_code: Option<PiErrorCode>, message: impl Into<String>) -> Self {
+        let code = match error_code.unwrap_or(PiErrorCode::ModelRequestFailed) {
+            PiErrorCode::ModelAuthFailed => AppErrorCode::ModelAuthFailed,
+            PiErrorCode::ModelEndpointNotFound => AppErrorCode::ModelEndpointNotFound,
+            PiErrorCode::ModelRateLimited => AppErrorCode::ModelRateLimited,
+            PiErrorCode::ModelServiceError => AppErrorCode::ModelServiceError,
+            PiErrorCode::ModelConnectionFailed => AppErrorCode::ModelConnectionFailed,
+            PiErrorCode::ModelTimeout => AppErrorCode::ModelTimeout,
+            PiErrorCode::ModelToolsUnsupported => AppErrorCode::ModelToolsUnsupported,
+            PiErrorCode::ModelInvalidConfig => AppErrorCode::ModelInvalidConfig,
+            PiErrorCode::ModelRequestFailed => AppErrorCode::ModelRequestFailed,
+            PiErrorCode::PiRuntimeError => AppErrorCode::PiRuntimeError,
         };
         Self::model(code, message)
     }
@@ -285,7 +303,8 @@ mod tests {
 
     #[test]
     fn maps_sidecar_pi_error_codes_to_model_category() {
-        let err = AppError::from_pi_error_code(Some("modelRateLimited"), "Quota exceeded");
+        let rate_limit = serde_json::from_str(r#""modelRateLimited""#).unwrap();
+        let err = AppError::from_pi_error_code(Some(rate_limit), "Quota exceeded");
         assert_eq!(err.category, ErrorCategory::Model);
         assert_eq!(err.code, AppErrorCode::ModelRateLimited);
         assert_eq!(err.retryable, Some(true));

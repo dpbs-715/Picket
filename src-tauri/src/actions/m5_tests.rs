@@ -793,7 +793,7 @@ async fn conflict_agent_merge_validation_manual_ide_return_and_crash_recovery_wo
     let cold_for_ext = CustomActionCoordinator::default();
     let live_snap = repo_store.refresh(&target2).await.unwrap();
     cold_for_ext
-        .restore_cpush(temp.path(), &[live_snap])
+        .restore_cpush(temp.path(), &repo_store, &[live_snap])
         .await
         .unwrap();
 
@@ -833,7 +833,7 @@ async fn conflict_agent_merge_validation_manual_ide_return_and_crash_recovery_wo
     let crash_recovery = CustomActionCoordinator::default();
     let latest_snap = repo_store.refresh(&target2).await.unwrap();
     let (recovered_list, warn) = crash_recovery
-        .restore_cpush(temp.path(), &[latest_snap])
+        .restore_cpush(temp.path(), &repo_store, &[latest_snap])
         .await
         .unwrap();
     assert_eq!(warn, None);

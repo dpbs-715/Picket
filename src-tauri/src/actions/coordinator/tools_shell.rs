@@ -129,7 +129,7 @@ pub(super) async fn handle_run_project_shell(
     }
     let label = copy::action_tool_status_label(ctx.locale, "run_project_shell", "");
     (ctx.emit)(
-        "running",
+        ActionSessionStatus::Running,
         None,
         Some(WorkflowUiMessage {
             id: format!("progress-{}", ctx.run_id),

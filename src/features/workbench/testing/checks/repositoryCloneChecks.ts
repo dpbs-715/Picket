@@ -1,7 +1,7 @@
 import { act } from 'react';
 import type { CloneDestination, CloneOutcome, CloneProgress, CloneRepositoryRequest, PickRepositoryRequest } from '../../../../../shared/generated';
 import { getMessages } from '../../../../i18n';
-import { disconnectedBackend, type WorkbenchBackend } from '../../commands';
+import { disconnectedBackend, type WorkbenchBackend } from '../backend';
 import { fixture } from '../fixtures';
 import { repositorySnapshot } from '../repository-fixture';
 import { assert, button, click, clickElement, createControlledWindow, isPointerTarget, type, type BrowserCheckHarness } from './harness';

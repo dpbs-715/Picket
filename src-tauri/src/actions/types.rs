@@ -2,6 +2,8 @@
 //! structured `message_user` communication cards & Q&A round-trips, zero-token Host Recovery,
 //! and Pi-guided `Create` button generation.
 
+pub(crate) use super::lifecycle::SessionStep;
+pub use super::lifecycle::{ActionActivity, ActionOutcome, ActionPhase};
 #[cfg(test)]
 pub use super::message_user::MessageUserAnswer;
 pub use super::message_user::{
@@ -16,7 +18,7 @@ use crate::{
     i18n::{LanguageKind, deserialize_language_or_default},
     repository::{
         ai_context::FrozenCPushFile,
-        types::{CommitSelection, PersistedCustomAction, ReadTarget, RepositorySnapshot},
+        types::{CommitSelection, ReadTarget, RepositorySnapshot},
     },
 };
 use serde::{Deserialize, Deserializer, Serialize};
@@ -119,6 +121,9 @@ pub struct CPushCommitGroup {
     pub id: String,
     pub message: String,
     pub file_ids: Vec<String>,
+    /// Set by the host before each attempt, including a retry with a new request ID.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub step_request_id: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -272,6 +277,21 @@ pub struct TrustedActionUpdate {
     pub trusted_prompt_hash: String,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(optional_fields))]
+#[serde(rename_all = "camelCase")]
+pub struct PersistedCustomAction {
+    pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub template_key: Option<String>,
+    pub label: String,
+    pub prompt: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skip_write_confirm: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trusted_prompt_hash: Option<String>,
+}
+
 /// Unified request to start either a built-in preset (`profile: Cpush`) or a user Custom Action
 /// (`profile: CustomAction`) on the shared action coordinator pipeline.
 #[derive(Clone, Debug, Deserialize)]
@@ -399,6 +419,9 @@ pub struct ActionSessionSnapshot {
     pub status: ActionSessionStatus,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
+    pub activity: Option<ActionActivity>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
     pub pending_call_id: Option<String>,
     pub summary: String,
     pub message: Option<WorkflowUiMessage>,
@@ -509,6 +532,8 @@ pub struct StoredActionSession {
     #[serde(default)]
     pub committed_file_ids: Vec<String>,
     pub status: ActionSessionStatus,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) step: Option<SessionStep>,
     #[serde(default, skip_serializing)]
     pub pending_call_id: Option<String>,
     #[serde(default)]
@@ -576,6 +601,7 @@ impl StoredActionSession {
             committed_file_ids: self.committed_file_ids.clone(),
             skipped_file_ids: self.skipped_file_ids.clone(),
             status: self.status,
+            activity: self.activity(),
             pending_call_id: self.pending_call_id.clone(),
             summary: self.summary.clone(),
             message: self.message.clone(),

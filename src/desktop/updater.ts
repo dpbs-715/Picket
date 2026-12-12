@@ -1,28 +1,16 @@
 import { isTauri } from '@tauri-apps/api/core';
 import { invokeDesktop } from './errors';
 import { listen } from '@tauri-apps/api/event';
-import { version as PACKAGE_VERSION } from '../../package.json';
+import { initialBrowserUpdateSnapshot } from '../settingsDefaults';
 import type { AppLocale } from '../../shared/language-protocol';
 import {
   decodeUpdateStateSnapshot,
   PICKET_RELEASES_URL,
-  UPDATE_PROTOCOL_VERSION,
   type UpdateStateSnapshot,
 } from '../../shared/update-protocol';
 import { getMessages } from '../i18n/messages';
 
 export const UPDATE_STATE_EVENT = 'picket:update-state';
-
-export function initialBrowserUpdateSnapshot(currentVersion = PACKAGE_VERSION): UpdateStateSnapshot {
-  return {
-    protocolVersion: UPDATE_PROTOCOL_VERSION,
-    currentVersion,
-    phase: 'idle',
-    releasePageUrl: PICKET_RELEASES_URL,
-    installBlocker: 'devBuild',
-    canInstall: false,
-  };
-}
 
 export async function getUpdateStatus(): Promise<UpdateStateSnapshot> {
   if (!isTauri()) {

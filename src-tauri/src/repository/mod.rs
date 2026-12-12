@@ -17,13 +17,9 @@ pub(crate) mod local_git;
 mod local_keep;
 mod metadata;
 mod parse;
-pub mod persistence;
-#[cfg(test)]
-mod persistence_tests;
 pub mod read_tools;
+mod registry;
 pub mod remote;
-#[cfg(test)]
-mod removal_tests;
 mod runner;
 #[cfg(any(test, feature = "smoke-harness"))]
 pub mod smoke;
@@ -39,6 +35,7 @@ use crate::{
     i18n::{self, LanguageKind},
     repo_lock::RepoWriteCoordinator,
 };
+pub(crate) use commit::CommitStep;
 pub(crate) use metadata::WorkspaceRevision;
 #[allow(unused_imports)]
 use parse::{StatusEntry, WorktreeEntry};
@@ -156,7 +153,7 @@ fn identity(prefix: &str, path: &Path) -> String {
     format!("{prefix}-{}", hash(path.as_os_str().as_encoded_bytes()))
 }
 
-fn display_with_locale(path: &Path, locale: LanguageKind) -> Result<String> {
+pub(crate) fn display_with_locale(path: &Path, locale: LanguageKind) -> Result<String> {
     path.to_str()
         .map(str::to_owned)
         .ok_or_else(|| i18n::repository::non_utf8_directory(locale).into())

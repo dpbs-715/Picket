@@ -198,6 +198,7 @@ async fn handle_exact_all_selected_commit(
             id: g_id,
             message: g_msg,
             file_ids: canonical_ids,
+            step_request_id: None,
         });
     }
 
@@ -253,9 +254,11 @@ async fn handle_exact_all_selected_commit(
                 };
                 let q_id = format!("q-{}-{}", ctx.run_id, st.qa_log.len() + 1);
                 let card = q_req.to_card(&q_title);
-                st.status = ActionSessionStatus::NeedsDecision;
-                st.pending_call_id = Some(sensitive_call_id.clone());
-                st.can_retry_remaining = false;
+                st.apply_progress(
+                    ActionSessionStatus::NeedsDecision,
+                    Some(sensitive_call_id.clone()),
+                    None,
+                );
                 st.timeline = vec![
                     WorkflowTimelineItem {
                         state: "done".into(),
@@ -415,6 +418,9 @@ async fn handle_exact_all_selected_commit(
             if let Ok(mut st) = ctx.run_state.lock() {
                 st.sync_from_stored(&session);
                 st.settled_reply = Some(reply);
+            }
+            if session.status == ActionSessionStatus::Failed {
+                return PiToolExecutionResult::checkpoint_failure(&session.summary);
             }
             PiToolExecutionResult {
                 ok: true,
@@ -835,11 +841,13 @@ async fn handle_subset_or_edited_commit(
                     );
                 }
                 landed_commits.push(landed_entry);
+                if let Err(error) = ctx.checkpoint().await {
+                    return error;
+                }
             }
             Err(err) => {
                 if let Some(snap) = latest_snap {
-                    (ctx.emit)("running", None, None, Some(snap));
-                    ctx.persist("running", String::new()).await;
+                    (ctx.emit)(ActionSessionStatus::Running, None, None, Some(snap));
                 }
                 return PiToolExecutionResult::error(err.message);
             }
@@ -928,8 +936,10 @@ async fn handle_subset_or_edited_commit(
         }
     }
 
-    (ctx.emit)("running", None, None, latest_snap);
-    ctx.persist("running", String::new()).await;
+    (ctx.emit)(ActionSessionStatus::Running, None, None, latest_snap);
+    if should_push && let Err(error) = ctx.checkpoint().await {
+        return error;
+    }
     PiToolExecutionResult::success(response_json.to_string())
 }
 
@@ -966,9 +976,7 @@ impl CustomActionCoordinator {
                     )
                     .await;
             }
-            session.status = ActionSessionStatus::Done;
-            session.pending_call_id = None;
-            session.can_retry_remaining = false;
+            session.finish(ActionOutcome::Skipped);
             session.timeline = vec![WorkflowTimelineItem {
                 state: "done".into(),
                 label: i18n::cpush::cpush_timeline_all_skipped(locale).into(),
@@ -989,8 +997,7 @@ impl CustomActionCoordinator {
                 questionnaire: None,
                 progress: None,
             });
-            self.save_session_in_memory(session)?;
-            self.persist_session(storage_dir, session).await?;
+            self.publish_outcome(storage_dir, session).await?;
             let public = session.to_public();
             let _ = on_progress(ActionProgressEvent {
                 protocol_version: ACTION_PROTOCOL_VERSION,
@@ -1018,6 +1025,8 @@ impl CustomActionCoordinator {
 
         while session.next_step_index < total {
             let step_idx = session.next_step_index;
+            let step_id = format!("{request_id}-s{}", step_idx + 1);
+            session.planned_groups[step_idx].step_request_id = Some(step_id.clone());
             let group = session.planned_groups[step_idx].clone();
             let step_title = group
                 .message
@@ -1026,9 +1035,7 @@ impl CustomActionCoordinator {
                 .unwrap_or_else(|| i18n::cpush::cpush_commit_changes_fallback(locale))
                 .to_owned();
 
-            session.status = ActionSessionStatus::Running;
-            session.pending_call_id = None;
-            session.can_retry_remaining = false;
+            session.begin_phase(ActionPhase::Committing);
             let mut timeline: Vec<WorkflowTimelineItem> = session
                 .commits
                 .iter()
@@ -1076,6 +1083,10 @@ impl CustomActionCoordinator {
                     label: i18n::cpush::cpush_progress_step_label(locale, step_idx + 1, total),
                 }),
             });
+            // Persist the plan and the actual attempt ID before touching Git, even on step one.
+            if self.persist_session(storage_dir, session).await.is_err() {
+                return self.stop_after_checkpoint_failure(session, request_id, latest_snapshot);
+            }
             self.save_session_in_memory(session)?;
             let _ = on_progress(ActionProgressEvent {
                 protocol_version: ACTION_PROTOCOL_VERSION,
@@ -1107,7 +1118,7 @@ impl CustomActionCoordinator {
                     .await
                     .map_err(|msg| AppError::git(AppErrorCode::CommitScopeChanged, msg))?;
                 let step_req = CommitRequest {
-                    request_id: format!("{request_id}-s{}", step_idx + 1),
+                    request_id: step_id,
                     target: read_target.clone(),
                     selections,
                     message: group.message.clone(),
@@ -1130,8 +1141,14 @@ impl CustomActionCoordinator {
                     });
                     session.committed_file_ids.extend(group.file_ids.clone());
                     session.next_step_index = step_idx + 1;
+                    if self.persist_session(storage_dir, session).await.is_err() {
+                        return self.stop_after_checkpoint_failure(
+                            session,
+                            request_id,
+                            latest_snapshot,
+                        );
+                    }
                     self.save_session_in_memory(session)?;
-                    self.persist_session(storage_dir, session).await?;
                 }
                 Err(err) => {
                     if latest_snapshot.is_none()
@@ -1212,8 +1229,7 @@ impl CustomActionCoordinator {
                     };
                     let title = i18n::cpush::cpush_step_paused_title(locale, step_idx, total);
 
-                    session.status = ActionSessionStatus::NeedsDecision;
-                    session.pending_call_id = None;
+                    session.transition(ActionSessionStatus::NeedsDecision);
                     session.can_retry_remaining = can_retry;
                     session.timeline = failed_timeline;
                     session.summary = title.clone();
@@ -1231,8 +1247,7 @@ impl CustomActionCoordinator {
                         questionnaire: None,
                         progress: None,
                     });
-                    self.save_session_in_memory(session)?;
-                    self.persist_session(storage_dir, session).await?;
+                    self.publish_outcome(storage_dir, session).await?;
                     let public = session.to_public();
                     let _ = on_progress(ActionProgressEvent {
                         protocol_version: ACTION_PROTOCOL_VERSION,
@@ -1253,9 +1268,7 @@ impl CustomActionCoordinator {
         }
 
         if !session.push_authorized {
-            session.status = ActionSessionStatus::Done;
-            session.pending_call_id = None;
-            session.can_retry_remaining = false;
+            session.finish(ActionOutcome::CommittedOnly);
             let commit_summaries = summarize_commits(&session.commits);
             let mut done_timeline: Vec<WorkflowTimelineItem> = session
                 .commits
@@ -1293,8 +1306,7 @@ impl CustomActionCoordinator {
                 questionnaire: None,
                 progress: None,
             });
-            self.save_session_in_memory(session)?;
-            self.persist_session(storage_dir, session).await?;
+            self.publish_outcome(storage_dir, session).await?;
             let public = session.to_public();
             let _ = on_progress(ActionProgressEvent {
                 protocol_version: ACTION_PROTOCOL_VERSION,

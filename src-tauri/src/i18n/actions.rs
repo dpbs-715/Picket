@@ -2,6 +2,17 @@
 
 use super::{LanguageKind, tr};
 
+pub const fn checkpoint_save_failed(locale: LanguageKind) -> &'static str {
+    match locale {
+        LanguageKind::En => {
+            "Picket could not save the recovery record. Completed operations were not rolled back. Check Git and any remote changes before retrying."
+        }
+        LanguageKind::Zh => {
+            "无法保存恢复记录。已完成的操作未回滚，请核对 Git 和远端的实际状态后再重试。"
+        }
+    }
+}
+
 pub const fn action_cpush_busy_error(locale: LanguageKind) -> &'static str {
     tr(
         locale,

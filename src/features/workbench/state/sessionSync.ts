@@ -35,6 +35,7 @@ export function toActiveActionRun(
 ): ActiveActionRun {
   return {
     profile: session.profile,
+    activity: session.activity,
     runId: session.runId,
     actionId: session.actionId,
     actionLabel: session.actionLabel,
@@ -128,12 +129,8 @@ export function applyActionSnapshot(
   }
 
   const promptRevAtStart = previousRun?.runId === session.runId ? previousRun.promptRevisionAtStart : undefined;
-  const isCPushCompleted = session.profile === 'cpush'
-    && session.status === 'done'
-    && !session.message?.id.startsWith('done-local-')
-    && !session.message?.id.startsWith('done-merge-pull-')
-    && !session.message?.id.startsWith('done-manual-rebase-')
-    && (session.commits.length > 0 || session.skippedFileIds.length > 0);
+  const clearPrompt = session.profile === 'cpush' && session.status === 'done'
+    && session.activity?.kind === 'done' && session.activity.clearPrompt;
 
   let nextState = repositorySnapshot ? mergeSnapshot(state, repositorySnapshot, false) : state;
   if (!nextState.worktrees.some((tree) => tree.repositoryId === session.repositoryId
@@ -150,7 +147,7 @@ export function applyActionSnapshot(
         return tree;
       }
       const nextMessages: Message[] = session.message ? [session.message] : [];
-      const nextPrompt = isCPushCompleted && !tree.readError && tree.prompt.revision === promptRevAtStart
+      const nextPrompt = clearPrompt && !tree.readError && tree.prompt.revision === promptRevAtStart
         ? { text: '', revision: tree.prompt.revision + 1 }
         : tree.prompt;
       const shouldAutoExpandLiveQuestion = session.status === 'needsDecision'

@@ -25,8 +25,12 @@ use std::{
 };
 
 pub(super) type ProgressEmitFn = Arc<
-    dyn Fn(&'static str, Option<String>, Option<WorkflowUiMessage>, Option<RepositorySnapshot>)
-        + Send
+    dyn Fn(
+            ActionSessionStatus,
+            Option<String>,
+            Option<WorkflowUiMessage>,
+            Option<RepositorySnapshot>,
+        ) + Send
         + Sync,
 >;
 
@@ -84,6 +88,7 @@ pub(super) struct ActionRunState {
     pub(super) git_metadata_id: Option<String>,
     pub(super) cli_env: Option<CliEnvSnapshot>,
     pub(super) status: ActionSessionStatus,
+    pub(super) running_phase: Option<ActionPhase>,
     pub(super) pending_call_id: Option<String>,
     pub(super) message: Option<WorkflowUiMessage>,
     pub(super) summary: String,
@@ -124,18 +129,35 @@ pub(super) struct ActionRunState {
 }
 
 impl ActionRunState {
-    pub(super) fn to_stored_session(&self, meta: &SessionPersistMeta<'_>) -> StoredActionSession {
+    pub(super) fn apply_progress(
+        &mut self,
+        status: ActionSessionStatus,
+        call: Option<String>,
+        message: Option<WorkflowUiMessage>,
+    ) {
+        self.status = status;
+        self.pending_call_id = call.filter(|_| status == ActionSessionStatus::NeedsDecision);
+        self.can_retry_remaining = false;
+        if message.is_some() {
+            self.message = message;
+        }
+    }
+
+    pub(super) fn to_stored_session(
+        &self,
+        meta: &SessionPersistMeta<impl AsRef<str>>,
+    ) -> StoredActionSession {
         StoredActionSession {
-            run_id: meta.run_id.to_owned(),
-            repository_id: meta.repository_id.to_owned(),
-            worktree_id: meta.worktree_id.to_owned(),
-            session_id: meta.session_id.to_owned(),
+            run_id: meta.run_id.as_ref().to_owned(),
+            repository_id: meta.repository_id.as_ref().to_owned(),
+            worktree_id: meta.worktree_id.as_ref().to_owned(),
+            session_id: meta.session_id.as_ref().to_owned(),
             git_metadata_id: self.git_metadata_id.clone(),
-            action_id: meta.action_id.to_owned(),
-            action_label: meta.action_label.to_owned(),
+            action_id: meta.action_id.as_ref().to_owned(),
+            action_label: meta.action_label.as_ref().to_owned(),
             profile: meta.profile,
-            action_prompt_hash: meta.action_prompt_hash.to_owned(),
-            frozen_scope_version: meta.frozen_scope_version.to_owned(),
+            action_prompt_hash: meta.action_prompt_hash.as_ref().to_owned(),
+            frozen_scope_version: meta.frozen_scope_version.as_ref().to_owned(),
             model_id: self.model_id.clone(),
             branch: self.branch.clone(),
             initial_head: self.initial_head.clone(),
@@ -148,6 +170,7 @@ impl ActionRunState {
             next_step_index: self.next_step_index,
             committed_file_ids: self.committed_file_order.clone(),
             status: self.status,
+            step: SessionStep::agent(meta.profile, self.status, self.running_phase),
             pending_call_id: self.pending_call_id.clone(),
             updated_at_ms: crate::actions::session_store::now_millis(),
             summary: self.summary.clone(),
@@ -179,6 +202,10 @@ impl ActionRunState {
     pub(super) fn sync_from_stored(&mut self, session: &StoredActionSession) {
         self.git_metadata_id = session.git_metadata_id.clone();
         self.status = session.status;
+        self.running_phase = match session.step {
+            Some(SessionStep::Running(phase)) => Some(phase),
+            _ => None,
+        };
         self.pending_call_id = session.pending_call_id.clone();
         self.message = session.message.clone();
         self.summary = session.summary.clone();
@@ -233,37 +260,23 @@ pub(super) struct ActionToolContext {
     pub(super) approval_mode: ActionApprovalMode,
 }
 
-pub(super) struct SessionPersistMeta<'a> {
-    pub(super) run_id: &'a str,
-    pub(super) repository_id: &'a str,
-    pub(super) worktree_id: &'a str,
-    pub(super) session_id: &'a str,
-    pub(super) action_id: &'a str,
-    pub(super) action_label: &'a str,
+/// Borrowed by tool handlers, owned by the progress callback for the life of a run.
+pub(super) struct SessionPersistMeta<S> {
+    pub(super) run_id: S,
+    pub(super) repository_id: S,
+    pub(super) worktree_id: S,
+    pub(super) session_id: S,
+    pub(super) action_id: S,
+    pub(super) action_label: S,
     pub(super) profile: ActionProfileKind,
-    pub(super) action_prompt_hash: &'a str,
-    pub(super) frozen_scope_version: &'a str,
+    pub(super) action_prompt_hash: S,
+    pub(super) frozen_scope_version: S,
     pub(super) locale: LanguageKind,
     pub(super) commit_language: LanguageKind,
 }
 
-pub(super) fn parse_status_str(status: &str) -> ActionSessionStatus {
-    match status {
-        "running" => ActionSessionStatus::Running,
-        "needsDecision" => ActionSessionStatus::NeedsDecision,
-        "conflict" => ActionSessionStatus::Conflict,
-        "waitingManual" => ActionSessionStatus::WaitingManual,
-        "pushFailed" => ActionSessionStatus::PushFailed,
-        "interrupted" => ActionSessionStatus::Interrupted,
-        "done" => ActionSessionStatus::Done,
-        "cancelled" => ActionSessionStatus::Cancelled,
-        "failed" => ActionSessionStatus::Failed,
-        _ => ActionSessionStatus::Idle,
-    }
-}
-
 impl ActionToolContext {
-    pub(super) fn persist_meta(&self) -> SessionPersistMeta<'_> {
+    pub(super) fn persist_meta(&self) -> SessionPersistMeta<&str> {
         SessionPersistMeta {
             run_id: &self.run_id,
             repository_id: &self.target.repository_id,
@@ -279,14 +292,13 @@ impl ActionToolContext {
         }
     }
 
-    pub(super) async fn persist(&self, status: &str, summary: String) {
-        let parsed = parse_status_str(status);
+    /// Display-only progress may be lost on exit; use `checkpoint` after a write.
+    pub(super) async fn persist_progress(&self, summary: String) {
         let record = {
             let meta = self.persist_meta();
             let Ok(mut st) = self.run_state.lock() else {
                 return;
             };
-            st.status = parsed;
             if !summary.is_empty() {
                 st.summary = summary;
             }
@@ -406,7 +418,7 @@ impl ActionToolContext {
             Some(*counts)
         });
         (self.emit)(
-            "needsDecision",
+            ActionSessionStatus::NeedsDecision,
             Some(confirm_call_id.clone()),
             Some(WorkflowUiMessage {
                 id: format!("ask-{}-{confirm_call_id}", self.run_id),

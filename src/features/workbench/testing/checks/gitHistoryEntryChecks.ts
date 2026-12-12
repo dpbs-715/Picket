@@ -1,6 +1,6 @@
 import { act } from 'react';
 import type { OpenGitHistoryRequest } from '../../../../../shared/git-history-protocol';
-import { disconnectedBackend } from '../../commands';
+import { disconnectedBackend } from '../backend';
 import { effectiveEditorFor, targetOf } from '../../state/workbench';
 import { fixture } from '../fixtures';
 import { assert, button, createControlledWindow, type BrowserCheckHarness } from './harness';

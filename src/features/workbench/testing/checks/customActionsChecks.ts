@@ -1,8 +1,6 @@
 import { act, createElement } from 'react';
 import type { WorkbenchRestoreReply } from '../../../../../shared/workbench-persistence-protocol';
-import { Workbench } from '../../Workbench';
-import { disconnectedBackend } from '../../commands';
-import type { WorkbenchBackend, WorkbenchCommand } from '../../commands';
+import { Workbench, disconnectedBackend, type WorkbenchBackend, type WorkbenchCommand } from '../backend';
 import type { WorkbenchEvent } from '../../state/workbench';
 import { fixture } from '../fixtures';
 import { checkCancelExecution } from './cancelExecutionCheck';

@@ -1,5 +1,4 @@
-import { Workbench } from '../Workbench';
-import { disconnectedBackend, type WorkbenchBackend } from '../commands';
+import { Workbench, disconnectedBackend, type WorkbenchBackend } from './backend';
 import { fixture } from './fixtures';
 
 // Development-only previews of the two feedback surfaces, with no Git or model calls.

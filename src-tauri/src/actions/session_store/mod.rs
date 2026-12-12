@@ -6,13 +6,16 @@
 //! and legacy `~/.picket/cpush-sessions.json` (v1) on startup without losing commits or checkpoints.
 //! Never stores API keys, `commitToken`s, `branchToken`s, or platform credentials.
 
+mod commit_steps;
 mod reconcile;
 mod schema;
 mod storage_io;
 
-pub(crate) use reconcile::reconcile_all_sessions_on_startup_async;
 #[cfg(test)]
 pub use reconcile::reconcile_sessions_on_startup;
+pub(crate) use reconcile::{
+    project_visible_restored_snapshot, reconcile_all_sessions_on_startup_async,
+};
 #[cfg(test)]
 pub use schema::ACTION_SESSIONS_FILE;
 pub use schema::{
@@ -36,6 +39,30 @@ use std::{
     fs,
     path::{Path, PathBuf},
 };
+
+/// Completed history can wait for its checkout. Unfinished actions and submit
+/// cleanup must see live Git before the first window can accept new commands.
+pub(crate) async fn repositories_needing_recovery(
+    storage_dir: &Path,
+) -> Result<std::collections::HashSet<String>, String> {
+    let dir = storage_dir.to_owned();
+    storage::run_blocking_locked(sessions_file_path(&dir), move || {
+        let (sessions, _, _) = load_store_unlocked(&dir, LanguageKind::En);
+        Ok(sessions
+            .into_iter()
+            .filter(|s| {
+                s.status.is_active()
+                    || (matches!(
+                        s.status,
+                        ActionSessionStatus::Failed | ActionSessionStatus::Interrupted
+                    ) && !s.notice_dismissed
+                        && s.submit_ledger.promotion.is_some())
+            })
+            .map(|s| s.repository_id)
+            .collect())
+    })
+    .await
+}
 
 pub fn load_all_sessions(storage_dir: &Path) -> Vec<StoredActionSession> {
     let path = sessions_file_path(storage_dir);

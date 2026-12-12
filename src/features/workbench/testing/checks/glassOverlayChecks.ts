@@ -1,7 +1,7 @@
 import { act } from 'react';
 import desktopCanvas from '../../../../../shared/desktop-canvas.json';
 import { getMessages } from '../../../../i18n/messages';
-import { disconnectedBackend } from '../../commands';
+import { disconnectedBackend } from '../backend';
 import { fixture } from '../fixtures';
 import { assert, click, clickElement, createControlledWindow, openSettingsTab, pressKey, type BrowserCheckHarness } from './harness';
 

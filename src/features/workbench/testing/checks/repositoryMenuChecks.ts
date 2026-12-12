@@ -1,7 +1,7 @@
 import { act } from 'react';
 import type { OpenRepositoryInFinderRequest } from '../../../../../shared/generated';
 import { getMessages } from '../../../../i18n';
-import { disconnectedBackend, type WorkbenchBackend } from '../../commands';
+import { disconnectedBackend, type WorkbenchBackend } from '../backend';
 import { fixture } from '../fixtures';
 import { repositoryReply } from '../repository-fixture';
 import { assert, button, click, clickElement, createControlledWindow, isPointerTarget, pressKey, type BrowserCheckHarness } from './harness';

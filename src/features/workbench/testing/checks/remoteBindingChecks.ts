@@ -1,7 +1,7 @@
 import { act } from 'react';
 import type { ActionCommandReply } from '../../../../../shared/custom-action-protocol';
 import { getMessages } from '../../../../i18n';
-import { disconnectedBackend, type WorkbenchBackend, type WorkbenchCommand } from '../../commands';
+import { disconnectedBackend, type WorkbenchBackend, type WorkbenchCommand } from '../backend';
 import { DOCK_SIZE_STORAGE_KEY } from '../../components/dockResize';
 import { fixture } from '../fixtures';
 import { repositorySnapshot } from '../repository-fixture';

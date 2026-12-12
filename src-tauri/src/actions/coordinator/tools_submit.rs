@@ -14,7 +14,7 @@ use crate::{
             IsolatedCommitError, commit_in_isolated_worktree, create_isolated_submit_worktree,
             parse_worktree_list, remove_verified_submit_worktree,
         },
-        types::{ActionApprovalMode, CPushLandedCommit, CustomActionLink},
+        types::{ActionApprovalMode, ActionSessionStatus, CPushLandedCommit, CustomActionLink},
     },
     pi_runtime::PiToolExecutionResult,
 };
@@ -231,7 +231,9 @@ async fn handle_worktree_create(
                 }
                 push_timeline_step(&mut st.timeline, "done", status_label);
             }
-            ctx.persist("running", String::new()).await;
+            if let Err(error) = ctx.checkpoint().await {
+                return error;
+            }
             let body = serde_json::to_string_pretty(&created).unwrap_or_else(|_| "{}".into());
             PiToolExecutionResult::success(body)
         }
@@ -319,7 +321,9 @@ async fn handle_worktree_commit(ctx: &ActionToolContext, args: &Value) -> PiTool
                     format!("{} {}", res.short_oid, res.title),
                 );
             }
-            ctx.persist("running", String::new()).await;
+            if let Err(error) = ctx.checkpoint().await {
+                return error;
+            }
             let body = serde_json::to_string_pretty(&res).unwrap_or_else(|_| "{}".into());
             PiToolExecutionResult::success(body)
         }
@@ -412,9 +416,11 @@ async fn handle_worktree_remove(
                 }
                 push_timeline_step(&mut st.timeline, "done", status_label);
             }
-            ctx.persist("running", String::new()).await;
+            if let Err(error) = ctx.checkpoint().await {
+                return error;
+            }
             if let Ok(snap) = ctx.store.refresh_with_locale(&ctx.target, ctx.locale).await {
-                (ctx.emit)("running", None, None, Some(snap));
+                (ctx.emit)(ActionSessionStatus::Running, None, None, Some(snap));
             }
             let body = serde_json::to_string_pretty(&res).unwrap_or_else(|_| "{}".into());
             PiToolExecutionResult::success(body)
@@ -489,9 +495,11 @@ pub(super) async fn handle_cleanup_submit_duplicates(
                 st.submit_ledger.cleanup = Some(outcome.to_record());
                 push_timeline_step(&mut st.timeline, "done", status_label);
             }
-            ctx.persist("running", String::new()).await;
+            if let Err(error) = ctx.checkpoint().await {
+                return error;
+            }
             if let Ok(snap) = ctx.store.refresh_with_locale(&ctx.target, ctx.locale).await {
-                (ctx.emit)("running", None, None, Some(snap));
+                (ctx.emit)(ActionSessionStatus::Running, None, None, Some(snap));
             }
             let body = serde_json::to_string_pretty(&outcome).unwrap_or_else(|_| "{}".into());
             PiToolExecutionResult::success(body)
@@ -702,7 +710,9 @@ pub(super) async fn handle_record_action_checkpoint(
         append_unique_links(&mut st.links, added_links);
         push_timeline_step(&mut st.timeline, "done", status_label);
     }
-    ctx.persist("running", String::new()).await;
+    if let Err(error) = ctx.checkpoint().await {
+        return error;
+    }
     let summary_json = ctx
         .run_state
         .lock()
@@ -715,6 +725,9 @@ pub(super) async fn handle_record_action_checkpoint(
             })
             .to_string()
         })
-        .unwrap_or_else(|_| "{\"saved\":true}".into());
-    PiToolExecutionResult::success(summary_json)
+        .map_err(|_| "Action state is unavailable");
+    match summary_json {
+        Ok(summary) => PiToolExecutionResult::success(summary),
+        Err(err) => PiToolExecutionResult::error(err),
+    }
 }

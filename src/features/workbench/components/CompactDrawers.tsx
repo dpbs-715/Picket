@@ -331,8 +331,8 @@ export function CompactRunDrawer({
   selectedCommandId?: string | null;
   onSelectCommand?(commandId: string): void;
   onStart(command: RunCommandConfig): void;
-  onStop(processId: string, label: string): void;
-  onRestart(command: RunCommandConfig): void;
+  onStop(process: RunProcessSnapshot): void;
+  onRestart(command: RunCommandConfig, process: RunProcessSnapshot): void;
   onOpenLogs(processId: string): void;
   onManageInMain(mode: 'create' | 'discover' | 'panel'): void;
 }) {
@@ -406,21 +406,21 @@ export function CompactRunDrawer({
                       onClick={() => onOpenLogs(processId)}
                     />
                   )}
-                  {active ? (
+                  {active && proc ? (
                     <>
                       <IconButton
                         icon="refresh"
                         label={t.run.restartAction}
                         className="run-restart-icon"
                         disabled={actionBusy || isStarting}
-                        onClick={() => onRestart(cmd)}
+                        onClick={() => onRestart(cmd, proc)}
                       />
                       <IconButton
                         icon="square"
                         label={t.run.stopAction}
                         className="run-stop-icon"
                         disabled={isStopping}
-                        onClick={() => onStop(processId, cmd.label)}
+                        onClick={() => onStop(proc)}
                       />
                     </>
                   ) : (

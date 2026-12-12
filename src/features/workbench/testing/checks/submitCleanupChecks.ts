@@ -1,6 +1,6 @@
 import { act } from 'react';
 import { ACTION_PROTOCOL_VERSION } from '../../../../../shared/custom-action-protocol';
-import { disconnectedBackend, type WorkbenchCommand, type WorkbenchCommandReply } from '../../commands';
+import { disconnectedBackend, type WorkbenchCommand, type WorkbenchCommandReply } from '../backend';
 import { fixture } from '../fixtures';
 import { assert, button, text, type BrowserCheckHarness } from './harness';
 

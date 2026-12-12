@@ -1,4 +1,7 @@
 import type {
+  ActionActivity,
+  ActionOutcome,
+  ActionPhase,
   ActionApprovalMode,
   ActionCommandReply,
   ActionProfileKind,
@@ -66,6 +69,7 @@ export type ActionLandedCommit = WorkflowLandedCommit;
 export type ActionMessageKind = WorkflowMessageKind;
 
 export type {
+  ActionActivity,
   ActionApprovalMode,
   ActionCommandReply,
   ActionProfileKind,
@@ -296,6 +300,22 @@ function decodeOptionalUiMessage(raw: unknown): WorkflowUiMessage | null {
   return decodeWorkflowUiMessage(raw, 'action session');
 }
 
+const actionPhases: readonly ActionPhase[] = ['planning', 'executing', 'committing', 'pushing', 'resolvingConflict', 'submitCleanup'];
+const actionOutcomes: readonly ActionOutcome[] = ['pushed', 'committedOnly', 'skipped', 'keptLocal', 'rebased', 'completed'];
+
+function decodeActivity(raw: unknown, status: unknown): ActionActivity | undefined {
+  if (raw === undefined) return undefined;
+  if (isRecord(raw) && raw.kind === status) {
+    if (raw.kind === 'running' && actionPhases.includes(raw.phase as ActionPhase) && typeof raw.canCancel === 'boolean') {
+      return { kind: raw.kind, phase: raw.phase as ActionPhase, canCancel: raw.canCancel };
+    }
+    if (raw.kind === 'done' && actionOutcomes.includes(raw.outcome as ActionOutcome) && typeof raw.clearPrompt === 'boolean') {
+      return { kind: raw.kind, outcome: raw.outcome as ActionOutcome, clearPrompt: raw.clearPrompt };
+    }
+  }
+  throw new Error('Invalid action activity.');
+}
+
 export function decodeActionSessionSnapshot(value: unknown): ActionSessionSnapshot {
   if (!isRecord(value)
     || 'apiKey' in value || 'credentialRef' in value
@@ -342,6 +362,7 @@ export function decodeActionSessionSnapshot(value: unknown): ActionSessionSnapsh
       ...(typeof entry.optionId === 'string' && entry.optionId ? { optionId: entry.optionId } : {}),
     };
   });
+  const activity = decodeActivity(value.activity, value.status);
   const commits = decodeWorkflowCommits(value.commits, 'action');
   if (value.firstPushBranch !== undefined && commits.at(-1)?.branch !== value.firstPushBranch) {
     throw new Error('Invalid branch for the first push decision.');
@@ -361,6 +382,7 @@ export function decodeActionSessionSnapshot(value: unknown): ActionSessionSnapsh
     committedFileIds: value.committedFileIds,
     skippedFileIds: value.skippedFileIds,
     status: value.status as ActionSessionStatus,
+    ...(activity ? { activity } : {}),
     ...(typeof value.pendingCallId === 'string' && value.pendingCallId ? { pendingCallId: value.pendingCallId } : {}),
     summary: value.summary,
     message: decodeOptionalUiMessage(value.message),

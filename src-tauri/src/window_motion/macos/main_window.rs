@@ -9,7 +9,6 @@ use super::ffi::{
     to_foundation_rect, window_content_rect, window_frame,
 };
 use crate::{
-    repository::types::WindowPosition,
     window_motion::{
         apply_main_window_resize_policy,
         geometry::{
@@ -18,6 +17,7 @@ use crate::{
             content_size_to_extent, frames_within_epsilon, resolve_visible_window_position,
         },
     },
+    workbench::types::WindowPosition,
 };
 use block2::RcBlock;
 use objc2::{

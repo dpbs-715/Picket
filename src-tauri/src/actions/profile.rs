@@ -6,6 +6,7 @@
 //! enforced globally by Rust regardless of profile. Only business-level guardrails and tool
 //! allowlists vary by profile.
 
+use crate::pi_runtime::PiToolName::{self, *};
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
 
@@ -53,7 +54,7 @@ pub enum RecoveryHandoffPolicy {
 #[derive(Clone, Copy, Debug)]
 pub struct ExecutionProfile {
     pub kind: ActionProfileKind,
-    pub allowed_tools: &'static [&'static str],
+    pub allowed_tools: &'static [PiToolName],
     pub require_selected_scope: bool,
     pub commit_coverage: CommitCoveragePolicy,
     pub sensitive_file_guard: SensitiveFileGuardPolicy,
@@ -62,44 +63,55 @@ pub struct ExecutionProfile {
     pub idle_timeout: Duration,
 }
 
-const CPUSH_TOOLS: &[&str] = &[
-    "read_skill_override_doc",
-    "read_scope_diff",
-    "read_repo_file",
-    "search_repo",
-    "message_user",
-    "commit_exact_scope",
+// Export in model registration order. Skill overrides are a transport capability,
+// not a model-facing tool: C-Push uses them only during prompt preparation.
+const CPUSH_TOOLS: &[PiToolName] = &[
+    ReadSkillOverrideDoc,
+    CommitExactScope,
+    MessageUser,
+    ReadScopeDiff,
+    ReadRepoFile,
+    SearchRepo,
 ];
 
-const CUSTOM_ACTION_TOOLS: &[&str] = &[
-    "read_skill_override_doc",
-    "read_scope_diff",
-    "read_repo_file",
-    "search_repo",
-    "check_cli_env",
-    "install_platform_cli",
-    "message_user",
-    "run_git",
-    "run_platform_cli",
-    "edit_repo_file",
-    "write_repo_file",
-    "run_repo_command",
+const CUSTOM_ACTION_TOOLS: &[PiToolName] = &[
+    ReadSkillOverrideDoc,
+    CheckCliEnv,
+    InstallPlatformCli,
+    RunGit,
+    RunPlatformCli,
+    EditRepoFile,
+    WriteRepoFile,
+    RunRepoCommand,
     #[cfg(target_os = "macos")]
-    "run_project_shell",
-    "commit_exact_scope",
-    "sync_and_push",
-    "handoff_to_recovery",
-    "manage_submit_worktree",
-    "cleanup_submit_duplicates",
-    "finalize_submit_cleanup",
-    "record_action_checkpoint",
+    RunProjectShell,
+    CommitExactScope,
+    SyncAndPush,
+    HandoffToRecovery,
+    ManageSubmitWorktree,
+    CleanupSubmitDuplicates,
+    FinalizeSubmitCleanup,
+    RecordActionCheckpoint,
+    ReadScopeDiff,
+    ReadRepoFile,
+    SearchRepo,
+    MessageUser,
 ];
 
-const RESOLVE_CONFLICT_TOOLS: &[&str] = &[
-    "read_conflict_file",
-    "write_conflict_resolution",
-    "read_repo_file",
-    "search_repo",
+const RESOLVE_CONFLICT_TOOLS: &[PiToolName] = &[
+    ReadConflictFile,
+    WriteConflictResolution,
+    ReadRepoFile,
+    SearchRepo,
+];
+
+pub(crate) const GENERATE_ACTION_TOOLS: &[PiToolName] = &[
+    ReadSkillOverrideDoc,
+    CheckCliEnv,
+    RunGit,
+    ReadRepoFile,
+    SearchRepo,
+    MessageUser,
 ];
 
 impl ActionProfileKind {
@@ -154,7 +166,7 @@ impl ActionProfileKind {
 }
 
 impl ExecutionProfile {
-    pub fn allows_tool(&self, tool_name: &str) -> bool {
-        self.allowed_tools.contains(&tool_name)
+    pub fn allows_tool(&self, tool: PiToolName) -> bool {
+        self.allowed_tools.contains(&tool)
     }
 }

@@ -1,7 +1,7 @@
 import { act } from 'react';
 import type { OpenActionLinkRequest } from '../../../../../shared/custom-action-protocol';
 import requestFixture from '../../../../../shared/fixtures/open-action-link.json';
-import { disconnectedBackend } from '../../commands';
+import { disconnectedBackend } from '../backend';
 import { fixture } from '../fixtures';
 import { assert, button, text, type BrowserCheckHarness } from './harness';
 

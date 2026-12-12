@@ -1,14 +1,15 @@
 import { useEffect, useRef, useState, type MutableRefObject } from 'react';
 import type { SkillsStateSnapshot } from '../../../../shared/skills-protocol';
 import type { UpdateStateSnapshot } from '../../../../shared/update-protocol';
-import { initialBrowserSkillsSnapshot } from '../../../desktop/skills';
-import { initialBrowserUpdateSnapshot } from '../../../desktop/updater';
+import { initialBrowserSkillsSnapshot, initialBrowserUpdateSnapshot } from '../../../settingsDefaults';
 import { getMessages } from '../../../i18n';
-import type { WorkbenchBackend } from '../commands';
+import type { SkillsService, UpdateService } from '../services';
 import type { WorkbenchState } from '../state/workbench';
 
 interface UseSettingsServicesParams {
-  backend: WorkbenchBackend;
+  updates: UpdateService;
+  skills: SkillsService;
+  desktop: boolean;
   hydrated: boolean;
   initialState: WorkbenchState | undefined;
   settingsOpen: boolean;
@@ -16,7 +17,9 @@ interface UseSettingsServicesParams {
 }
 
 export function useSettingsServices({
-  backend,
+  updates,
+  skills,
+  desktop,
   hydrated,
   initialState,
   settingsOpen,
@@ -37,11 +40,11 @@ export function useSettingsServices({
     let mounted = true;
     let receivedLiveState = false;
     const initialSequence = manualCheckSequence.current;
-    const unsubscribe = backend.subscribeUpdateState?.((snapshot) => {
+    const unsubscribe = updates.subscribeUpdateState?.((snapshot) => {
       receivedLiveState = true;
       if (mounted) setUpdateState(snapshot);
     });
-    void backend.getUpdateStatus?.().then((snapshot) => {
+    void updates.getUpdateStatus().then((snapshot) => {
       if (mounted && !receivedLiveState && initialSequence === manualCheckSequence.current) {
         setUpdateState(snapshot);
       }
@@ -50,39 +53,37 @@ export function useSettingsServices({
       mounted = false;
       unsubscribe?.();
     };
-  }, [backend]);
+  }, [updates]);
 
   useEffect(() => {
-    if (!backend.getSkillsState) return;
     let mounted = true;
-    void backend.getSkillsState(latestState.current.locale).then((snapshot) => {
+    void skills.getSkillsState(latestState.current.locale).then((snapshot) => {
       if (mounted) setSkillsState(snapshot);
     }).catch(() => {});
     return () => {
       mounted = false;
     };
-  }, [backend, latestState, settingsOpen]);
+  }, [skills, latestState, settingsOpen]);
 
   useEffect(() => {
     const isSmoke = import.meta.env.VITE_PICKET_SMOKE === '1'
       && Boolean((globalThis as { __PICKET_UI_SMOKE__?: boolean }).__PICKET_UI_SMOKE__);
-    if (!hydrated || initialState || !backend.repositoryReadsAvailable || !backend.checkForUpdate || isSmoke) {
+    if (!hydrated || initialState || !desktop || isSmoke) {
       return;
     }
     const timer = window.setTimeout(() => {
       if (manualCheckSequence.current !== 0) return;
       // Apply background results only through live events, so a late reply cannot overwrite a manual check.
-      void backend.checkForUpdate?.(false, latestState.current.locale).catch(() => {});
+      void updates.checkForUpdate(false, latestState.current.locale).catch(() => {});
     }, 4_000);
     return () => window.clearTimeout(timer);
-  }, [backend, hydrated, initialState, latestState]);
+  }, [desktop, updates, hydrated, initialState, latestState]);
 
   async function handleCheckUpdate() {
-    if (!backend.checkForUpdate) return;
     const sequence = ++manualCheckSequence.current;
     setUpdateState((previous) => ({ ...previous, phase: 'checking', error: undefined }));
     try {
-      const next = await backend.checkForUpdate(true, latestState.current.locale);
+      const next = await updates.checkForUpdate(true, latestState.current.locale);
       if (sequence === manualCheckSequence.current) setUpdateState(next);
     } catch (error) {
       if (sequence !== manualCheckSequence.current) return;
@@ -92,9 +93,8 @@ export function useSettingsServices({
   }
 
   async function handleInstallUpdate(version: string) {
-    if (!backend.installUpdate) return;
     try {
-      const next = await backend.installUpdate(version, latestState.current.locale);
+      const next = await updates.installUpdate(version, latestState.current.locale);
       setUpdateState(next);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -103,9 +103,8 @@ export function useSettingsServices({
   }
 
   async function handleCancelUpdate() {
-    if (!backend.cancelUpdate) return;
     try {
-      const next = await backend.cancelUpdate(latestState.current.locale);
+      const next = await updates.cancelUpdate(latestState.current.locale);
       setUpdateState(next);
     } catch {
       // Keep current snapshot if cancel failed.
@@ -113,19 +112,19 @@ export function useSettingsServices({
   }
 
   function handleOpenReleasePage() {
-    void backend.openReleasePage?.(latestState.current.locale).catch((error: unknown) => {
+    void updates.openReleasePage(latestState.current.locale).catch((error: unknown) => {
       const message = error instanceof Error ? error.message : String(error);
       setUpdateState((previous) => ({ ...previous, phase: 'error', error: message }));
     });
   }
 
   async function handleSyncSkills(sourceRepo?: string): Promise<boolean> {
-    if (!backend.syncSkills || skillsBusy) return false;
+    if (skillsBusy) return false;
     setSkillsBusy('sync');
     setSkillsError('');
     setSkillsNotice('');
     try {
-      const next = await backend.syncSkills(sourceRepo, latestState.current.locale);
+      const next = await skills.syncSkills(sourceRepo, latestState.current.locale);
       setSkillsState(next);
       const enabledCount = next.skills.filter((item) => item.enabled).length;
       const shortSha = (next.sourceCommit ?? '').slice(0, 7) || 'HEAD';
@@ -143,7 +142,7 @@ export function useSettingsServices({
   }
 
   async function handleToggleSkill(name: string, enabled: boolean) {
-    if (!backend.setEnabledSkills || skillsBusy) return;
+    if (skillsBusy) return;
     const currentEnabled = new Set(skillsState.skills.filter((item) => item.enabled).map((item) => item.name));
     if (enabled) currentEnabled.add(name);
     else currentEnabled.delete(name);
@@ -151,7 +150,7 @@ export function useSettingsServices({
     setSkillsError('');
     setSkillsNotice('');
     try {
-      const next = await backend.setEnabledSkills([...currentEnabled], latestState.current.locale);
+      const next = await skills.setEnabledSkills([...currentEnabled], latestState.current.locale);
       setSkillsState(next);
     } catch (error) {
       const message = error instanceof Error
@@ -164,12 +163,12 @@ export function useSettingsServices({
   }
 
   async function handleResetSkills() {
-    if (!backend.resetSkills || skillsBusy) return;
+    if (skillsBusy) return;
     setSkillsBusy('reset');
     setSkillsError('');
     setSkillsNotice('');
     try {
-      const next = await backend.resetSkills(latestState.current.locale);
+      const next = await skills.resetSkills(latestState.current.locale);
       setSkillsState(next);
       setSkillsNotice(getMessages(latestState.current.locale).settings.skills.resetSuccessNotice);
     } catch (error) {

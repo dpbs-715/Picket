@@ -55,7 +55,12 @@ pub async fn stop_run_command(
     request: StopRunCommandRequest,
 ) -> Result<RunProcessSnapshot, AppError> {
     manager
-        .stop_process(&request.process_id, request.locale, Some(app))
+        .stop_process(
+            &request.process_id,
+            request.generation,
+            request.locale,
+            Some(app),
+        )
         .await
 }
 
@@ -75,6 +80,7 @@ pub async fn restart_run_command(
     manager
         .restart_command(
             ctx,
+            request.generation,
             request.command,
             request.shared_env,
             request.locale,
@@ -88,7 +94,7 @@ pub fn get_run_process_logs(
     manager: State<'_, RunProcessManager>,
     request: GetRunLogsRequest,
 ) -> RunProcessLogsReply {
-    manager.get_logs(&request.process_id)
+    manager.logs_for_instance(&request.process_id, request.generation)
 }
 
 #[tauri::command]
@@ -97,7 +103,7 @@ pub fn clear_run_process_logs(
     manager: State<'_, RunProcessManager>,
     request: ClearRunLogsRequest,
 ) -> bool {
-    manager.clear_logs(&request.process_id, Some(&app))
+    manager.clear_logs(&request.process_id, request.generation, Some(&app))
 }
 
 #[tauri::command]

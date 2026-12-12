@@ -6,8 +6,7 @@ import type { WorkbenchSaveRequest } from '../../../../../shared/workbench-persi
 import { DesktopCommandError } from '../../../../desktop/errors';
 import type { WindowController } from '../../../../desktop/window';
 import type { ModelConfiguration, ProviderConnection } from '../../../settings/modelProviders';
-import { disconnectedBackend } from '../../commands';
-import type { WorkbenchBackend } from '../../commands';
+import { disconnectedBackend, type WorkbenchBackend } from '../backend';
 import { fixture } from '../fixtures';
 import { assert, button, click, clickElement, createControlledWindow, openSettingsTab, pressKey, text, tick, type, type BrowserCheckHarness } from './harness';
 

@@ -15,14 +15,14 @@ use tokio::{
     time::timeout,
 };
 
-pub(super) const PROTOCOL_VERSION: u32 = 1;
+pub(crate) const PROTOCOL_VERSION: u32 = 1;
 pub(super) const START_TIMEOUT: Duration = Duration::from_secs(5);
 #[cfg(any(test, feature = "smoke-harness"))]
 pub(super) const PROBE_TIMEOUT: Duration = Duration::from_secs(15);
 pub(super) const CANCEL_SETTLE_TIMEOUT: Duration = Duration::from_secs(5);
 pub(super) const MAX_TASK_TOTAL_TIMEOUT: Duration = Duration::from_secs(600);
 pub(super) const EXIT_TIMEOUT: Duration = Duration::from_secs(3);
-const MAX_LINE_BYTES: usize = 2 * 1024 * 1024;
+pub(crate) const MAX_LINE_BYTES: usize = 2 * 1024 * 1024;
 const MAX_STDERR_BYTES: usize = 16 * 1024;
 
 pub(super) struct SpawnedPiProcess {

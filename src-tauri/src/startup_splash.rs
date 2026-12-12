@@ -5,11 +5,11 @@
 //! centered on the target monitor, and leaps it along a smooth parabolic arc right into the
 //! restored window position before smoothly revealing the hydrated main window.
 use crate::{
-    repository::{
+    window_motion::{self, MonitorWorkArea},
+    workbench::{
         persistence::read_persisted_window_preferences,
         types::{PersistedWindowPreferences, WindowSize},
     },
-    window_motion::{self, MonitorWorkArea},
 };
 use serde::Serialize;
 use std::{
@@ -534,7 +534,7 @@ pub async fn complete_splash(app: AppHandle) -> Result<(), crate::error::AppErro
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::repository::types::WindowPosition;
+    use crate::workbench::types::WindowPosition;
 
     fn primary_monitor() -> MonitorWorkArea {
         MonitorWorkArea {

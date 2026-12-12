@@ -9,7 +9,8 @@ vi.mock('@tauri-apps/api/core', () => ({
   },
 }));
 
-import { desktopWorkbenchBackend } from './repositories';
+import { desktopServices } from './workbench';
+import { executeCommand } from '../features/workbench/services';
 import {
   decodeModelMutateReply,
   decodeModelSaveReply,
@@ -101,7 +102,7 @@ describe('M3 desktop model protocol, provider connections, and security boundari
       summary: 'Connected: Anthropic · claude-sonnet-4-20250514 (85 ms)',
       latencyMs: 85,
     });
-    const testSummary = await desktopWorkbenchBackend.testModel({
+    const testSummary = await desktopServices.models.testModel({
       kind: 'newConnection',
       provider: 'anthropic',
       modelId: 'claude-sonnet-4-20250514',
@@ -119,7 +120,7 @@ describe('M3 desktop model protocol, provider connections, and security boundari
       summary: 'wrong',
       latencyMs: 10,
     });
-    await expect(desktopWorkbenchBackend.testModel({
+    await expect(desktopServices.models.testModel({
       kind: 'newConnection',
       provider: 'anthropic',
       modelId: 'claude-sonnet-4-20250514',
@@ -129,7 +130,7 @@ describe('M3 desktop model protocol, provider connections, and security boundari
 
     // Missing per-file commitTokens on cPush is rejected before IPC:
     const target = { repositoryId: 'r1', worktreeId: 'w1', sessionId: 's1', scopeVersion: 'v1' };
-    await expect(desktopWorkbenchBackend.execute({
+    await expect(executeCommand(desktopServices, {
       kind: 'startAction',
       profile: 'cpush',
       requestId: 'cpush-no-token',
@@ -168,7 +169,7 @@ describe('M3 desktop model protocol, provider connections, and security boundari
         canRetryRemaining: false,
       },
     });
-    const cPushReply = await desktopWorkbenchBackend.execute({
+    const cPushReply = await executeCommand(desktopServices, {
       kind: 'startAction',
       profile: 'cpush',
       requestId: 'cpush-ok',

@@ -51,7 +51,7 @@ export default defineConfig({
     },
   },
   test: {
-    include: ['src/**/*.test.ts', 'agent/**/*.test.ts', 'shared/**/*.test.ts'],
+    include: ['src/**/*.test.ts', 'agent/**/*.test.ts', 'shared/**/*.test.ts', 'scripts/architecture/**/*.test.ts'],
     testTimeout: 15_000,
   },
 });

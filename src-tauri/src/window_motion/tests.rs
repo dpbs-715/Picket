@@ -180,7 +180,7 @@ fn collection_behavior_toggles_all_spaces_without_losing_unrelated_flags() {
 
 #[test]
 fn visible_window_position_preserves_connected_secondary_and_clamps_disconnected_display() {
-    use crate::repository::types::WindowPosition;
+    use crate::workbench::types::WindowPosition;
     let laptop = MonitorWorkArea {
         x: 0.0,
         y: 25.0,

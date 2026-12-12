@@ -5,125 +5,58 @@
 mod appearance;
 mod navigation_usage;
 mod removal;
+mod restore;
+mod settings;
 
 pub(crate) use appearance::read_persisted_appearance;
 
-use super::*;
+use super::types::*;
 use crate::{
     actions::types::{ActionApprovalMode, deserialize_approval_mode_or_default},
-    i18n::{self, LanguageKind, deserialize_language_or_default},
+    i18n::{LanguageKind, deserialize_language_or_default},
+    repository::{
+        ExportedLocalKeep, MAX_LOCAL_KEEP_PATHS_PER_REPO, RepositoryStore, display_with_locale,
+        file_id_for_path, is_valid_local_keep_path, types::EditorKind,
+    },
     storage,
 };
 use navigation_usage::sanitize_navigation_usage;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use settings::{is_valid_window_preferences, sanitize_repository_settings, validate_save};
+use std::{
+    collections::{BTreeMap, BTreeSet, HashSet},
+    fs,
+    path::{Path, PathBuf},
+    sync::Arc,
+};
+
+type Result<T> = std::result::Result<T, String>;
 
 const STORAGE_VERSION: u8 = 2;
 const LEGACY_V1_STORAGE_VERSION: u8 = 1;
 const STORAGE_FILE: &str = "workbench-state.json";
-const MAX_PROMPT_BYTES: usize = 1024 * 1024;
 const MAX_STORED_REPOSITORIES: usize = 32;
 const MAX_STORED_WORKTREES: usize = 128;
-const MIN_FULL_WINDOW_WIDTH: u32 = 400;
-const MIN_FULL_WINDOW_HEIGHT: u32 = 480;
-const MAX_STORED_WINDOW_DIMENSION: u32 = 16_384;
-const MAX_STORED_WINDOW_COORD_ABS: i32 = 65_536;
-const MAX_CUSTOM_ACTIONS_PER_REPO: usize = 30;
-const MAX_CUSTOM_ACTION_ID_CHARS: usize = 64;
-const MAX_CUSTOM_ACTION_LABEL_CHARS: usize = 48;
-const MAX_CUSTOM_ACTION_PROMPT_CHARS: usize = 4_000;
-
-pub(crate) fn compute_custom_action_prompt_hash(prompt: &str) -> String {
-    let normalized = prompt.replace("\r\n", "\n");
-    hash(normalized.trim().as_bytes())
+#[derive(Default)]
+struct WorkbenchWriter {
+    id: u32,
+    revision: u64,
+    deferred: Vec<StoredRepository>,
 }
 
-fn sanitize_custom_action(raw: PersistedCustomAction) -> Option<PersistedCustomAction> {
-    let id = raw.id.trim().to_owned();
-    let label = raw.label.trim().to_owned();
-    let prompt = raw.prompt.replace("\r\n", "\n").trim().to_owned();
-    if id.is_empty()
-        || id.chars().count() > MAX_CUSTOM_ACTION_ID_CHARS
-        || label.is_empty()
-        || label.chars().count() > MAX_CUSTOM_ACTION_LABEL_CHARS
-        || prompt.is_empty()
-        || prompt.chars().count() > MAX_CUSTOM_ACTION_PROMPT_CHARS
-    {
-        return None;
-    }
-    let template_key = raw
-        .template_key
-        .map(|key| key.trim().to_owned())
-        .filter(|key| !key.is_empty() && key.chars().count() <= MAX_CUSTOM_ACTION_ID_CHARS);
-    let expected_hash = compute_custom_action_prompt_hash(&prompt);
-    let trusted = raw.skip_write_confirm == Some(true)
-        && raw.trusted_prompt_hash.as_deref() == Some(expected_hash.as_str());
-    Some(PersistedCustomAction {
-        id,
-        template_key,
-        label,
-        prompt,
-        skip_write_confirm: trusted.then_some(true),
-        trusted_prompt_hash: trusted.then_some(expected_hash),
-    })
-}
-
-fn validate_custom_actions(actions: &[PersistedCustomAction]) -> bool {
-    if actions.len() > MAX_CUSTOM_ACTIONS_PER_REPO {
-        return false;
-    }
-    let mut seen_ids = HashSet::with_capacity(actions.len());
-    for action in actions {
-        let id = action.id.trim();
-        let label = action.label.trim();
-        let prompt = action.prompt.replace("\r\n", "\n");
-        let prompt_trimmed = prompt.trim();
-        if id.is_empty()
-            || id.chars().count() > MAX_CUSTOM_ACTION_ID_CHARS
-            || !seen_ids.insert(id.to_owned())
-            || label.is_empty()
-            || label.chars().count() > MAX_CUSTOM_ACTION_LABEL_CHARS
-            || prompt_trimmed.is_empty()
-            || prompt_trimmed.chars().count() > MAX_CUSTOM_ACTION_PROMPT_CHARS
-        {
-            return false;
+impl WorkbenchWriter {
+    fn ensure_current(&self, id: u32) -> Result<()> {
+        if id == 0 || self.id != id {
+            return Err("The workbench connection has changed".into());
         }
-        if let Some(ref key) = action.template_key
-            && key.trim().chars().count() > MAX_CUSTOM_ACTION_ID_CHARS
-        {
-            return false;
-        }
+        Ok(())
     }
-    true
-}
-
-fn is_valid_window_preferences(prefs: &PersistedWindowPreferences) -> bool {
-    if let Some(size) = prefs.full_size
-        && (size.width < MIN_FULL_WINDOW_WIDTH
-            || size.width > MAX_STORED_WINDOW_DIMENSION
-            || size.height < MIN_FULL_WINDOW_HEIGHT
-            || size.height > MAX_STORED_WINDOW_DIMENSION)
-    {
-        return false;
-    }
-    if let Some(pos) = prefs.full_position
-        && (pos.x.saturating_abs() > MAX_STORED_WINDOW_COORD_ABS
-            || pos.y.saturating_abs() > MAX_STORED_WINDOW_COORD_ABS)
-    {
-        return false;
-    }
-    if let Some(pos) = prefs.compact_position
-        && (pos.x.saturating_abs() > MAX_STORED_WINDOW_COORD_ABS
-            || pos.y.saturating_abs() > MAX_STORED_WINDOW_COORD_ABS)
-    {
-        return false;
-    }
-    true
 }
 
 #[derive(Clone, Default)]
 pub struct WorkbenchPersistence {
-    last_revision: Arc<tokio::sync::Mutex<u64>>,
+    writer: Arc<tokio::sync::Mutex<WorkbenchWriter>>,
+    restore_gate: Arc<tokio::sync::Mutex<()>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -235,6 +168,7 @@ struct LegacyV1WorkbenchFile {
 
 fn empty_restore_reply(warning: Option<String>) -> WorkbenchRestoreReply {
     WorkbenchRestoreReply {
+        writer_id: 0,
         protocol_version: STORAGE_VERSION,
         locale: LanguageKind::En,
         theme: ThemeKind::System,
@@ -250,6 +184,7 @@ fn empty_restore_reply(warning: Option<String>) -> WorkbenchRestoreReply {
         empty_prompt: String::new(),
         worktrees: Vec::new(),
         snapshots: Vec::new(),
+        repository_order: Vec::new(),
         connections: None,
         models: None,
         active_model_id: None,
@@ -342,41 +277,6 @@ pub(crate) fn read_persisted_action_approval_mode(
     read_existing_valid(&storage_dir.join(STORAGE_FILE)).map(|stored| stored.action_approval_mode)
 }
 
-fn sanitize_repository_settings(
-    entries: Vec<PersistedRepositorySettings>,
-) -> Vec<PersistedRepositorySettings> {
-    let mut seen = HashSet::with_capacity(entries.len());
-    entries
-        .into_iter()
-        .filter(|entry| !entry.repository_id.is_empty() && seen.insert(entry.repository_id.clone()))
-        .map(|mut entry| {
-            entry.local_keep_paths.clear();
-            let mut seen_actions = HashSet::new();
-            entry.custom_actions = entry
-                .custom_actions
-                .into_iter()
-                .filter_map(sanitize_custom_action)
-                .filter(|action| seen_actions.insert(action.id.clone()))
-                .take(MAX_CUSTOM_ACTIONS_PER_REPO)
-                .collect();
-            entry.active_action_id = entry
-                .active_action_id
-                .map(|id| id.trim().to_owned())
-                .filter(|id| !id.is_empty() && entry.custom_actions.iter().any(|a| a.id == *id));
-            let mut seen_run_commands = HashSet::new();
-            entry.run_commands = entry
-                .run_commands
-                .into_iter()
-                .filter_map(crate::runner::sanitize_run_command)
-                .filter(|cmd| seen_run_commands.insert(cmd.id.clone()))
-                .take(crate::runner::types::MAX_RUN_COMMANDS_PER_REPO)
-                .collect();
-            entry.run_shared_env = crate::runner::sanitize_run_env_entries(entry.run_shared_env);
-            entry
-        })
-        .collect()
-}
-
 fn merge_stored_local_keep(
     store: &RepositoryStore,
     previous: Option<&StoredWorkbenchFile>,
@@ -423,6 +323,46 @@ fn merge_stored_local_keep(
         .collect())
 }
 
+// Use the same membership merge for an autosave and an immediate Local Keep write.
+// A partially scanned registry must not move the selected repository to the front on disk.
+fn saved_repositories(
+    store: &RepositoryStore,
+    previous: Option<&StoredWorkbenchFile>,
+    locale: LanguageKind,
+    restoring: bool,
+) -> Result<(Vec<StoredRepository>, HashSet<String>)> {
+    let mut repositories = Vec::new();
+    let mut opened = HashSet::new();
+    for (repository_id, root) in store.registered_roots()? {
+        opened.insert(repository_id.clone());
+        repositories.push(StoredRepository {
+            repository_id,
+            root_path: display_with_locale(&root, locale)?,
+        });
+    }
+    if let Some(previous) = previous {
+        for existing in &previous.repositories {
+            if repositories.len() >= MAX_STORED_REPOSITORIES {
+                break;
+            }
+            if !opened.contains(&existing.repository_id) {
+                repositories.push(existing.clone());
+            }
+        }
+        if restoring {
+            let rank: BTreeMap<_, _> = previous
+                .repositories
+                .iter()
+                .enumerate()
+                .map(|(i, repo)| (&repo.repository_id, i))
+                .collect();
+            repositories
+                .sort_by_key(|repo| rank.get(&repo.repository_id).copied().unwrap_or(usize::MAX));
+        }
+    }
+    Ok((repositories, opened))
+}
+
 async fn write_workbench_file_async(
     storage_dir: &Path,
     file_path: &Path,
@@ -436,197 +376,28 @@ async fn write_workbench_file_async(
     .await
 }
 
-enum WorkbenchDiskRead {
-    Missing,
-    Unreadable,
-    Incompatible,
-    Loaded(Box<StoredWorkbenchFile>),
-}
-
 impl WorkbenchPersistence {
-    pub async fn restore(
-        &self,
-        storage_dir: &Path,
-        store: &RepositoryStore,
-    ) -> Result<WorkbenchRestoreReply> {
-        let _guard = self.last_revision.lock().await;
-        let file_path = storage_dir.join(STORAGE_FILE);
-        let read_path = file_path.clone();
-        let disk = storage::run_blocking_locked(file_path, move || {
-            let bytes = match fs::read(&read_path) {
-                Ok(bytes) => bytes,
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                    return Ok(WorkbenchDiskRead::Missing);
-                }
-                Err(_) => return Ok(WorkbenchDiskRead::Unreadable),
-            };
-            match parse_workbench_bytes(&bytes) {
-                Some(stored) => Ok(WorkbenchDiskRead::Loaded(Box::new(stored))),
-                None => {
-                    storage::backup_corrupt_copy(&read_path, &bytes);
-                    Ok(WorkbenchDiskRead::Incompatible)
-                }
-            }
-        })
-        .await?;
-        let stored = match disk {
-            WorkbenchDiskRead::Missing => return Ok(empty_restore_reply(None)),
-            WorkbenchDiskRead::Unreadable => {
-                return Ok(empty_restore_reply(Some(
-                    i18n::repository::persistence_unreadable_warning(LanguageKind::En).into(),
-                )));
-            }
-            WorkbenchDiskRead::Incompatible => {
-                return Ok(empty_restore_reply(Some(
-                    i18n::repository::persistence_incompatible_warning(LanguageKind::En).into(),
-                )));
-            }
-            WorkbenchDiskRead::Loaded(stored) => *stored,
-        };
-
-        let raw_local_keep: Vec<(String, Vec<String>)> = stored
-            .local_keep
-            .iter()
-            .map(|entry| (entry.common_dir.clone(), entry.paths.clone()))
-            .collect();
-        store.import_persisted_local_keep(&raw_local_keep)?;
-
-        let mut skipped_count = 0usize;
-        for repo in &stored.repositories {
-            match store
-                .open_with_locale(Path::new(&repo.root_path), stored.locale)
-                .await
-            {
-                Ok(_) => {}
-                Err(_) => skipped_count += 1,
-            }
-        }
-        let snapshots = store.cached_snapshots_in_order();
-        let mut repository_settings = sanitize_repository_settings(stored.repository_settings);
-        for setting in &mut repository_settings {
-            if let Some(snap) = snapshots
-                .iter()
-                .find(|snap| snap.repository.id == setting.repository_id)
-            {
-                setting.local_keep_paths = snap.repository.local_keep_paths.clone();
-            } else if let Some(offline_paths) =
-                store.offline_local_keep_for_repo_id(&setting.repository_id)
-            {
-                setting.local_keep_paths = offline_paths;
-            }
-        }
-        let warning = (skipped_count > 0).then(|| {
-            i18n::repository::persistence_unavailable_repos_warning(stored.locale, skipped_count)
-        });
-        let navigation_usage = sanitize_navigation_usage(
-            stored.navigation_usage,
-            &stored.repositories,
-            &repository_settings,
-        );
-        Ok(WorkbenchRestoreReply {
-            protocol_version: STORAGE_VERSION,
-            locale: stored.locale,
-            theme: stored.theme,
-            liquid_glass: None,
-            action_approval_mode: stored.action_approval_mode,
-            editor: stored.editor,
-            default_commit_language: stored.default_commit_language,
-            repository_settings,
-            window_preferences: stored.window_preferences,
-            installed_editors: None,
-            navigation_usage,
-            active_worktree_id: stored.active_worktree_id,
-            empty_prompt: stored.empty_prompt,
-            worktrees: stored.worktrees,
-            snapshots,
-            connections: None,
-            models: None,
-            active_model_id: None,
-            action_sessions: None,
-            warning,
-        })
-    }
-
     pub async fn save(
         &self,
         storage_dir: &Path,
         store: &RepositoryStore,
         request: WorkbenchSaveRequest,
-    ) -> Result<()> {
+    ) -> Result<bool> {
         let locale = request.locale;
-        if request.empty_prompt.len() > MAX_PROMPT_BYTES
-            || request.worktrees.len() > MAX_STORED_WORKTREES
-        {
-            return Err(i18n::repository::persistence_exceeds_limits(locale).into());
-        }
-        if let Some(ref prefs) = request.window_preferences
-            && !is_valid_window_preferences(prefs)
-        {
-            return Err(i18n::repository::persistence_exceeds_limits(locale).into());
-        }
-        if request.repository_settings.len() > MAX_STORED_REPOSITORIES * 2 {
-            return Err(i18n::repository::persistence_invalid_repo_settings_entry(locale).into());
-        }
-        let mut seen_repo_settings = HashSet::with_capacity(request.repository_settings.len());
-        for setting in &request.repository_settings {
-            if setting.repository_id.is_empty()
-                || setting.local_keep_paths.len() > MAX_LOCAL_KEEP_PATHS_PER_REPO
-                || !setting
-                    .local_keep_paths
-                    .iter()
-                    .all(|path| is_valid_local_keep_path(path))
-                || !validate_custom_actions(&setting.custom_actions)
-                || !crate::runner::validate_run_commands(&setting.run_commands)
-                || !crate::runner::validate_run_env_entries(&setting.run_shared_env)
-                || !seen_repo_settings.insert(setting.repository_id.as_str())
-            {
-                return Err(
-                    i18n::repository::persistence_invalid_repo_settings_entry(locale).into(),
-                );
-            }
-        }
-
-        let mut seen_worktrees = HashSet::with_capacity(request.worktrees.len());
-        for item in &request.worktrees {
-            if item.repository_id.is_empty()
-                || item.worktree_id.is_empty()
-                || item.prompt_text.len() > MAX_PROMPT_BYTES
-                || item.selected_ids.len() > 10_000
-                || item.unselected_ids.len() > 10_000
-                || !seen_worktrees.insert(item.worktree_id.as_str())
-            {
-                return Err(i18n::repository::persistence_invalid_worktree_entry(locale).into());
-            }
-        }
-
-        let mut last_revision = self.last_revision.lock().await;
-        if request.revision == 0 || request.revision <= *last_revision {
-            return Ok(());
-        }
-
-        let live_roots = store.registered_roots()?;
-        let mut opened_repo_ids = HashSet::with_capacity(live_roots.len());
-        let mut repositories = Vec::with_capacity(live_roots.len());
-        for (repository_id, root) in live_roots {
-            opened_repo_ids.insert(repository_id.clone());
-            repositories.push(StoredRepository {
-                repository_id,
-                root_path: display_with_locale(&root, locale)?,
-            });
+        validate_save(&request)?;
+        let mut writer = self.writer.lock().await;
+        if request.writer_id != writer.id || request.revision <= writer.revision {
+            return Ok(false);
         }
 
         let file_path = storage_dir.join(STORAGE_FILE);
         let previous = read_existing_valid_async(file_path.clone()).await;
-        if let Some(previous_state) = &previous {
-            for existing_repo in &previous_state.repositories {
-                if repositories.len() >= MAX_STORED_REPOSITORIES {
-                    break;
-                }
-                if !opened_repo_ids.contains(&existing_repo.repository_id) {
-                    repositories.push(existing_repo.clone());
-                }
-            }
-        }
+        let (repositories, opened_repo_ids) = saved_repositories(
+            store,
+            previous.as_ref(),
+            locale,
+            !writer.deferred.is_empty(),
+        )?;
 
         let mut repository_settings = sanitize_repository_settings(request.repository_settings);
         if let Some(previous_state) = &previous {
@@ -659,6 +430,12 @@ impl WorkbenchPersistence {
 
         let mut worktrees = request.worktrees;
         if let Some(previous_state) = previous {
+            // An autosave can race a completed scan before the window receives it.
+            // Only retire missing trees for a repository actually included in this save.
+            let presented: HashSet<_> = worktrees
+                .iter()
+                .map(|tree| tree.repository_id.clone())
+                .collect();
             let incoming_ids: HashSet<String> = worktrees
                 .iter()
                 .map(|item| item.worktree_id.clone())
@@ -667,7 +444,8 @@ impl WorkbenchPersistence {
                 if worktrees.len() >= MAX_STORED_WORKTREES {
                     break;
                 }
-                if !opened_repo_ids.contains(&existing_tree.repository_id)
+                if (!opened_repo_ids.contains(&existing_tree.repository_id)
+                    || !presented.contains(&existing_tree.repository_id))
                     && !incoming_ids.contains(&existing_tree.worktree_id)
                 {
                     worktrees.push(existing_tree);
@@ -698,8 +476,8 @@ impl WorkbenchPersistence {
             worktrees,
         };
         write_workbench_file_async(storage_dir, &file_path, payload).await?;
-        *last_revision = request.revision;
-        Ok(())
+        writer.revision = request.revision;
+        Ok(true)
     }
 
     pub async fn sync_local_keep(
@@ -710,30 +488,15 @@ impl WorkbenchPersistence {
         removed_selection_paths: &[String],
         locale: LanguageKind,
     ) -> Result<()> {
-        let _guard = self.last_revision.lock().await;
+        let writer = self.writer.lock().await;
         let file_path = storage_dir.join(STORAGE_FILE);
         let previous = read_existing_valid_async(file_path.clone()).await;
-
-        let live_roots = store.registered_roots()?;
-        let mut opened_repo_ids = HashSet::with_capacity(live_roots.len());
-        let mut repositories = Vec::with_capacity(live_roots.len());
-        for (repo_id, root) in live_roots {
-            opened_repo_ids.insert(repo_id.clone());
-            repositories.push(StoredRepository {
-                repository_id: repo_id,
-                root_path: display_with_locale(&root, locale)?,
-            });
-        }
-        if let Some(prev) = &previous {
-            for existing_repo in &prev.repositories {
-                if repositories.len() >= MAX_STORED_REPOSITORIES {
-                    break;
-                }
-                if !opened_repo_ids.contains(&existing_repo.repository_id) {
-                    repositories.push(existing_repo.clone());
-                }
-            }
-        }
+        let (repositories, _) = saved_repositories(
+            store,
+            previous.as_ref(),
+            locale,
+            !writer.deferred.is_empty(),
+        )?;
 
         let local_keep = merge_stored_local_keep(store, previous.as_ref(), locale)?;
         let removed_ids: HashSet<String> = removed_selection_paths

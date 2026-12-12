@@ -84,8 +84,8 @@ interface Props {
   onNewAction(mode: 'manual' | 'create'): void;
   onManageActions(): void;
   onStartRunCommand?(command: RunCommandConfig): void;
-  onStopRunCommand?(processId: string, label: string): void;
-  onRestartRunCommand?(command: RunCommandConfig): void;
+  onStopRunCommand?(process: RunProcessSnapshot): void;
+  onRestartRunCommand?(command: RunCommandConfig, process: RunProcessSnapshot): void;
   onOpenRunLogs?(processId: string): void;
   onManageRunFromCompact?(mode: 'create' | 'discover' | 'panel'): void;
   onExpand(): void;
@@ -446,10 +446,10 @@ export function CompactBar(props: Props) {
             setSelectedRunId(cmd.id);
             props.onStartRunCommand?.(cmd);
           }}
-          onStop={(pid, label) => props.onStopRunCommand?.(pid, label)}
-          onRestart={(cmd) => {
+          onStop={(process) => props.onStopRunCommand?.(process)}
+          onRestart={(cmd, process) => {
             setSelectedRunId(cmd.id);
-            props.onRestartRunCommand?.(cmd);
+            props.onRestartRunCommand?.(cmd, process);
           }}
           onOpenLogs={(pid) => {
             setDrawer('none');
@@ -596,14 +596,14 @@ export function CompactBar(props: Props) {
                   )}
                   <RotatingChevron open={effectiveDrawer === 'run'} direction="down-up" className="compact-chevron" />
                 </Button>
-                {quickRunning && quickPid ? (
+                {quickRunning && quickProc ? (
                   <IconButton
                     icon="square"
                     className="compact-idea-act run-stop-icon"
                     label={`${t.run.stopAction} ${quickCmd.label}`}
                     disabled={quickStopping}
                     onMouseDown={(event) => event.preventDefault()}
-                    onClick={() => props.onStopRunCommand?.(quickPid, quickCmd.label)}
+                    onClick={() => props.onStopRunCommand?.(quickProc)}
                   />
                 ) : (
                   <IconButton

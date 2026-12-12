@@ -41,7 +41,7 @@ pub(super) async fn handle_sync_and_push(
                 if let Ok(mut st) = ctx.run_state.lock() {
                     st.recovery_handles.clear();
                 }
-                (ctx.emit)("running", None, None, Some(snapshot));
+                (ctx.emit)(ActionSessionStatus::Running, None, None, Some(snapshot));
                 PiToolExecutionResult::success(json!({ "status": "alreadyUpToDate" }).to_string())
             }
             Ok(RebaseSyncOutcome::Completed {
@@ -52,7 +52,7 @@ pub(super) async fn handle_sync_and_push(
                     st.wrote_repo = true;
                     st.recovery_handles.clear();
                 }
-                (ctx.emit)("running", None, None, Some(snapshot));
+                (ctx.emit)(ActionSessionStatus::Running, None, None, Some(snapshot));
                 PiToolExecutionResult::success(
                     json!({
                         "status": "rebased",
@@ -72,7 +72,7 @@ pub(super) async fn handle_sync_and_push(
                     upstream: upstream.clone(),
                     conflicted_files,
                 });
-                (ctx.emit)("running", None, None, Some(snapshot));
+                (ctx.emit)(ActionSessionStatus::Running, None, None, Some(snapshot));
                 PiToolExecutionResult::error(
                     json!({
                         "error": format!(
@@ -91,7 +91,7 @@ pub(super) async fn handle_sync_and_push(
                 let handle = ctx.register_recovery_handle(RecoveryHandlePayload::MissingUpstream {
                     remotes: remotes.clone(),
                 });
-                (ctx.emit)("running", None, None, Some(snapshot));
+                (ctx.emit)(ActionSessionStatus::Running, None, None, Some(snapshot));
                 PiToolExecutionResult::error(
                     json!({
                         "error": format!(
@@ -131,7 +131,7 @@ pub(super) async fn handle_sync_and_push(
                         i18n::actions::action_pushed_remote_label(ctx.locale, &remote_branch),
                     );
                 }
-                (ctx.emit)("running", None, None, snapshot);
+                (ctx.emit)(ActionSessionStatus::Running, None, None, snapshot);
                 PiToolExecutionResult::success(
                     json!({
                         "pushed": true,
@@ -144,7 +144,7 @@ pub(super) async fn handle_sync_and_push(
                 let handle = ctx.register_recovery_handle(RecoveryHandlePayload::MissingUpstream {
                     remotes: remotes.clone(),
                 });
-                (ctx.emit)("running", None, None, Some(snapshot));
+                (ctx.emit)(ActionSessionStatus::Running, None, None, Some(snapshot));
                 PiToolExecutionResult::error(
                     json!({
                         "error": format!(
@@ -167,7 +167,7 @@ pub(super) async fn handle_sync_and_push(
                     reason: reason.clone(),
                     title_override: None,
                 });
-                (ctx.emit)("running", None, None, Some(snapshot));
+                (ctx.emit)(ActionSessionStatus::Running, None, None, Some(snapshot));
                 PiToolExecutionResult::error(
                     json!({
                         "error": format!("Push failed (nonFastForward={non_fast_forward}): {reason}"),
@@ -340,13 +340,13 @@ pub(super) async fn handle_handoff_to_recovery(
         }
     };
 
-    if let Err(err) = ctx.coordinator.save_session_in_memory(&session) {
+    if let Err(err) = ctx
+        .coordinator
+        .publish_outcome(&ctx.storage_dir, &mut session)
+        .await
+    {
         return PiToolExecutionResult::error(err);
     }
-    let _ = ctx
-        .coordinator
-        .persist_session(&ctx.storage_dir, &session)
-        .await;
     let public = session.to_public();
     (ctx.raw_emit)(ActionProgressEvent {
         protocol_version: ACTION_PROTOCOL_VERSION,
@@ -409,9 +409,7 @@ impl CustomActionCoordinator {
             first_push.then(|| i18n::cpush::cpush_bound_push_failed_title(locale));
         let commit_summaries = summarize_commits(&session.commits);
 
-        session.status = ActionSessionStatus::Running;
-        session.pending_call_id = None;
-        session.can_retry_remaining = false;
+        session.begin_phase(ActionPhase::Pushing);
         session.auto_collapse = false;
         let mut push_timeline: Vec<WorkflowTimelineItem> = session
             .commits
@@ -446,14 +444,15 @@ impl CustomActionCoordinator {
                 i18n::cpush::cpush_progress_pushing_steps(locale),
             )),
         });
-        // If binding cannot be journaled, keep the old decision usable and make no Git writes.
-        if first_push {
-            self.persist_session(storage_dir, session).await?;
+        // Never start a push without a durable record. A failed binding save leaves the
+        // previous decision usable; a newly completed commit must remain visible.
+        if let Err(error) = self.persist_session(storage_dir, session).await {
+            if first_push {
+                return Err(error);
+            }
+            return self.stop_after_checkpoint_failure(session, request_id, initial_snapshot);
         }
         self.save_session_in_memory(session)?;
-        if !first_push {
-            let _ = self.persist_session(storage_dir, session).await;
-        }
         let _ = on_progress(ActionProgressEvent {
             protocol_version: ACTION_PROTOCOL_VERSION,
             session: session.to_public(),
@@ -628,20 +627,19 @@ impl CustomActionCoordinator {
             }
         };
 
-        self.save_session_in_memory(session)?;
-        if let Err(error) = self.persist_session(storage_dir, session).await {
-            if !first_push {
-                return Err(error);
-            }
-            // Git has already answered. Report that outcome, and leave the durable approval
-            // for a live Git check on restart rather than hiding success behind a save error.
-            if let Some(message) = session.message.as_mut() {
+        // Git has already answered. Never obscure that result with a storage error.
+        if first_push {
+            if self.persist_session(storage_dir, session).await.is_err()
+                && let Some(message) = session.message.as_mut()
+            {
                 message.description.push_str("\n\n");
                 message
                     .description
                     .push_str(i18n::cpush::cpush_first_push_save_warning(locale));
             }
             self.save_session_in_memory(session)?;
+        } else {
+            self.publish_outcome(storage_dir, session).await?;
         }
         let public = session.to_public();
         let _ = on_progress(ActionProgressEvent {

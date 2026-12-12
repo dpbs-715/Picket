@@ -18,10 +18,10 @@ function ensureSidecarResourcesForTauriBuild() {
   const required = [
     join(root, 'src-tauri/binaries/picket-node-aarch64-apple-darwin'),
     join(root, 'src-tauri/binaries/picket-rg-aarch64-apple-darwin'),
-    join(root, 'src-tauri/resources/generated/manifest.json'),
+    join(root, 'src-tauri/resources/generated/NODE-LICENSE.txt'),
   ];
   if (required.every((filePath) => existsSync(filePath))) return;
-  const prep = spawnSync(process.execPath, [join(root, 'scripts/prepare-sidecar.mjs')], {
+  const prep = spawnSync(process.execPath, [join(root, 'scripts/prepare-sidecar.mjs'), '--protocol-resources-only'], {
     cwd: root,
     env,
     stdio: 'inherit',

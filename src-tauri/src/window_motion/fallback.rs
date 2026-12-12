@@ -8,7 +8,7 @@ use super::{
         resolve_visible_window_position,
     },
 };
-use crate::repository::types::WindowPosition;
+use crate::workbench::types::WindowPosition;
 
 pub(super) async fn set_main_window_pinned(
     window: tauri::WebviewWindow,

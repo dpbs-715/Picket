@@ -1,0 +1,41 @@
+{
+  "command": {
+    "type": "runCustomAction",
+    "requestId": "wire-1",
+    "context": { "repositoryId": "repo-a", "worktreeId": "tree-b", "sessionId": "session-c", "scopeVersion": "scope-d" },
+    "mode": "cpush",
+    "model": { "provider": "ollama", "modelId": "local", "baseUrl": "http://127.0.0.1:11434/v1", "apiKey": "" },
+    "branch": "topic",
+    "detached": false,
+    "remoteBranches": ["origin/topic"],
+    "actionLabel": "C-Push",
+    "actionPrompt": "",
+    "extraPrompt": "Commit locally only",
+    "selectedFiles": [
+      { "fileId": "f1", "path": "src/main.ts", "status": "M", "rangeKind": "partial", "added": 1, "removed": 0, "ignoredForReview": false, "binary": false, "patch": "+example" }
+    ],
+    "unselectedPaths": ["draft.txt"],
+    "localKeepPaths": ["machine.local"],
+    "pushAuthorized": false,
+    "locale": "en",
+    "commitLanguage": "zh",
+    "skillOverrides": { "skills": [{ "name": "commit", "description": "Commit guidance", "files": ["SKILL.md"] }], "disabledSkills": ["submit"] }
+  },
+  "call": {
+    "type": "toolCall",
+    "requestId": "wire-1",
+    "context": { "repositoryId": "repo-a", "worktreeId": "tree-b", "sessionId": "session-c", "scopeVersion": "scope-d" },
+    "callId": "tc-1",
+    "toolName": "commit_exact_scope",
+    "args": { "groups": [{ "id": "group-1", "fileIds": ["@1"], "message": "test: exercise bridge" }], "push": false }
+  },
+  "result": {
+    "type": "toolResult", "requestId": "wire-1", "callId": "tc-1", "ok": true, "isError": false,
+    "content": "Completed", "details": { "stopAgent": true, "summary": "Completed locally", "links": [] }
+  },
+  "failed": {
+    "type": "failed", "requestId": "wire-1",
+    "context": { "repositoryId": "repo-a", "worktreeId": "tree-b", "sessionId": "session-c", "scopeVersion": "scope-d" },
+    "errorCode": "modelRateLimited", "message": "Try later"
+  }
+}

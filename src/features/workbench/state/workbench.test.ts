@@ -418,14 +418,21 @@ describe('Compact Mode and Pin state transitions, status summaries, and non-auto
     });
 
     // Committing step progress:
+    const running = fixture('running').worktrees[0];
     const stepTree = {
-      ...fixture('running').worktrees[0],
+      ...running,
+      activeRun: {
+        profile: 'cpush' as const, actionId: 'builtin:cpush', runId: 'run', actionLabel: 'C-Push',
+        activity: { kind: 'running', phase: 'committing', canCancel: false } as const,
+        frozenTarget: targetOf(running), frozenFileIds: [], modelId: 'test',
+        commits: [], timeline: [], qaLog: [], links: [], canRetryRemaining: false,
+      },
       messages: [{
-        id: 'progress-run-1-step-2',
+        id: 'opaque',
         kind: 'progress' as const,
-        title: 'Writing commit 2/3',
+        title: 'Writing',
         description: 'feat: split',
-        progress: { completed: 1, total: 3, label: 'Write commit 2/3 \u00b7 Verify scope & Git hooks' },
+        progress: { completed: 1, total: 3, label: 'Verify scope & Git hooks' },
       }],
     };
     expect(compactStatusSummary(stepTree, true, 'en')).toEqual({

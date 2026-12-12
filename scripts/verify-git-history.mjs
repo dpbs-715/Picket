@@ -12,7 +12,7 @@ function installGitHistoryFixture({ selection, page, detail }) {
   };
   const process = {
     processId: 'service', repositoryId: 'repo-orders', repositoryName: 'orders', worktreeId: 'wt-orders',
-    worktreeLabel: 'payments', commandId: 'service', generation: 1, label: 'Orders API', command: 'pnpm dev',
+    worktreeLabel: 'payments', commandId: 'service', generation: 1, revision: 1, label: 'Orders API', command: 'pnpm dev',
     cwd: '.', status: 'running', detectedUrls: [], startedAtMs: 1, logLineCount: 1,
   };
   window.isTauri = true;
@@ -29,7 +29,7 @@ function installGitHistoryFixture({ selection, page, detail }) {
         case 'read_tray_state': return { locale: 'en', theme: 'dark', liquidGlass: true };
         case 'get_tools_window_selection': return selection;
         case 'list_run_processes': return [process];
-        case 'get_run_process_logs': return { lines: [{ seq: 1, text: 'Orders API ready', stream: 'stdout', timestampMs: 1 }] };
+        case 'get_run_process_logs': return { process, lines: [{ seq: 1, text: 'Orders API ready', stream: 'stdout', timestampMs: 1 }] };
         case 'list_git_history': {
           requests.push({ command, request });
           const inScope = request.scope.kind === 'branch' ? page.commits.filter((commit) => commit.oid[0] === '3' || commit.oid[0] === '4') : page.commits;

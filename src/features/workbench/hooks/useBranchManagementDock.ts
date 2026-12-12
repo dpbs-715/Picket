@@ -1,7 +1,7 @@
 import { useId, useRef, useState, type RefObject } from 'react';
 import type { LocalGitOperation } from '../../../../shared/local-git-protocol';
 import { getMessages } from '../../../i18n';
-import type { WorkbenchBackend } from '../commands';
+import type { RepositoryService } from '../services';
 import { branchDraft, type BranchManagementDraft, type BranchManagementIntent } from '../state/branchManagement';
 import { targetOf, type Target, type WorkbenchState, type Worktree } from '../state/workbench';
 import type { useWorkbenchCommands } from './useWorkbenchCommands';
@@ -27,7 +27,7 @@ export interface BranchManagementPanel {
 const ownerKey = (tree: Worktree) => JSON.stringify([tree.repositoryId, tree.worktreeId, tree.sessionId, tree.gitMetadataId]);
 
 export function useBranchManagementDock({ backend, state, latestState, worktree, execute }: {
-  backend: WorkbenchBackend;
+  backend: Pick<RepositoryService, 'pickWorktreeParent'>;
   state: WorkbenchState;
   latestState: RefObject<WorkbenchState>;
   worktree?: Worktree;

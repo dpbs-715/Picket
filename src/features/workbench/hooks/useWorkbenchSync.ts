@@ -1,4 +1,5 @@
 import { useEffect, useRef, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
+import type { ActionProgressEvent } from '../../../../shared/custom-action-protocol';
 import type { TrayMainWindowAction } from '../../../../shared/tray-protocol';
 import {
   subscribeTrayMainAction,
@@ -7,12 +8,10 @@ import {
 } from '../../../desktop/tray';
 import { normalizeFullWindowSize, type WindowController } from '../../../desktop/window';
 import { getMessages } from '../../../i18n';
-import type { WorkbenchBackend, WorkbenchCommand } from '../commands';
-import {
-  resolvePersistenceKeys,
-  serializeWorkbenchPersistence,
-  type PersistenceKeySnapshot,
-} from '../state/persistence';
+import type { WorkbenchCommand } from '../commands';
+import type { ActionService, WorkspaceService } from '../services';
+import { WorkbenchSaves } from '../state/workbenchSaves';
+import { useWorkbenchAutosave } from './useWorkbenchAutosave';
 import {
   orderedMessages,
   targetOf,
@@ -31,7 +30,9 @@ interface UseWorkbenchSyncParams {
   hydrated: boolean;
   setHydrated: Dispatch<SetStateAction<boolean>>;
   initialState: WorkbenchState | undefined;
-  backend: WorkbenchBackend;
+  backend: WorkspaceService;
+  subscribe: ActionService['subscribe'];
+  repositoryReadsAvailable: boolean;
   windowController: WindowController;
   dispatch: WorkbenchDispatch;
   setFeedback: Dispatch<SetStateAction<NoticeFeedback>>;
@@ -56,6 +57,8 @@ export function useWorkbenchSync({
   setHydrated,
   initialState,
   backend,
+  subscribe,
+  repositoryReadsAvailable,
   windowController,
   dispatch,
   setFeedback,
@@ -72,10 +75,8 @@ export function useWorkbenchSync({
   expandFromCompact,
 }: UseWorkbenchSyncParams) {
   const previousSessionStatusRef = useRef<Record<string, Worktree['sessionStatus']> | null>(null);
-  const saveRevision = useRef(0);
-  const lastPersistedKey = useRef<string | null>(null);
-  const lastStructuralKey = useRef<string | null>(null);
-  const persistenceSnapshotRef = useRef<PersistenceKeySnapshot | null>(null);
+  const writer = useRef<WorkbenchSaves | null>(initialState || !backend.loadWorkbenchState ? new WorkbenchSaves() : null);
+  useWorkbenchAutosave({ state, latestState, hydrated, backend, writer, setFeedback });
   const executeRef = useRef(execute);
   executeRef.current = execute;
   const trayActionHandlerRef = useRef<(action: TrayMainWindowAction) => void>(() => {});
@@ -84,19 +85,31 @@ export function useWorkbenchSync({
   isEditingRef.current = isEditingCommitInput;
 
   useEffect(
-    () => backend.subscribe?.((event) => {
+    () => subscribe?.((event) => {
       const suppressExpand = event.type === 'actionProgress'
         && (isEditingRef.current() || latestState.current.windowPrefs.compactMode);
       dispatch({ type: 'event', event, ...(suppressExpand ? { suppressExpand: true } : {}) });
     }),
-    [backend, dispatch, latestState],
+    [subscribe, dispatch, latestState],
   );
 
   useEffect(() => {
     if (initialState || !backend.loadWorkbenchState) return;
     let mounted = true;
-    void backend.loadWorkbenchState().then(async (restored) => {
+    let waiting: ActionProgressEvent[] | undefined = [];
+    const resume = (progress: ActionProgressEvent) => {
       if (!mounted) return;
+      if (waiting) { waiting.push(progress); return; }
+      dispatch({
+        type: 'event',
+        event: { type: 'actionProgress', progress, expectedRunId: progress.session.runId },
+        suppressExpand: isEditingRef.current() || latestState.current.windowPrefs.compactMode,
+      });
+    };
+    // StrictMode may dispose the first mount before it has connected. Do not let
+    // that discarded mount take over the native writer or event channel.
+    void Promise.resolve().then(() => mounted ? backend.loadWorkbenchState!(resume) : undefined).then(async (restored) => {
+      if (!mounted || !restored) return;
       let effectiveRestored = restored;
       if (windowController.isDesktopWindow) {
         if (restored.windowPreferences && !latestState.current.settingsModified && !pinInFlight.current) {
@@ -130,7 +143,11 @@ export function useWorkbenchSync({
         }
       }
       if (!mounted) return;
+      writer.current = new WorkbenchSaves(restored.writerId);
       dispatch({ type: 'workbenchHydrated', restored: effectiveRestored });
+      const buffered = waiting;
+      waiting = undefined;
+      buffered?.forEach(resume);
       if (restored.warning) {
         const key = restored.activeWorktreeId ?? restored.snapshots[0]?.activeWorktreeId ?? 'empty';
         setFeedback((previous) => ({ ...previous, [key]: { text: restored.warning! } }));
@@ -155,14 +172,28 @@ export function useWorkbenchSync({
           }
         }
       }
-      if (mounted) setHydrated(true);
+      if (!mounted) return;
+      setHydrated(true);
+      if (!restored.writerId || !restored.repositoryOrder?.length || !backend.finishWorkbenchRestore) return;
+      const writerId = restored.writerId;
+      const batch = await backend.finishWorkbenchRestore(writerId, restored.locale ?? latestState.current.locale)
+        .catch((error: unknown) => ({
+          writerId, snapshots: [], actionSessions: [],
+          warning: error instanceof Error ? error.message : getMessages(latestState.current.locale).workbench.loadStateFailedFallback,
+        }));
+      if (!mounted || batch.writerId !== writerId) return;
+      dispatch({ type: 'workbenchRepositoriesRestored', batch });
+      if (batch.warning) {
+        const key = latestState.current.activeWorktreeId ?? 'empty';
+        setFeedback((previous) => previous[key] ? previous : { ...previous, [key]: { text: batch.warning! } });
+      }
     }).catch((error: unknown) => {
       if (!mounted) return;
       const message = error instanceof Error ? error.message : getMessages(latestState.current.locale).workbench.loadStateFailedFallback;
       setFeedback((previous) => ({ ...previous, empty: { text: message } }));
       setHydrated(true);
     });
-    return () => { mounted = false; };
+    return () => { mounted = false; writer.current = null; };
   }, [backend, desiredCompactHeightRef, dispatch, initialState, latestState, pinInFlight, setFeedback, setHydrated, windowController]);
 
   useEffect(() => {
@@ -193,65 +224,11 @@ export function useWorkbenchSync({
     }
   }, [hydrated, state.locale, state.worktrees, windowController]);
 
-  const keySnapshot = resolvePersistenceKeys(state, persistenceSnapshotRef.current);
-  persistenceSnapshotRef.current = keySnapshot;
-  const { persistenceKey, structuralKey } = keySnapshot;
-
-  useEffect(() => {
-    if (!hydrated || !backend.saveWorkbenchState) return;
-    if (lastPersistedKey.current === null) {
-      lastStructuralKey.current = structuralKey;
-      if (!state.settingsModified && state.navigationRevision === 0 && !state.emptyPrompt) {
-        lastPersistedKey.current = persistenceKey;
-        return;
-      }
-    }
-    if (persistenceKey === lastPersistedKey.current) {
-      lastStructuralKey.current = structuralKey;
-      return;
-    }
-    const immediate = structuralKey !== lastStructuralKey.current;
-    lastStructuralKey.current = structuralKey;
-    const persistNow = () => {
-      const current = serializeWorkbenchPersistence(latestState.current, 0);
-      const currentKey = JSON.stringify(current);
-      if (currentKey === lastPersistedKey.current) return;
-      lastPersistedKey.current = currentKey;
-      const revision = ++saveRevision.current;
-      void backend.saveWorkbenchState!({ ...current, revision }).catch((error: unknown) => {
-        const message = error instanceof Error
-          ? error.message
-          : getMessages(latestState.current.locale).workbench.saveStateFailedFallback;
-        setFeedback((previous) => ({ ...previous, [latestState.current.activeWorktreeId ?? 'empty']: { text: message } }));
-      });
-    };
-    if (immediate) {
-      persistNow();
-      return;
-    }
-    const timer = setTimeout(persistNow, 80);
-    return () => clearTimeout(timer);
-  }, [backend, hydrated, latestState, persistenceKey, setFeedback, state.emptyPrompt, state.navigationRevision, state.settingsModified, structuralKey]);
-
-  useEffect(() => {
-    if (!hydrated || !backend.saveWorkbenchState) return;
-    const flush = () => {
-      const current = serializeWorkbenchPersistence(latestState.current, 0);
-      const currentKey = JSON.stringify(current);
-      if (currentKey === lastPersistedKey.current) return;
-      lastPersistedKey.current = currentKey;
-      const revision = ++saveRevision.current;
-      void backend.saveWorkbenchState!({ ...current, revision }).catch(() => {});
-    };
-    window.addEventListener('pagehide', flush);
-    return () => window.removeEventListener('pagehide', flush);
-  }, [backend, hydrated, latestState]);
-
   const worktreeRef = useRef(worktree);
   worktreeRef.current = worktree;
   const hasActiveWorktree = Boolean(worktree?.worktreeId);
   useEffect(() => {
-    if (!backend.repositoryReadsAvailable || !hasActiveWorktree) return;
+    if (!repositoryReadsAvailable || !hasActiveWorktree) return;
     let wasHidden = typeof document !== 'undefined' && document.visibilityState === 'hidden';
     const refresh = () => {
       const activeTree = worktreeRef.current;
@@ -277,7 +254,7 @@ export function useWorkbenchSync({
       window.removeEventListener('focus', refresh);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
-  }, [backend, hasActiveWorktree, inFlight, latestState]);
+  }, [repositoryReadsAvailable, hasActiveWorktree, inFlight, latestState]);
 
   // Rust is the authoritative source of Tray state; only push lightweight UI context changes.
   useEffect(() => {
@@ -306,7 +283,7 @@ export function useWorkbenchSync({
       if (action.openDock && activeSurfaceRef.current === 'compact') {
         void expandFromCompact('dock');
       }
-      if (backend.repositoryReadsAvailable) {
+      if (repositoryReadsAvailable) {
         void execute(
           { kind: 'refresh', target: targetOf(targetTree), requestId: crypto.randomUUID(), locale: latestState.current.locale },
           true,

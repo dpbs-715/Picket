@@ -14,12 +14,12 @@ use crate::{
     commands::picket_data_dir,
     error::AppError,
     i18n::LanguageKind,
-    repository::{
+    tools_window::TOOLS_WINDOW_LABEL,
+    tray::{TRAY_POPOVER_LABEL, TrayCoordinator},
+    workbench::{
         persistence::{WorkbenchPersistence, read_persisted_appearance},
         types::ThemeKind,
     },
-    tools_window::TOOLS_WINDOW_LABEL,
-    tray::{TRAY_POPOVER_LABEL, TrayCoordinator},
 };
 use std::{path::Path, sync::Mutex};
 use tauri::{AppHandle, Manager, State, Theme, WebviewWindow};

@@ -6,7 +6,10 @@
 mod guards;
 mod hooks;
 mod index;
+mod journal;
 mod registration;
+
+pub(crate) use journal::CommitStep;
 
 pub(in crate::repository) use guards::{hidden_index_flag_paths, is_sparse_checkout_enabled};
 pub(in crate::repository) use registration::{
@@ -110,25 +113,15 @@ impl RepositoryStore {
             .await
             .map_err(map_commit)?;
         let reader = self.inner.reader.with_locale(locale);
-        let git_dir = fs::canonicalize(
-            reader
-                .text(&root, &["rev-parse", "--path-format=absolute", "--git-dir"])
-                .await
-                .map_err(map_commit)?,
-        )
-        .map_err(|_| map_commit("Cannot access worktree Git metadata directory".into()))?;
-        let journal_dir = git_dir.join("picket").join("commits");
-        let record_path = journal_dir.join(format!("{}.json", request.request_id));
-        if record_path.exists() {
-            let previous: ExecutionRecord = serde_json::from_slice(
-                &fs::read(&record_path)
-                    .map_err(|_| map_commit("Cannot read commit execution record".into()))?,
-            )
-            .map_err(|_| {
-                map_commit(
-                    "Commit execution record is corrupted; inspect actual Git history first".into(),
-                )
-            })?;
+        let git_dir = self
+            .checkout_metadata(&root, locale)
+            .await
+            .map_err(map_commit)?
+            .git_dir;
+        let journal_dir = journal::directory(&git_dir);
+        let record_path =
+            journal::record_path(&journal_dir, &request.request_id, locale).map_err(map_commit)?;
+        if let Some(previous) = journal::read(&record_path).map_err(map_commit)? {
             if previous.repository_id != request.target.repository_id
                 || previous.worktree_id != request.target.worktree_id
                 || previous.selections != request.selections

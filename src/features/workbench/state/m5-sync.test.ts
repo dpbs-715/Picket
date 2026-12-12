@@ -111,6 +111,7 @@ describe('M5 remote sync, push-failure preservation, manual merge reconciliation
           sessionId: frozenTarget.sessionId,
           frozenScopeVersion: frozenTarget.scopeVersion,
           status: 'done',
+          activity: { kind: 'done', outcome: 'pushed', clearPrompt: true },
           message: { id: 'done-push-1', kind: 'done', title: '1 commit pushed to origin/feat/pay', description: 'Completed' },
         }),
       },
@@ -187,6 +188,7 @@ describe('M5 remote sync, push-failure preservation, manual merge reconciliation
             sessionId: target.sessionId,
             frozenScopeVersion: target.scopeVersion,
             status: 'done',
+            activity: { kind: 'done', outcome: 'pushed', clearPrompt: true },
             autoCollapse: true,
             message: {
               id: 'terminal-pushed-1',

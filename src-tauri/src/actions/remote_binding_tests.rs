@@ -253,7 +253,7 @@ async fn missing_remote_waits_then_binds_and_retries_only_the_approved_push() {
     session_store::upsert_session(scratch.path(), interrupted.clone()).unwrap();
     let resumed = CustomActionCoordinator::new(writes.clone(), Default::default());
     let (restored, warning) = resumed
-        .restore_cpush(scratch.path(), &repo.cached_snapshots_in_order())
+        .restore_cpush(scratch.path(), &repo, &repo.cached_snapshots_in_order())
         .await
         .unwrap();
     assert!(warning.is_none());
@@ -348,8 +348,9 @@ async fn missing_remote_waits_then_binds_and_retries_only_the_approved_push() {
     };
     let before = receives(&fs::read_to_string(&transport_log).unwrap());
     session_store::upsert_session(scratch.path(), interrupted.clone()).unwrap();
+    let resumed = CustomActionCoordinator::new(writes.clone(), Default::default());
     let (active, _) = resumed
-        .restore_cpush(scratch.path(), &repo.cached_snapshots_in_order())
+        .restore_cpush(scratch.path(), &repo, &repo.cached_snapshots_in_order())
         .await
         .unwrap();
     let retry_advanced = SessionRecoveryRequest {
@@ -381,7 +382,7 @@ async fn missing_remote_waits_then_binds_and_retries_only_the_approved_push() {
     session_store::upsert_session(scratch.path(), interrupted.clone()).unwrap();
     let reconciler = CustomActionCoordinator::new(writes.clone(), Default::default());
     let (restored, _) = reconciler
-        .restore_cpush(scratch.path(), &repo.cached_snapshots_in_order())
+        .restore_cpush(scratch.path(), &repo, &repo.cached_snapshots_in_order())
         .await
         .unwrap();
     assert_eq!(restored[0].status, ActionSessionStatus::PushFailed);
@@ -445,8 +446,9 @@ async fn missing_remote_waits_then_binds_and_retries_only_the_approved_push() {
 
     // A replacement .git at the same path retains path IDs, not this approval.
     session_store::upsert_session(scratch.path(), interrupted).unwrap();
+    let reconciler = CustomActionCoordinator::new(writes.clone(), Default::default());
     let (active, _) = reconciler
-        .restore_cpush(scratch.path(), &repo.cached_snapshots_in_order())
+        .restore_cpush(scratch.path(), &repo, &repo.cached_snapshots_in_order())
         .await
         .unwrap();
     let stale_message_id = active[0].message.as_ref().unwrap().id.clone();
@@ -487,7 +489,7 @@ async fn missing_remote_waits_then_binds_and_retries_only_the_approved_push() {
     assert_eq!(fs::read(&transport_log).unwrap(), log_before);
     let cold = CustomActionCoordinator::new(writes, Default::default());
     let (restored, _) = cold
-        .restore_cpush(scratch.path(), &repo.cached_snapshots_in_order())
+        .restore_cpush(scratch.path(), &repo, &repo.cached_snapshots_in_order())
         .await
         .unwrap();
     assert!(restored.is_empty());

@@ -351,19 +351,6 @@ export function isActiveSession(worktree: Worktree) {
   return worktree.sessionStatus !== 'idle' && worktree.sessionStatus !== 'done';
 }
 
-function extractCommitStepProgress(message?: Message): { completed: number; total: number } | undefined {
-  if (!message) return undefined;
-  if (message.id.includes('-step-') || /commit|\u63d0\u4ea4/i.test(`${message.title} ${message.progress?.label ?? ''}`)) {
-    const match = /(\d+)\s*\/\s*(\d+)/.exec(`${message.progress?.label ?? ''} ${message.title}`);
-    if (match) {
-      const completed = Number(match[1]);
-      const total = Number(match[2]);
-      if (completed > 0 && total >= completed) return { completed, total };
-    }
-  }
-  return undefined;
-}
-
 export function compactStatusSummary(
   worktree: Worktree | undefined,
   hasModel: boolean,
@@ -392,10 +379,14 @@ export function compactStatusSummary(
         return { tone: 'warning', label: t.waitingManual, expandTarget: 'dock' };
       case 'running': {
         const progressMsg = orderedMessages(worktree.messages).find((item) => item.kind === 'progress');
-        const step = extractCommitStepProgress(progressMsg);
+        const activity = worktree.activeRun?.activity;
+        const progress = progressMsg?.progress;
+        const committing = activity?.kind === 'running' && activity.phase === 'committing';
         return {
           tone: 'running',
-          label: step ? t.committingStep(step.completed, step.total) : t.running,
+          label: committing && progress && progress.total > 0
+            ? t.committingStep(Math.min(progress.completed + 1, progress.total), progress.total)
+            : t.running,
         };
       }
     }

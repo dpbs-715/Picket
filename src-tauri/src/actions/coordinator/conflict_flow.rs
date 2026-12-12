@@ -13,7 +13,7 @@ use crate::{
     models::store::{ModelStore, ResolvedRuntimeSpec},
     pi_runtime::{
         CustomActionRunMode, PiCommand, PiConflictFileSummary, PiPaths, PiSupervisor,
-        PiTaskOutcome, PiToolExecutionResult, RequestContext,
+        PiTaskOutcome, PiToolExecutionResult, PiToolName, RequestContext,
     },
     repository::{
         RepositoryStore,
@@ -125,8 +125,7 @@ impl CustomActionCoordinator {
             answer: answer_text.clone(),
             option_id: instruction.is_empty().then(|| "agent-merge".into()),
         });
-        session.status = ActionSessionStatus::Running;
-        session.pending_call_id = None;
+        session.begin_phase(ActionPhase::ResolvingConflict);
         session.timeline = vec![
             WorkflowTimelineItem {
                 state: "done".into(),
@@ -178,7 +177,7 @@ impl CustomActionCoordinator {
             Ok(res) => res,
             Err(err) => {
                 session.qa_log.pop();
-                session.status = ActionSessionStatus::Conflict;
+                session.transition(ActionSessionStatus::Conflict);
                 session.timeline = prev_timeline;
                 let mut restored_msg = prev_msg;
                 restored_msg.description =
@@ -219,7 +218,7 @@ impl CustomActionCoordinator {
                     .refresh_with_locale(&read_target, locale)
                     .await
                     .ok();
-                session.status = ActionSessionStatus::Conflict;
+                session.transition(ActionSessionStatus::Conflict);
                 session.timeline = prev_timeline;
                 let mut restored_msg = prev_msg;
                 restored_msg.description = i18n::cpush::cpush_merge_apply_failed_desc(locale, &err);
@@ -296,8 +295,7 @@ impl CustomActionCoordinator {
                     .await
                     .map_err(map_action)
                 } else {
-                    session.status = ActionSessionStatus::Done;
-                    session.can_retry_remaining = false;
+                    session.finish(ActionOutcome::Rebased);
                     session.timeline = vec![
                         WorkflowTimelineItem {
                             state: "done".into(),
@@ -442,8 +440,11 @@ impl CustomActionCoordinator {
                     let store = tool_store.clone();
                     let target = tool_target.clone();
                     async move {
-                        match tool_name.as_str() {
-                            "read_conflict_file" => {
+                        if !ActionProfileKind::ResolveConflict.profile().allows_tool(tool_name) {
+                            return PiToolExecutionResult::error(format!("Unsupported tool `{tool_name}` for conflict resolution."));
+                        }
+                        match tool_name {
+                            PiToolName::ReadConflictFile => {
                                 let Some(path) = args.get("path").and_then(Value::as_str) else {
                                     return PiToolExecutionResult::error(
                                         "Missing required `path` argument for read_conflict_file.",
@@ -486,7 +487,7 @@ impl CustomActionCoordinator {
                                     &file.path, section, text, start_line, end_line,
                                 ))
                             }
-                            "write_conflict_resolution" => {
+                            PiToolName::WriteConflictResolution => {
                                 let Some(path) = args.get("path").and_then(Value::as_str) else {
                                     return PiToolExecutionResult::error(
                                         "Missing required `path` argument for write_conflict_resolution.",
@@ -586,9 +587,9 @@ impl CustomActionCoordinator {
                                     ))
                                 }
                             }
-                            "read_repo_file" | "search_repo" => {
+                            PiToolName::ReadRepoFile | PiToolName::SearchRepo => {
                                 match store
-                                    .execute_read_tool(&target, &tool_name, &args, locale)
+                                    .execute_read_tool(&target, tool_name.as_str(), &args, locale)
                                     .await
                                 {
                                     Ok(content) => PiToolExecutionResult::success(content),

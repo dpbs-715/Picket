@@ -4,4 +4,4 @@ import type { PersistedRunCommand } from "./PersistedRunCommand";
 import type { ReadTarget } from "./ReadTarget";
 import type { RunEnvEntry } from "./RunEnvEntry";
 
-export type RestartRunCommandRequest = { target: ReadTarget, command: PersistedRunCommand, sharedEnv?: Array<RunEnvEntry>, locale?: LanguageKind, };
+export type RestartRunCommandRequest = { target: ReadTarget, generation: number, command: PersistedRunCommand, sharedEnv?: Array<RunEnvEntry>, locale?: LanguageKind, };

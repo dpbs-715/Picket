@@ -183,8 +183,7 @@ impl CustomActionCoordinator {
             && verified_live.ahead == 0
             && remote_verified
         {
-            session.status = ActionSessionStatus::Done;
-            session.can_retry_remaining = false;
+            session.finish(ActionOutcome::Pushed);
             session.auto_collapse = true;
             session.qa_log.push(CPushQaItem {
                 question_id: format!("manual-ext-{}", session.run_id),
@@ -217,8 +216,7 @@ impl CustomActionCoordinator {
                 progress: None,
             });
         } else if !session.push_authorized {
-            session.status = ActionSessionStatus::Done;
-            session.can_retry_remaining = false;
+            session.finish(ActionOutcome::Rebased);
             session.auto_collapse = false;
             session.timeline.push(WorkflowTimelineItem {
                 state: "done".into(),
@@ -247,8 +245,7 @@ impl CustomActionCoordinator {
                 .as_ref()
                 .map(|u| u.display.as_str())
                 .unwrap_or_else(|| i18n::repository::remote_branch_fallback(locale));
-            session.status = ActionSessionStatus::NeedsDecision;
-            session.can_retry_remaining = false;
+            session.transition(ActionSessionStatus::NeedsDecision);
             session.auto_collapse = false;
             session.timeline = vec![
                 WorkflowTimelineItem {
@@ -311,9 +308,8 @@ impl CustomActionCoordinator {
         snapshot: Option<repository::types::RepositorySnapshot>,
     ) -> Result<ActionProgressEvent, AppError> {
         let locale = session.locale;
-        session.status = ActionSessionStatus::Done;
+        session.finish(ActionOutcome::Pushed);
         session.first_remote_push = None;
-        session.can_retry_remaining = false;
         session.auto_collapse = true;
         session.timeline.push(WorkflowTimelineItem {
             state: "done".into(),

@@ -29,6 +29,11 @@ await chmod(runtimeTarget, 0o755);
 const license = resolve(dirname(runtimeSource), '../LICENSE');
 await access(license);
 await copyFile(license, join(generated, 'NODE-LICENSE.txt'));
+
+// Rust codegen needs Tauri's external binaries and resource directory, not a
+// sidecar built from the very bindings it is about to generate.
+if (process.argv.includes('--protocol-resources-only')) process.exit(0);
+const { PI_RUNTIME } = await import('../shared/generated/PiRuntime.ts');
 const rawMarkdownPlugin = {
   name: 'raw-markdown',
   setup(esbuildBuild) {
@@ -106,7 +111,7 @@ for (const directory of [...packageRoots].sort()) {
 await writeFile(join(generated, 'THIRD-PARTY-NOTICES.txt'), notices.join('\n\n---\n\n') + '\n');
 await writeFile(join(generated, 'bundle-inputs.json'), JSON.stringify(Object.keys(result.metafile.inputs), null, 2) + '\n');
 await writeFile(join(generated, 'manifest.json'), JSON.stringify({
-  protocolVersion: 1, nodeVersion: process.versions.node, target: triple,
+  protocolVersion: PI_RUNTIME.version, nodeVersion: process.versions.node, target: triple,
   piCoreVersion: pkg.dependencies['@earendil-works/pi-agent-core'],
   runtimeSha256: runtimeHash,
   sidecarSha256: sha256(await readFile(join(generated, 'pi-sidecar.mjs'))),

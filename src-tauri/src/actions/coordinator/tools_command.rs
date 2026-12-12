@@ -12,6 +12,7 @@ use crate::{
     actions::{
         executor::{RepoCommandError, exec_controlled_git, exec_controlled_repo_command},
         policy::{CommandDecision, classify_repo_command},
+        types::ActionSessionStatus,
     },
     pi_runtime::PiToolExecutionResult,
     repository::{ai_context::is_sensitive_local_file, read_tools::validate_safe_repo_path},
@@ -249,10 +250,12 @@ pub(super) async fn handle_run_repo_command(
                     .refresh_with_locale(&ctx.target, ctx.locale)
                     .await
                     .ok();
-                (ctx.emit)("running", None, None, refreshed_snapshot);
-                ctx.persist("running", String::new()).await;
-            } else if out.success && has_links {
-                ctx.persist("running", String::new()).await;
+                (ctx.emit)(ActionSessionStatus::Running, None, None, refreshed_snapshot);
+            }
+            if (has_tracked_edits || (out.success && has_links))
+                && let Err(error) = ctx.checkpoint().await
+            {
+                return error;
             }
 
             let mut body = format!(

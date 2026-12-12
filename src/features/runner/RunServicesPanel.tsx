@@ -29,9 +29,9 @@ interface Props {
   peekHeightPx?: number | null;
   resizingDock?: boolean;
   onStart(command: RunCommandConfig): void;
-  onStop(processId: string, label: string): void;
+  onStop(process: RunProcessSnapshot): void;
   onStopAll(): void;
-  onRestart(command: RunCommandConfig): void;
+  onRestart(command: RunCommandConfig, process: RunProcessSnapshot): void;
   onOpenLogs(processId: string): void;
   onOpenUrl(url: string): void;
   onEdit(command: RunCommandConfig): void;
@@ -228,21 +228,21 @@ export function RunServicesPanel(props: Props) {
             </div>
           </div>
           <div className="run-service-card-controls">
-            {active ? (
+            {active && proc ? (
               <>
                 <IconButton
                   icon="refresh"
                   label={t.run.restartAction}
                   className="run-restart-icon"
                   disabled={startOrRestartBusy || isStarting}
-                  onClick={() => props.onRestart(cmd)}
+                  onClick={() => props.onRestart(cmd, proc)}
                 />
                 <IconButton
                   icon="square"
                   label={t.run.stopAction}
                   className="run-stop-icon"
                   disabled={stopDisabled}
-                  onClick={() => props.onStop(processId, cmd.label)}
+                  onClick={() => props.onStop(proc)}
                 />
               </>
             ) : (
@@ -349,7 +349,7 @@ export function RunServicesPanel(props: Props) {
               label={t.run.stopAction}
               className="run-stop-icon"
               disabled={isStopping}
-              onClick={() => props.onStop(proc.processId, proc.label)}
+              onClick={() => props.onStop(proc)}
             />
           </div>
         </div>

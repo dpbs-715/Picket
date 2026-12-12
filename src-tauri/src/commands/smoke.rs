@@ -14,8 +14,9 @@ use crate::{
         store::ModelStore,
     },
     pi_runtime::{PiEvent, PiSupervisor, ProbeReport},
-    repository::{self, RepositoryStore, persistence::WorkbenchPersistence, types::EditorKind},
+    repository::{self, RepositoryStore, types::EditorKind},
     window_motion,
+    workbench::WorkbenchPersistence,
 };
 use tauri::{Manager, State, ipc::Channel};
 
@@ -213,7 +214,9 @@ pub async fn verify_cpush_m4_smoke(
     let root = app.state::<repository::smoke::SmokeState>().path()?;
     let live_snap = store.open(&root).await?;
     let cold_actions = CustomActionCoordinator::default();
-    let (sessions, warn) = cold_actions.restore_cpush(&data_dir, &[live_snap]).await?;
+    let (sessions, warn) = cold_actions
+        .restore_cpush(&data_dir, &store, &[live_snap])
+        .await?;
     if warn.is_some()
         || !sessions
             .iter()

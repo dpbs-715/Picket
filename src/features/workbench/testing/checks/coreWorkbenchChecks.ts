@@ -2,7 +2,7 @@ import { act } from 'react';
 import type { ModelMutateReply, ModelSaveReply, ProviderSaveReply } from '../../../../../shared/model-protocol';
 import { DesktopCommandError } from '../../../../desktop/errors';
 import type { ModelConfiguration, ProviderConnection } from '../../../settings/modelProviders';
-import { disconnectedBackend } from '../../commands';
+import { disconnectedBackend } from '../backend';
 import type { WorkbenchCommand } from '../../commands';
 import { targetOf } from '../../state/workbench';
 import type { WorkbenchEvent } from '../../state/workbench';

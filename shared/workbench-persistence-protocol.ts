@@ -9,6 +9,7 @@ import type {
   WindowSize,
   WorkbenchRestoreReply,
   WorkbenchSaveRequest,
+  WorkbenchRepositoryBatch,
 } from './generated';
 import {
   CUSTOM_ACTION_LIMITS,
@@ -62,6 +63,7 @@ export type {
   WindowSize,
   WorkbenchRestoreReply,
   WorkbenchSaveRequest,
+  WorkbenchRepositoryBatch,
 };
 
 function record(value: unknown): value is Record<string, unknown> {
@@ -134,11 +136,44 @@ function decodeNavigationUsage(value: unknown, fail: () => never): PersistedRepo
   });
 }
 
+function validWriterId(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0 && value <= 0xffff_ffff;
+}
+
+function decodeSnapshots(raw: unknown[]): GitRepositorySnapshot[] {
+  const ids = new Set<string>();
+  return raw.map((snapshot) => {
+    const decoded = decodeGitReadReply({ protocolVersion: GIT_READ_PROTOCOL_VERSION, requestId: 'restore', snapshot }).snapshot;
+    if (!decoded || ids.has(decoded.repository.id)) throw new Error('Invalid workbench repository snapshot.');
+    ids.add(decoded.repository.id);
+    return decoded;
+  });
+}
+
+export function decodeWorkbenchRepositoryBatch(value: unknown, writerId: number): WorkbenchRepositoryBatch {
+  if (!record(value) || !validWriterId(value.writerId) || value.writerId !== writerId
+    || !Array.isArray(value.snapshots) || !Array.isArray(value.actionSessions)
+    || !(value.warning === null || typeof value.warning === 'string')) {
+    throw new Error('Desktop workbench background restore mismatch.');
+  }
+  const snapshots = decodeSnapshots(value.snapshots);
+  const actionSessions = value.actionSessions.map(decodeActionSessionSnapshot);
+  if (actionSessions.some((session) => !snapshots.some((repo) => repo.repository.id === session.repositoryId
+    && repo.worktrees.some((tree) => tree.worktreeId === session.worktreeId)))) {
+    throw new Error('Background action session does not match the restored checkout.');
+  }
+  return { writerId, snapshots, actionSessions, warning: value.warning };
+}
+
 export function decodeWorkbenchRestoreReply(value: unknown): WorkbenchRestoreReply {
   const fail = (): never => {
     throw new Error('Desktop workbench persistence protocol mismatch. Ignored corrupted restore reply.');
   };
   if (!record(value) || value.protocolVersion !== WORKBENCH_PERSISTENCE_PROTOCOL_VERSION
+    || !(value.writerId === undefined || validWriterId(value.writerId))
+    || !(value.repositoryOrder === undefined || (validWriterId(value.writerId) && Array.isArray(value.repositoryOrder)
+      && value.repositoryOrder.every((id) => typeof id === 'string' && id.length > 0)
+      && new Set(value.repositoryOrder).size === value.repositoryOrder.length))
     || !(value.locale === undefined || value.locale === null || isAppLocale(value.locale))
     || !(value.theme === undefined || value.theme === null || isAppTheme(value.theme))
     || !(value.liquidGlass === undefined || typeof value.liquidGlass === 'boolean')
@@ -225,16 +260,7 @@ export function decodeWorkbenchRestoreReply(value: unknown): WorkbenchRestoreRep
       return fail();
     }
   }
-  const snapshots: GitRepositorySnapshot[] = [];
-  for (const rawSnapshot of value.snapshots) {
-    const decoded = decodeGitReadReply({
-      protocolVersion: GIT_READ_PROTOCOL_VERSION,
-      requestId: 'restore',
-      snapshot: rawSnapshot,
-    });
-    if (!decoded.snapshot) return fail();
-    snapshots.push(decoded.snapshot);
-  }
+  const snapshots = decodeSnapshots(value.snapshots);
   const connections = value.connections === undefined ? undefined : (() => {
     if (!Array.isArray(value.connections)) return fail();
     return value.connections.map(decodeSavedProviderConnection);
@@ -277,6 +303,8 @@ export function decodeWorkbenchRestoreReply(value: unknown): WorkbenchRestoreRep
   const navigationUsage = value.navigationUsage === undefined ? undefined : decodeNavigationUsage(value.navigationUsage, fail);
   return {
     protocolVersion: WORKBENCH_PERSISTENCE_PROTOCOL_VERSION,
+    ...(value.writerId !== undefined ? { writerId: value.writerId } : {}),
+    ...(value.repositoryOrder !== undefined ? { repositoryOrder: value.repositoryOrder } : {}),
     ...(navigationUsage?.length ? { navigationUsage } : {}),
     ...(isAppLocale(value.locale) ? { locale: value.locale } : {}),
     ...(isAppTheme(value.theme) ? { theme: value.theme } : {}),

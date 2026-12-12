@@ -1,6 +1,7 @@
 pub mod cli_env;
 pub mod coordinator;
 pub mod executor;
+mod lifecycle;
 pub mod message_user;
 pub mod policy;
 pub mod profile;

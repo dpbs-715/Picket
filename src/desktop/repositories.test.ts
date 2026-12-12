@@ -12,7 +12,8 @@ import { decodeGitLocalKeepReply, decodeGitReadReply } from '../../shared/git-re
 import { decodeWorkbenchRestoreReply } from '../../shared/workbench-persistence-protocol';
 import { repositoryReply } from '../features/workbench/testing/repository-fixture';
 import { getMessages } from '../i18n/messages';
-import { desktopWorkbenchBackend } from './repositories';
+import { desktopServices } from './workbench';
+import { executeCommand } from '../features/workbench/services';
 
 beforeEach(() => { vi.stubGlobal('window', globalThis); });
 afterEach(() => { clearMocks(); vi.unstubAllGlobals(); });
@@ -60,7 +61,7 @@ describe('Desktop Git adapter and shared protocols', () => {
   it('openRepository sends only request identity and optional locale, never paths or shell strings', async () => {
     const observed: unknown[] = [];
     mockIPC((command, args) => { observed.push([command, args]); return repositoryReply(); });
-    const result = await desktopWorkbenchBackend.execute({ kind: 'openRepository', requestId: 'open-1' });
+    const result = await executeCommand(desktopServices, { kind: 'openRepository', requestId: 'open-1' });
     expect(result && 'snapshot' in result ? result.snapshot?.repository.id : undefined).toBe('orders');
     expect(observed).toEqual([['open_repository', { request: { requestId: 'open-1' } }]]);
   });
@@ -70,7 +71,7 @@ describe('Desktop Git adapter and shared protocols', () => {
     reply.snapshot!.worktrees[0].head = null;
     const invoke = vi.fn(() => reply);
     mockIPC(invoke);
-    await expect(desktopWorkbenchBackend.execute({ kind: 'createLocalRepository', requestId: 'create-1', locale: 'zh' }))
+    await expect(executeCommand(desktopServices, { kind: 'createLocalRepository', requestId: 'create-1', locale: 'zh' }))
       .resolves.toMatchObject({ snapshot: { worktrees: [{ head: null }, expect.anything()] } });
     expect(invoke).toHaveBeenCalledExactlyOnceWith('create_local_repository', { request: { requestId: 'create-1', locale: 'zh' } });
   });
@@ -78,9 +79,9 @@ describe('Desktop Git adapter and shared protocols', () => {
   it('rejects a creation reply belonging to another request or a targeted operation', async () => {
     const create = { kind: 'createLocalRepository', requestId: 'create-1' } as const;
     mockIPC(() => repositoryReply('different-request'));
-    await expect(desktopWorkbenchBackend.execute(create)).rejects.toThrow('identity mismatch');
+    await expect(executeCommand(desktopServices, create)).rejects.toThrow('identity mismatch');
     mockIPC(() => ({ ...repositoryReply('create-1'), target }));
-    await expect(desktopWorkbenchBackend.execute(create)).rejects.toThrow('untargeted Git read');
+    await expect(executeCommand(desktopServices, create)).rejects.toThrow('untargeted Git read');
   });
 
   it('binds a remote using an exact target and rejects a reply for another scope', async () => {
@@ -93,13 +94,13 @@ describe('Desktop Git adapter and shared protocols', () => {
     reply.snapshot!.worktrees[0].gitMetadataId = gitMetadataId;
     const invoke = vi.fn(() => reply);
     mockIPC(invoke);
-    await expect(desktopWorkbenchBackend.execute(command)).resolves.toMatchObject(reply);
+    await expect(executeCommand(desktopServices, command)).resolves.toMatchObject(reply);
     expect(invoke).toHaveBeenCalledExactlyOnceWith('bind_repository_remote', { request: { requestId, target, gitMetadataId, url, locale: 'zh' } });
     mockIPC(() => ({ ...reply, snapshot: null }));
-    await expect(desktopWorkbenchBackend.execute(command)).resolves.toMatchObject({ target, snapshot: null });
-    await expect(desktopWorkbenchBackend.execute({ kind: 'refresh', requestId, target })).rejects.toThrow('identity mismatch');
+    await expect(executeCommand(desktopServices, command)).resolves.toMatchObject({ target, snapshot: null });
+    await expect(executeCommand(desktopServices, { kind: 'refresh', requestId, target })).rejects.toThrow('identity mismatch');
     mockIPC(() => ({ ...reply, target: { ...target, scopeVersion: 'wrong-scope' } }));
-    await expect(desktopWorkbenchBackend.execute(command)).rejects.toThrow(getMessages('zh').desktop.gitReadReplyMismatch);
+    await expect(executeCommand(desktopServices, command)).rejects.toThrow(getMessages('zh').desktop.gitReadReplyMismatch);
   });
 
   it('sends repository menu commands by identity, without accepting a Finder path from the WebView', async () => {
@@ -107,8 +108,8 @@ describe('Desktop Git adapter and shared protocols', () => {
     mockIPC(invoke);
     const openInFinder: OpenRepositoryInFinderRequest = { ...repositoryMenuFixture.openInFinder, locale: 'zh' };
     const remove: RemoveRepositoryRequest = { ...repositoryMenuFixture.remove, locale: 'zh' };
-    await desktopWorkbenchBackend.openRepositoryInFinder!(openInFinder);
-    await desktopWorkbenchBackend.removeRepository!(remove);
+    await desktopServices.repositories.openRepositoryInFinder(openInFinder);
+    await desktopServices.repositories.removeRepository(remove);
     expect(invoke.mock.calls).toEqual([
       ['open_repository_in_finder', { request: repositoryMenuFixture.openInFinder }],
       ['remove_repository', { request: repositoryMenuFixture.remove }],
@@ -119,13 +120,13 @@ describe('Desktop Git adapter and shared protocols', () => {
     const request: OpenActionLinkRequest = { ...openActionLinkFixture, locale: 'en' };
     const invoke = vi.fn();
     mockIPC(invoke);
-    await desktopWorkbenchBackend.openActionLink!(request);
+    await desktopServices.actions.openActionLink(request);
     expect(invoke).toHaveBeenCalledExactlyOnceWith('open_action_link', { request: openActionLinkFixture });
   });
 
   it.each(['openRepository', 'createLocalRepository'] as const)('cancels the %s picker without fabricating a repository', async (kind) => {
     mockIPC(() => ({ protocolVersion: 1, requestId: 'cancel', snapshot: null }));
-    expect(await desktopWorkbenchBackend.execute({ kind, requestId: 'cancel' })).toMatchObject({ snapshot: null });
+    expect(await executeCommand(desktopServices, { kind, requestId: 'cancel' })).toMatchObject({ snapshot: null });
   });
 
   it('refresh binds full target regardless of JSON property order', async () => {
@@ -137,25 +138,25 @@ describe('Desktop Git adapter and shared protocols', () => {
         target: { scopeVersion: target.scopeVersion, sessionId: target.sessionId, worktreeId: target.worktreeId, repositoryId: target.repositoryId },
       };
     });
-    await expect(desktopWorkbenchBackend.execute({ kind: 'refresh', requestId: 'refresh', target, locale: 'zh' })).resolves.toMatchObject({ requestId: 'refresh' });
+    await expect(executeCommand(desktopServices, { kind: 'refresh', requestId: 'refresh', target, locale: 'zh' })).resolves.toMatchObject({ requestId: 'refresh' });
   });
 
   it('keeps the typed not-initialized error from Rust instead of depending on prose', async () => {
     mockIPC(() => { throw { code: 'repoNotInitialized', category: 'repository', message: '未找到 Git 仓库。' }; });
-    await expect(desktopWorkbenchBackend.execute({ kind: 'refresh', requestId: 'refresh', target, locale: 'zh' }))
+    await expect(executeCommand(desktopServices, { kind: 'refresh', requestId: 'refresh', target, locale: 'zh' }))
       .rejects.toMatchObject({ name: 'DesktopCommandError', code: 'repoNotInitialized', category: 'repository', message: '未找到 Git 仓库。' });
   });
 
   it.each(['repositoryId', 'worktreeId', 'sessionId', 'scopeVersion'] as const)('rejects refresh reply with mismatched %s', async (key) => {
     mockIPC(() => ({ ...repositoryReply('refresh'), target: { ...target, [key]: 'wrong' } }));
-    await expect(desktopWorkbenchBackend.execute({ kind: 'refresh', requestId: 'refresh', target })).rejects.toThrow('identity mismatch');
+    await expect(executeCommand(desktopServices, { kind: 'refresh', requestId: 'refresh', target })).rejects.toThrow('identity mismatch');
   });
 
   it('rejects wrong requestId and cross-repository snapshot', async () => {
     mockIPC(() => repositoryReply('wrong'));
-    await expect(desktopWorkbenchBackend.execute({ kind: 'openRepository', requestId: 'open' })).rejects.toThrow('identity mismatch');
+    await expect(executeCommand(desktopServices, { kind: 'openRepository', requestId: 'open' })).rejects.toThrow('identity mismatch');
     mockIPC(() => ({ ...repositoryReply('refresh'), target: { ...target, repositoryId: 'other' } }));
-    await expect(desktopWorkbenchBackend.execute({ kind: 'refresh', requestId: 'refresh', target: { ...target, repositoryId: 'other' } })).rejects.toThrow('identity mismatch');
+    await expect(executeCommand(desktopServices, { kind: 'refresh', requestId: 'refresh', target: { ...target, repositoryId: 'other' } })).rejects.toThrow('identity mismatch');
   });
 
   it('switchBranch and checkoutRemoteBranch send full identity, action, and Rust branchToken', async () => {
@@ -164,12 +165,12 @@ describe('Desktop Git adapter and shared protocols', () => {
       expect(args).toEqual({ request: { requestId: 'branch-1', target, action: 'switchBranch', branch: 'feat/new', branchToken: 'rust-token' } });
       return branchReply();
     });
-    await expect(desktopWorkbenchBackend.execute({ kind: 'switchBranch', requestId: 'branch-1', target, branch: 'feat/new', branchToken: 'rust-token' })).resolves.toMatchObject({ outcome: 'completed' });
+    await expect(executeCommand(desktopServices, { kind: 'switchBranch', requestId: 'branch-1', target, branch: 'feat/new', branchToken: 'rust-token' })).resolves.toMatchObject({ outcome: 'completed' });
 
     const jumped = branchReply();
     jumped.snapshot.activeWorktreeId = 'fix-tree';
     mockIPC(() => jumped);
-    await expect(desktopWorkbenchBackend.execute({ kind: 'switchBranch', requestId: 'branch-1', target, branch: 'fix/npe', branchToken: 'rust-token' })).resolves.toMatchObject({
+    await expect(executeCommand(desktopServices, { kind: 'switchBranch', requestId: 'branch-1', target, branch: 'fix/npe', branchToken: 'rust-token' })).resolves.toMatchObject({
       outcome: 'completed',
       snapshot: { activeWorktreeId: 'fix-tree' },
     });
@@ -190,7 +191,7 @@ describe('Desktop Git adapter and shared protocols', () => {
       });
       return { ...checkedOutRemote, requestId: 'branch-remote-1' };
     });
-    await expect(desktopWorkbenchBackend.execute({
+    await expect(executeCommand(desktopServices, {
       kind: 'checkoutRemoteBranch',
       requestId: 'branch-remote-1',
       target,
@@ -205,7 +206,7 @@ describe('Desktop Git adapter and shared protocols', () => {
     wrongRemoteResult.action = 'checkoutRemoteBranch';
     wrongRemoteResult.snapshot.worktrees[0].branch = 'unrelated/branch';
     mockIPC(() => ({ ...wrongRemoteResult, requestId: 'branch-remote-bad' }));
-    await expect(desktopWorkbenchBackend.execute({
+    await expect(executeCommand(desktopServices, {
       kind: 'checkoutRemoteBranch',
       requestId: 'branch-remote-bad',
       target,
@@ -216,7 +217,7 @@ describe('Desktop Git adapter and shared protocols', () => {
 
   it.each(['repositoryId', 'worktreeId', 'sessionId', 'scopeVersion'] as const)('branch reply rejects mismatched %s', async (key) => {
     mockIPC(() => ({ ...branchReply(), target: { ...target, [key]: 'wrong' } }));
-    await expect(desktopWorkbenchBackend.execute({ kind: 'switchBranch', requestId: 'branch-1', target, branch: 'feat/new', branchToken: 'rust-token' })).rejects.toThrow('identity mismatch');
+    await expect(executeCommand(desktopServices, { kind: 'switchBranch', requestId: 'branch-1', target, branch: 'feat/new', branchToken: 'rust-token' })).rejects.toThrow('identity mismatch');
   });
 
   it.each(['request', 'branch', 'occupiedWrongBranch', 'repository'] as const)('branch reply rejects wrong %s', async (field) => {
@@ -228,7 +229,7 @@ describe('Desktop Git adapter and shared protocols', () => {
       reply.snapshot.repository.id = 'other'; reply.snapshot.worktrees.forEach((tree) => { tree.repositoryId = 'other'; });
     }
     mockIPC(() => reply);
-    await expect(desktopWorkbenchBackend.execute({ kind: 'switchBranch', requestId: 'branch-1', target, branch: 'feat/new', branchToken: 'rust-token' })).rejects.toThrow('identity mismatch');
+    await expect(executeCommand(desktopServices, { kind: 'switchBranch', requestId: 'branch-1', target, branch: 'feat/new', branchToken: 'rust-token' })).rejects.toThrow('identity mismatch');
   });
 
   it('branch and read protocols reject removed actions, null snapshots, missing branchToken, or missing commitToken', () => {
@@ -269,7 +270,7 @@ describe('Desktop Git adapter and shared protocols', () => {
       return { protocolVersion: 2, session: actionReply('reconcile-1').session };
     });
 
-    await expect(desktopWorkbenchBackend.execute({
+    await expect(executeCommand(desktopServices, {
       kind: 'startAction',
       profile: 'cpush',
       requestId: 'cpush-direct-1',
@@ -280,7 +281,7 @@ describe('Desktop Git adapter and shared protocols', () => {
       extraPrompt: 'keep concise',
     })).resolves.toMatchObject({ kind: 'action', requestId: 'cpush-direct-1' });
 
-    await expect(desktopWorkbenchBackend.execute({
+    await expect(executeCommand(desktopServices, {
       kind: 'runRecovery',
       requestId: 'pull-1',
       target,
@@ -289,8 +290,8 @@ describe('Desktop Git adapter and shared protocols', () => {
     })).resolves.toMatchObject({ kind: 'action', requestId: 'pull-1' });
 
     const observedEvents: unknown[] = [];
-    const unsubscribe = desktopWorkbenchBackend.subscribe!((event) => observedEvents.push(event));
-    await desktopWorkbenchBackend.reconcileSession!(target, 'en');
+    const unsubscribe = desktopServices.actions.subscribe((event) => observedEvents.push(event));
+    await desktopServices.actions.reconcileSession(target, 'en');
     unsubscribe();
     expect(observedEvents).toHaveLength(1);
 
@@ -299,7 +300,7 @@ describe('Desktop Git adapter and shared protocols', () => {
 
   it('rejects missing commitTokens or recovery runId before invoking desktop IPC', async () => {
     const called = vi.fn(); mockIPC(called);
-    await expect(desktopWorkbenchBackend.execute({
+    await expect(executeCommand(desktopServices, {
       kind: 'startAction',
       profile: 'cpush',
       requestId: 'cpush-1',
@@ -308,7 +309,7 @@ describe('Desktop Git adapter and shared protocols', () => {
       modelId: 'm1',
       extraPrompt: '',
     })).rejects.toThrow('scope tokens');
-    await expect(desktopWorkbenchBackend.execute({
+    await expect(executeCommand(desktopServices, {
       kind: 'runRecovery',
       requestId: 'resp-1',
       target,
@@ -327,7 +328,7 @@ describe('Desktop Git adapter and shared protocols', () => {
       expect(args).toEqual({ request: { requestId: 'ide-1', target, fileId: 'pay', editor: 'vscode', line: 46 } });
       return openReply;
     });
-    await expect(desktopWorkbenchBackend.execute({
+    await expect(executeCommand(desktopServices, {
       kind: 'openFile', requestId: 'ide-1', target, fileId: 'pay', editor: 'vscode', line: 46,
     })).resolves.toEqual(openReply);
 
@@ -336,16 +337,16 @@ describe('Desktop Git adapter and shared protocols', () => {
       expect(args).toEqual({ request: { requestId: 'ide-path', target, path: 'src/api/pay.ts', editor: 'vscode', line: 46 } });
       return { ...openReply, requestId: 'ide-path' };
     });
-    await expect(desktopWorkbenchBackend.execute({
+    await expect(executeCommand(desktopServices, {
       kind: 'openFile', requestId: 'ide-path', target, path: 'src/api/pay.ts', editor: 'vscode', line: 46,
     })).resolves.toMatchObject({ requestId: 'ide-path', filePath: 'src/api/pay.ts', line: 46 });
 
-    await expect(desktopWorkbenchBackend.execute({
+    await expect(executeCommand(desktopServices, {
       kind: 'openFile', requestId: 'ide-zero', target, fileId: 'pay', editor: 'vscode', line: 0,
     })).rejects.toThrow('line number');
 
     mockIPC(() => ({ ...openReply, editor: 'cursor' }));
-    await expect(desktopWorkbenchBackend.execute({
+    await expect(executeCommand(desktopServices, {
       kind: 'openFile', requestId: 'ide-1', target, fileId: 'pay', editor: 'vscode', line: 46,
     })).rejects.toThrow('identity mismatch');
     expect(() => decodeGitOpenFileReply({ ...openReply, action: 'unknown' })).toThrow('protocol mismatch');
@@ -356,7 +357,7 @@ describe('Desktop Git adapter and shared protocols', () => {
     mockIPC((command) => {
       if (command === 'load_workbench_state') {
         return {
-          protocolVersion: 2, locale: 'zh', editor: 'cursor', defaultCommitLanguage: 'zh',
+          protocolVersion: 2, writerId: 3, locale: 'zh', editor: 'cursor', defaultCommitLanguage: 'zh',
           repositorySettings: [{ repositoryId: 'orders', editor: 'rustrover', commitLanguage: 'zh' }],
           activeWorktreeId: 'pay-tree', emptyPrompt: '',
           worktrees: [{ repositoryId: 'orders', worktreeId: 'pay-tree', promptText: 'saved extra instruction', selectedIds: ['order'], scopeVersion: 'scope-1', tab: 'commit' }],
@@ -364,17 +365,28 @@ describe('Desktop Git adapter and shared protocols', () => {
         };
       }
       expect(command).toBe('save_workbench_state');
-      return null;
+      return true;
     });
-    const restored = await desktopWorkbenchBackend.loadWorkbenchState!();
+    const restored = await desktopServices.workspace.loadWorkbenchState();
     expect(restored.locale).toBe('zh');
     expect(restored.editor).toBe('cursor');
     expect(restored.repositorySettings).toEqual([{ repositoryId: 'orders', editor: 'rustrover', commitLanguage: 'zh' }]);
     expect(restored.snapshots).toHaveLength(1);
-    await expect(desktopWorkbenchBackend.saveWorkbenchState!({
-      revision: 1, locale: 'en', editor: 'cursor', defaultCommitLanguage: 'en', repositorySettings: restored.repositorySettings,
+    await expect(desktopServices.workspace.saveWorkbenchState({
+      writerId: restored.writerId, revision: 1, locale: 'en', editor: 'cursor', defaultCommitLanguage: 'en', repositorySettings: restored.repositorySettings,
       activeWorktreeId: 'pay-tree', emptyPrompt: '', worktrees: restored.worktrees,
     })).resolves.toBeUndefined();
+    expect(restored.writerId).toBe(3);
+    mockIPC((command, args) => {
+      expect(command).toBe('finish_workbench_restore');
+      expect(args).toEqual({ request: { writerId: 3, locale: 'zh' } });
+      return { writerId: 3, snapshots: [snapshot], actionSessions: [], warning: null };
+    });
+    await expect(desktopServices.workspace.finishWorkbenchRestore(3, 'zh')).resolves.toMatchObject({ writerId: 3, snapshots: [snapshot] });
+    mockIPC(() => false);
+    await expect(desktopServices.workspace.saveWorkbenchState({
+      writerId: 2, revision: 10, editor: 'cursor', activeWorktreeId: null, emptyPrompt: '', worktrees: [],
+    })).rejects.toThrow();
     expect(() => decodeWorkbenchRestoreReply({ ...restored, editor: 'vim' })).toThrow('protocol mismatch');
     expect(() => decodeWorkbenchRestoreReply({ ...restored, protocolVersion: 1 })).toThrow('protocol mismatch');
   });
@@ -414,7 +426,7 @@ describe('Desktop Git adapter and shared protocols', () => {
       };
     });
 
-    const result = await desktopWorkbenchBackend.execute({
+    const result = await executeCommand(desktopServices, {
       kind: 'setLocalKeep',
       requestId: 'keep-1',
       target,

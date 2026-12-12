@@ -5,6 +5,7 @@ import { isCustomActionWorkbenchAction, reduceCustomAction } from './reducerCust
 import { isRunCommandWorkbenchAction, reduceRunCommands } from './reducerRunCommands';
 import { receiveEvent, updateWorktreeSelection } from './reducerEvents';
 import { removeRepositoryFromWorkbench } from './repositoryRemoval';
+import { finishWorkbenchRestore } from './restoreRepositories';
 import {
   applyLocalKeepUpdate,
   finishActionCommand,
@@ -88,6 +89,7 @@ function reduceWorktreeLocal(worktree: Worktree, action: WorkbenchAction): Workt
 
 export function workbenchReducer(state: WorkbenchState, action: WorkbenchAction): WorkbenchState {
   if (action.type === 'workbenchHydrated') return hydrateWorkbench(state, action.restored);
+  if (action.type === 'workbenchRepositoriesRestored') return finishWorkbenchRestore(state, action.batch);
   if (action.type === 'repositoryRemoved') return removeRepositoryFromWorkbench(state, action.repositoryId);
   if (action.type === 'repositoryCloneOpened') {
     const focus = action.focusAtRevision === state.navigationRevision;
@@ -135,6 +137,7 @@ export function workbenchReducer(state: WorkbenchState, action: WorkbenchAction)
           messages: [progressMsg],
           activeRun: {
             profile: action.profile,
+            activity: { kind: 'running', phase: isCPush ? 'planning' : 'executing', canCancel: true },
             runId: action.runId,
             actionId: action.actionId,
             actionLabel: action.actionLabel,

@@ -1,7 +1,7 @@
 //! Unified built-in & custom action execution, Q&A responses, zero-token host recovery,
 //! reconciliation, cancellation, session dismissal, and Pi-guided button generation IPC commands.
 
-use super::{picket_data_dir, runtime_paths};
+use super::{picket_data_dir, runtime_paths, workbench::WorkbenchConnection};
 use crate::{
     actions::{
         CustomActionCoordinator,
@@ -34,6 +34,8 @@ pub async fn start_action(
     let paths =
         runtime_paths(&app).map_err(|msg| AppError::model(AppErrorCode::PiRuntimeError, msg))?;
     let app_cb = app.clone();
+    let route = app.state::<WorkbenchConnection>().route()?;
+    let progress = route.clone();
     let result = actions
         .start_action(
             &data_dir,
@@ -43,13 +45,14 @@ pub async fn start_action(
             &store,
             &request,
             move |event| {
-                let _ = on_event.send(event);
+                let _ = progress.progress(&on_event, event);
                 app_cb
                     .state::<crate::tray::TrayCoordinator>()
                     .refresh_from_app(&app_cb);
             },
         )
         .await;
+    route.finish(&result);
     app.state::<crate::tray::TrayCoordinator>()
         .refresh_from_app(&app);
     result
@@ -78,6 +81,8 @@ pub async fn run_session_recovery(
     let paths =
         runtime_paths(&app).map_err(|msg| AppError::model(AppErrorCode::PiRuntimeError, msg))?;
     let app_cb = app.clone();
+    let route = app.state::<WorkbenchConnection>().route()?;
+    let progress = route.clone();
     let result = actions
         .run_session_recovery(
             &data_dir,
@@ -87,7 +92,7 @@ pub async fn run_session_recovery(
             &store,
             &request,
             move |event| {
-                let send_res = on_event.send(event).map_err(|e| e.to_string());
+                let send_res = progress.progress(&on_event, event);
                 app_cb
                     .state::<crate::tray::TrayCoordinator>()
                     .refresh_from_app(&app_cb);
@@ -95,6 +100,7 @@ pub async fn run_session_recovery(
             },
         )
         .await;
+    route.finish(&result);
     app.state::<crate::tray::TrayCoordinator>()
         .refresh_from_app(&app);
     result

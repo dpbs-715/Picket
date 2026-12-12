@@ -64,14 +64,31 @@ impl CustomActionCoordinator {
     pub(super) fn lookup_processed_request(
         &self,
         request_id: &str,
-    ) -> Result<Option<ActionCommandReply>, String> {
-        Ok(self
+        target: &ReadTarget,
+        run_id: Option<&str>,
+        locale: LanguageKind,
+    ) -> Result<Option<ActionCommandReply>, AppError> {
+        let cache = self
             .inner
             .processed_requests
             .lock()
-            .map_err(|_| "Action request registry lock is unavailable")?
-            .get(request_id)
-            .cloned())
+            .map_err(|_| AppError::internal("Action request registry lock is unavailable"))?;
+        let Some(reply) = cache.get(request_id) else {
+            return Ok(None);
+        };
+        let session = &reply.session;
+        if Some(session.run_id.as_str()) != run_id
+            || session.repository_id != target.repository_id
+            || session.worktree_id != target.worktree_id
+            || session.session_id != target.session_id
+            || session.frozen_scope_version != target.scope_version
+        {
+            return Err(AppError::action(
+                AppErrorCode::ActionInvalidInput,
+                i18n::cpush::cpush_mismatched_reply_target_error(locale),
+            ));
+        }
+        Ok(Some(reply.clone()))
     }
 
     pub(super) fn record_processed_request(
@@ -161,48 +178,83 @@ impl CustomActionCoordinator {
     pub async fn restore_cpush(
         &self,
         storage_dir: &Path,
+        store: &RepositoryStore,
         snapshots: &[RepositorySnapshot],
     ) -> Result<(Vec<ActionSessionSnapshot>, Option<String>), String> {
-        self.restore_all_sessions_async(storage_dir, snapshots, LanguageKind::En)
+        self.restore_all_sessions_async(storage_dir, store, snapshots, LanguageKind::En)
             .await
     }
 
+    /// Only the first connection after application startup may reconcile a dead process.
+    /// A replacement window observes the current task, including its live question ID.
     pub async fn restore_all_sessions_async(
         &self,
         storage_dir: &Path,
+        store: &RepositoryStore,
         snapshots: &[RepositorySnapshot],
         locale: LanguageKind,
     ) -> Result<(Vec<ActionSessionSnapshot>, Option<String>), String> {
+        let mut initialized = self.inner.session_bootstrap.lock().await;
+        if *initialized || self.has_active_operation() {
+            *initialized = true;
+            return Ok((self.connected_sessions(snapshots, locale)?, None));
+        }
         let reconciled = session_store::reconcile_all_sessions_on_startup_async(
             storage_dir,
+            store,
             snapshots.to_vec(),
             locale,
         )
-        .await;
+        .await?;
         {
             let mut memory = self
                 .inner
                 .active_sessions
                 .lock()
                 .map_err(|_| "Session cache lock is unavailable")?;
-            memory.clear();
-            // Load the highest-priority / newest session per worktree only if it is still visible,
-            // never resurrecting older historical sessions behind a dismissed/cancelled/failed one.
-            let mut ordered = reconciled.stored_sessions;
-            ordered.sort_by_key(|s| (!s.status.is_active(), std::cmp::Reverse(s.updated_at_ms)));
-            let mut seen_worktrees = HashSet::new();
-            for session in ordered {
-                if !seen_worktrees.insert(session.worktree_id.clone()) {
-                    continue;
-                }
-                if session.status.is_active()
-                    || (session.status == ActionSessionStatus::Done && !session.notice_dismissed)
-                {
-                    memory.insert(session.worktree_id.clone(), session);
+            let visible: HashSet<_> = reconciled
+                .public_sessions
+                .iter()
+                .map(|s| &s.run_id)
+                .collect();
+            for session in reconciled.stored_sessions {
+                if visible.contains(&session.run_id) {
+                    memory.entry(session.worktree_id.clone()).or_insert(session);
                 }
             }
         }
+        *initialized = true;
         Ok((reconciled.public_sessions, reconciled.warning))
+    }
+
+    pub(crate) fn connected_sessions(
+        &self,
+        snapshots: &[RepositorySnapshot],
+        locale: LanguageKind,
+    ) -> Result<Vec<ActionSessionSnapshot>, String> {
+        let memory = self
+            .inner
+            .active_sessions
+            .lock()
+            .map_err(|_| "Session cache lock is unavailable")?;
+        Ok(snapshots
+            .iter()
+            .flat_map(|repo| &repo.worktrees)
+            .filter_map(|tree| {
+                let session = memory.get(&tree.worktree_id)?;
+                if tree.read_error.is_some()
+                    || !session
+                        .matches_checkout(&tree.repository_id, tree.git_metadata_id.as_deref())
+                {
+                    return None;
+                }
+                if session.status.is_active() {
+                    Some(session.to_public())
+                } else {
+                    session_store::project_visible_restored_snapshot(session, locale)
+                }
+            })
+            .collect())
     }
 
     #[cfg(test)]
@@ -426,6 +478,7 @@ mod tests {
                 next_step_index: 0,
                 committed_file_ids: vec![],
                 status: ActionSessionStatus::Done,
+                step: None,
                 pending_call_id: None,
                 updated_at_ms: now_millis(),
                 summary: "Review complete".into(),

@@ -6,7 +6,8 @@ import { getMessages, I18nProvider } from '../../i18n';
 import { MotionRoot } from '../../ui/motion';
 import { OverlayPortalContext } from '../../ui/overlayPortal';
 import { useResolvedTheme } from '../../ui/theme';
-import { disconnectedBackend, type WorkbenchBackend } from './commands';
+import { browserServices } from './browserServices';
+import type { WorkbenchServices } from './services';
 import { RunServicesPanel } from '../runner/RunServicesPanel';
 import { ActionContextStrip } from './components/ActionContextStrip';
 import { ActionFooter } from './components/ActionFooter';
@@ -56,13 +57,13 @@ import './workbench-glass.css';
 
 interface Props {
   initialState?: WorkbenchState;
-  backend?: WorkbenchBackend;
+  backend?: WorkbenchServices;
   windowController?: WindowController;
 }
 
 export function Workbench({
   initialState,
-  backend = disconnectedBackend,
+  backend = browserServices,
   windowController = desktopWindowController,
 }: Props) {
   const [state, dispatch] = useReducer(workbenchReducer, initialState, (initial) => initial ?? emptyWorkbench());
@@ -75,7 +76,8 @@ export function Workbench({
   const [activeMainView, setActiveMainView] = useState<WorkbenchMainView>('git');
   const [promptOpen, setPromptOpen] = useState(false);
   const promptPanelId = useId();
-  const [hydrated, setHydrated] = useState(() => !!initialState || !backend.loadWorkbenchState);
+  const { repositories, actions, workspace } = backend;
+  const [hydrated, setHydrated] = useState(() => !!initialState || !workspace.loadWorkbenchState);
 
   const workbenchRef = useRef<HTMLElement>(null);
   const workbenchContentRef = useRef<HTMLDivElement>(null);
@@ -157,9 +159,9 @@ export function Workbench({
   const selected = worktree ? selectedFiles(worktree) : [];
 
   const { setFeedback, viewNotice, activeNotice, setNoticePaused, dismissActiveNotice, notify } = useNoticeFeedback(viewKey);
-  const actionLink = useOpenActionLink(backend.openActionLink, worktree?.activeRun, state.locale, notify);
-  const gitHistory = useOpenGitHistory(backend.openGitHistoryWindow, worktree, activeEditor, state.locale, notify);
-  const repositoryMenuActions = useRepositoryMenuActions(backend, dispatch, notify);
+  const actionLink = useOpenActionLink(actions.openActionLink, worktree?.activeRun, state.locale, notify);
+  const gitHistory = useOpenGitHistory(repositories.openGitHistoryWindow, worktree, activeEditor, state.locale, notify);
+  const repositoryMenuActions = useRepositoryMenuActions(repositories, dispatch, notify);
 
   function clearTransientOverlays() {
     setModelOverlay({ kind: 'closed' });
@@ -183,7 +185,7 @@ export function Workbench({
     worktree,
     hydrated,
     initialState,
-    backendHasLoadState: Boolean(backend.loadWorkbenchState),
+    backendHasLoadState: Boolean(workspace.loadWorkbenchState),
     windowController,
     dispatch,
     notify,
@@ -212,11 +214,11 @@ export function Workbench({
     expandFromCompact: windowMode.expandFromCompact,
   });
 
-  const localGit = useBranchManagementDock({ backend, state, latestState, worktree, execute: commands.execute });
+  const localGit = useBranchManagementDock({ backend: repositories, state, latestState, worktree, execute: commands.execute });
   const localGitPicking = localGit.panel?.phase === 'picking';
 
   const services = useSettingsServices({
-    backend,
+    updates: backend.updates, skills: backend.skills, desktop: windowController.isDesktopWindow,
     hydrated,
     initialState,
     settingsOpen: windowMode.settingsOpen,
@@ -224,7 +226,7 @@ export function Workbench({
   });
 
   const runner = useRunProcesses({
-    backend,
+    backend: backend.runner,
     state,
     worktree,
     notify,
@@ -238,7 +240,8 @@ export function Workbench({
     hydrated,
     setHydrated,
     initialState,
-    backend,
+    backend: workspace, subscribe: actions.subscribe,
+    repositoryReadsAvailable: !!repositories.repositoryReadsAvailable,
     windowController,
     dispatch,
     setFeedback,
@@ -257,7 +260,7 @@ export function Workbench({
 
   const refreshing = !!worktree && commands.pending.includes(`${worktree.repositoryId}:refresh`);
   const repositoryClone = useRepositoryClone({
-    backend: backend.repositoryClone,
+    backend: repositories.repositoryClone,
     latestState,
     pickerBlocked: () => localGitPicking || !!pendingRepositoryPicker(commands.inFlight.current) || repositoryMenuActions?.removal?.kind === 'removing',
     canFocus: () => windowMode.activeSurfaceRef.current === 'workbench' && !windowMode.pinInFlight.current
@@ -277,7 +280,7 @@ export function Workbench({
     pick: (kind) => {
       if (!localGitPicking && !repositoryClone.isLocked()) void commands.execute({ kind, requestId: crypto.randomUUID(), locale: state.locale });
     },
-    clone: backend.repositoryClone ? {
+    clone: repositories.repositoryClone ? {
       label: repositoryClone.stage.kind === 'cloning' ? t.repositoryClone.viewProgress
         : repositoryClone.stage.kind === 'saved' ? t.repositoryClone.viewSaved : t.repositoryClone.menu,
       open: () => {
@@ -317,7 +320,7 @@ export function Workbench({
     worktrees: state.worktrees,
     navigationRevision: state.navigationRevision,
     locale: state.locale,
-    repositoryReadsAvailable: !!backend.repositoryReadsAvailable,
+    repositoryReadsAvailable: !!repositories.repositoryReadsAvailable,
     manualBlocked: bindRemoteDisabled,
     execute: commands.execute,
   });
@@ -473,7 +476,7 @@ export function Workbench({
                 pinned={windowMode.pinned}
                 pinBusy={windowMode.pinBusy}
                 hasUpdate={services.hasUpdate}
-                repositoryReadsAvailable={!!backend.repositoryReadsAvailable}
+                repositoryReadsAvailable={!!repositories.repositoryReadsAvailable}
                 notice={activeNotice?.text ? activeNotice : undefined}
                 onSwitchWorktree={(worktreeId) => commands.switchWorktree(worktreeId)}
                 onBranch={async (kind, branch) => worktree ? commands.execute({ kind, branch, branchToken: worktree.branchToken ?? '', target: targetOf(worktree), requestId: crypto.randomUUID(), locale: state.locale }) : false}
@@ -484,8 +487,8 @@ export function Workbench({
                 onNewAction={(mode) => openActionOverlayFromCompact({ kind: 'create', mode })}
                 onManageActions={() => openActionOverlayFromCompact({ kind: 'manage' })}
                 onStartRunCommand={(cmd) => void runner.start(cmd)}
-                onStopRunCommand={(pid, label) => void runner.stop(pid, label)}
-                onRestartRunCommand={(cmd) => void runner.restart(cmd)}
+                onStopRunCommand={runner.stop}
+                onRestartRunCommand={runner.restart}
                 onOpenRunLogs={(pid) => void runner.openLogs(pid)}
                 onManageRunFromCompact={openRunOverlayFromCompact}
                 onExpand={() => void windowMode.expandFromCompact()}
@@ -558,9 +561,9 @@ export function Workbench({
                     peekHeightPx={dockSplit.changesHeightPx}
                     resizingDock={resizingDock}
                     onStart={(cmd) => void runner.start(cmd)}
-                    onStop={(pid, label) => void runner.stop(pid, label)}
-                    onStopAll={() => void runner.stopAll()}
-                    onRestart={(cmd) => void runner.restart(cmd)}
+                    onStop={runner.stop}
+                    onStopAll={runner.stopAll}
+                    onRestart={runner.restart}
                     onOpenLogs={(pid) => void runner.openLogs(pid)}
                     onOpenUrl={(url) => void runner.openUrl(url)}
                     onEdit={(cmd) => setRunOverlay({ kind: 'edit', command: cmd })}
@@ -574,7 +577,7 @@ export function Workbench({
                     worktree={worktree}
                     editorShort={editorShort}
                     repositoryPicker={repositoryPicker}
-                    repositoryReadsAvailable={!!backend.repositoryReadsAvailable}
+                    repositoryReadsAvailable={!!repositories.repositoryReadsAvailable}
                     layoutMode={changesLayoutMode}
                     peekHeightPx={dockSplit.changesHeightPx}
                     resizingDock={resizingDock}
@@ -654,7 +657,7 @@ export function Workbench({
                           const dismissTarget = worktree.activeRun?.frozenTarget ?? targetOf(worktree);
                           const dismissRunId = worktree.activeRun?.runId;
                           dispatch({ type: 'dismissMessage', worktreeId: worktree.worktreeId, messageId: message.id });
-                          void backend.dismissSessionDone?.(dismissTarget, dismissRunId, message.id, state.locale).catch(() => {});
+                          void actions.dismissSessionDone?.(dismissTarget, dismissRunId, message.id, state.locale).catch(() => {});
                         }}
                         onReply={(messageId, text) => dispatch({ type: 'reply', worktreeId: worktree.worktreeId, messageId, text })}
                         onRespond={commands.respond}

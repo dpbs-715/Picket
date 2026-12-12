@@ -1,6 +1,7 @@
 //! Cold-startup reconciliation for unified persisted Action Sessions against live Git state.
 
 use super::{
+    commit_steps::VerifiedSteps,
     schema::now_millis,
     storage_io::{load_store_unlocked, save_store_unlocked, sessions_file_path},
 };
@@ -28,15 +29,21 @@ pub(crate) struct StartupReconcileResult {
     pub warning: Option<String>,
 }
 
-/// On cold startup, reconciles all persisted workflow sessions (C-Push, Pull & Rebase, and Custom
-/// Actions) in a single atomic locked pass over `~/.picket/action-sessions.json` (migrating v3/v2/v1
-/// and legacy `cpush-sessions.json` if present) without rolling back or deleting any landed commits,
-/// Issues, branches, PRs, or isolated worktrees.
+#[cfg(test)]
 pub(crate) fn reconcile_all_sessions_on_startup(
     storage_dir: &Path,
     snapshots: &[RepositorySnapshot],
     locale: LanguageKind,
 ) -> StartupReconcileResult {
+    reconcile_verified(storage_dir, snapshots, locale, &VerifiedSteps::default()).unwrap()
+}
+
+fn reconcile_verified(
+    storage_dir: &Path,
+    snapshots: &[RepositorySnapshot],
+    locale: LanguageKind,
+    verified: &VerifiedSteps,
+) -> Result<StartupReconcileResult, String> {
     let path = sessions_file_path(storage_dir);
     let live_trees: HashMap<&str, &repository::types::WorktreeSnapshot> = snapshots
         .iter()
@@ -47,7 +54,7 @@ pub(crate) fn reconcile_all_sessions_on_startup(
         })
         .collect();
 
-    let result = storage::with_file_lock(&path, || {
+    storage::with_file_lock(&path, || {
         let (mut sessions, warning, mut dirty) = load_store_unlocked(storage_dir, locale);
         let mut reconciled_stored: Vec<StoredActionSession> = Vec::with_capacity(sessions.len());
         let mut newest = HashMap::<(String, String), (u64, String)>::new();
@@ -100,7 +107,7 @@ pub(crate) fn reconcile_all_sessions_on_startup(
             }
 
             // Built-in C-Push / Pull & Rebase session reconciliation:
-            match reconcile_builtin_session(&mut session, &live_trees, locale) {
+            match reconcile_builtin_session(&mut session, &live_trees, locale, verified) {
                 BuiltinReconcileAction::Discard => {
                     dirty = true;
                 }
@@ -114,7 +121,7 @@ pub(crate) fn reconcile_all_sessions_on_startup(
         }
 
         if dirty {
-            let _ = save_store_unlocked(storage_dir, reconciled_stored.clone());
+            save_store_unlocked(storage_dir, reconciled_stored.clone())?;
         }
 
         // Project at most one visible, undismissed session per (repository_id, worktree_id),
@@ -139,12 +146,6 @@ pub(crate) fn reconcile_all_sessions_on_startup(
             public_sessions,
             warning,
         })
-    });
-
-    result.unwrap_or(StartupReconcileResult {
-        stored_sessions: Vec::new(),
-        public_sessions: Vec::new(),
-        warning: None,
     })
 }
 
@@ -200,7 +201,7 @@ fn reconcile_custom_action_session(
             session.updated_at_ms = now_millis();
             dirty = true;
         } else {
-            session.status = ActionSessionStatus::Interrupted;
+            session.transition(ActionSessionStatus::Interrupted);
             session.message = None;
             session.updated_at_ms = now_millis();
             for step in &mut session.timeline {
@@ -236,6 +237,7 @@ fn reconcile_builtin_session(
     session: &mut StoredActionSession,
     live_trees: &HashMap<&str, &repository::types::WorktreeSnapshot>,
     locale: LanguageKind,
+    verified: &VerifiedSteps,
 ) -> BuiltinReconcileAction {
     // Live `message_user` questions from a dead process cannot resume their oneshot;
     // if no commits were landed yet, discard cleanly so the user is never stuck.
@@ -283,45 +285,16 @@ fn reconcile_builtin_session(
     }
 
     if let Some(live_tree) = live_trees.get(session.worktree_id.as_str()) {
-        // Check if an in-progress local commit step landed right before exit:
-        if session.next_step_index < session.planned_groups.len()
-            && let Some(live_head) = &live_tree.head
-        {
-            let expected_prev = if session.next_step_index == 0 {
-                session.initial_head.as_deref()
-            } else {
-                session
-                    .commits
-                    .get(session.next_step_index - 1)
-                    .map(|c| c.oid.as_str())
-            };
-            if Some(live_head.as_str()) != expected_prev
-                && !session.commits.iter().any(|c| &c.oid == live_head)
-            {
-                let group = &session.planned_groups[session.next_step_index];
-                let first_line = group
-                    .message
-                    .lines()
-                    .next()
-                    .unwrap_or_else(|| i18n::cpush::cpush_commit_completed_fallback(locale))
-                    .to_owned();
-                session.commits.push(CPushLandedCommit {
-                    oid: live_head.clone(),
-                    short_oid: live_head.chars().take(7).collect(),
-                    title: first_line,
-                    branch: live_tree.branch.clone(),
-                    file_ids: group.file_ids.clone(),
-                });
-                session.committed_file_ids.extend(group.file_ids.clone());
-                session.next_step_index += 1;
-            }
-        }
+        verified.credit(session, live_tree);
 
         // If live Git currently has conflicted files, surface `Conflict` directly:
         let (live_conflicts, upstream_opt) = live_conflicts_for(live_trees, &session.worktree_id);
-        // A conflict from another Git operation must not turn a first-push
-        // approval into permission to rebase or edit files.
-        if session.first_remote_push.is_none() && !live_conflicts.is_empty() {
+        // Neither first-push approval nor an unfinished local commit plan owns
+        // conflicts created by another Git operation.
+        if session.first_remote_push.is_none()
+            && session.next_step_index >= session.planned_groups.len()
+            && !live_conflicts.is_empty()
+        {
             let upstream = upstream_opt
                 .as_deref()
                 .unwrap_or_else(|| i18n::repository::remote_branch_fallback(locale));
@@ -340,8 +313,7 @@ fn reconcile_builtin_session(
     let commit_summaries = summarize_commits(&session.commits);
 
     if !has_remaining_commits && !session.commits.is_empty() && session.push_authorized {
-        session.status = ActionSessionStatus::PushFailed;
-        session.can_retry_remaining = false;
+        session.transition(ActionSessionStatus::PushFailed);
         session.message = Some(WorkflowUiMessage {
             id: format!("interrupted-push-{}", session.run_id),
             kind: "pushFailed".into(),
@@ -368,10 +340,26 @@ fn reconcile_builtin_session(
             progress: None,
         });
     } else {
-        session.status = ActionSessionStatus::NeedsDecision;
-        session.can_retry_remaining = has_remaining_commits;
+        session.transition(ActionSessionStatus::NeedsDecision);
+        let expected = session
+            .commits
+            .last()
+            .map(|c| c.oid.as_str())
+            .or(session.initial_head.as_deref());
+        session.can_retry_remaining = has_remaining_commits
+            && session.commits.len() == session.next_step_index
+            && live_trees
+                .get(session.worktree_id.as_str())
+                .is_some_and(|tree| {
+                    tree.read_error.is_none()
+                        && !tree.detached
+                        && tree.branch == session.branch
+                        && !tree.files.iter().any(|file| file.status == "U")
+                        && tree.head.as_deref() == expected
+                });
+        let unverified = has_remaining_commits && !session.can_retry_remaining;
         let mut options = Vec::new();
-        if has_remaining_commits {
+        if session.can_retry_remaining {
             options.push(WorkflowMessageOption {
                 id: "retry-remaining".into(),
                 label: i18n::cpush::cpush_option_confirm_continue_remaining(locale).into(),
@@ -385,13 +373,22 @@ fn reconcile_builtin_session(
                 !session.commits.is_empty(),
             )
             .into(),
-            recommended: (!has_remaining_commits).then_some(true),
+            recommended: (!session.can_retry_remaining).then_some(true),
         });
         session.message = Some(WorkflowUiMessage {
             id: format!("interrupted-{}", session.run_id),
             kind: "error".into(),
-            title: i18n::cpush::cpush_interrupted_commits_title(locale, session.commits.len()),
-            description: i18n::cpush::cpush_interrupted_commits_desc(locale).into(),
+            title: if unverified {
+                i18n::cpush::unverified_commit_title(locale).into()
+            } else {
+                i18n::cpush::cpush_interrupted_commits_title(locale, session.commits.len())
+            },
+            description: if unverified {
+                i18n::cpush::unverified_commit_description(locale)
+            } else {
+                i18n::cpush::cpush_interrupted_commits_desc(locale)
+            }
+            .into(),
             scope: Some(session.branch.clone()),
             files: None,
             commits: (!commit_summaries.is_empty()).then_some(commit_summaries),
@@ -406,7 +403,7 @@ fn reconcile_builtin_session(
     BuiltinReconcileAction::Keep { modified: true }
 }
 
-fn project_visible_restored_snapshot(
+pub(crate) fn project_visible_restored_snapshot(
     session: &StoredActionSession,
     locale: LanguageKind,
 ) -> Option<ActionSessionSnapshot> {
@@ -446,17 +443,15 @@ pub fn reconcile_sessions_on_startup(
 
 pub(crate) async fn reconcile_all_sessions_on_startup_async(
     storage_dir: &Path,
+    store: &repository::RepositoryStore,
     snapshots: Vec<RepositorySnapshot>,
     locale: LanguageKind,
-) -> StartupReconcileResult {
+) -> Result<StartupReconcileResult, String> {
     let dir = storage_dir.to_path_buf();
-    tokio::task::spawn_blocking(move || reconcile_all_sessions_on_startup(&dir, &snapshots, locale))
+    let verified = VerifiedSteps::collect(&dir, store, &snapshots, locale).await?;
+    tokio::task::spawn_blocking(move || reconcile_verified(&dir, &snapshots, locale, &verified))
         .await
-        .unwrap_or(StartupReconcileResult {
-            stored_sessions: Vec::new(),
-            public_sessions: Vec::new(),
-            warning: None,
-        })
+        .map_err(|error| error.to_string())?
 }
 
 fn build_restored_ui_message(

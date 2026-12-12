@@ -128,6 +128,19 @@ describe('M4 C-Push session state, scope freezing, and recovery isolation', () =
       modelId: 'model-1',
       expandDock: false,
     });
+    const kept = workbenchReducer(stateA, {
+      type: 'actionSettled',
+      reply: {
+        protocolVersion: 2, kind: 'action', requestId: 'dismiss',
+        session: makeCPushSession({
+          runId: 'run-a', sessionId: frozenTargetA.sessionId, frozenScopeVersion: frozenTargetA.scopeVersion,
+          status: 'done', activity: { kind: 'done', outcome: 'keptLocal', clearPrompt: false },
+          commits: [{ oid: 'c1', shortOid: 'c1', title: 'feat: local', branch: 'feat/pay', fileIds: ['order'] }],
+          message: { id: 'opaque', kind: 'done', title: 'Kept locally', description: 'Done' },
+        }),
+      },
+    });
+    expect(kept.worktrees[0].prompt.text).toBe('split lockfile separately');
     const snapDoneA = repositoryReply('done-a', 2).snapshot!;
     stateA = workbenchReducer(stateA, {
       type: 'actionSettled',
@@ -141,9 +154,10 @@ describe('M4 C-Push session state, scope freezing, and recovery isolation', () =
           sessionId: frozenTargetA.sessionId,
           frozenScopeVersion: frozenTargetA.scopeVersion,
           status: 'done',
+          activity: { kind: 'done', outcome: 'pushed', clearPrompt: true },
           committedFileIds: ['order', 'retry'],
           commits: [{ oid: 'c1', shortOid: 'c1', title: 'feat(order): split commit 1', branch: 'feat/pay', fileIds: ['order', 'retry'] }],
-          message: { id: 'done-run-a', kind: 'done', title: '1 commit pushed to origin/feat/pay', description: 'Done' },
+          message: { id: 'done-local-opaque', kind: 'done', title: '1 commit pushed to origin/feat/pay', description: 'Done' },
         }),
       },
     });
@@ -182,6 +196,7 @@ describe('M4 C-Push session state, scope freezing, and recovery isolation', () =
           sessionId: frozenTarget.sessionId,
           frozenScopeVersion: frozenTarget.scopeVersion,
           status: 'done',
+          activity: { kind: 'done', outcome: 'committedOnly', clearPrompt: true },
           committedFileIds: ['order', 'retry'],
           commits: [{ oid: 'c1', shortOid: 'c1', title: 'feat(order): split commit 1', branch: 'feat/pay', fileIds: ['order', 'retry'] }],
           message: { id: 'done-run-1', kind: 'done', title: 'Completed 1 local split commit', description: 'Done' },
@@ -217,7 +232,7 @@ describe('M4 C-Push session state, scope freezing, and recovery isolation', () =
     later.worktrees[0].files[0].contentVersion = 'a-later-edit';
     const reply = decodeActionCommandReply({
       protocolVersion: 2, kind: 'action', requestId: 'retry', repositorySnapshot: later,
-      session: { ...failed, status: 'done', message: { id: 'done-retry', kind: 'done', title: 'Pushed', description: 'Done' } },
+      session: { ...failed, status: 'done', activity: { kind: 'done', outcome: 'pushed', clearPrompt: true }, message: { id: 'done-retry', kind: 'done', title: 'Pushed', description: 'Done' } },
     });
     state = workbenchReducer(state, { type: 'actionSettled', reply });
     expect(state.worktrees[0].sessionStatus).toBe('done');

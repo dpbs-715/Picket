@@ -86,7 +86,7 @@ Use **Custom Actions** for recurring Git tasks, or switch to **Run** to manage l
 
 ### 3. Local Run Services & Independent Run Logs
 
-- **Git and Run views.** Start and stop development servers, APIs, and scripts without a model. The Run view shows the latest log line and clickable local ports. When deleting a command with running services, confirm **Stop & Delete** to stop them before deleting the command.
+- **Git and Run views.** Start and stop development servers, APIs, and scripts without a model. The Run view shows the latest log line and clickable local ports. Stop, Restart, and Clear Logs target the instance shown in the window or menu bar. A delayed request cannot stop a replacement service or clear its output. When deleting a command with running services, confirm **Stop & Delete** to stop them before deleting the command.
 - **Frequently used commands.** Run commands in Full and Compact Mode are ranked by successful starts and restarts. Ties favor the most recently started command. Groups keep their order and **Running Now** stays pinned where shown. Usage is saved per repository on your Mac across restarts.
 - **Scan with Picket.** Discover run commands in single- and multi-module projects such as npm/pnpm workspaces, Maven, Gradle, Cargo, and Go. Without a configured model, the scan dialog offers **Configure Model** or manual entry. Use collapsible groups and filters to find commands. When adding or editing a command, choose an existing group, type a new name, or leave the group blank.
 - **Shell environment and cleanup.** Services inherit your login shell environment and support shared variables and per-command overrides. Stopping a service or quitting Picket cleans up its child processes.
@@ -141,6 +141,10 @@ Creating a local repository does not create a remote. If the repository has no r
 If C-Push reaches the push step without a remote, the same sheet offers **Connect & Push** for the shown branch. If another Git client already connected a remote, use its existing address to **Confirm & Push**. Picket does not replace the remote. It pushes the approved commit as the branch tip at the confirmed address and runs your Git `pre-push` hook with the configured remote name and branch ref. When retrying, Picket checks if the remote branch already includes that commit, even if the branch has moved forward. It does not repeat local commits or uncheck new edits. If the address changed or is missing, Picket asks again.
 
 Reopening the same Git checkout keeps its pending task. If you initialize a different repository in the same folder, Picket keeps your prompt draft but does not carry over the old task or approval. Retrying a task after restarting Picket leaves your saved prompt alone.
+
+At startup, Picket opens the last active repository and checks any repositories needed for task recovery first. It restores the other repositories in the background without switching your view or replacing a draft you are editing. If you open one of them yourself before it finishes loading, files you previously unchecked stay unchecked.
+
+Reloading the workbench reconnects to running tasks without restarting them. A late save from the previous window cannot overwrite the new window's drafts. After an interrupted C-Push, Picket checks the commit record against Git before counting another group as complete. If the branch moved and the commit cannot be verified, check Git history before starting again. If a recovery record cannot be saved, Picket reports it; completed operations are not rolled back.
 
 ---
 
@@ -207,18 +211,23 @@ Run `pnpm desktop build` to create `src-tauri/target/release/bundle/macos/Picket
 
 Built with **Tauri 2 (Rust)**, **React 19 + TypeScript**, and an isolated **Pi Core** sidecar process. Shared React controls use [shadcn/ui](https://ui.shadcn.com/) with Picket's desktop theme:
 
-- `src/` — React workbench UI, Compact Mode, menu bar Tray Popover, independent Run Logs window, and `src/desktop/` typed IPC layer.
+- `src/` — React workbench UI, Compact Mode, menu bar Tray Popover and independent Run Logs window. `src/features/workbench/services.ts` defines the feature interfaces; `src/desktop/workbench.ts` wires their native IPC adapters.
 - `src/ui/theme/` — Shared desktop palette and glass recipes. The WebView and native window read the same canvas colors and tray radius from `shared/desktop-canvas.json`. Native appearance changes go through `src-tauri/src/window_motion/appearance.rs`; the tray and tools window read the resulting state.
 - `src/ui/shadcn/` — Shared controls adapted from shadcn/ui's Base UI components, including form pickers, tabs, menus, dialogs, progress bars, and empty states. The Run list, scan results, and Git Log use the same search control. Its clear button returns focus to the input. Text fields and form pickers share the same focus border and halo as the extra instructions box. Action hints appear on hover or keyboard focus. Single-choice questions, provider selection, and Run icon selection support arrow keys.
-- `shared/` — Shared IPC protocols and Rust-generated TypeScript contracts (`shared/generated/`, synced via `pnpm protocol:sync`).
+- `shared/` — Desktop IPC and Rust ↔ Pi commands, events, tool names and per-task tool lists. Change the Rust definitions first, run `pnpm protocol:sync` and review `shared/generated/` alongside the examples in `shared/fixtures/`. Pi builds its model tools from that list. Rust still checks each call, its arguments and the approved scope.
 - `agent/` — Bundled Pi Core sidecar runtime, execution profiles, tool loop guards, and built-in Git skills.
-- `src-tauri/` — Native Rust desktop coordinator for Git reads/writes, unified Action sessions, local Run process groups, window motion, menu bar tray, isolated credentials, and signed in-app updates.
+- `src-tauri/` — Native Rust desktop coordinator for Git reads/writes, unified Action sessions, local Run process groups, window motion, menu bar tray, isolated credentials, and signed in-app updates. `src-tauri/src/workbench/` owns startup, reconnection and saved workbench preferences; `repository/` owns Git reads and the validated checkout registry.
 
-For development guidance, see [AGENTS.md](AGENTS.md). Run the relevant checks below.
+For development guidance, see [AGENTS.md](AGENTS.md). `pnpm check` includes the architecture tests in Vitest and Rust. They check imports across the WebView, shared protocols and sidecar, keep workbench state independent of UI and native adapters, and prevent the Git repository layer from depending on workbench or action orchestration.
+
+Pull requests and pushes to `main` run these checks, browser tests, a local app build and native package verification on macOS arm64. This workflow does not sign updates, upload artifacts or publish releases.
 
 ```bash
-pnpm check                  # Protocol sync check, TypeScript typecheck, Vitest, Rust fmt/clippy & tests
+pnpm architecture:check     # Run just the TypeScript and Rust dependency checks
+pnpm protocol:check         # Compare Rust output with the generated bindings without updating them
+pnpm check                  # Protocol and architecture checks, typecheck, Vitest, Rust fmt/clippy & tests
 pnpm ui:verify              # Headless Chrome UI interaction & layout regression suite
+pnpm desktop build          # Build the release app before package verification
 pnpm package:verify --ui                # Native app verification with solid surfaces
 pnpm package:verify --ui --liquid-glass # Also exercise native Liquid Glass on supported macOS
 ```

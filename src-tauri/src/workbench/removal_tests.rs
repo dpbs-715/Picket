@@ -1,8 +1,17 @@
-use super::{persistence::WorkbenchPersistence, smoke::Fixture, *};
+use super::{WorkbenchPersistence, types::*};
 use crate::{
     error::{AppError, AppErrorCode},
     runner::types::PersistedRunCommand,
 };
+use crate::{
+    i18n::LanguageKind,
+    repository::{
+        RepositoryStore,
+        smoke::Fixture,
+        types::{EditorKind, ReadTarget},
+    },
+};
+use std::{fs, path::Path};
 
 #[tokio::test]
 async fn removing_an_open_repo_preserves_git_and_settings_and_never_restores_its_membership() {
@@ -38,6 +47,7 @@ async fn removing_an_open_repo_preserves_git_and_settings_and_never_restores_its
         .await
         .unwrap();
     let request = |revision| WorkbenchSaveRequest {
+        writer_id: 0,
         revision,
         locale,
         theme: ThemeKind::System,

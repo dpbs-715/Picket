@@ -369,6 +369,9 @@ async fn bidirectional_tool_call_roundtrip_and_cancellation_work() {
               }
               if (cmd.type === 'toolResult') {
                 if (active && cmd.callId === 'tc-1') {
+                  if (active.requestId === 'req-replay') {
+                    emit({ ...active, type: 'toolCall', callId: 'tc-1', toolName: 'commit_exact_scope', args: {} });
+                  }
                   emit({
                     requestId: active.requestId,
                     context: active.context,
@@ -422,7 +425,7 @@ async fn bidirectional_tool_call_roundtrip_and_cancellation_work() {
             |_| Ok(()),
             |call_id, tool_name, args| async move {
                 assert_eq!(call_id, "tc-1");
-                assert_eq!(tool_name, "read_repo_file");
+                assert_eq!(tool_name, PiToolName::ReadRepoFile);
                 assert_eq!(args["path"], "src/auth.ts");
                 PiToolExecutionResult::success("export const ok = true;")
             },
@@ -435,6 +438,33 @@ async fn bidirectional_tool_call_roundtrip_and_cancellation_work() {
         }
         other => panic!("expected Completed, got {other:?}"),
     }
+
+    // Reusing a call ID for a different tool must not reach the handler twice.
+    let mut dispatched = Vec::new();
+    let replay = PiCommand::TestConnection {
+        request_id: "req-replay".into(),
+        context: context.clone(),
+        model: sample_model(),
+        locale: LanguageKind::En,
+    };
+    let error = supervisor
+        .run_task_with_tools(
+            &paths,
+            "req-replay".into(),
+            context.clone(),
+            &replay,
+            Duration::from_secs(5),
+            None,
+            |_| Ok(()),
+            |_, tool, _| {
+                dispatched.push(tool);
+                async { PiToolExecutionResult::success("ok") }
+            },
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, crate::error::AppErrorCode::PiRuntimeError);
+    assert_eq!(dispatched, [PiToolName::ReadRepoFile]);
 
     // Verify cancellation while a tool handler is suspended waiting (e.g. ask_user_question).
     let cancel_sup = supervisor.clone();
@@ -549,7 +579,7 @@ async fn tool_human_wait_pauses_total_timeout_large_frames_pass_and_explicit_err
             move |_call_id, tool_name, args| {
                 let reply = large_reply.clone();
                 async move {
-                    assert_eq!(tool_name, "message_user");
+                    assert_eq!(tool_name, PiToolName::MessageUser);
                     assert_eq!(args["blob"].as_str().unwrap().len(), 300 * 1024);
                     tokio::time::sleep(Duration::from_millis(950)).await;
                     PiToolExecutionResult::success(reply)
@@ -587,6 +617,29 @@ async fn tool_human_wait_pauses_total_timeout_large_frames_pass_and_explicit_err
         err.message.contains("Quota exceeded (429)"),
         "expected business error to be preserved over exit code, got: {err}"
     );
+
+    // A write may already have landed. A storage error must stop the loop rather than
+    // being sent back as a retryable tool result to the scripted provider.
+    let save_cmd = PiCommand::TestConnection {
+        request_id: "req-storage-failure".into(),
+        context: context.clone(),
+        model: sample_model(),
+        locale: LanguageKind::En,
+    };
+    let failed = supervisor
+        .run_task_with_tools(
+            &paths,
+            "req-storage-failure".into(),
+            context.clone(),
+            &save_cmd,
+            Duration::from_secs(5),
+            None,
+            |_| Ok(()),
+            |_, _, _| async { PiToolExecutionResult::checkpoint_failure("checkpoint lost") },
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(failed, crate::error::AppError::storage("checkpoint lost"));
 
     let blocked_cmd = PiCommand::TestConnection {
         request_id: "req-policy-stop".into(),

@@ -5,6 +5,11 @@
   "liquidGlass": true,
   "hasUpdate": true,
   "refreshing": false,
+  "runningServices": [{
+    "processId": "wt-orders-main::dev", "generation": 3, "repositoryId": "repo-orders",
+    "repositoryName": "orders", "worktreeId": "wt-orders-main", "commandId": "dev",
+    "label": "Development", "status": "running"
+  }],
   "repositories": [
     {
       "repositoryId": "repo-orders",

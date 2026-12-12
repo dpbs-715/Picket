@@ -2,12 +2,11 @@ import { act, createElement } from 'react';
 import type { GitBranchReply } from '../../../../../shared/git-branch-protocol';
 import type { GitOpenFileReply } from '../../../../../shared/ide-protocol';
 import type { WorkbenchRestoreReply, WorkbenchSaveRequest } from '../../../../../shared/workbench-persistence-protocol';
-import { Workbench } from '../../Workbench';
-import { disconnectedBackend } from '../../commands';
-import type { WorkbenchBackend, WorkbenchCommand } from '../../commands';
+import { Workbench, disconnectedBackend, type WorkbenchBackend, type WorkbenchCommand } from '../backend';
 import { targetOf } from '../../state/workbench';
 import type { WorkbenchEvent } from '../../state/workbench';
 import { fixture, releaseQuestion } from '../fixtures';
+import { checkWorkbenchReconnect } from './workbenchReconnect';
 import { repositoryReply, repositorySnapshot } from '../repository-fixture';
 import { assert, button, checkboxState, click, clickElement, openSettingsTab, text, tick, type, type BrowserCheckHarness } from './harness';
 
@@ -366,6 +365,7 @@ export async function runRepositoryAndWorkflowChecks(harness: BrowserCheckHarnes
         async loadWorkbenchState(): Promise<WorkbenchRestoreReply> {
           return {
             protocolVersion: 2,
+            writerId: 11,
             locale: 'en',
             editor: 'vscode',
             defaultCommitLanguage: 'en',
@@ -406,12 +406,14 @@ export async function runRepositoryAndWorkflowChecks(harness: BrowserCheckHarnes
   await act(async () => { document.querySelector<HTMLInputElement>('[aria-label="Select src/api/pay.ts"]')!.click(); });
   assert(
     savedRequests.length >= 2
+      && savedRequests.every((save) => save.writerId === 11)
       && savedRequests.at(-1)?.repositorySettings?.find((item) => item.repositoryId === 'orders')?.editor === 'webstorm'
       && savedRequests.at(-1)?.repositorySettings?.find((item) => item.repositoryId === 'cli')?.editor === 'cursor'
       && savedRequests.at(-1)?.worktrees[0].selectedIds.includes('pay'),
     'Changing per-project editor and selection did not persist updated repositorySettings while preserving other repositories',
   );
   checks.push('Cold-restart v2 hydration and persistence of per-project settings, prompts, and selections');
+  await checkWorkbenchReconnect(harness);
 
   await act(async () => {
     root.render(createElement(Workbench, {
@@ -785,7 +787,7 @@ export async function runRepositoryAndWorkflowChecks(harness: BrowserCheckHarnes
               sessionId: command.target.sessionId, actionId: 'builtin:cpush', actionLabel: 'C-Push', profile: 'cpush',
               frozenScopeVersion: command.target.scopeVersion, modelId: 'test-claude',
               frozenFileIds: ['order', 'retry'], committedFileIds: ['order', 'retry'], skippedFileIds: [],
-              status: 'done', summary: '', canRetryRemaining: false, links: [],
+              status: 'done', activity: { kind: 'done', outcome: 'pushed', clearPrompt: true }, summary: '', canRetryRemaining: false, links: [],
               timeline: [{ state: 'done', label: '1 commit pushed to mirror/feat/pay' }],
               qaLog: [],
               commits: [{ oid: 'c9012ab000', shortOid: 'c9012ab', title: 'feat(order): commit and push', branch: 'feat/pay', fileIds: ['order', 'retry'] }],

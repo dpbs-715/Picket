@@ -9,13 +9,15 @@ use crate::{
         cli_env::check_cli_env,
         executor::exec_controlled_git,
         policy::{CommandDecision, classify_git_command},
+        profile::GENERATE_ACTION_TOOLS,
         types::*,
     },
     error::{AppError, AppErrorCode},
     i18n,
     models::store::ModelStore,
     pi_runtime::{
-        PiCommand, PiPaths, PiSupervisor, PiTaskOutcome, PiToolExecutionResult, RequestContext,
+        PiCommand, PiPaths, PiSupervisor, PiTaskOutcome, PiToolExecutionResult, PiToolName,
+        RequestContext,
     },
     repository::{self, RepositoryStore},
     skills::RuntimeSkillSnapshot,
@@ -127,10 +129,12 @@ impl CustomActionCoordinator {
                     let cb = Arc::clone(&progress_cb);
                     let run_id = run_id_clone.clone();
                     async move {
+                        if !GENERATE_ACTION_TOOLS.contains(&tool_name) {
+                            return PiToolExecutionResult::error(format!("Tool `{tool_name}` is not available in Create with Picket read-only mode."));
+                        }
                         let override_dirs = coordinator.override_cli_dirs();
-                        let label = format_tool_status_label(locale, &tool_name, &args);
-                        if tool_name != "read_skill_override_doc"
-                            && tool_name != "message_user"
+                        let label = format_tool_status_label(locale, tool_name.as_str(), &args);
+                        if !matches!(tool_name, PiToolName::ReadSkillOverrideDoc | PiToolName::MessageUser)
                         {
                             cb(GenerateCustomActionProgressEvent {
                                 protocol_version: CUSTOM_ACTION_PROTOCOL_VERSION,
@@ -142,8 +146,8 @@ impl CustomActionCoordinator {
                                 questionnaire: None,
                             });
                         }
-                        match tool_name.as_str() {
-                            "read_skill_override_doc" => {
+                        match tool_name {
+                            PiToolName::ReadSkillOverrideDoc => {
                                 let skill = args.get("skill").and_then(Value::as_str).unwrap_or("");
                                 let path = args
                                     .get("path")
@@ -157,23 +161,23 @@ impl CustomActionCoordinator {
                                     Err(err) => PiToolExecutionResult::error(err),
                                 }
                             }
-                            "read_repo_file" | "search_repo" => {
+                            PiToolName::ReadRepoFile | PiToolName::SearchRepo => {
                                 match store
-                                    .execute_read_tool(&target, &tool_name, &args, locale)
+                                    .execute_read_tool(&target, tool_name.as_str(), &args, locale)
                                     .await
                                 {
                                     Ok(content) => PiToolExecutionResult::success(content),
                                     Err(err) => PiToolExecutionResult::error(err),
                                 }
                             }
-                            "check_cli_env" => {
+                            PiToolName::CheckCliEnv => {
                                 let snap = check_cli_env(&root, override_dirs.as_deref()).await;
                                 PiToolExecutionResult::success(
                                     serde_json::to_string_pretty(&snap)
                                         .unwrap_or_else(|_| "{}".into()),
                                 )
                             }
-                            "run_git" => {
+                            PiToolName::RunGit => {
                                 let raw_args: Vec<String> = args
                                     .get("args")
                                     .and_then(Value::as_array)
@@ -205,7 +209,7 @@ impl CustomActionCoordinator {
                                     Err(err) => PiToolExecutionResult::error(err),
                                 }
                             }
-                            "message_user" => {
+                            PiToolName::MessageUser => {
                                 let req = match MessageUserRequest::parse_and_validate(args) {
                                     Ok(valid) => valid,
                                     Err(err) => return PiToolExecutionResult::error(err),
@@ -280,9 +284,7 @@ impl CustomActionCoordinator {
                                     Err(err) => PiToolExecutionResult::error(err),
                                 }
                             }
-                            other => PiToolExecutionResult::error(format!(
-                                "Tool `{other}` is not available in Create with Picket read-only mode."
-                            )),
+                            other => PiToolExecutionResult::error(format!("Unsupported generator tool `{other}`.")),
                         }
                     }
                 },

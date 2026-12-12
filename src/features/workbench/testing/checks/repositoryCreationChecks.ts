@@ -1,7 +1,7 @@
 import { act } from 'react';
 import type { GitReadReply, GitRepositorySnapshot } from '../../../../../shared/git-read-protocol';
 import { getMessages } from '../../../../i18n';
-import { disconnectedBackend, type WorkbenchBackend } from '../../commands';
+import { disconnectedBackend, type WorkbenchBackend } from '../backend';
 import { emptyWorkbench } from '../../state/workbench';
 import { fixture } from '../fixtures';
 import { assert, button, clickElement, createControlledWindow, isPointerTarget, text, type BrowserCheckHarness } from './harness';
