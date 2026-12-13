@@ -224,13 +224,17 @@ pnpm desktop dev
 
 `pnpm protocol:check` 和 `pnpm protocol:sync` 会在生成前检查导出类型的 Serde 属性。引入新属性时，请在 `src-tauri/src/protocol_export/serde_compat.rs` 中核对其用途，并测试实际传输的数据。`pnpm ui:verify` 会统计每个窗口初始加载的 JavaScript 字节数（含共享依赖），并检查分包大小和窗口依赖。
 
-提交 PR 或向 `main` 推送时，CI 会在 macOS arm64 上依次运行项目检查、浏览器测试、本地应用构建和原生包验证。这个流程不会为更新签名、上传构建产物或发布版本。
+提交 PR 或向 `main` 推送时，CI 会在三台独立的 macOS arm64 运行器上并行检查：一台跑 TypeScript、Vitest 和 Chrome，一台跑 Rust 测试、Clippy 和协议核对，一台构建应用并验证原生包。三组全部成功，汇总检查才会通过。同一份检出目录中不能并行准备侧车。只有向 `main` 推送时才会写入 Rust 依赖缓存，正式构建与冒烟测试仍使用不同的构建目录。这个流程不会为更新签名、上传构建产物或发布版本。
+
+发布流程先核对版本，再并行执行相同的前端和 Rust 检查。两组都通过后，发布任务才会构建并验证应用、打包 DMG，并在配置了签名密钥时为更新签名。
 
 ```bash
 pnpm architecture:check     # 单独检查 TypeScript 和 Rust 模块依赖
 pnpm perf:check             # 检查选择、滚动、日志和扫描并发，测量本地 Git 耗时（创建 44,000 个临时文件）
 pnpm protocol:check         # 对比 Rust 输出和已生成的协议文件，不改写文件
-pnpm check                  # 协议与架构检查、TypeScript 类型检查、Vitest、Rust fmt/clippy 与单测
+pnpm check:web              # TypeScript、架构检查和 Vitest（含 macOS 侧车测试）
+pnpm check:rust             # Rust 格式、两种 Clippy 配置、测试和协议核对
+pnpm check                  # 在同一检出目录中依次运行上述两组检查
 pnpm ui:verify              # 无头 Chrome 界面交互与布局回归套件
 pnpm desktop build          # 验证应用包之前先构建发布版应用
 pnpm package:verify --ui                # 原生应用冒烟测试，默认用实底

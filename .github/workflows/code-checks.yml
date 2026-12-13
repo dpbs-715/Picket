@@ -1,0 +1,51 @@
+name: Picket code checks
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+env:
+  MACOSX_DEPLOYMENT_TARGET: '14.0'
+
+# Each job owns a fresh checkout. Sidecar preparation must stay sequential
+# within a checkout; the web tests also need the bundled macOS arm64 runtime.
+jobs:
+  web:
+    name: TypeScript, sidecar and Chrome
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-macos
+        with:
+          lane: web
+      - name: Check types, architecture and Vitest suites
+        run: pnpm check:web
+      - name: Verify the browser workbench
+        run: pnpm ui:verify
+      - name: Reject dependency lockfile drift
+        run: git diff --exit-code -- pnpm-lock.yaml src-tauri/Cargo.lock
+
+  rust:
+    name: Rust, contracts and architecture
+    runs-on: macos-15
+    timeout-minutes: 45
+    env:
+      # Keep source locations in test backtraces without full debug information.
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+      CARGO_PROFILE_TEST_DEBUG: line-tables-only
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-macos
+        with:
+          lane: rust
+      - name: Check formatting, both Clippy configurations, tests and generated bindings
+        run: pnpm check:rust
+      - name: Reject dependency lockfile drift
+        run: git diff --exit-code -- pnpm-lock.yaml src-tauri/Cargo.lock

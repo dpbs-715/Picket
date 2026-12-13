@@ -224,13 +224,17 @@ For development guidance, see [AGENTS.md](AGENTS.md). `pnpm check` includes the 
 
 `pnpm protocol:check` and `pnpm protocol:sync` check Serde attributes on exported types before generation. Review new attributes in `src-tauri/src/protocol_export/serde_compat.rs` and test their wire behavior. `pnpm ui:verify` reports the initial JavaScript bytes per window, including shared imports, and checks chunk sizes and window dependencies.
 
-Pull requests and pushes to `main` run these checks, browser tests, a local app build and native package verification on macOS arm64. This workflow does not sign updates, upload artifacts or publish releases.
+Pull requests and pushes to `main` run three macOS arm64 jobs in parallel, each in its own checkout: TypeScript, Vitest and Chrome; Rust, Clippy and protocol checks; and the app build with native package verification. The combined check requires all three. Never run sidecar preparation concurrently in one checkout. Only `main` pushes populate the Rust dependency caches; production and smoke builds keep separate target directories. This workflow does not sign updates, upload artifacts or publish releases.
+
+The release workflow verifies versions first, then runs the same web and Rust checks in parallel. Both must pass before the release job builds and verifies the app, packages the DMG and signs the update when a signing key is configured.
 
 ```bash
 pnpm architecture:check     # Run just the TypeScript and Rust dependency checks
 pnpm perf:check             # Selection, scrolling, logs, scan limits and local Git timings (44,000 temporary files)
 pnpm protocol:check         # Compare Rust output with the generated bindings without updating them
-pnpm check                  # Protocol and architecture checks, typecheck, Vitest, Rust fmt/clippy & tests
+pnpm check:web              # TypeScript, architecture and Vitest (including the macOS sidecar)
+pnpm check:rust             # Rust fmt, both Clippy configurations, tests and protocol comparison
+pnpm check                  # Both check groups, sequentially in one checkout
 pnpm ui:verify              # Headless Chrome UI interaction & layout regression suite
 pnpm desktop build          # Build the release app before package verification
 pnpm package:verify --ui                # Native app verification with solid surfaces

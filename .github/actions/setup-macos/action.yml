@@ -1,0 +1,54 @@
+name: Set up Picket on macOS
+description: Install the pinned tools and restore only the dependencies used by this job.
+inputs:
+  lane:
+    description: 'web (Chrome and Vitest), rust (tests and Clippy), or desktop (app and isolated smoke build)'
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: pnpm/action-setup@v4
+
+    - uses: actions/setup-node@v6
+      with:
+        node-version-file: package.json
+        architecture: arm64
+        cache: pnpm
+
+    - name: Check Chrome
+      if: inputs.lane == 'web'
+      shell: bash
+      run: test -x '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+
+    - name: Install pinned Rust toolchain
+      if: inputs.lane != 'web'
+      shell: bash
+      run: rustup show active-toolchain
+
+    - name: Cache test and lint dependencies
+      if: inputs.lane == 'rust'
+      uses: Swatinem/rust-cache@v2
+      with:
+        workspaces: src-tauri
+        shared-key: picket-tests
+        env-vars: MACOSX_DEPLOYMENT_TARGET
+        cache-bin: false
+        save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+
+    # These are separate Cargo targets, not interchangeable application bundles.
+    # Cache dependency builds for both, never the workspace crate or a prebuilt app.
+    - name: Cache production and smoke dependencies
+      if: inputs.lane == 'desktop'
+      uses: Swatinem/rust-cache@v2
+      with:
+        workspaces: |
+          src-tauri -> target
+          src-tauri -> target-smoke
+        shared-key: picket-desktop
+        env-vars: MACOSX_DEPLOYMENT_TARGET
+        cache-bin: false
+        save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+
+    - name: Install workspace dependencies
+      shell: bash
+      run: pnpm install --frozen-lockfile

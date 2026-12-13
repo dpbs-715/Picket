@@ -14,26 +14,18 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  build-macos-arm64:
-    name: Build & Verify macOS arm64 DMG
-    runs-on: macos-15
-    timeout-minutes: 45
-    env:
-      MACOSX_DEPLOYMENT_TARGET: '14.0'
+  version:
+    name: Verify release version before starting macOS runners
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v4
-
-      - name: Setup official Node.js (arm64)
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@v6
         with:
-          node-version: '24.17.0'
-          architecture: 'arm64'
-          cache: 'pnpm'
-
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: package.json
+          package-manager-cache: false
       - name: Verify version consistency
         env:
           REF_TYPE: ${{ github.ref_type }}
@@ -45,36 +37,34 @@ jobs:
             node scripts/package-dmg.mjs --check-version-only
           fi
 
-      - name: Install pinned Rust toolchain
-        run: rustup show active-toolchain
+  code:
+    needs: version
+    uses: ./.github/workflows/code-checks.yml
 
-      - name: Cache Rust dependencies
-        uses: Swatinem/rust-cache@v2
+  build-macos-arm64:
+    name: Build & Verify macOS arm64 DMG
+    needs: code
+    runs-on: macos-15
+    timeout-minutes: 45
+    env:
+      MACOSX_DEPLOYMENT_TARGET: '14.0'
+    steps:
+      - uses: actions/checkout@v6
         with:
-          workspaces: src-tauri
+          persist-credentials: false
+      - uses: ./.github/actions/setup-macos
+        with:
+          lane: desktop
 
-      - name: Check local Chrome binary for UI verification
-        run: |
-          CHROME="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
-          if [ ! -x "$CHROME" ]; then
-            echo "Required Chrome binary not found at $CHROME" >&2
-            exit 1
-          fi
-
-      - name: Install workspace dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Run repository checks
-        run: pnpm check
-
-      - name: Run headless Chrome UI verification
-        run: pnpm ui:verify
-
+      # Only this checkout builds, verifies and signs the actual release app.
       - name: Build macOS .app bundle
         run: pnpm desktop build
 
       - name: Verify packaged .app bundle
         run: pnpm package:verify --ui
+
+      - name: Reject dependency lockfile drift
+        run: git diff --exit-code -- pnpm-lock.yaml src-tauri/Cargo.lock
 
       - name: Set up Python for DMG packaging
         uses: actions/setup-python@v5
