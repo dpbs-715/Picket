@@ -169,7 +169,7 @@ export function RunCommandModal(props: Props) {
           </div>
         </div>
 
-        <form className="custom-action-form" onSubmit={handleSubmit}>
+        <form className="custom-action-form" onSubmit={handleSubmit} onChange={() => setError(null)}>
           <div className="custom-action-shell-body scroll-area">
             <FieldLabel className="form-field">
               <span>{t.run.labelField}</span>
@@ -191,7 +191,10 @@ export function RunCommandModal(props: Props) {
                 open={showGroupSuggestions}
                 onInputValueChange={(name, { reason }) => {
                   // Closing the list must not reset a new, unlisted group name.
-                  if (reason === 'input-change' || reason === 'item-press') setGroup(name);
+                  if (reason === 'input-change' || reason === 'item-press') {
+                    setGroup(name);
+                    setError(null);
+                  }
                 }}
                 onOpenChange={(open, details) => {
                   if (open && !hasGroupSuggestions) details.cancel();
@@ -273,7 +276,6 @@ export function RunCommandModal(props: Props) {
               />
             </FieldLabel>
 
-            {error && <Alert render={<p />} className="error-text small">{error}</Alert>}
             {showDeleteConfirmation && (
               <RunDeleteConfirmation runningCount={runningCount} deleting={deleting} returnFocus={deleteTrigger}
                 onCancel={() => setConfirmDeleteOpen(false)} onConfirm={() => void performDelete()} />
@@ -281,11 +283,12 @@ export function RunCommandModal(props: Props) {
           </div>
 
           <div className="overlay-footer">
+            {error && <Alert className="form-result danger">{error}</Alert>}
             <div className="form-actions">
               {isEditing && props.onDelete && props.initialCommand ? (
                 <Button
                   ref={deleteTrigger}
-                  className="secondary danger-text"
+                  className="danger-action"
                   aria-haspopup={runningCount > 0 ? 'dialog' : undefined}
                   disabled={deleting}
                   onClick={() => {

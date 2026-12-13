@@ -72,7 +72,7 @@ export function ContextHeader(props: Props) {
   const remoteStatus = worktree ? describeRemoteStatus(worktree, locale) : undefined;
   const trackedRemote = remoteStatus?.tracked;
   const repoWorktrees = state.worktrees.filter((tree) => tree.repositoryId === repository?.id);
-  const pending = state.worktrees.some(isActiveSession);
+  const pending = state.worktrees.some((tree) => tree.mergeInProgress || isActiveSession(tree));
   const branchDisabled = props.branchBusy || !!worktree?.readError || repoWorktrees.some(isActiveSession);
   const activeView: WorkbenchMainView = props.activeMainView ?? 'git';
   const activeRunCount = props.activeRunCount ?? 0;
@@ -126,14 +126,26 @@ export function ContextHeader(props: Props) {
             title={t.header.sessionHistory} className="history-menu" align="end"
             trigger={<IconButton icon="history" label={t.header.sessionHistory} className={pending ? 'has-pending' : ''} />}>
               <div className="menu-title">{t.header.sessionHistory} <span className="muted small">{t.header.byWorktree}</span></div>
-              {!state.worktrees.length && <EmptyDescription className="muted menu-note">{t.header.noSessionHistory}</EmptyDescription>}
-              {state.worktrees.map((tree) => {
-                const message = orderedMessages(tree.messages)[0];
-                return <Button className="history-entry" key={tree.worktreeId} onClick={() => switchTree(tree.worktreeId, !!message && isActiveSession(tree))}>
-                  <span className="row"><span className={`status-dot status-${tree.sessionStatus}`} /><span className="mono truncate">{tree.label}</span><span className="mono muted small truncate">{tree.branch}</span><span className="small muted">{message ? t.messageLabels[message.kind] : t.header.idle}</span></span>
-                  <span className="muted small truncate">{message?.title ?? t.header.noActiveSession}</span>
-                </Button>;
-              })}
+              <div className="history-list scroll-area">
+                {!state.worktrees.length && <EmptyDescription className="muted menu-note">{t.header.noSessionHistory}</EmptyDescription>}
+                {state.worktrees.map((tree) => {
+                  const message = orderedMessages(tree.messages)[0];
+                  const current = tree.worktreeId === worktree?.worktreeId;
+                  const status = tree.mergeInProgress ? t.localGit.mergePaused : message ? t.messageLabels[message.kind] : t.header.idle;
+                  const summary = message?.title ?? (tree.mergeInProgress ? tree.path : t.header.noActiveSession);
+                  return <Button className="history-entry" key={tree.worktreeId} aria-current={current || undefined}
+                    onClick={() => switchTree(tree.worktreeId, !!message && isActiveSession(tree))}>
+                    <span className="row">
+                      {current && <Icon name="check" className="picker-check" />}
+                      <span className={`status-dot status-${tree.mergeInProgress ? 'conflict' : tree.sessionStatus}`} />
+                      <span className="mono truncate" title={tree.label}>{tree.label}</span>
+                      <span className="mono muted small truncate" title={tree.branch}>{tree.branch}</span>
+                      <span className="small muted">{status}</span>
+                    </span>
+                    <span className="muted small truncate" title={summary}>{summary}</span>
+                  </Button>;
+                })}
+              </div>
           </Popover>
         </div>
         <IconButton
@@ -208,7 +220,7 @@ export function ContextHeader(props: Props) {
               aria-label={t.header.remoteDetails}
               title={remoteStatus?.summary}
             >
-              {trackedRemote ? <><span>↑ {trackedRemote.ahead}</span><span>↓ {trackedRemote.behind}</span></> : remoteStatus?.shortLabel ?? '—'}
+              {trackedRemote ? <><span>↑ {trackedRemote.ahead}</span><span>↓ {trackedRemote.behind}</span></> : <span className="truncate">{remoteStatus?.shortLabel ?? '—'}</span>}
             </Button>}>
             {remoteStatus && <>
               <RemoteStatusDetails status={remoteStatus} />

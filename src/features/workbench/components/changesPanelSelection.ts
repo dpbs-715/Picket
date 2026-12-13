@@ -33,7 +33,7 @@ export const DRAG_THRESHOLD_PX = 5;
 export const DRAG_AUTOSCROLL_EDGE_PX = 32;
 export const LOCAL_KEEP_DEFAULT_HEIGHT_PX = 180;
 export const LOCAL_KEEP_MIN_HEIGHT_PX = 68;
-export const LOCAL_KEEP_PEEK_HEIGHT_PX = 56;
+const LOCAL_KEEP_FALLBACK_MAX_HEIGHT_PX = 360;
 export const LOCAL_KEEP_HEIGHT_STORAGE_KEY = 'picket.localKeepHeight';
 const CHANGES_CHROME_RESERVE_PX = 64;
 const CHANGES_NORMAL_MIN_HEIGHT_PX = 96;
@@ -41,16 +41,17 @@ const DRAG_AUTOSCROLL_OUTSIDE_LIMIT_PX = 72;
 const DRAG_AUTOSCROLL_MIN_PX_PER_FRAME = 2.5;
 const DRAG_AUTOSCROLL_MAX_PX_PER_FRAME = 14;
 
-export function clampLocalKeepHeight(desiredPx: number, panelHeightPx: number): number {
-  const safeDesired = Number.isFinite(desiredPx) ? desiredPx : LOCAL_KEEP_DEFAULT_HEIGHT_PX;
-  if (!Number.isFinite(panelHeightPx) || panelHeightPx <= 0) {
-    return Math.round(Math.max(LOCAL_KEEP_MIN_HEIGHT_PX, Math.min(safeDesired, 360)));
-  }
-  const maxAvailable = Math.max(
+export function maxLocalKeepHeight(panelHeightPx: number): number {
+  if (!Number.isFinite(panelHeightPx) || panelHeightPx <= 0) return LOCAL_KEEP_FALLBACK_MAX_HEIGHT_PX;
+  return Math.max(
     LOCAL_KEEP_MIN_HEIGHT_PX,
     Math.floor(panelHeightPx - CHANGES_CHROME_RESERVE_PX - CHANGES_NORMAL_MIN_HEIGHT_PX),
   );
-  return Math.round(Math.max(LOCAL_KEEP_MIN_HEIGHT_PX, Math.min(safeDesired, maxAvailable)));
+}
+
+export function clampLocalKeepHeight(desiredPx: number, panelHeightPx: number): number {
+  const safeDesired = Number.isFinite(desiredPx) ? desiredPx : LOCAL_KEEP_DEFAULT_HEIGHT_PX;
+  return Math.round(Math.max(LOCAL_KEEP_MIN_HEIGHT_PX, Math.min(safeDesired, maxLocalKeepHeight(panelHeightPx))));
 }
 
 export function readSavedLocalKeepHeight(): number | null {

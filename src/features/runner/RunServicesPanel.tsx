@@ -13,7 +13,8 @@ import { Button } from '../../ui/shadcn/button';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../../ui/shadcn/collapsible';
 import { Empty, EmptyDescription, EmptyMedia, EmptyTitle } from '../../ui/shadcn/empty';
 import { RunCommandIcon } from './RunCommandIcon';
-import { formatElapsedDuration, formatLocalPortChip, resolveRunCommandIcon } from './runIcon';
+import { RunServiceTelemetry } from './RunServiceTelemetry';
+import { formatElapsedDuration, resolveRunCommandIcon } from './runIcon';
 
 const LARGE_LIST_THRESHOLD = 6;
 const UNGROUPED_KEY = '__ungrouped__';
@@ -50,6 +51,10 @@ interface CommandGroupBucket {
 }
 
 export function RunServicesPanel(props: Props) {
+  return <WorktreeServices key={props.worktreeId} {...props} />;
+}
+
+function WorktreeServices(props: Props) {
   const { t } = useI18n();
   const [filterQuery, setFilterQuery] = useState('');
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
@@ -98,12 +103,11 @@ export function RunServicesPanel(props: Props) {
     return () => window.clearInterval(timer);
   }, [activeCount]);
 
-  // Clear stale search filter when switching worktrees or dropping below threshold:
   useEffect(() => {
     if (props.commands.length < LARGE_LIST_THRESHOLD && filterQuery) {
       setFilterQuery('');
     }
-  }, [props.commands.length, props.worktreeId, filterQuery]);
+  }, [props.commands.length, filterQuery]);
 
   const isLargeList = props.commands.length >= LARGE_LIST_THRESHOLD;
   const hasAnyGroup = useMemo(
@@ -183,12 +187,9 @@ export function RunServicesPanel(props: Props) {
     const isRestarting = props.busyIds.includes(`restarting:${processId}`);
     const startOrRestartBusy = props.busyIds.includes(processId) || isStopping || isRestarting;
     const stopDisabled = isStopping;
-    const hasLogs = Boolean(proc && (proc.logLineCount > 0 || active));
     const iconId = resolveRunCommandIcon(cmd.icon, cmd.command, cmd.label);
-    const urls = active ? (proc?.detectedUrls ?? []).slice(0, 2) : [];
     const isFailed = proc?.status === 'failed';
-    const isExited = proc?.status === 'exited';
-    const showTelemetry = active || isFailed || (isExited && hasLogs);
+    const showTelemetry = active || isFailed || (proc?.status === 'exited' && proc.logLineCount > 0);
 
     return (
       <div
@@ -213,7 +214,7 @@ export function RunServicesPanel(props: Props) {
                 </Badge>
               )}
               {cmd.cwd && (
-                <Badge className="run-cwd-badge mono" title={cmd.cwd}>
+                <Badge className="run-cwd-badge mono truncate" title={cmd.cwd}>
                   {cmd.cwd}
                 </Badge>
               )}
@@ -228,6 +229,13 @@ export function RunServicesPanel(props: Props) {
             </div>
           </div>
           <div className="run-service-card-controls">
+            <IconButton
+              icon="pencil"
+              label={t.run.editAction}
+              className="run-hover-reveal"
+              disabled={startOrRestartBusy || (active && stopAllBusy)}
+              onClick={() => props.onEdit(cmd)}
+            />
             {active && proc ? (
               <>
                 <IconButton
@@ -246,74 +254,27 @@ export function RunServicesPanel(props: Props) {
                 />
               </>
             ) : (
-              <>
-                <IconButton
-                  icon="pencil"
-                  label={t.run.editAction}
-                  className="run-hover-reveal"
-                  disabled={startOrRestartBusy}
-                  onClick={() => props.onEdit(cmd)}
-                />
-                <IconButton
-                  icon="play"
-                  label={t.run.startAction}
-                  className="run-start-icon"
-                  disabled={startOrRestartBusy}
-                  onClick={() => props.onStart(cmd)}
-                />
-              </>
+              <IconButton
+                icon="play"
+                label={t.run.startAction}
+                className="run-start-icon"
+                disabled={startOrRestartBusy}
+                onClick={() => props.onStart(cmd)}
+              />
             )}
           </div>
         </div>
 
-        {showTelemetry && (
-          <div className={`run-telemetry-strip ${isFailed ? 'is-error' : ''}`}>
-            <Button
-              className="run-telemetry-output mono truncate"
-              tooltip={t.run.openLogsHint}
-              onClick={() => props.onOpenLogs(processId)}
-            >
-              {isStarting && <Badge className="run-inline-status">{t.run.statusStarting}</Badge>}
-              {isStopping && <Badge className="run-inline-status">{t.run.statusStopping}</Badge>}
-              {isFailed && <Badge className="run-inline-status is-failed">{t.run.statusFailed(proc?.exitCode)}</Badge>}
-              {isExited && <Badge className="run-inline-status is-exited">{t.run.statusExited(proc?.exitCode)}</Badge>}
-              <span className="truncate">
-                {proc?.lastLogLine || proc?.errorMessage || (active ? t.run.logsNoOutputYet : t.run.logsViewPreviousHint)}
-              </span>
-            </Button>
-            <div className="run-telemetry-actions">
-              {urls.map((url) => (
-                <Button
-                  key={url}
-                  className="run-port-chip mono"
-                  tooltip={t.run.logsOpenUrlTitle(url)}
-                  onClick={() => props.onOpenUrl(url)}
-                >
-                  <span>{formatLocalPortChip(url)}</span>
-                  <Icon name="external" />
-                </Button>
-              ))}
-              <Button
-                className="run-log-pill"
-                aria-label={t.run.logsAction}
-                tooltip={t.run.openLogsHint}
-                onClick={() => props.onOpenLogs(processId)}
-              >
-                <Icon name="terminal" />
-                <span>{t.run.logsAction}</span>
-              </Button>
-            </div>
-          </div>
+        {showTelemetry && proc && (
+          <RunServiceTelemetry process={proc} stopping={isStopping} onOpenLogs={props.onOpenLogs} onOpenUrl={props.onOpenUrl} />
         )}
       </div>
     );
   }
 
   function renderOrphanedProcessCard(proc: RunProcessSnapshot) {
-    const isStarting = proc.status === 'starting';
     const isStopping = proc.status === 'stopping' || props.busyIds.includes(`stopping:${proc.processId}`);
     const iconId = resolveRunCommandIcon(undefined, proc.command, proc.label);
-    const urls = proc.detectedUrls.slice(0, 2);
 
     return (
       <div
@@ -329,7 +290,7 @@ export function RunServicesPanel(props: Props) {
                 {proc.label}
               </span>
               {proc.cwd !== '.' && (
-                <Badge className="run-cwd-badge mono" title={proc.cwd}>
+                <Badge className="run-cwd-badge mono truncate" title={proc.cwd}>
                   {proc.cwd}
                 </Badge>
               )}
@@ -353,39 +314,7 @@ export function RunServicesPanel(props: Props) {
             />
           </div>
         </div>
-        <div className="run-telemetry-strip">
-          <Button
-            className="run-telemetry-output mono truncate"
-            tooltip={t.run.openLogsHint}
-            onClick={() => props.onOpenLogs(proc.processId)}
-          >
-            {isStarting && <Badge className="run-inline-status">{t.run.statusStarting}</Badge>}
-            {isStopping && <Badge className="run-inline-status">{t.run.statusStopping}</Badge>}
-            <span className="truncate">{proc.lastLogLine || t.run.logsNoOutputYet}</span>
-          </Button>
-          <div className="run-telemetry-actions">
-            {urls.map((url) => (
-              <Button
-                key={url}
-                className="run-port-chip mono"
-                tooltip={t.run.logsOpenUrlTitle(url)}
-                onClick={() => props.onOpenUrl(url)}
-              >
-                <span>{formatLocalPortChip(url)}</span>
-                <Icon name="external" />
-              </Button>
-            ))}
-            <Button
-              className="run-log-pill"
-              aria-label={t.run.logsAction}
-              tooltip={t.run.openLogsHint}
-              onClick={() => props.onOpenLogs(proc.processId)}
-            >
-              <Icon name="terminal" />
-              <span>{t.run.logsAction}</span>
-            </Button>
-          </div>
-        </div>
+        <RunServiceTelemetry process={proc} stopping={isStopping} onOpenLogs={props.onOpenLogs} onOpenUrl={props.onOpenUrl} />
       </div>
     );
   }
@@ -426,10 +355,11 @@ export function RunServicesPanel(props: Props) {
           )}
           <Button
             className="secondary compact run-toolbar-btn"
+            tooltip={t.run.aiDiscoverButton}
             onClick={props.onDiscoverWithAi}
           >
             <Icon name="sparkles" />
-            <span>{t.run.aiRediscoverButton}</span>
+            <span>{props.commands.length > 0 ? t.run.aiRediscoverButton : t.run.aiScanButton}</span>
           </Button>
           <Button
             className={`icon-button run-toolbar-env-btn ${props.sharedEnvCount > 0 ? 'has-env' : ''}`}
@@ -458,7 +388,7 @@ export function RunServicesPanel(props: Props) {
         </div>
       </div>
 
-      {isLargeList && (
+      {isLargeList && layoutMode === 'idle' && (
         <SearchInput
           className="run-filter-bar"
           data-run-filter-input

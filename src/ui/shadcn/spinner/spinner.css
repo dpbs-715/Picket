@@ -7,5 +7,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  [data-slot='spinner'] { animation: none; }
+  @keyframes picket-busy {
+    to { opacity: .65; }
+  }
+  [data-slot='spinner'] { animation: picket-busy 1.4s ease-in-out infinite alternate; }
 }

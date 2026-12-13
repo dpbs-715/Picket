@@ -14,6 +14,7 @@ interface Props {
   placeholder: string;
   disabled?: boolean;
   autoFocus?: boolean;
+  invalid?: boolean;
   fetchedModels: readonly RemoteModelOption[];
   fetching: boolean;
   fetchError?: string | null;
@@ -31,6 +32,7 @@ export function ModelIdField({
   placeholder,
   disabled = false,
   autoFocus = false,
+  invalid = false,
   fetchedModels,
   fetching,
   fetchError,
@@ -118,7 +120,15 @@ export function ModelIdField({
           className="mono"
           data-field="model-id"
           data-autofocus={autoFocus ? '' : undefined}
+          aria-invalid={invalid || undefined}
           onFocus={() => { if (hasSuggestions) setPickerOpen(true); }}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' && !event.nativeEvent.isComposing && pickerOpen && visibleModels.length === 0) {
+              event.preventDefault();
+              setPickerOpen(false);
+              setFilterActive(false);
+            }
+          }}
           placeholder={placeholder}
           autoComplete="off"
           spellCheck={false}

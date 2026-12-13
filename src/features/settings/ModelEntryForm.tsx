@@ -8,13 +8,10 @@ import type {
 } from '../../../shared/model-protocol';
 import { useI18n } from '../../i18n';
 import { Overlay, type OverlayVariant } from '../../ui/Overlay';
-import { MOTION_DURATION, MOTION_EASE, m, useInstantMotion } from '../../ui/motion';
-import { Alert } from '../../ui/shadcn/alert';
-import { Button } from '../../ui/shadcn/button';
-import { Spinner } from '../../ui/shadcn/spinner';
 import { FieldLabel } from '../../ui/shadcn/field';
 import { Input } from '../../ui/shadcn/input';
 import { ModelAdvancedFields } from './ModelAdvancedFields';
+import { ModelFormFooter, useModelFormFeedback } from './ModelFormFooter';
 import { ModelIdField } from './ModelIdField';
 import {
   editModelEntryInput,
@@ -25,15 +22,7 @@ import {
   validateModelEntry,
 } from './modelProviders';
 import type { ApiFormatId, ModelConfiguration, ProviderConnection } from './modelProviders';
-
-function parseOptionalPositiveInt(raw: string): number | 'invalid' | undefined {
-  const trimmed = raw.trim();
-  if (!trimmed) return undefined;
-  if (!/^\d+$/.test(trimmed)) return 'invalid';
-  const parsed = Number(trimmed);
-  if (!Number.isSafeInteger(parsed) || parsed <= 0) return 'invalid';
-  return parsed;
-}
+import { parseTokenLimit } from './providerConnectionFormUtils';
 
 interface Props {
   overlayVariant?: OverlayVariant;
@@ -67,7 +56,6 @@ export function ModelEntryForm({
   save,
 }: Props) {
   const { locale, t } = useI18n();
-  const instantMotion = useInstantMotion();
   const isEditing = !!initialModel;
   const provider = providerFor(connection.provider);
 
@@ -92,7 +80,7 @@ export function ModelEntryForm({
   });
   const [failedSignature, setFailedSignature] = useState<string | null>(null);
   const [operation, setOperation] = useState<'idle' | 'testing' | 'saving'>('idle');
-  const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
+  const { formRef, result, setResult, reportIssue } = useModelFormFeedback(setAdvancedOpen);
   const [fetchedModels, setFetchedModels] = useState<RemoteModelOption[]>([]);
   const [fetchingModels, setFetchingModels] = useState(false);
   const [fetchError, setFetchError] = useState<string | null>(null);
@@ -108,7 +96,7 @@ export function ModelEntryForm({
       initialModel?.modelId ?? '',
     ),
   );
-  const autoNameRef = useRef<string>(initialModel ? initialModel.name : '');
+  const modelNameEdited = useRef(isEditing);
 
   useEffect(() => () => {
     generation.current += 1;
@@ -144,7 +132,8 @@ export function ModelEntryForm({
 
   function changeModelId(nextModelId: string) {
     const nextDefaults = resolveDefaultTokenLimits(connection.provider, effectiveFormat, nextModelId);
-    applyAutoLimits(nextDefaults, { ...input, modelId: nextModelId });
+    const name = modelNameEdited.current ? input.name : nextModelId.trim();
+    applyAutoLimits(nextDefaults, { ...input, modelId: nextModelId, name });
   }
 
   function selectFetchedModel(option: RemoteModelOption) {
@@ -152,10 +141,7 @@ export function ModelEntryForm({
     const nextCtx = option.contextWindow ?? presetDefaults.contextWindow;
     const rawOut = option.maxOutputTokens ?? presetDefaults.maxOutputTokens;
     const nextOut = Math.min(rawOut, nextCtx);
-    const currentName = input.name.trim();
-    const shouldUpdateName = !isEditing && (!currentName || currentName === autoNameRef.current);
-    const nextName = shouldUpdateName ? (option.displayName ?? '') : input.name;
-    if (shouldUpdateName) autoNameRef.current = nextName;
+    const nextName = modelNameEdited.current ? input.name : option.displayName || option.id;
     applyAutoLimits(
       { contextWindow: nextCtx, maxOutputTokens: nextOut },
       { ...input, modelId: option.id, name: nextName },
@@ -204,36 +190,18 @@ export function ModelEntryForm({
     maxOutputTokensText.trim(),
   ]);
 
-  function buildNormalized(): { normalized?: SaveModelInput; error?: string } {
-    const parsedCtx = parseOptionalPositiveInt(contextWindowText);
-    if (parsedCtx === 'invalid') {
-      setAdvancedOpen(true);
-      return { error: t.modelForm.validation.tokenLimit('context_range') };
-    }
-    const parsedOut = parseOptionalPositiveInt(maxOutputTokensText);
-    if (parsedOut === 'invalid') {
-      setAdvancedOpen(true);
-      return { error: t.modelForm.validation.tokenLimit('output_range') };
-    }
+  async function submit(kind: 'testing' | 'saving') {
+    if (inFlight.current !== null) return;
     const candidate: SaveModelInput = {
       ...input,
       connectionId: connection.id,
-      contextWindow: parsedCtx ?? defaultLimits.contextWindow,
-      maxOutputTokens: parsedOut ?? defaultLimits.maxOutputTokens,
+      contextWindow: parseTokenLimit(contextWindowText, defaultLimits.contextWindow),
+      maxOutputTokens: parseTokenLimit(maxOutputTokensText, defaultLimits.maxOutputTokens),
       locale,
     };
-    const error = validateModelEntry(connection.provider, candidate, locale);
-    if (error) return { error };
-    return { normalized: normalizeModelEntry(connection.provider, candidate) };
-  }
-
-  async function submit(kind: 'testing' | 'saving') {
-    if (inFlight.current !== null) return;
-    const { normalized, error } = buildNormalized();
-    if (error || !normalized) {
-      setResult({ ok: false, text: error ?? t.modelForm.saveErrorFallback });
-      return;
-    }
+    const issue = validateModelEntry(connection.provider, candidate, locale);
+    if (issue) return reportIssue(issue);
+    const normalized = normalizeModelEntry(connection.provider, candidate);
     const version = ++generation.current;
     inFlight.current = version;
     setResult(null);
@@ -280,26 +248,25 @@ export function ModelEntryForm({
     }
   }
 
-  const submitLabel = operation === 'saving'
-    ? t.modelForm.saving
-    : failedSignature === currentSignature
-      ? t.modelForm.saveAnyway
-      : isEditing
-        ? t.modelForm.saveChanges
-        : t.modelForm.saveModel;
+  const submitLabel = failedSignature === currentSignature
+    ? t.modelForm.saveAnyway
+    : isEditing
+      ? t.modelForm.saveChanges
+      : t.modelForm.saveModel;
 
   return (
     <Overlay
       title={isEditing ? t.modelForm.editModelTitle : t.modelForm.addModelTitle}
       covered={covered}
       depth={depth}
-      onBack={onBack}
+      onBack={operation === 'saving' ? undefined : onBack}
       backLabel={backLabel}
-      closeDisabled={closeDisabled}
+      closeDisabled={closeDisabled || operation === 'saving'}
       onClose={onClose}
       variant={overlayVariant}
     >
       <form
+        ref={formRef}
         className="model-form"
         data-form-mode={isEditing ? 'edit-model' : 'add-model'}
         noValidate
@@ -311,18 +278,19 @@ export function ModelEntryForm({
         <div className="model-form-body scroll-area">
           <div className="connection-identity-card">
             <div className="row min-width-zero">
-              <strong>{connection.name}</strong>
+              <strong className="truncate" title={connection.name}>{connection.name}</strong>
               <span className="muted small">{t.providers[connection.provider]}</span>
               {connection.keyHint && <span className="mono model-key-hint">{connection.keyHint}</span>}
             </div>
-            {connection.baseUrl && <p className="mono muted small truncate">{connection.baseUrl}</p>}
+            {connection.baseUrl && <p className="mono muted small truncate" title={connection.baseUrl}>{connection.baseUrl}</p>}
           </div>
 
           <ModelIdField
             value={input.modelId}
+            invalid={result?.field === 'model-id'}
             placeholder={provider.model}
             disabled={operation === 'saving'}
-            autoFocus={!isEditing}
+            autoFocus
             fetchedModels={fetchedModels}
             fetching={fetchingModels}
             fetchError={fetchError}
@@ -338,13 +306,17 @@ export function ModelEntryForm({
               data-field="model-name"
               disabled={operation === 'saving'}
               value={input.name}
-              onChange={(event) => setInput({ ...input, name: event.target.value })}
+              onChange={(event) => {
+                modelNameEdited.current = true;
+                setInput({ ...input, name: event.target.value });
+              }}
               placeholder={t.modelForm.displayNamePlaceholder}
             />
           </FieldLabel>
 
           <ModelAdvancedFields
             open={advancedOpen}
+            invalidField={result?.field}
             disabled={operation === 'saving'}
             effectiveFormat={effectiveFormat}
             contextWindowText={contextWindowText}
@@ -363,36 +335,13 @@ export function ModelEntryForm({
           />
         </div>
 
-        <div className="overlay-footer">
-          {result && (
-            <Alert
-              key={result.text}
-              role="status"
-              className={`form-result ${result.ok ? 'success' : 'danger'}`}
-              render={<m.p
-                initial={instantMotion ? false : { opacity: 0, y: 3 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: MOTION_DURATION.fast, ease: MOTION_EASE }}
-              />}
-            >
-              {result.text}
-            </Alert>
-          )}
-          <div className="form-actions">
-            <Button
-              className="secondary"
-              disabled={operation !== 'idle'}
-              onClick={() => void submit('testing')}
-            >
-              {operation === 'testing' && <Spinner icon="refresh" />}
-              {operation === 'testing' ? t.modelForm.testing : t.modelForm.testConnection}
-            </Button>
-            <div className="row">
-              <Button onClick={onBack ?? onClose}>{t.common.cancel}</Button>
-              <Button type="submit" className="primary" disabled={operation !== 'idle'}>{submitLabel}</Button>
-            </div>
-          </div>
-        </div>
+        <ModelFormFooter
+          result={result}
+          operation={operation}
+          submitLabel={submitLabel}
+          onTest={() => void submit('testing')}
+          onCancel={onBack ?? onClose}
+        />
       </form>
     </Overlay>
   );

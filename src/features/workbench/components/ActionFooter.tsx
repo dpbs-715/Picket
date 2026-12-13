@@ -81,6 +81,7 @@ export function ActionFooter(props: Props) {
               return (
                 <Button
                   key={item.id}
+                  aria-current={item.id === props.activeModelId || undefined}
                   aria-pressed={item.id === props.activeModelId}
                   onClick={() => {
                     props.onSelectModel(item.id);
@@ -88,12 +89,12 @@ export function ActionFooter(props: Props) {
                   }}
                 >
                   <span className="model-menu-label">
-                    <span className="model-menu-name truncate">{displayName}</span>
-                    <span className="muted small truncate">
+                    <span className="model-menu-name truncate" title={displayName}>{displayName}</span>
+                    <span className="muted small truncate" title={`${subSource} · ${item.modelId}`}>
                       {subSource} · <span className="mono">{item.modelId}</span>
                     </span>
                   </span>
-                  {item.id === props.activeModelId && <Icon name="check" className="success" />}
+                  {item.id === props.activeModelId && <Icon name="check" className="picker-check" />}
                 </Button>
               );
             })}
@@ -157,7 +158,7 @@ export function ActionFooter(props: Props) {
                 {props.customActions.map((item) => (
                   <DropdownMenuItem key={item.id} className="action-picker-choice" aria-current={props.activeAction?.id === item.id || undefined} onClick={() => props.onSelectAction(item.id)}>
                     <span className="model-menu-label">
-                      <span className="model-menu-name truncate">{item.label}</span>
+                      <span className="model-menu-name truncate" title={item.label}>{item.label}</span>
                       <span className="muted small mono truncate">{item.prompt}</span>
                     </span>
                     {props.activeAction?.id === item.id && <Icon name="check" className="action-picker-check" />}

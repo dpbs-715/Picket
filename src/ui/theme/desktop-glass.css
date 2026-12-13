@@ -67,6 +67,15 @@
 }
 
 :root[data-picket-theme][data-theme='light'] {
+  --tools-glass-reader: color-mix(in srgb, var(--picket-log-canvas) 88%, transparent);
+  --tools-glass-rail: color-mix(in srgb, var(--picket-log-panel) 82%, transparent);
+  --tools-glass-tint: linear-gradient(
+    to bottom,
+    color-mix(in srgb, var(--picket-log-canvas) var(--picket-glass-heading-tint), transparent),
+    color-mix(in srgb, var(--picket-log-chrome) 88%, transparent) min(108px, 35%),
+    color-mix(in srgb, var(--picket-log-panel) 80%, transparent) calc(100% - 30px),
+    color-mix(in srgb, var(--picket-log-panel) 74%, transparent)
+  );
   --picket-picker-light-rim: color-mix(in srgb, var(--picket-picker-rim) 55%, transparent);
   --picket-picker-shadow: 0 7px 18px rgb(var(--picket-neutral-ink) / 16%);
   --picket-message-shadow: 0 3px 12px rgb(var(--picket-neutral-ink) / 12%);
@@ -80,7 +89,7 @@
 /* Opt out only when the WebView reports a preference. Unknown media features
    must not prevent an enabled glass surface from drawing. */
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
-  :root[data-picket-theme] {
+  :root[data-picket-theme][data-theme] {
     --picket-floating-tint: 100%;
     --picket-floating-filter: none;
     --picket-picker-filter: none;
@@ -88,7 +97,7 @@
     --picket-picker-surface: var(--picket-picker-pigment);
     --picket-message-sheet: initial;
     --picket-message-rail: initial;
-    --picket-glass-confirm-fill: initial;
+    --picket-glass-confirm-fill: var(--surface-elevated);
     --workbench-glass-base: var(--bg);
     --workbench-glass-back-layer: visible;
     --workbench-glass-tint: none;

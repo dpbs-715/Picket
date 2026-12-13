@@ -1,6 +1,7 @@
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import type { ResolvedTheme } from '../../../shared/theme-protocol';
+import { prefersReducedMotion } from '../../desktop/accessibility';
 import { applyDocumentTheme, readSystemPrefersDark } from '../../ui/theme/document';
 import './splash.css';
 import { WhaleSplashStage } from './WhaleSplashStage';
@@ -34,8 +35,9 @@ async function bootSplash(): Promise<void> {
     theme: initialTheme,
   };
 
+  const reducedMotion = prefersReducedMotion();
   if (!isTauri()) {
-    const stage = new WhaleSplashStage({ ...placeholderPlan, workbenchAlreadyReady: true });
+    const stage = new WhaleSplashStage({ ...placeholderPlan, workbenchAlreadyReady: true }, { reducedMotion });
     root.append(stage.element);
     stage.start();
     return;
@@ -44,6 +46,7 @@ async function bootSplash(): Promise<void> {
   let unlisten: (() => void) | undefined;
   let readyFromEvent = false;
   const stage = new WhaleSplashStage(placeholderPlan, {
+    reducedMotion,
     onLaunchJump: async () => {
       try {
         await invoke('run_splash_jump');

@@ -24,7 +24,7 @@ export function RunDeleteConfirmation({ runningCount, deleting, returnFocus, onC
           <AlertDialogClose render={<Button className="secondary compact" />} data-run-delete-cancel disabled={deleting}>
             {t.common.cancel}
           </AlertDialogClose>
-          <Button className="secondary compact danger-text" disabled={deleting} aria-busy={deleting || undefined}
+          <Button className="compact danger-action" disabled={deleting} aria-busy={deleting || undefined}
             data-run-delete-confirm-btn onClick={onConfirm}>
             {deleting ? t.run.deleteRunningStopping : t.run.deleteRunningConfirmAction}
           </Button>

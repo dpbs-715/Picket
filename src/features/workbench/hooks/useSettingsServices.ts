@@ -29,6 +29,7 @@ export function useSettingsServices({
   const manualCheckSequence = useRef(0);
   const [skillsState, setSkillsState] = useState<SkillsStateSnapshot>(() => initialBrowserSkillsSnapshot());
   const [skillsBusy, setSkillsBusy] = useState<'sync' | 'toggle' | 'reset' | null>(null);
+  const skillsWrite = useRef({ pending: false, revision: 0 });
   const [skillsError, setSkillsError] = useState('');
   const [skillsNotice, setSkillsNotice] = useState('');
 
@@ -56,10 +57,11 @@ export function useSettingsServices({
   }, [updates]);
 
   useEffect(() => {
-    if (!settingsOpen) return;
+    if (!settingsOpen || skillsWrite.current.pending) return;
     let mounted = true;
+    const revision = skillsWrite.current.revision;
     void skills.getSkillsState(latestState.current.locale).then((snapshot) => {
-      if (mounted) setSkillsState(snapshot);
+      if (mounted && revision === skillsWrite.current.revision) setSkillsState(snapshot);
     }).catch(() => {});
     return () => {
       mounted = false;
@@ -119,11 +121,23 @@ export function useSettingsServices({
     });
   }
 
-  async function handleSyncSkills(sourceRepo?: string): Promise<boolean> {
-    if (skillsBusy) return false;
-    setSkillsBusy('sync');
+  function beginSkillsWrite(kind: NonNullable<typeof skillsBusy>) {
+    if (skillsWrite.current.pending) return false;
+    skillsWrite.current.pending = true;
+    skillsWrite.current.revision += 1;
+    setSkillsBusy(kind);
     setSkillsError('');
     setSkillsNotice('');
+    return true;
+  }
+
+  function finishSkillsWrite() {
+    skillsWrite.current.pending = false;
+    setSkillsBusy(null);
+  }
+
+  async function handleSyncSkills(sourceRepo?: string): Promise<boolean> {
+    if (!beginSkillsWrite('sync')) return false;
     try {
       const next = await skills.syncSkills(sourceRepo, latestState.current.locale);
       setSkillsState(next);
@@ -138,18 +152,15 @@ export function useSettingsServices({
       setSkillsError(message);
       return false;
     } finally {
-      setSkillsBusy(null);
+      finishSkillsWrite();
     }
   }
 
   async function handleToggleSkill(name: string, enabled: boolean) {
-    if (skillsBusy) return;
+    if (!beginSkillsWrite('toggle')) return;
     const currentEnabled = new Set(skillsState.skills.filter((item) => item.enabled).map((item) => item.name));
     if (enabled) currentEnabled.add(name);
     else currentEnabled.delete(name);
-    setSkillsBusy('toggle');
-    setSkillsError('');
-    setSkillsNotice('');
     try {
       const next = await skills.setEnabledSkills([...currentEnabled], latestState.current.locale);
       setSkillsState(next);
@@ -159,15 +170,12 @@ export function useSettingsServices({
         : getMessages(latestState.current.locale).settings.skills.toggleErrorFallback;
       setSkillsError(message);
     } finally {
-      setSkillsBusy(null);
+      finishSkillsWrite();
     }
   }
 
   async function handleResetSkills() {
-    if (skillsBusy) return;
-    setSkillsBusy('reset');
-    setSkillsError('');
-    setSkillsNotice('');
+    if (!beginSkillsWrite('reset')) return;
     try {
       const next = await skills.resetSkills(latestState.current.locale);
       setSkillsState(next);
@@ -178,7 +186,7 @@ export function useSettingsServices({
         : getMessages(latestState.current.locale).settings.skills.resetErrorFallback;
       setSkillsError(message);
     } finally {
-      setSkillsBusy(null);
+      finishSkillsWrite();
     }
   }
 

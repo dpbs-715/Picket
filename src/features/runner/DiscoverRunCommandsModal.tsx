@@ -6,10 +6,9 @@ import {
   type DiscoverRunCommandsProgressEvent,
   type DiscoverRunCommandsReply,
   type RunCommandConfig,
-  type RunCommandIconId,
 } from '../../../shared/run-protocol';
 import { useI18n } from '../../i18n';
-import { Icon, IconButton, RotatingChevron } from '../../ui/controls';
+import { Icon, RotatingChevron } from '../../ui/controls';
 import { Overlay } from '../../ui/Overlay';
 import { SearchInput } from '../../ui/searchInput';
 import { Alert } from '../../ui/shadcn/alert';
@@ -19,27 +18,12 @@ import { Checkbox } from '../../ui/shadcn/checkbox';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../../ui/shadcn/collapsible';
 import { Empty, EmptyDescription } from '../../ui/shadcn/empty';
 import { FieldLabel } from '../../ui/shadcn/field';
-import { Input } from '../../ui/shadcn/input';
 import { Progress } from '../../ui/shadcn/progress';
 import { Skeleton } from '../../ui/shadcn/skeleton';
-import { RunCommandIcon } from './RunCommandIcon';
-import { resolveRunCommandIcon } from './runIcon';
+import { DiscoverRunCommandRow, type CandidateRow } from './DiscoverRunCommandRow';
 
 const DISCOVER_FILTER_THRESHOLD = 6;
 const UNGROUPED_KEY = '__ungrouped__';
-
-interface CandidateRow {
-  key: string;
-  label: string;
-  command: string;
-  cwd?: string;
-  group?: string;
-  icon?: RunCommandIconId;
-  description: string;
-  category: string;
-  selected: boolean;
-  alreadyAdded: boolean;
-}
 
 interface Props {
   repositoryName: string;
@@ -93,7 +77,7 @@ export function DiscoverRunCommandsModal(props: Props) {
   const [rows, setRows] = useState<CandidateRow[]>([]);
   const [filterQuery, setFilterQuery] = useState('');
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
-  const [editingKey, setEditingKey] = useState<string | null>(null);
+  const [editingRow, setEditingRow] = useState<CandidateRow | null>(null);
   const [hasScanned, setHasScanned] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const activeRequestRef = useRef<string | null>(null);
@@ -117,15 +101,14 @@ export function DiscoverRunCommandsModal(props: Props) {
   }, []);
 
   const startScan = useCallback(async () => {
-    if (!propsRef.current.hasModel || !propsRef.current.canDiscover) return;
-    cancelActive();
+    if (!propsRef.current.hasModel || !propsRef.current.canDiscover || activeRequestRef.current) return;
     const requestId = `disc-${crypto.randomUUID().slice(0, 12)}`;
     activeRequestRef.current = requestId;
     setScanning(true);
     setError(null);
     setFilterQuery('');
     setCollapsedGroups({});
-    setEditingKey(null);
+    setEditingRow(null);
     setStatusLabel(t.run.discoverScanning);
     setScanSteps([t.run.discoverScanning]);
     try {
@@ -172,7 +155,7 @@ export function DiscoverRunCommandsModal(props: Props) {
       hasCompletedScanRef.current = true;
       setError(err instanceof Error ? err.message : String(err));
     }
-  }, [cancelActive, t.run.discoverScanning]);
+  }, [t.run.discoverScanning]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -204,12 +187,14 @@ export function DiscoverRunCommandsModal(props: Props) {
   const normalizedQuery = filterQuery.trim().toLowerCase();
   const visibleRows = useMemo(() => {
     if (!normalizedQuery) return rows;
-    return rows.filter((row) =>
-      `${row.label} ${row.group ?? ''} ${row.cwd ?? ''} ${row.command} ${row.description}`
+    return rows.filter((candidate) => {
+      // Do not filter the active editor out as the user types.
+      const row = candidate.key === editingRow?.key ? editingRow : candidate;
+      return `${row.label} ${row.group ?? ''} ${row.cwd ?? ''} ${row.command} ${row.description}`
         .toLowerCase()
-        .includes(normalizedQuery),
-    );
-  }, [rows, normalizedQuery]);
+        .includes(normalizedQuery);
+    });
+  }, [rows, normalizedQuery, editingRow]);
 
   const groupedVisible = useMemo(() => {
     if (!hasGroups) return [];
@@ -266,6 +251,7 @@ export function DiscoverRunCommandsModal(props: Props) {
   }
 
   function updateRowField(key: string, field: 'label' | 'command', value: string) {
+    setError(null);
     setRows((prev) =>
       prev.map((row) => (row.key === key ? { ...row, [field]: value } : row)),
     );
@@ -312,92 +298,25 @@ export function DiscoverRunCommandsModal(props: Props) {
     props.onClose();
   }
 
-  function renderCandidateRow(row: CandidateRow) {
-    const iconId = resolveRunCommandIcon(row.icon, row.command, row.label);
-    const isEditing = editingKey === row.key && !row.alreadyAdded;
-    const tooltip = row.description ? `${row.command}\n${row.description}` : row.command;
-
-    if (isEditing) {
-      return (
-        <div
-          key={row.key}
-          className="run-discover-row is-editing"
-          data-discover-editing={row.key}
-        >
-          <Checkbox
-            className="file-checkbox"
-            checked={row.selected}
-            disabled={row.alreadyAdded}
-            aria-label={row.label}
-            onCheckedChange={() => toggleRow(row.key)}
-          />
-          <div className="run-discover-edit-box min-width-zero">
-            <div className="run-discover-edit-head">
-              <RunCommandIcon icon={iconId} size="sm" />
-              <Input
-                type="text"
-                className="run-discover-edit-input"
-                value={row.label}
-                maxLength={RUN_COMMAND_LIMITS.maxLabelChars}
-                onChange={(e) => updateRowField(row.key, 'label', e.target.value)}
-              />
-              <Button className="secondary compact" onClick={() => setEditingKey(null)}>
-                {t.run.discoverEditDone}
-              </Button>
-            </div>
-            <Input
-              type="text"
-              className="run-discover-edit-input mono"
-              value={row.command}
-              maxLength={RUN_COMMAND_LIMITS.maxCommandChars}
-              onChange={(e) => updateRowField(row.key, 'command', e.target.value)}
-              spellCheck={false}
-            />
-            {row.description && (
-              <span className="muted small">{row.description}</span>
-            )}
-          </div>
-        </div>
-      );
+  function finishEditing(action: 'commit' | 'revert') {
+    if (action === 'revert' && editingRow) {
+      setRows((current) => current.map((item) => item.key === editingRow.key
+        ? { ...item, label: editingRow.label, command: editingRow.command } : item));
     }
+    setEditingRow(null);
+  }
 
+  function renderCandidateRow(row: CandidateRow) {
     return (
-      <div
+      <DiscoverRunCommandRow
         key={row.key}
-        className={`run-discover-row ${row.alreadyAdded ? 'is-added' : row.selected ? 'is-selected' : ''}`}
-      >
-        <Checkbox
-          className="file-checkbox"
-          checked={row.selected}
-          disabled={row.alreadyAdded}
-          aria-label={row.label}
-          onCheckedChange={() => toggleRow(row.key)}
-        />
-        <RunCommandIcon icon={iconId} size="sm" />
-        <Button
-          className="run-discover-row-copy min-width-zero"
-          disabled={row.alreadyAdded}
-          title={tooltip}
-          onClick={() => toggleRow(row.key)}
-        >
-          <span className="run-discover-row-top">
-            <span className="run-discover-row-title truncate">{row.label}</span>
-            {row.cwd && <Badge className="run-cwd-badge mono">{row.cwd}</Badge>}
-            {row.alreadyAdded && (
-              <Badge className="run-added-badge">{t.run.discoverAlreadyAdded}</Badge>
-            )}
-          </span>
-          <span className="run-discover-row-cmd mono">{row.command}</span>
-        </Button>
-        {!row.alreadyAdded && (
-          <IconButton
-            icon="pencil"
-            label={t.run.editAction}
-            className="run-discover-edit-btn"
-            onClick={() => setEditingKey(row.key)}
-          />
-        )}
-      </div>
+        row={row}
+        isEditing={editingRow?.key === row.key}
+        onEdit={() => setEditingRow(row)}
+        onToggle={() => toggleRow(row.key)}
+        onChange={(field, value) => updateRowField(row.key, field, value)}
+        onFinish={finishEditing}
+      />
     );
   }
 
@@ -487,7 +406,6 @@ export function DiscoverRunCommandsModal(props: Props) {
             </div>
           ) : (
             <>
-              {error && <Alert render={<p />} className="error-text small">{error}</Alert>}
               {summary && !error && (
                 <p className="run-discover-summary">{summary}</p>
               )}
@@ -585,6 +503,7 @@ export function DiscoverRunCommandsModal(props: Props) {
         </div>
 
         <div className="overlay-footer">
+          {error && <Alert className="form-result danger">{error}</Alert>}
           <div className="form-actions">
             <Button
               className="secondary"

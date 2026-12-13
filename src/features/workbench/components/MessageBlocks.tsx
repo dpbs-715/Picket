@@ -1,4 +1,4 @@
-import { Fragment, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import type {
   MessageBlock,
   MessageChecklistItem,
@@ -15,6 +15,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../../../ui
 import { EmptyDescription } from '../../../ui/shadcn/empty';
 import { ButtonTooltip } from '../../../ui/shadcn/tooltip';
 import { splitPath } from '../state/workbench';
+import { MessageLink } from './MessageLink';
 
 interface Props {
   blocks: MessageBlock[];
@@ -48,17 +49,7 @@ function renderInlineMarkdown(text: string, keyPrefix: string): ReactNode[] {
     } else if (token.startsWith('[')) {
       const linkMatch = /^\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)$/.exec(token);
       if (linkMatch && SAFE_URL_RE.test(linkMatch[2])) {
-        nodes.push(
-          <a
-            key={key}
-            className="d2-md-link"
-            href={linkMatch[2]}
-            target="_blank"
-            rel="noreferrer"
-          >
-            {linkMatch[1]}
-          </a>,
-        );
+        nodes.push(<MessageLink key={key} inline label={linkMatch[1]} url={linkMatch[2]} />);
       } else {
         nodes.push(token);
       }
@@ -67,9 +58,7 @@ function renderInlineMarkdown(text: string, keyPrefix: string): ReactNode[] {
       const trailing = token.slice(trimmed.length);
       nodes.push(
         <Fragment key={key}>
-          <a className="d2-md-link" href={trimmed} target="_blank" rel="noreferrer">
-            {trimmed}
-          </a>
+          <MessageLink inline label={trimmed} url={trimmed} />
           {trailing}
         </Fragment>,
       );
@@ -224,21 +213,48 @@ function ChecklistStatusIcon({ status }: { status: MessageChecklistItem['status'
   }
 }
 
+function CopyCodeButton({ content }: { content: string }) {
+  const { t: { dock } } = useI18n();
+  const [status, setStatus] = useState<'copying' | 'copied' | 'failed'>();
+  const copying = useRef(false);
+  const feedback = status === 'copied' ? dock.copiedCode : status === 'failed' ? dock.copyCodeFailed : '';
+
+  useEffect(() => {
+    if (!feedback) return;
+    const timer = window.setTimeout(() => setStatus(undefined), 1500);
+    return () => window.clearTimeout(timer);
+  }, [feedback]);
+
+  async function copy() {
+    if (copying.current) return;
+    copying.current = true;
+    setStatus('copying');
+    try {
+      await navigator.clipboard.writeText(content);
+      setStatus('copied');
+    } catch {
+      setStatus('failed');
+    } finally {
+      copying.current = false;
+    }
+  }
+
+  return (
+    <>
+      <Button className={`d2-ibtn ${status === 'copied' ? 'is-copied' : ''}`}
+        disabled={status === 'copying'} aria-busy={status === 'copying' || undefined}
+        tooltip={feedback || dock.copyCode} aria-label={dock.copyCode} onClick={copy}>
+        {status === 'copying' ? <Spinner /> : <Icon name={status === 'copied' ? 'check' : status === 'failed' ? 'xCircle' : 'copy'} />}
+      </Button>
+      <span className="d2-sr-only" role="status" aria-live="polite">{feedback}</span>
+    </>
+  );
+}
+
 export function MessageBlocks({ blocks, editorShort, onOpenRepoPath }: Props) {
   const { t } = useI18n();
   const [codeOpenMap, setCodeOpenMap] = useState<Record<number, boolean>>({});
-  const [copiedIdx, setCopiedIdx] = useState<number | null>(null);
   const [skippedOpenMap, setSkippedOpenMap] = useState<Record<number, boolean>>({});
-
-  function handleCopyCode(index: number, content: string) {
-    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-      void navigator.clipboard.writeText(content).catch(() => {});
-    }
-    setCopiedIdx(index);
-    window.setTimeout(() => {
-      setCopiedIdx((prev) => (prev === index ? null : prev));
-    }, 1500);
-  }
 
   return (
     <div className="d2-blocks">
@@ -384,6 +400,7 @@ export function MessageBlocks({ blocks, editorShort, onOpenRepoPath }: Props) {
                 {block.items.map((item, cIdx) => (
                   <div key={`${item.label}:${cIdx}`} className="d2-group-row d2-checklist-row">
                     <ChecklistStatusIcon status={item.status} />
+                    <span className="d2-sr-only">{t.dock.checklistStates[item.status]} </span>
                     <div className="min-width-zero d2-checklist-body">
                       <div className={`d2-checklist-label ${item.status === 'fail' ? 'is-fail' : ''}`}>
                         {item.label}
@@ -401,31 +418,19 @@ export function MessageBlocks({ blocks, editorShort, onOpenRepoPath }: Props) {
           const lineCount = block.content.split('\n').length;
           const defaultOpen = block.collapsed !== undefined ? !block.collapsed : lineCount <= 8;
           const open = codeOpenMap[idx] !== undefined ? codeOpenMap[idx] : defaultOpen;
-          const isCopied = copiedIdx === idx;
           return (
             <Collapsible key={idx} className="d2-group d2-code-well" open={open}
               onOpenChange={(next) => setCodeOpenMap((prev) => ({ ...prev, [idx]: next }))}>
               <div className="d2-code-bar">
-                <CollapsibleTrigger className="d2-code-title-btn min-width-zero">
-                  <Icon name="terminal" className="d2-code-term-icon" />
-                  <span className="truncate">{block.title || t.dock.defaultCodeTitle}</span>
-                  <span className="mono d2-code-lines">{t.dock.codeLines(lineCount)}</span>
-                </CollapsibleTrigger>
-                <div className="d2-code-actions">
-                  <Button
-                    className={`d2-ibtn ${isCopied ? 'is-copied' : ''}`}
-                    tooltip={isCopied ? t.dock.copiedCode : t.dock.copyCode}
-                    aria-label={isCopied ? t.dock.copiedCode : t.dock.copyCode}
-                    onClick={() => handleCopyCode(idx, block.content)}
-                  >
-                    <Icon name={isCopied ? 'check' : 'copy'} />
-                  </Button>
-                  <ButtonTooltip text={open ? t.dock.collapseCode : t.dock.expandCode}>
-                    <CollapsibleTrigger className="d2-ibtn" aria-label={open ? t.dock.collapseCode : t.dock.expandCode}>
-                      <Icon name={open ? 'up' : 'down'} />
-                    </CollapsibleTrigger>
-                  </ButtonTooltip>
-                </div>
+                <ButtonTooltip text={open ? t.dock.collapseCode : t.dock.expandCode}>
+                  <CollapsibleTrigger className="d2-code-title-btn min-width-zero">
+                    <Icon name="terminal" className="d2-code-term-icon" />
+                    <span className="truncate">{block.title || t.dock.defaultCodeTitle}</span>
+                    <span className="mono d2-code-lines">{t.dock.codeLines(lineCount)}</span>
+                    <Icon name={open ? 'up' : 'down'} />
+                  </CollapsibleTrigger>
+                </ButtonTooltip>
+                <CopyCodeButton key={block.content} content={block.content} />
               </div>
               <CollapsibleContent render={<pre />} className="d2-pre mono scroll-area">
                 <code>{block.content}</code>

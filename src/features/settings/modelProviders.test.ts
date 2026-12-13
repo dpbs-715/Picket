@@ -13,6 +13,7 @@ import {
   validateCreateProviderConnection,
   validateModelEntry,
 } from './modelProviders';
+import { parseTokenLimit } from './providerConnectionFormUtils';
 
 describe('Provider connection and model form validation rules', () => {
   it.each(providers)('$label starts with empty credentials and shared default token limits', (provider) => {
@@ -20,26 +21,52 @@ describe('Provider connection and model form validation rules', () => {
     expect(input.apiKey).toBe('');
     expect(input.contextWindow).toBe(provider.defaultContextWindow);
     expect(input.maxOutputTokens).toBe(provider.defaultMaxOutputTokens);
-    expect(validateCreateProviderConnection({ ...input, modelId: ' ' })).toBe(
-      provider.needsKey ? 'Enter an API key' : 'Enter a model ID',
+    const firstError = provider.id === 'custom'
+      ? { field: 'base-url', text: 'Enter a base URL' }
+      : provider.needsKey ? { field: 'api-key', text: 'Enter an API key' } : undefined;
+    expect(validateCreateProviderConnection(input)).toEqual(firstError);
+    expect(validateCreateProviderConnection({ ...input, modelId: ' ' })).toEqual(
+      firstError ?? { field: 'model-id', text: 'Enter a model ID' },
     );
-    expect(validateCreateProviderConnection(input)).toBe(provider.needsKey ? 'Enter an API key' : undefined);
     if (provider.needsUrl) {
-      expect(validateCreateProviderConnection({ ...input, baseUrl: '' })).toBe('Enter a base URL');
+      expect(validateCreateProviderConnection({ ...input, baseUrl: '' })).toEqual({ field: 'base-url', text: 'Enter a base URL' });
+    }
+  });
+
+  it('keeps custom examples out of the draft and requires a real endpoint and model ID', () => {
+    const custom = newProviderConnectionInput('custom');
+    expect(custom).toMatchObject({ connectionName: '', baseUrl: '', modelName: '', modelId: '' });
+    const withKey = { ...custom, apiKey: 'placeholder' };
+    expect(validateCreateProviderConnection(withKey)).toEqual({ field: 'base-url', text: 'Enter a base URL' });
+    expect(validateCreateProviderConnection({ ...withKey, baseUrl: 'https://gateway.example.org/v1' }))
+      .toEqual({ field: 'model-id', text: 'Enter a model ID' });
+    expect(newProviderConnectionInput('ollama')).toMatchObject({
+      baseUrl: 'http://127.0.0.1:11434/v1', modelName: 'Qwen 2.5 Coder', modelId: 'qwen2.5-coder:14b',
+    });
+  });
+
+  it('uses the default only for blank limits and flags malformed values in the right field', () => {
+    const input = newProviderConnectionInput('ollama');
+    expect(parseTokenLimit('  ', 8192)).toBe(8192);
+    expect(parseTokenLimit(' 256000 ', 8192)).toBe(256000);
+    for (const raw of ['+50', '4.3', '2e3', '0', '-1', '99999999999999999999']) {
+      const limit = parseTokenLimit(raw, 8192);
+      expect(validateCreateProviderConnection({ ...input, contextWindow: limit })?.field).toBe('context-window');
+      expect(validateCreateProviderConnection({ ...input, maxOutputTokens: limit })?.field).toBe('max-output-tokens');
     }
   });
 
   it('returns localized Chinese validation messages when locale is zh', () => {
     const zh = getMessages('zh').modelForm.validation;
     const input = newProviderConnectionInput('custom', 'zh');
-    expect(validateCreateProviderConnection({ ...input, baseUrl: '' }, 'zh')).toBe(zh.missingBaseUrl);
-    expect(validateCreateProviderConnection({ ...input, baseUrl: 'https://api.example.com/v1' }, 'zh')).toBe(zh.missingApiKey);
+    expect(validateCreateProviderConnection({ ...input, baseUrl: '' }, 'zh')).toEqual({ field: 'base-url', text: zh.missingBaseUrl });
+    expect(validateCreateProviderConnection({ ...input, baseUrl: 'https://api.example.com/v1' }, 'zh')).toEqual({ field: 'api-key', text: zh.missingApiKey });
     expect(
       validateCreateProviderConnection(
         { ...input, baseUrl: 'https://api.example.com/v1', apiKey: 'sk-test', modelId: '' },
         'zh',
       ),
-    ).toBe(zh.missingModelId);
+    ).toEqual({ field: 'model-id', text: zh.missingModelId });
   });
 
   it('requires baseUrl only for ollama and custom, and omits apiKey for ollama', () => {
@@ -82,7 +109,7 @@ describe('Provider connection and model form validation rules', () => {
     const blankChild = newModelEntryInput(conn);
     expect(blankChild.connectionId).toBe('conn-gw');
     expect(blankChild.modelId).toBe('');
-    expect(validateModelEntry(conn.provider, blankChild)).toBe('Enter a model ID');
+    expect(validateModelEntry(conn.provider, blankChild)).toEqual({ field: 'model-id', text: 'Enter a model ID' });
 
     const editing = editModelEntryInput({
       id: 'model-edit-1',
@@ -115,12 +142,12 @@ describe('Provider connection and model form validation rules', () => {
       contextWindow: 200_000,
       maxOutputTokens: 32_768,
     });
-    expect(validateCreateProviderConnection({ ...newProviderConnectionInput('ollama'), contextWindow: 1024 }))
+    expect(validateCreateProviderConnection({ ...newProviderConnectionInput('ollama'), contextWindow: 1024 })?.text)
       .toContain('Context window must be an integer between');
-    expect(validateCreateProviderConnection({ ...newProviderConnectionInput('ollama'), maxOutputTokens: 64 }))
+    expect(validateCreateProviderConnection({ ...newProviderConnectionInput('ollama'), maxOutputTokens: 64 })?.text)
       .toContain('Max output tokens must be an integer between');
     expect(validateCreateProviderConnection({ ...newProviderConnectionInput('ollama'), contextWindow: 8_192, maxOutputTokens: 16_384 }))
-      .toBe('Max output tokens cannot exceed context window');
+      .toEqual({ field: 'max-output-tokens', text: 'Max output tokens cannot exceed context window' });
     expect(formatTokenCount(200_000)).toBe('200K');
     expect(formatTokenCount(32_768)).toBe('32K');
     expect(formatTokenCount(1_000_000)).toBe('1M');

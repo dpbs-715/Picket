@@ -18,7 +18,7 @@ import { ChangesEmptyState } from './ChangesEmptyState';
 import { ChangesPanelOverlays } from './ChangesPanelOverlays';
 import { SubmoduleChanges } from './SubmoduleChanges';
 import { WorktreeReadState } from './WorktreeReadState';
-import { targetDropZone } from './changesPanelSelection';
+import { LOCAL_KEEP_MIN_HEIGHT_PX, targetDropZone } from './changesPanelSelection';
 import {
   buildDirectoryTree,
   collectVisibleTreePaths,
@@ -90,7 +90,9 @@ export function ChangesPanel(props: Props) {
   const { locale, t } = useI18n();
   const [view, setView] = useState<'list' | 'tree'>('list');
   const [collapsedDirs, setCollapsedDirs] = useState<Set<string>>(() => new Set());
-  const [localKeepExpanded, setLocalKeepExpanded] = useState(false);
+  const [localKeepExpandedWhenIdle, setLocalKeepExpandedWhenIdle] = useState(false);
+  const layoutMode = props.layoutMode ?? 'idle';
+  const localKeepExpanded = layoutMode === 'idle' && localKeepExpandedWhenIdle;
 
   const worktree = props.worktree;
   const hasChanges = !!worktree && !worktree.readError && worktree.files.length > 0;
@@ -179,10 +181,10 @@ export function ChangesPanel(props: Props) {
     onOpenFile: props.onOpenFile,
   });
 
-  const layoutMode = props.layoutMode ?? 'idle';
   const {
     localKeepListRef,
     canResizeLocalKeep,
+    localKeepMaxHeight,
     effectiveLocalKeepHeight,
     resizingLocalKeep,
     handleLocalKeepResizeStart,
@@ -192,7 +194,6 @@ export function ChangesPanel(props: Props) {
     panelRef,
     localKeepExpanded,
     keptCount: kept.length,
-    layoutMode,
   });
 
   const normalVirtualEnabled = hasChanges && normalRows.length > VIRTUALIZE_ROW_THRESHOLD;
@@ -226,6 +227,7 @@ export function ChangesPanel(props: Props) {
         treeDepth={treeDepth}
         editorShort={props.editorShort}
         isRowSelected={activeSelectedRowSet.has(file.path)}
+        menuOpen={contextMenu?.primaryPath === file.path}
         isDraggingThis={draggedPaths.has(file.path)}
         onSelect={props.onSelect}
         onOpenFile={props.onOpenFile}
@@ -330,6 +332,17 @@ export function ChangesPanel(props: Props) {
     );
   }
 
+  const keptNotice = hasChanges && selectedKept.length > 0 && (
+    <div className="change-notice local-keep-notice" role="status">
+      <span className="truncate" title={t.changes.localKeepSelectedNotice(selectedKept.length)}>
+        {t.changes.localKeepSelectedNotice(selectedKept.length)}
+      </span>
+      <Button className="accent" onClick={() => props.onSelectFiles(selectedKept.map((file) => file.id))}>
+        {t.changes.uncheckLocalKeepAction}
+      </Button>
+    </div>
+  );
+
   return (
     <section
       ref={panelRef}
@@ -390,14 +403,7 @@ export function ChangesPanel(props: Props) {
           </div>
         </div>
       )}
-      {hasChanges && selectedKept.length > 0 && (
-        <div className="change-notice local-keep-notice" role="status">
-          <span className="truncate">{t.changes.localKeepSelectedNotice(selectedKept.length)}</span>
-          <Button className="accent" onClick={() => props.onSelectFiles(selectedKept.map((file) => file.id))}>
-            {t.changes.uncheckLocalKeepAction}
-          </Button>
-        </div>
-      )}
+      {layoutMode !== 'peek' && keptNotice}
       <div
         ref={listRef}
         className="changes-list scroll-area"
@@ -421,6 +427,15 @@ export function ChangesPanel(props: Props) {
               >
                 {props.repositoryPicker.pending === 'openRepository' ? t.changes.openingRepo : t.changes.openLocalRepository}
               </Button>
+              {props.repositoryPicker.clone && (
+                <Button
+                  className="secondary repository-clone-button"
+                  disabled={!!props.repositoryPicker.pending}
+                  onClick={props.repositoryPicker.clone.open}
+                >
+                  {props.repositoryPicker.clone.label}
+                </Button>
+              )}
               <Button
                 className="secondary repository-create-button"
                 disabled={!!props.repositoryPicker.pending || props.repositoryPicker.locked}
@@ -467,11 +482,12 @@ export function ChangesPanel(props: Props) {
           </div>
         )}
       </div>
-      {hasChanges && (
+      {hasChanges && (layoutMode !== 'peek' || kept.length > 0) && (
         <Collapsible
           ref={localKeepRef}
+          disabled={layoutMode !== 'idle'}
           open={localKeepExpanded}
-          onOpenChange={setLocalKeepExpanded}
+          onOpenChange={setLocalKeepExpandedWhenIdle}
           className={`local-keep-section ${activeTargetZone === 'local-keep' ? 'drop-zone-ready' : ''} ${dragState?.overZone === 'local-keep' ? 'drop-zone-over' : ''} ${resizingLocalKeep ? 'is-resizing' : ''}`}
           data-drop-zone="local-keep"
         >
@@ -480,6 +496,8 @@ export function ChangesPanel(props: Props) {
               role="separator"
               aria-orientation="horizontal"
               aria-label={t.changes.resizeLocalKeepLabel}
+              aria-valuemin={LOCAL_KEEP_MIN_HEIGHT_PX}
+              aria-valuemax={localKeepMaxHeight}
               aria-valuenow={effectiveLocalKeepHeight}
               title={t.changes.resizeLocalKeepTitle}
               tabIndex={0}
@@ -498,7 +516,7 @@ export function ChangesPanel(props: Props) {
             }}
           >
             <span className="local-keep-heading min-width-zero">
-              <RotatingChevron open={localKeepExpanded} />
+              {layoutMode === 'peek' ? <Icon name="shield" /> : <RotatingChevron open={localKeepExpanded} />}
               <span className="local-keep-title truncate">{t.changes.localKeepTitle}</span>
               {keptConflictCount > 0 && (
                 <Badge className="local-keep-conflict-badge danger">{t.changes.localKeepConflicts(keptConflictCount)}</Badge>
@@ -509,6 +527,7 @@ export function ChangesPanel(props: Props) {
             </span>
             <Badge className="dynamic-count local-keep-count">{kept.length}</Badge>
           </CollapsibleTrigger>
+          {layoutMode === 'peek' && keptNotice}
           <AnimatedCollapsibleContent>
             <div
               ref={localKeepListRef}

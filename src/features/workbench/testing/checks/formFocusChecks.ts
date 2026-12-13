@@ -30,6 +30,9 @@ export async function runFormFocusChecks({ mount, waitUntil, checks }: BrowserCh
     await openSettingsTab('models');
     await click('Provider');
     const input = document.querySelector<HTMLInputElement>('[data-field="connection-name"]')!;
+    await waitUntil(() => document.activeElement === input && fieldTreatment(input) === expected,
+      `${theme} Add Provider focuses the connection name with a prompt-style halo`);
+    await act(async () => { document.querySelector<HTMLButtonElement>('.provider-grid [data-checked]')!.focus(); });
     const rest = fieldTreatment(input);
     const before = input.getBoundingClientRect();
     await expectFocus(input);
@@ -40,6 +43,9 @@ export async function runFormFocusChecks({ mount, waitUntil, checks }: BrowserCh
     assert(fieldTreatment(input) === rest, 'The previous field must clear its ring after focus moves');
     await pressKey(select, 'ArrowDown');
     await waitUntil(() => !!document.activeElement?.closest('[data-slot="select-content"]'), `${theme} focused Select popup`);
+    const popup = document.querySelector<HTMLElement>('[data-slot="select-content"]')!;
+    assert(getComputedStyle(popup).boxShadow !== 'none' && Number(getComputedStyle(popup.closest('[data-slot="select-positioner"]')!).zIndex) > 30,
+      `${theme} Select has a visible elevated surface`);
     assert(fieldTreatment(select) === expected, 'The Select trigger must stay highlighted while focus is in its popup');
     await pressKey(document.activeElement as HTMLElement, 'Escape');
     await waitUntil(() => document.activeElement === select && fieldTreatment(select) === expected, 'Escape returns focus to the Select trigger');

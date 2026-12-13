@@ -306,12 +306,12 @@ export function useChangesPanelInteractions({
     return matching.length > 0 ? matching : [file.path];
   }
 
-  function handleFileContextMenu(event: ReactMouseEvent<HTMLDivElement> | ReactKeyboardEvent<HTMLDivElement>, file: Change) {
+  function handleFileContextMenu(event: ReactMouseEvent<HTMLElement> | ReactKeyboardEvent<HTMLDivElement>, file: Change) {
     event.preventDefault();
     event.stopPropagation();
     if (!worktree) return;
     const row = event.currentTarget.getBoundingClientRect();
-    const point = 'clientX' in event && (event.clientX || event.clientY)
+    const point = event.type === 'contextmenu' && 'clientX' in event && (event.clientX || event.clientY)
       ? { x: event.clientX, y: event.clientY }
       : { x: row.left + 8, y: row.bottom };
     pointerCandidateRef.current = null;
@@ -337,7 +337,7 @@ export function useChangesPanelInteractions({
       pointerCandidateRef.current = null;
       return;
     }
-    if (event.target instanceof Element && event.target.closest('.file-checkbox, .finding-count')) {
+    if (event.target instanceof Element && event.target.closest('.file-checkbox, .file-actions, .finding-count')) {
       pointerCandidateRef.current = null;
       return;
     }

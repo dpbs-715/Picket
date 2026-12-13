@@ -239,6 +239,10 @@ export async function runRepositoryAndWorkflowChecks(harness: BrowserCheckHarnes
   assert(keptFile && keptFile.getBoundingClientRect().bottom <= branchWarning.getBoundingClientRect().top,
     'The branch warning must not cover the Local Keep file row');
   assert(document.querySelector('.branch-anchor > button')?.textContent?.includes('feat/pay'), 'A blocked switch must not change the displayed branch');
+  await click('Settings');
+  assert(document.querySelector('.settings-global-error .form-result.warning')?.textContent?.includes('.env.dev'),
+    'Settings must preserve the warning tone for a blocked branch switch');
+  await click('Close Settings');
   await clickElement(branchWarning);
   assert(document.querySelector('.footer-notice-text')?.textContent?.includes('.env.dev'), 'The details must name the file that blocked the switch');
   await click('Dismiss notice');
@@ -438,6 +442,10 @@ export async function runRepositoryAndWorkflowChecks(harness: BrowserCheckHarnes
       && document.querySelector<HTMLButtonElement>('[data-setting-group="editor"] button[aria-pressed="true"]')?.textContent?.includes('IntelliJ IDEA'),
     'Installed editor detection did not hide uninstalled editors or fall back from uninstalled preference',
   );
+  assert(document.querySelector('.settings-subheading [role="status"]')?.textContent === 'Cursor unavailable',
+    'Settings should identify a missing preferred editor beside the installed fallback');
+  await click('WebStorm');
+  assert(!document.querySelector('.settings-subheading [role="status"]'), 'Selecting an installed editor should clear the warning');
   await act(async () => {
     root.render(createElement(Workbench, {
       key: nextKey(),
@@ -525,6 +533,7 @@ export async function runRepositoryAndWorkflowChecks(harness: BrowserCheckHarnes
       && document.querySelectorAll('.d2-group-row.is-clickable').length === 2
       && document.querySelectorAll('.d2-sev-tag[data-slot="badge"]').length === 2
       && document.querySelectorAll('.d2-checklist-row').length === 2
+      && [...document.querySelectorAll('.d2-checklist-row .d2-sr-only')].map((node) => node.textContent?.trim()).join(',') === 'Passed,Warning'
       && !document.querySelector('.d2-code-well pre'),
     'Direction 2 MessageDock must render all 7 safe blocks (with >8-line code collapsed by default and zero raw HTML execution)',
   );
@@ -538,12 +547,17 @@ export async function runRepositoryAndWorkflowChecks(harness: BrowserCheckHarnes
       && text().includes('Jumped to pay.ts:46 in IDEA'),
     'Clicking findings row in MessageDock must jump to path:line in IDE even on a clean working tree',
   );
+  await click('Settings');
+  assert(!document.querySelector('.settings-global-error'), 'A successful IDE jump must not appear as a Settings error');
+  await click('Close Settings');
   // Toggle skipped files disclosure:
   const skippedToggle = document.querySelector<HTMLButtonElement>('.d2-skipped-wrap .d2-skipped-toggle')!;
   await clickElement(skippedToggle);
   assert(skippedToggle.getAttribute('aria-expanded') === 'true' && text().includes('pnpm-lock.yaml'), 'Skipped files disclosure did not reveal skipped lockfile reason');
   // Expanding from the code toolbar must still work with its keyboard tooltip.
-  const expandCode = document.querySelector<HTMLButtonElement>('.d2-code-actions [aria-label="Expand"]')!;
+  const expandCode = document.querySelector<HTMLButtonElement>('.d2-code-bar .d2-code-title-btn')!;
+  assert(document.querySelectorAll('.d2-code-bar button').length === 2 && expandCode.getAttribute('aria-expanded') === 'false'
+    && expandCode.textContent?.includes('10 lines'), 'Code has a single named disclosure and a separate Copy button');
   await act(async () => { expandCode.focus(); });
   await harness.waitUntil(
     () => document.querySelector('[data-slot="tooltip-content"][data-open]')?.textContent === 'Expand',
@@ -556,13 +570,32 @@ export async function runRepositoryAndWorkflowChecks(harness: BrowserCheckHarnes
       && !document.querySelector('[data-slot="tooltip-content"][data-open]'),
     'The code control must expand the preview and dismiss its tooltip',
   );
+  const clipboardDescriptor = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+  const copied: string[] = [];
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
+    async writeText(content: string) { copied.push(content); if (copied.length === 1) throw new Error('Clipboard unavailable'); },
+  } });
+  try {
+    const copy = document.querySelector<HTMLButtonElement>('.d2-code-bar [aria-label="Copy"]')!;
+    const announcement = document.querySelector('.d2-code-bar [aria-live="polite"]')!;
+    await clickElement(copy);
+    assert(announcement.textContent === 'Could not copy the code.' && !copy.disabled, 'A rejected clipboard write is not reported as copied');
+    await act(async () => { copy.click(); copy.click(); });
+    assert(copied.length === 2 && copied[1] === document.querySelector('.d2-code-well pre')?.textContent
+      && announcement.textContent?.trim() === 'Copied' && expandCode.getAttribute('aria-expanded') === 'true',
+    'Copy must announce success only after writing the exact code without collapsing it');
+  } finally {
+    if (clipboardDescriptor) Object.defineProperty(navigator, 'clipboard', clipboardDescriptor);
+    else Reflect.deleteProperty(navigator, 'clipboard');
+  }
   // Click files block pill -> invokes openFile with direct path/line:
   await clickElement(document.querySelector<HTMLButtonElement>('.d2-blocks .d2-pill')!);
   assert((richOpenCalls.length as number) === 2 && richOpenCalls[1]?.path === 'src/api/pay.ts' && richOpenCalls[1]?.line === 46, 'Clicking files block pill did not trigger openFile path jump');
   // Trace details collapse by default when card blocks exist, and expand on click:
   assert(!document.querySelector('[aria-label="Session execution steps"]'), 'Trace timeline should stay collapsed by default when card has structured blocks');
   await clickElement(document.querySelector<HTMLButtonElement>('.d2-trace-disclosure .d2-skipped-toggle')!);
-  assert(!!document.querySelector('[aria-label="Session execution steps"]'), 'Clicking Details toggle did not expand session execution timeline');
+  assert(document.querySelector('[aria-label="Session execution steps"] .timeline-step .d2-sr-only')?.textContent?.trim() === 'Completed',
+    'Clicking Details must reveal the session timeline and a localized status beside the dot');
   // No bulky Got it button; top-right × dismisses completed card cleanly:
   assert(![...document.querySelectorAll('button')].some((b) => b.textContent?.trim() === 'Got it'), 'Direction 2 sheet must not render legacy bottom Got it button');
   await click('Dismiss completed notice');

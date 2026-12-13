@@ -1,14 +1,12 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { UpdateProviderConnectionInput } from '../../../shared/model-protocol';
 import { useI18n } from '../../i18n';
-import { Alert } from '../../ui/shadcn/alert';
-import { Button } from '../../ui/shadcn/button';
-import { Spinner } from '../../ui/shadcn/spinner';
 import { Field, FieldLabel } from '../../ui/shadcn/field';
 import { Input } from '../../ui/shadcn/input';
 import { HelpTip, IconButton } from '../../ui/controls';
 import { Overlay } from '../../ui/Overlay';
 import { MOTION_DURATION, MOTION_EASE, m, useInstantMotion } from '../../ui/motion';
+import { ModelFormFooter } from './ModelFormFooter';
 import { editProviderConnectionInput, providerFor } from './modelProviders';
 import {
   REVEAL_AUTO_HIDE_MS,
@@ -47,22 +45,25 @@ export function EditProviderConnectionForm({
 
   const generation = useRef(0);
   const inFlight = useRef<number | null>(null);
-  const revealGeneration = useRef(0);
+  const revealRequest = useRef<symbol | null>(null);
 
   const provider = providerFor(connection.provider);
   const effectiveKeyHint = localKeyHint ?? connection.keyHint;
   const canRevealSavedKey = provider.needsKey && !!revealApiKey;
   const canTestConnection = childModels.length > 0;
+  const keyStatus = revealing ? t.modelForm.revealingApiKeyLabel
+    : revealedApiKey !== null ? t.modelForm.revealAutoHide(REVEAL_AUTO_HIDE_MS / 1000)
+      : revealNotice?.text ?? t.modelForm.apiKeyHidden;
 
   function clearRevealedKey() {
-    revealGeneration.current += 1;
+    revealRequest.current = null;
     setRevealing(false);
     setRevealedApiKey(null);
   }
 
   useEffect(() => () => {
     generation.current += 1;
-    revealGeneration.current += 1;
+    revealRequest.current = null;
   }, []);
 
   useEffect(() => {
@@ -94,17 +95,18 @@ export function EditProviderConnectionForm({
   }, [revealedApiKey]);
 
   async function toggleRevealApiKey() {
-    if (!revealApiKey) return;
-    if (revealedApiKey !== null || revealing) {
+    if (!revealApiKey || revealRequest.current) return;
+    if (revealedApiKey !== null) {
       clearRevealedKey();
       return;
     }
-    const token = ++revealGeneration.current;
+    const token = Symbol();
+    revealRequest.current = token;
     setRevealing(true);
     setRevealNotice(null);
     try {
       const reply = await revealApiKey(connection.id);
-      if (revealGeneration.current !== token) return;
+      if (revealRequest.current !== token || document.visibilityState === 'hidden') return;
       if (reply.outcome === 'authenticated') {
         setRevealedApiKey(reply.apiKey);
         setLocalKeyHint(reply.keyHint);
@@ -119,14 +121,15 @@ export function EditProviderConnectionForm({
         });
       }
     } catch (error) {
-      if (revealGeneration.current !== token) return;
+      if (revealRequest.current !== token) return;
       setRevealedApiKey(null);
       setRevealNotice({
         danger: true,
         text: sanitizeModelError(error, [input.apiKey], t.modelForm.revealKeyErrorFallback),
       });
     } finally {
-      if (revealGeneration.current === token) {
+      if (revealRequest.current === token) {
+        revealRequest.current = null;
         setRevealing(false);
       }
     }
@@ -156,6 +159,7 @@ export function EditProviderConnectionForm({
       }
 
       setOperation('saving');
+      clearRevealedKey();
       const reply = await update({
         connectionId: connection.id,
         name: input.name.trim() || t.providers[connection.provider],
@@ -163,7 +167,6 @@ export function EditProviderConnectionForm({
         locale,
       });
       if (generation.current === version) {
-        clearRevealedKey();
         onUpdated(reply);
       }
     } catch (error) {
@@ -188,9 +191,9 @@ export function EditProviderConnectionForm({
       title={t.modelForm.editConnectionTitle}
       covered={covered}
       depth={depth}
-      onBack={onBack ? handleBackOrClose : undefined}
+      onBack={onBack && operation !== 'saving' ? handleBackOrClose : undefined}
       backLabel={backLabel}
-      closeDisabled={closeDisabled}
+      closeDisabled={closeDisabled || operation === 'saving'}
       onClose={() => { clearRevealedKey(); onClose(); }}
       variant={overlayVariant}
     >
@@ -207,7 +210,7 @@ export function EditProviderConnectionForm({
           <div className="connection-identity-card">
             <div className="row min-width-zero">
               <strong>{t.providers[connection.provider]}</strong>
-              {connection.baseUrl && <span className="mono muted small truncate">{connection.baseUrl}</span>}
+              {connection.baseUrl && <span className="mono muted small truncate" title={connection.baseUrl}>{connection.baseUrl}</span>}
             </div>
           </div>
 
@@ -215,6 +218,7 @@ export function EditProviderConnectionForm({
             {t.modelForm.connectionNameLabel}
             <Input
               data-field="connection-name"
+              data-autofocus=""
               disabled={operation === 'saving'}
               value={input.name}
               onChange={(event) => {
@@ -228,10 +232,8 @@ export function EditProviderConnectionForm({
           {provider.needsKey && (
             <Field>
               <div className="label-row api-key-label-row">
-                <FieldLabel htmlFor={apiKeyInputId} className="label-row">
-                  <span>API Key</span>
-                  <HelpTip align="start" label={t.modelForm.apiKeyTipLabel} text={t.modelForm.apiKeyTipText} />
-                </FieldLabel>
+                <FieldLabel htmlFor={apiKeyInputId}>API Key</FieldLabel>
+                <HelpTip align="start" label={t.modelForm.apiKeyTipLabel} text={t.modelForm.apiKeyTipText} />
                 {effectiveKeyHint && <span className="mono model-key-hint">{effectiveKeyHint}</span>}
               </div>
               <div className="api-key-input-row">
@@ -252,9 +254,10 @@ export function EditProviderConnectionForm({
                 />
                 {canRevealSavedKey && (
                   <IconButton
-                    icon={revealedApiKey !== null ? 'eyeOff' : 'eye'}
+                    icon={revealing ? 'loader' : revealedApiKey !== null ? 'eyeOff' : 'eye'}
                     className={`api-key-reveal-button ${revealedApiKey !== null ? 'is-active' : ''}`}
-                    disabled={operation === 'saving'}
+                    busy={revealing}
+                    disabled={revealing || operation === 'saving'}
                     aria-pressed={revealedApiKey !== null}
                     label={
                       revealing
@@ -276,11 +279,14 @@ export function EditProviderConnectionForm({
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ duration: MOTION_DURATION.fast, ease: MOTION_EASE }}
                 >
-                  {revealedApiKey}
+                  <span aria-hidden="true">{revealedApiKey}</span>
                 </m.div>
               )}
-              {revealNotice && revealedApiKey === null && (
-                <p className={`field-inline-note ${revealNotice.danger ? 'danger' : 'muted'}`}>{revealNotice.text}</p>
+              {canRevealSavedKey && (
+                <p role="status" aria-live="polite" className={revealedApiKey !== null || revealNotice
+                  ? `field-inline-note ${revealNotice?.danger ? 'danger' : 'muted'}` : 'settings-sr-only'}>
+                  {keyStatus}
+                </p>
               )}
               {input.apiKey.trim().length > 0 && childModels.length > 0 && (
                 <p className="field-inline-note">{t.modelForm.rotateKeyImpactNote(childModels.length)}</p>
@@ -291,38 +297,14 @@ export function EditProviderConnectionForm({
           {!canTestConnection && <p className="muted help">{t.modelForm.testNeedsModelHint}</p>}
         </div>
 
-        <div className="overlay-footer">
-          {result && (
-            <Alert
-              key={result.text}
-              role="status"
-              className={`form-result ${result.ok ? 'success' : 'danger'}`}
-              render={<m.p
-                initial={instantMotion ? false : { opacity: 0, y: 3 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: MOTION_DURATION.fast, ease: MOTION_EASE }}
-              />}
-            >
-              {result.text}
-            </Alert>
-          )}
-          <div className="form-actions">
-            <Button
-              className="secondary"
-              disabled={operation !== 'idle' || !canTestConnection}
-              onClick={() => void submit('testing')}
-            >
-              {operation === 'testing' && <Spinner icon="refresh" />}
-              {operation === 'testing' ? t.modelForm.testing : t.modelForm.testConnection}
-            </Button>
-            <div className="row">
-              <Button onClick={handleBackOrClose}>{t.common.cancel}</Button>
-              <Button type="submit" className="primary" disabled={operation !== 'idle'}>
-                {operation === 'saving' ? t.modelForm.saving : t.modelForm.saveChanges}
-              </Button>
-            </div>
-          </div>
-        </div>
+        <ModelFormFooter
+          result={result}
+          operation={operation}
+          submitLabel={t.modelForm.saveChanges}
+          canTest={canTestConnection}
+          onTest={() => void submit('testing')}
+          onCancel={handleBackOrClose}
+        />
       </form>
     </Overlay>
   );

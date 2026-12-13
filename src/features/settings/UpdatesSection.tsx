@@ -31,6 +31,7 @@ export function UpdatesSection({
 }: UpdatesSectionProps) {
   const { t } = useI18n();
   const instantMotion = useInstantMotion();
+  const currentVersion = t.settings.updates.currentVersion(updateState.currentVersion);
   const downloaded = updateState.downloadedBytes ?? 0;
   const total = updateState.totalBytes ?? 0;
   const downloadPercent = total > 0 ? Math.min(100, Math.round((downloaded / total) * 100)) : null;
@@ -45,7 +46,7 @@ export function UpdatesSection({
       <div className="settings-row-item settings-update-row">
         <div className="row min-width-zero">
           <span className="settings-row-label">{t.settings.updates.heading}</span>
-          <Badge className="model-count mono">{t.settings.updates.currentVersion(updateState.currentVersion)}</Badge>
+          <Badge className="model-count mono truncate" title={currentVersion}>{currentVersion}</Badge>
           {updateState.phase === 'upToDate' && (
             <span className="settings-uptodate-inline" role="status">
               <Icon name="check" className="success" />
@@ -119,12 +120,12 @@ export function UpdatesSection({
           {updateState.phase === 'downloading' && (
             <div className="update-card" role="status">
               <div className="row update-progress-row">
-                <span className="row small">
+                <span className="row">
                   {downloadPercent === null && <Spinner icon="refresh" />}
                   {downloadText}
                 </span>
                 {onCancelUpdate && (
-                  <Button className="compact" onClick={onCancelUpdate}>
+                  <Button className="secondary compact" onClick={onCancelUpdate}>
                     {t.common.cancel}
                   </Button>
                 )}

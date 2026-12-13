@@ -12,18 +12,19 @@ export function RemoteBindingTrigger({ compact = false, expanded = false, awaiti
 }) {
   const { t } = useI18n();
   const label = awaitingStatus ? t.remoteBinding.refreshStatus : t.remoteBinding.open;
+  const shortLabel = awaitingStatus ? t.remoteBinding.refreshShort : t.remoteBinding.bind;
   return (
     <Button
       className={`bind-remote-trigger ${compact ? 'compact-remote-button' : 'context-button remote-button'}`}
       data-bind-remote
       aria-label={label}
       aria-expanded={expanded}
-      title={compact ? label : undefined}
+      title={label}
       disabled={disabled}
       onClick={onClick}
     >
       <Icon name={awaitingStatus ? 'refresh' : 'link'} />
-      <span className="truncate">{compact && !awaitingStatus ? t.remoteBinding.bind : label}</span>
+      <span className="truncate">{compact ? shortLabel : label}</span>
     </Button>
   );
 }

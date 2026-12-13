@@ -5,10 +5,11 @@ import { AnimatedCollapsibleContent, Collapsible, CollapsibleTrigger } from '../
 import { Field, FieldLabel } from '../../ui/shadcn/field';
 import { Input } from '../../ui/shadcn/input';
 import { Select, SelectContent, SelectItem, SelectTrigger } from '../../ui/shadcn/select';
-import { apiFormats, type ApiFormatId } from './modelProviders';
+import { apiFormats, type ApiFormatId, type ModelValidationIssue } from './modelProviders';
 
 interface ModelAdvancedFieldsProps {
   open: boolean;
+  invalidField?: ModelValidationIssue['field'];
   disabled: boolean;
   effectiveFormat: ApiFormatId;
   contextWindowText: string;
@@ -22,6 +23,7 @@ interface ModelAdvancedFieldsProps {
 
 export function ModelAdvancedFields({
   open,
+  invalidField,
   disabled,
   effectiveFormat,
   contextWindowText,
@@ -70,6 +72,8 @@ export function ModelAdvancedFields({
               <span>{t.modelForm.contextWindowLabel}</span>
               <Input
                 className="mono"
+                data-field="context-window"
+                aria-invalid={invalidField === 'context-window' || undefined}
                 aria-label={t.modelForm.contextWindowLabel}
                 inputMode="numeric"
                 disabled={disabled}
@@ -82,6 +86,8 @@ export function ModelAdvancedFields({
               <span>{t.modelForm.maxOutputTokensLabel}</span>
               <Input
                 className="mono"
+                data-field="max-output-tokens"
+                aria-invalid={invalidField === 'max-output-tokens' || undefined}
                 aria-label={t.modelForm.maxOutputTokensLabel}
                 inputMode="numeric"
                 disabled={disabled}

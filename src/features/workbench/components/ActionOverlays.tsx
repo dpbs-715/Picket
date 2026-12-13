@@ -35,6 +35,19 @@ export function ActionOverlays({ state, worktree, repository, actions, actionSta
         id: item.id, name: item.name, existingActions: customActionsFor(state, item.id),
       }))
     : [];
+
+  function deleteAction(actionId: string) {
+    const target = activeRepoCustomActions.find((action) => action.id === actionId);
+    if (!worktree || !target) return;
+    dispatch({ type: 'deleteCustomAction', repositoryId: worktree.repositoryId, actionId });
+    if (actionStack[0]?.kind === 'manage') {
+      setActionStack([{ kind: 'manage', notice: { kind: 'deleted', label: target.label } }]);
+    } else {
+      setActionStack([]);
+      notify(t.actions.actionDeletedNotice(target.label), viewKey, { tone: 'info' });
+    }
+  }
+
   return (
       <MotionPresence>
         {worktree && repository && actionStack.map((item, idx) => {
@@ -56,12 +69,13 @@ export function ActionOverlays({ state, worktree, repository, actions, actionSta
                 }}
                 onNewAction={(mode) => setActionStack((prev) => [...prev, { kind: 'create', mode }])}
                 onEditAction={(action) => setActionStack((prev) => [...prev, { kind: 'edit', action }])}
-                onDeleteAction={(actionId) => {
-                  const target = activeRepoCustomActions.find((a) => a.id === actionId);
-                  dispatch({ type: 'deleteCustomAction', repositoryId: worktree.repositoryId, actionId });
-                  if (target) notify(t.actions.actionDeletedNotice(target.label), viewKey, { tone: 'info' });
+                onDeleteAction={deleteAction}
+                notice={item.notice}
+                onDismissNotice={() => setActionStack([{ kind: 'manage' }])}
+                onSyncToAllRepos={(action, overwrite) => {
+                  const result = onSyncActionToAllRepos(action, overwrite);
+                  setActionStack([{ kind: 'manage', notice: { kind: 'synced', action, result } }]);
                 }}
-                onSyncToAllRepos={(action, overwrite) => onSyncActionToAllRepos(action, overwrite)}
               />
             );
           }
@@ -100,7 +114,7 @@ export function ActionOverlays({ state, worktree, repository, actions, actionSta
                     ? { syncTargetRepositoryIds, syncOverwrite: true }
                     : {}),
                 });
-                setActionStack((prev) => (prev.length > 1 && !selectAsActive ? prev.slice(0, -1) : []));
+                setActionStack(hasParent && !selectAsActive ? [{ kind: 'manage' }] : []);
                 notify(
                   syncResult
                     ? t.actions.actionSavedWithSyncNotice(
@@ -114,12 +128,7 @@ export function ActionOverlays({ state, worktree, repository, actions, actionSta
                   { tone: 'success' },
                 );
               }}
-              onDelete={(actionId) => {
-                const target = activeRepoCustomActions.find((a) => a.id === actionId);
-                dispatch({ type: 'deleteCustomAction', repositoryId: worktree.repositoryId, actionId });
-                setActionStack((prev) => (prev.length > 1 ? prev.slice(0, -1) : []));
-                if (target) notify(t.actions.actionDeletedNotice(target.label), viewKey, { tone: 'info' });
-              }}
+              onDelete={deleteAction}
               onResetWriteTrust={(actionId) => {
                 dispatch({ type: 'resetCustomActionWriteTrust', repositoryId: worktree.repositoryId, actionId });
               }}
@@ -145,9 +154,7 @@ export function ActionOverlays({ state, worktree, repository, actions, actionSta
                     locale: state.locale,
                   })
                 : undefined}
-              onCancelGenerate={(runId) => {
-                void actions.cancelAction?.(runId).catch(() => {});
-              }}
+              onCancelGenerate={actions.cancelAction}
             />
           );
         })}

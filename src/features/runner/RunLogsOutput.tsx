@@ -5,7 +5,7 @@ import { Icon } from '../../ui/controls';
 import { Button } from '../../ui/shadcn/button';
 import { EmptyDescription } from '../../ui/shadcn/empty';
 
-const FOLLOW_BOTTOM_THRESHOLD_PX = 32;
+const FOLLOW_BOTTOM_THRESHOLD_PX = 8;
 const LINES_PER_BLOCK = 64;
 
 function splitIntoBlocks(lines: readonly RunLogLine[]) {
@@ -34,21 +34,34 @@ const RunLogBlock = memo(function RunLogBlock({ lines }: { lines: readonly RunLo
 }, (previous, next) => previous.lines.length === next.lines.length
   && previous.lines.every((line, index) => line === next.lines[index]));
 
-export const RunLogsOutput = memo(function RunLogsOutput({ lines }: { lines: readonly RunLogLine[] }) {
+export const RunLogsOutput = memo(function RunLogsOutput({ lines, query }: {
+  lines: readonly RunLogLine[];
+  query: string;
+}) {
   const { t: { run: t } } = useI18n();
   const [following, setFollowing] = useState(true);
   const viewportRef = useRef<HTMLDivElement>(null);
-  const blocks = useMemo(() => splitIntoBlocks(lines), [lines]);
+  const previousTop = useRef(0);
+  const filter = query.trim().toLowerCase();
+  const visible = useMemo(() => filter ? lines.filter((line) => line.text.toLowerCase().includes(filter)) : lines, [lines, filter]);
+  const blocks = useMemo(() => splitIntoBlocks(visible), [visible]);
+
+  function followTail(viewport: HTMLDivElement) {
+    viewport.scrollTop = viewport.scrollHeight;
+    previousTop.current = viewport.scrollTop;
+  }
 
   useLayoutEffect(() => {
     const viewport = viewportRef.current;
-    if (viewport && following) viewport.scrollTop = viewport.scrollHeight;
-  }, [following, lines]);
+    if (!viewport) return;
+    if (following) followTail(viewport);
+    else if (viewport.scrollHeight <= viewport.clientHeight) setFollowing(true);
+  }, [following, visible]);
 
   useLayoutEffect(() => {
     const viewport = viewportRef.current;
     if (!viewport || !following) return;
-    const observer = new ResizeObserver(() => { viewport.scrollTop = viewport.scrollHeight; });
+    const observer = new ResizeObserver(() => followTail(viewport));
     observer.observe(viewport);
     return () => observer.disconnect();
   }, [following]);
@@ -63,17 +76,19 @@ export const RunLogsOutput = memo(function RunLogsOutput({ lines }: { lines: rea
         aria-live="off"
         tabIndex={0}
         onScroll={({ currentTarget: viewport }) => {
+          const movingUp = viewport.scrollTop < previousTop.current;
+          previousTop.current = viewport.scrollTop;
           const distanceFromBottom = viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight;
-          setFollowing(distanceFromBottom <= FOLLOW_BOTTOM_THRESHOLD_PX);
+          setFollowing(!movingUp && distanceFromBottom <= FOLLOW_BOTTOM_THRESHOLD_PX);
         }}
       >
         {blocks.length === 0 ? (
-          <EmptyDescription className="run-logs-no-output">{t.logsNoOutputYet}</EmptyDescription>
+          <EmptyDescription className="run-logs-no-output">{filter ? t.logsNoMatches : t.logsNoOutputYet}</EmptyDescription>
         ) : blocks.map((block) => <RunLogBlock key={block.id} lines={block.lines} />)}
       </div>
       <footer className="run-logs-footer">
-        <span>{t.logsLineCount(lines.length)}</span>
-        {lines.length > 0 && (following ? (
+        <span>{filter ? t.logsMatchCount(visible.length, lines.length) : t.logsLineCount(lines.length)}</span>
+        {visible.length > 0 && (following ? (
           <span className="run-logs-follow-state"><Icon name="check" />{t.logsFollowingLatest}</span>
         ) : (
           <Button

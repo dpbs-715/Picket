@@ -57,6 +57,7 @@ export function CompactProjectsDrawer({
       transition={{ duration: MOTION_DURATION.fast, ease: MOTION_EASE }}
     >
       <RepositoryMenuList
+        compact
         state={state}
         actions={actions}
         repositoryPicker={{
@@ -120,6 +121,7 @@ export function CompactRemoteDrawer({
 }
 
 export function CompactActionsDrawer({
+  id,
   customActions,
   activeAction,
   onCloseDrawer,
@@ -127,6 +129,7 @@ export function CompactActionsDrawer({
   onNewAction,
   onManageActions,
 }: {
+  id: string;
   customActions: CustomActionConfig[];
   activeAction?: CustomActionConfig;
   onCloseDrawer(): void;
@@ -140,6 +143,7 @@ export function CompactActionsDrawer({
   return (
     <m.div
       key="drawer-actions"
+      id={id}
       className="compact-drawer compact-actions-drawer scroll-area"
       role="region"
       aria-label={t.compact.actionsDrawerLabel}
@@ -149,7 +153,7 @@ export function CompactActionsDrawer({
     >
       <Button
         className="compact-action-item"
-        aria-pressed={!activeAction}
+        aria-current={!activeAction || undefined}
         onClick={() => {
           onSelectAction(null);
           onCloseDrawer();
@@ -165,7 +169,7 @@ export function CompactActionsDrawer({
         <Button
           key={item.id}
           className="compact-action-item"
-          aria-pressed={activeAction?.id === item.id}
+          aria-current={activeAction?.id === item.id || undefined}
           onClick={() => {
             onSelectAction(item.id);
             onCloseDrawer();
@@ -215,6 +219,7 @@ export function CompactActionsDrawer({
 }
 
 export function CompactRunDrawer({
+  id,
   worktreeId,
   commands,
   processes,
@@ -227,6 +232,7 @@ export function CompactRunDrawer({
   onOpenLogs,
   onManageInMain,
 }: {
+  id: string;
   worktreeId: string;
   commands: RunCommandConfig[];
   processes: RunProcessSnapshot[];
@@ -245,6 +251,7 @@ export function CompactRunDrawer({
   return (
     <m.div
       key="drawer-run"
+      id={id}
       className="compact-drawer compact-run-drawer scroll-area"
       role="region"
       aria-label={t.run.popoverTitle}

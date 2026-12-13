@@ -461,6 +461,16 @@ describe('Compact Mode and Pin state transitions, status summaries, and non-auto
       expandTarget: 'dock',
     });
 
+    // A paused local merge has its own recovery sheet even after every conflict was staged.
+    for (const locale of ['en', 'zh'] as const) {
+      const merge = { ...readyTree, mergeInProgress: true };
+      expect(compactStatusSummary(merge, true, locale)).toEqual({
+        tone: 'danger', label: `${getMessages(locale).localGit.mergePaused} ▸`, expandTarget: 'mergeStatus',
+      });
+      expect(compactStatusSummary({ ...merge, files: [] }, false, locale).expandTarget).toBe('mergeStatus');
+      expect(primaryAction(merge, true, locale).disabled).toBe(true);
+    }
+
     // Blocking conditions (Detached HEAD & Read Error):
     expect(compactStatusSummary({ ...readyTree, detached: true }, true, 'en')).toEqual({
       tone: 'warning',

@@ -1,22 +1,168 @@
 import { act, createElement } from 'react';
+import { CUSTOM_ACTION_LIMITS } from '../../../../../shared/custom-action-protocol';
 import type { WorkbenchRestoreReply } from '../../../../../shared/workbench-persistence-protocol';
 import { Workbench, disconnectedBackend, type WorkbenchBackend, type WorkbenchCommand } from '../backend';
 import type { WorkbenchEvent } from '../../state/workbench';
 import { fixture } from '../fixtures';
 import { checkCancelExecution } from './cancelExecutionCheck';
 import { repositorySnapshot } from '../repository-fixture';
-import { assert, checkboxState, click, clickElement, openSettingsTab, pressKey, text, tick, type, type BrowserCheckHarness } from './harness';
+import { assert, button, checkboxState, click, clickElement, isPointerTarget, openSettingsTab, pressKey, text, tick, type, type BrowserCheckHarness } from './harness';
+
+async function checkActionManagement({ mount, waitUntil, checks }: BrowserCheckHarness) {
+  const state = fixture('typing');
+  const review = { id: 'review', label: 'Review', prompt: 'Check the changes' };
+  const notes = { id: 'notes', label: 'Notes', prompt: 'Summarize this release' };
+  state.repositorySettings.orders = {
+    ...state.repositorySettings.orders, customActions: [review, notes], activeActionId: review.id,
+  };
+  state.repositorySettings.cli = {
+    ...state.repositorySettings.cli,
+    customActions: Array.from({ length: CUSTOM_ACTION_LIMITS.maxPerRepo }, (_, index) => ({
+      id: `cli-${index}`, label: index ? `Action ${index}` : review.label, prompt: `Original ${index}`,
+    })),
+  };
+  await mount({ ...state, liquidGlass: true });
+  await click('Switch primary action');
+  await click('Manage Actions…');
+  const manager = document.querySelector<HTMLElement>('.custom-action-shell')!;
+  const receipt = () => manager.querySelector<HTMLElement>('.action-sync-card[role="status"]');
+  const active = manager.querySelector<HTMLElement>('.custom-action-item.is-active')!;
+  const repo = manager.querySelector<HTMLElement>('.custom-action-repo-meta')!;
+  assert(repo.querySelector('[title="my-order-service"]')
+    && active.querySelector('.custom-action-item-head .model-active-badge')
+    && getComputedStyle(active).backgroundColor === getComputedStyle(repo).backgroundColor
+    && getComputedStyle(active.querySelector('[aria-pressed="true"]')!).backgroundColor === 'rgba(0, 0, 0, 0)',
+  'The active action must have one solid surface and an inline badge on glass');
+  await click('Sync to All Repos');
+  assert(receipt()?.textContent?.includes('skipped 1'), 'Sync must announce the skipped same-name copy');
+  await click('Overwrite 1');
+  assert(receipt()?.textContent?.includes('updated 1'), 'Overwrite must update the sync receipt');
+  await clickElement(receipt()!.querySelector<HTMLButtonElement>('[aria-label="Dismiss notice"]')!);
+  assert(!receipt(), 'Sync receipts must be dismissible');
+
+  const exerciseConfirmation = async (trigger: HTMLButtonElement, label: string) => {
+    await clickElement(trigger);
+    const dialog = document.querySelector<HTMLElement>('.custom-action-delete-confirm[role="alertdialog"]');
+    assert(dialog && dialog.textContent?.includes(label) && !getComputedStyle(dialog).backgroundColor.includes(' / ')
+      && !getComputedStyle(dialog).backgroundColor.startsWith('rgba('),
+      'Deleting an action needs a named, solid inline confirmation on glass');
+    const cancel = dialog.querySelector<HTMLButtonElement>('button')!;
+    await waitUntil(() => document.activeElement === cancel && isPointerTarget(cancel), 'action delete Cancel above backdrop');
+    await pressKey(cancel, 'Escape');
+    await waitUntil(() => !dialog.isConnected && document.activeElement === trigger, 'action delete restores trigger focus');
+    assert(trigger.isConnected && !manager.textContent?.includes('Deleted custom action'), 'Escape must leave the action intact');
+    await clickElement(trigger);
+    const confirm = button('Delete Action');
+    await waitUntil(() => isPointerTarget(confirm), 'action delete confirmation above backdrop');
+    await act(async () => { confirm.click(); confirm.click(); });
+    assert(receipt()?.textContent?.includes(`Deleted custom action "${label}".`)
+      && !manager.querySelector(`[aria-label="Delete action ${label}"]`),
+    'Confirmed deletion must remove only the chosen action and announce it in Manager');
+    await clickElement(receipt()!.querySelector<HTMLButtonElement>('[aria-label="Dismiss notice"]')!);
+  };
+  await exerciseConfirmation(button('Delete action Review'), review.label);
+  assert(manager.querySelectorAll('.custom-action-item').length === 1, 'Confirming twice must not delete another action');
+  await click('Edit action Notes');
+  const labelInput = document.querySelector<HTMLInputElement>('.custom-action-form input[maxlength]')!;
+  const syncRow = () => document.querySelector<HTMLElement>('[data-sync-repo-id="cli"]')!;
+  const namedSyncCheckbox = (badge: string) => {
+    const row = syncRow();
+    const checkbox = row.querySelector<HTMLElement>('[role="checkbox"]')!;
+    assert(row.id && !checkbox.hasAttribute('aria-label') && checkbox.getAttribute('aria-labelledby') === row.id
+      && row.textContent?.includes('picket-cli') && row.textContent.includes(badge),
+    `Sync checkbox must be labelled by the entire repository row, including ${badge}`);
+    return checkbox;
+  };
+  assert(namedSyncCheckbox('Full').getAttribute('aria-disabled') === 'true', 'Full repositories cannot receive more actions');
+  await act(async () => { syncRow().focus(); });
+  await waitUntil(() => Boolean(document.querySelector('[data-slot="tooltip-content"][data-open]')?.textContent
+    ?.includes(`${CUSTOM_ACTION_LIMITS.maxPerRepo} custom actions`)), 'Full repository keyboard tooltip explains the action limit');
+  await pressKey(syncRow(), 'Escape');
+  type(labelInput, '');
+  await click('Save Action');
+  assert(document.querySelector('.custom-action-form .form-result.danger'), 'Empty action label must fail validation');
+  type(labelInput, 'Action 1');
+  assert(!document.querySelector('.custom-action-form .form-result.danger'), 'Editing the label must clear the stale error');
+  await clickElement(namedSyncCheckbox('Same name'));
+  assert(checkboxState(namedSyncCheckbox('Will overwrite')) === 'true', 'Overwrite warning must stay in the checked row label');
+  await exerciseConfirmation(button('Delete'), notes.label);
+  assert(!document.querySelector('.custom-action-form') && manager.isConnected
+    && !manager.querySelector('.custom-action-shell-head button') && manager.querySelectorAll('.model-empty button').length === 2,
+  'Deleting the last action in the editor must return to the same manager with one set of creation buttons');
+  await click('Close Manage Actions');
+  assert(document.querySelector('.action-split-main')?.textContent?.includes('C-Push'), 'Deleting the active action resets the primary action');
+  await click('my-order-service');
+  const targetRepo = [...document.querySelectorAll<HTMLButtonElement>('.repository-menu button')]
+    .find((item) => item.textContent?.includes('picket-cli'))!;
+  await clickElement(targetRepo);
+  await click('Switch primary action');
+  await click('Manage Actions…');
+  assert(document.querySelector('.custom-action-list')?.textContent?.includes(review.prompt)
+    && document.querySelector('.custom-action-list')?.textContent?.includes('Original 1'),
+  'Deleting the source must keep synced copies and never apply unsaved overwrite selections');
+  await click('Close Manage Actions');
+  checks.push('Custom Actions: sync limits and row labels, solid manager/editor confirmations, Escape focus, scoped deletion and dismissible receipts');
+}
+
+async function checkDraftCancellation({ mount, waitUntil, checks }: BrowserCheckHarness) {
+  const runs: string[] = [];
+  const cancelled: string[] = [];
+  let finish!: () => void;
+  await mount(fixture('typing'), {
+    ...disconnectedBackend,
+    async generateCustomAction(request) {
+      runs.push(request.requestId);
+      if (runs.length === 1) throw new Error('Generation failed');
+      await new Promise<void>((resolve) => { finish = resolve; });
+      return { protocolVersion: 1, kind: 'generateCustomAction', requestId: request.requestId, status: 'cancelled' };
+    },
+    async cancelAction(id) {
+      cancelled.push(id);
+      if (cancelled.length === 1) throw new Error('Stop rejected');
+    },
+  });
+  await click('Switch primary action');
+  await click('Manage Actions…');
+  await click('Create with Picket');
+  const input = document.querySelector<HTMLTextAreaElement>('.create-pi-pane textarea')!;
+  type(input, 'Draft a review action');
+  await click('Generate Draft');
+  assert(document.querySelector('.create-pi-pane .form-result')?.textContent === 'Generation failed', 'Generation failures must be visible');
+  type(input, 'Review the latest changes');
+  assert(!document.querySelector('.create-pi-pane .form-result'), 'Updating the request must clear draft errors');
+  const generate = button('Generate Draft');
+  await act(async () => { generate.click(); generate.click(); });
+  const stop = button('Stop Generating');
+  assert(runs.length === 2 && document.querySelectorAll('.create-pi-pane .overlay-footer button').length === 1,
+    'During generation, one Stop button must replace Cancel and Generate Draft');
+  await clickElement(stop);
+  assert(!stop.disabled && document.querySelector('.create-pi-pane .form-result')?.textContent === 'Stop rejected',
+    'A failed stop must allow retry without losing the running draft');
+  await pressKey(stop, 'Escape');
+  await pressKey(stop, 'Escape');
+  assert(cancelled.join(',') === `${runs[1]},${runs[1]}` && stop.disabled && stop.getAttribute('aria-busy') === 'true'
+    && input.isConnected && input.disabled, 'Escape must stop once and wait in the editor for generation to settle');
+  await act(async () => { finish(); });
+  await waitUntil(() => input.isConnected && !input.disabled, 'stop generation preserves the input');
+  assert(input.value === 'Review the latest changes', 'Stopping must preserve the original draft request');
+  await pressKey(input, 'Escape');
+  assert(!input.isConnected && document.querySelector('.custom-action-shell'), 'The next Escape must return to Manager');
+  await click('Close Manage Actions');
+  checks.push('Draft generation: validation recovery, single stop control, Escape cancellation, retry and pending guard');
+}
 
 export async function runCustomActionsChecks(harness: BrowserCheckHarness) {
   const { root, checks, nextKey, createReadsBackend, setInstantMotion, waitUntil, mount } = harness;
   const reads = createReadsBackend();
   await checkCancelExecution(harness);
+  await checkActionManagement(harness);
   // Repository-bound Custom Actions: Full/Compact switching, draft creation, repository sync, and host approval.
   {
     const phase2Sub: { receive?: (event: WorkbenchEvent) => void } = {};
     const phase2Cmds: WorkbenchCommand[] = [];
     const phase2QuestionResponses: Array<{ runId: string; callId: string; options: string[] }> = [];
     let resolvePendingGen: (() => void) | null = null;
+    const rejectedReplies: string[] = [];
     let resolvePendingTier2: (() => void) | null = null;
     let holdTier2Completion = false;
     const phase2State = fixture('typing');
@@ -68,6 +214,11 @@ export async function runCustomActionsChecks(harness: BrowserCheckHarness) {
         };
       },
       async respondActionQuestion(request) {
+        const typedReply = request.response.answers[0]?.customText;
+        if (request.callId === 'gen-tc-1' && typedReply) {
+          rejectedReplies.push(typedReply);
+          return false;
+        }
         phase2QuestionResponses.push({
           runId: request.runId,
           callId: request.callId,
@@ -217,6 +368,17 @@ export async function runCustomActionsChecks(harness: BrowserCheckHarness) {
       () => Boolean(document.querySelector('.create-pi-pane .option-card')),
       'create-pi-inline-question',
     );
+    const quickReply = document.querySelector<HTMLInputElement>('.create-pi-pane .message-reply input')!;
+    type(quickReply, 'Custom answer');
+    assert(quickReply.getAttribute('aria-label') && document.querySelector('.create-pi-pane .questionnaire-footer .primary:not(:disabled)'),
+      'Quick questions must provide a named input and a visible submission button for typed answers');
+    const quickSubmit = button('Submit');
+    await act(async () => { quickSubmit.click(); quickSubmit.click(); });
+    assert(rejectedReplies.join(',') === 'Custom answer' && !quickReply.disabled && quickReply.value === 'Custom answer'
+      && quickReply.isConnected && document.querySelector('.create-pi-question [role="alert"]'),
+    'Quick Submit must ignore repeated clicks and preserve a rejected custom answer for retry');
+    type(quickReply, '');
+    assert(!document.querySelector('.create-pi-question [role="alert"]'), 'Editing a failed answer must clear the error');
     await clickElement(document.querySelector<HTMLButtonElement>('.create-pi-pane .option-card')!);
     await waitUntil(
       () => document.querySelector<HTMLInputElement>('.custom-action-form input')?.value === 'Release Tag',
@@ -243,12 +405,14 @@ export async function runCustomActionsChecks(harness: BrowserCheckHarness) {
         && !mainBtn.disabled
         && Boolean(contextPill)
         && contextPill.getAttribute('aria-expanded') === 'false'
+        && contextPill.getAttribute('aria-label')?.includes('Release Tag')
         && contextPill.textContent?.includes('Release Tag'),
       'Saved custom action must become clickable on clean tree and display compact action pill in ActionContextStrip',
     );
     await clickElement(contextPill);
     assert(
       contextPill.getAttribute('aria-expanded') === 'true'
+        && contextPill.getAttribute('aria-label')?.includes('Release Tag')
         && Boolean(document.querySelector('.action-context-drawer .custom-action-prompt-preview')?.textContent?.includes('git tag -a v0.2.0')),
       'Clicking ActionContextStrip pill must expand custom action prompt drawer',
     );
@@ -339,6 +503,7 @@ export async function runCustomActionsChecks(harness: BrowserCheckHarness) {
       const cancelledGenRuns: string[] = [];
       const submittedSpaceChoices: string[] = [];
       let resolveSpaceGen: (() => void) | null = null;
+      let holdSpaceDraft = false;
       const spaceSwitchState = fixture('typing');
       spaceSwitchState.windowPrefs.pinned = true;
       spaceSwitchState.worktrees[0].dockExpanded = true;
@@ -407,9 +572,13 @@ export async function runCustomActionsChecks(harness: BrowserCheckHarness) {
         },
         async respondActionQuestion(request) {
           if (request.callId === 'space-gen-tc-1') {
-            submittedSpaceChoices.push(...request.response.answers.flatMap((answer) => answer.selectedOptionIds));
-            resolveSpaceGen?.();
-            resolveSpaceGen = null;
+            submittedSpaceChoices.push(...request.response.answers.flatMap((answer) => [
+              ...answer.selectedOptionIds, ...(answer.customText ? [answer.customText] : []),
+            ]));
+            if (!holdSpaceDraft) {
+              resolveSpaceGen?.();
+              resolveSpaceGen = null;
+            }
           }
           return true;
         },
@@ -466,6 +635,9 @@ export async function runCustomActionsChecks(harness: BrowserCheckHarness) {
         await click('Generate Draft');
         await waitUntil(() => Boolean(document.querySelector('.create-pi-pane .create-pi-question')), 'space-switch-create-pi-question');
         const questionNodeBefore = document.querySelector('.create-pi-pane .create-pi-question');
+        const tabs = questionNodeBefore?.querySelector('[role="tablist"]');
+        assert(tabs && tabs.getAttribute('aria-label') && tabs.querySelectorAll('.questionnaire-tab-dot').length === 2
+          && !tabs.querySelector('.is-answered'), 'Pi questions need labelled tabs and initially unanswered dots');
         const staging = document.querySelector<HTMLButtonElement>('.option-card[role="radio"][data-option-id="staging-branch"]')!;
         const test = document.querySelector<HTMLButtonElement>('.option-card[role="radio"][data-option-id="test-branch"]')!;
         await clickElement(staging);
@@ -475,9 +647,15 @@ export async function runCustomActionsChecks(harness: BrowserCheckHarness) {
           document.activeElement === test && test.getAttribute('aria-checked') === 'true',
           'ArrowLeft must focus and select the previous Create with Pi option',
         );
-        await click('Checks');
+        const customReply = () => document.querySelector<HTMLInputElement>('.create-pi-pane .message-reply input')!;
+        type(customReply(), 'Only on demand');
+        await pressKey(customReply(), 'Enter');
+        assert(!submittedSpaceChoices.length && document.querySelector('.create-pi-pane .questionnaire-tab.is-active')?.textContent === 'Checks',
+          'Enter should advance to an unanswered question without submitting');
         const dryRun = document.querySelector<HTMLLabelElement>('.option-card[data-option-id="dry-run"]')!;
         await clickElement(dryRun);
+        assert(tabs.querySelectorAll('.is-answered[aria-label*="answered"]').length === 2,
+          'Pi question tabs must expose both answered states');
         await simulateSpaceSwitch();
         assert(
           cancelledGenRuns.length === 0
@@ -487,17 +665,41 @@ export async function runCustomActionsChecks(harness: BrowserCheckHarness) {
             && document.querySelector<HTMLTextAreaElement>('.create-pi-pane textarea')?.value === 'Submit my changes to test branch',
           `Create with Pi session vanished or remounted across Space switch (cancelled=${JSON.stringify(cancelledGenRuns)})`,
         );
-        await click('Submit');
+        type(customReply(), '  Report results  ');
+        await pressKey(customReply(), 'Enter');
         await waitUntil(
           () => document.querySelector<HTMLInputElement>('.custom-action-form input')?.value === 'Deploy Test',
           'space-switch-create-pi-draft-completed',
         );
         assert(
-          submittedSpaceChoices.join(',') === 'test-branch,dry-run',
-          'Create with Pi must submit the chosen radio and checkbox only after clicking Submit',
+          submittedSpaceChoices.join(',') === 'test-branch,Only on demand,dry-run,Report results',
+          'Enter must submit both selections and both trimmed replies together',
         );
         await click('Cancel');
         await waitUntil(() => !document.querySelector('.overlay'), 'space-switch-create-modal-close');
+
+        submittedSpaceChoices.length = 0;
+        await click('Switch primary action');
+        await click('Create with Picket…');
+        type(document.querySelector<HTMLTextAreaElement>('.create-pi-pane textarea')!, 'Submit changes to the test branch');
+        await click('Generate Draft');
+        await waitUntil(() => !!document.querySelector('.create-pi-question .option-card'), 'second multi-question draft');
+        await clickElement(document.querySelector<HTMLButtonElement>('.option-card[data-option-id="test-branch"]')!);
+        await click('Checks');
+        await clickElement(document.querySelector<HTMLLabelElement>('.option-card[data-option-id="dry-run"]')!);
+        holdSpaceDraft = true;
+        await click('Submit');
+        const pendingSubmit = button('Submit');
+        assert(pendingSubmit.disabled && pendingSubmit.getAttribute('aria-busy') === 'true' && customReply().disabled
+          && pendingSubmit.querySelector('[data-slot="spinner"]'), 'Accepted answers must wait for the next progress event or draft');
+        await clickElement(pendingSubmit);
+        await act(async () => { resolveSpaceGen?.(); });
+        await waitUntil(() => document.querySelector<HTMLInputElement>('.custom-action-form input')?.value === 'Deploy Test',
+          'multi-question Submit creates a draft');
+        assert(submittedSpaceChoices.join(',') === 'test-branch,dry-run',
+          'Clicking Submit must send the radio and checkbox selections together');
+        await click('Cancel');
+        await waitUntil(() => !document.querySelector('.overlay'), 'multi-question draft closed');
 
         // 3) ProviderConnectionForm unsaved fields & Advanced Collapse survive Space switch, and occluded close works instantly:
         await click('Settings');
@@ -638,4 +840,5 @@ export async function runCustomActionsChecks(harness: BrowserCheckHarness) {
       checks.push('Phase 3 Cold Restart: restored interrupted submit session chip, preserved Issue/PR links, and persisted dismissal');
     }
   }
+  await checkDraftCancellation(harness);
 }

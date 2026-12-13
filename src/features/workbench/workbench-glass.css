@@ -112,9 +112,14 @@
   .message-collapsed-wrap,
   .overlay-footer,
   .compact-notice-details,
-  .run-service-card:not(:hover)
+  .run-group-body.is-compact-list,
+  .run-service-card:not(:hover, .is-compact)
 ) {
   background-color: var(--workbench-glass-panel);
+}
+
+.workbench[data-liquid-glass] .run-service-card:hover {
+  background-color: color-mix(in srgb, var(--workbench-glass-panel) 75%, var(--surface-elevated));
 }
 
 /* Compact pickers stay in flow so their height can still drive the native resize. */
@@ -125,19 +130,6 @@
   border: 1px solid var(--picket-picker-rim);
   border-block-start-color: var(--picket-picker-rim-highlight);
   border-radius: var(--picket-picker-radius);
-}
-
-/* Match the current project and action without changing the solid model menu. */
-.workbench[data-liquid-glass] .model-menu > button[aria-pressed='true'] {
-  background: var(--indigo-bg-11);
-}
-
-.workbench[data-liquid-glass] .model-menu > button[aria-pressed='true']:hover {
-  background: var(--indigo-bg-16);
-}
-
-.workbench[data-liquid-glass] .model-menu > button[aria-pressed='true'] > .icon {
-  color: var(--indigo-text);
 }
 
 .workbench[data-liquid-glass] :is(
@@ -162,7 +154,7 @@
 
 .workbench[data-liquid-glass] :is(.file-row, .compact-file-row) {
   --green: color-mix(in srgb, var(--green-soft), var(--text-strong));
-  --red: color-mix(in srgb, var(--red-text) 72%, var(--text-strong));
+  --red: color-mix(in srgb, var(--red-soft) 72%, var(--text-strong));
   --amber: color-mix(in srgb, var(--amber-text) 72%, var(--text-strong));
 }
 

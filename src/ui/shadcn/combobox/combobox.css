@@ -28,7 +28,7 @@
 }
 
 [data-slot='combobox-positioner'] {
-  z-index: 2;
+  z-index: 35;
 }
 
 [data-slot='combobox-content'] {
@@ -42,7 +42,7 @@
   border: 1px solid var(--line-strong);
   border-radius: 8px;
   background: var(--surface-popover);
-  box-shadow: var(--shadow-notice);
+  box-shadow: var(--shadow-picker);
   color: var(--text);
   font-size: 12px;
 }

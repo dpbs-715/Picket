@@ -7,6 +7,7 @@ function installGitHistoryFixture({ selection, page, detail }) {
   const copied = [];
   let nextId = 0;
   let hold;
+  let refs = page.refs;
   const emit = (event, payload) => {
     for (const [id, listener] of listeners) if (listener.event === event) listener.handler({ id, event, payload });
   };
@@ -37,7 +38,7 @@ function installGitHistoryFixture({ selection, page, detail }) {
           const results = request.query ? inScope.filter((commit) => commit.subject.includes(request.query) || commit.oid.startsWith(request.query)) : inScope;
           const limit = 3;
           const nextOffset = request.offset + limit < results.length ? request.offset + limit : null;
-          return { ...page, requestId: request.requestId, target: request.target, commits: results.slice(request.offset, request.offset + limit), nextOffset };
+          return { ...page, refs, requestId: request.requestId, target: request.target, commits: results.slice(request.offset, request.offset + limit), nextOffset };
         }
         case 'get_git_history_detail': {
           requests.push({ command, request });
@@ -52,6 +53,9 @@ function installGitHistoryFixture({ selection, page, detail }) {
   };
   window.historyFixture = {
     requests, copied,
+    showAdjacentBranch(show) {
+      refs = show ? [{ kind: 'local', name: 'hotfix', fullName: 'refs/heads/hotfix', oid: page.commits[2].oid }, ...page.refs] : page.refs;
+    },
     holdRequest(command) { hold = { command, ...Promise.withResolvers() }; },
     releaseRequest() { hold.resolve(); hold = undefined; },
     openHistory(repositoryId, repositoryName) {
@@ -154,9 +158,12 @@ export async function verifyGitHistory({ send, evaluate, navigate, capture }) {
     const left = bounds('.git-history-branches');
     const center = bounds('.git-history-commits');
     const right = bounds('.git-history-details');
-    return left.width > 0 && center.width > right.width && center.width > left.width && left.right === center.left && center.right === right.left;
+    return left.width === 164 && center.width > right.width && center.width > left.width && left.right === center.left && center.right === right.left;
   })()`);
   assert(threeColumns, 'Git Log must fit three separate columns at the existing window size');
+  assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('.git-history-branches .git-history-branch-item'),
+    button => [button.title, button.getAttribute('aria-pressed')])`), [['main', 'true'], ['retry', 'false']],
+    'The sidebar must only show the current branch once, as HEAD');
   assert(await evaluate(`!document.querySelector('.git-history-branches').textContent.includes('All branches')`),
     'Git Log should not offer a combined branch scope in the sidebar');
   assert.deepEqual(await evaluate(`[
@@ -178,10 +185,47 @@ export async function verifyGitHistory({ send, evaluate, navigate, capture }) {
   await click('.git-history-more');
   await waitFor(`document.querySelectorAll('.git-history-commit').length === 4`, 'Older commits must append without replacing the selected row');
   assert(await evaluate(`document.querySelector('[data-oid="${firstOid}"]').matches('[aria-pressed="true"]')`));
+  assert(await evaluate(`(() => {
+    const commit = document.querySelector('.git-history-commit');
+    const circle = commit.querySelector('circle');
+    const rail = commit.querySelector('.git-history-graph path');
+    const original = commit.clientHeight;
+    commit.style.lineHeight = '36px';
+    const bounds = commit.getBoundingClientRect();
+    const node = circle.getBoundingClientRect();
+    const valid = original >= 44 && bounds.height > original && Math.abs(rail.getBoundingClientRect().bottom - bounds.bottom) < 0.5
+      && Math.abs(node.width - node.height) < 0.1 && getComputedStyle(circle).stroke === 'none';
+    commit.style.lineHeight = '';
+    return valid;
+  })()`), 'Larger text must stretch the graph rails to the row edge without distorting nodes or painting opaque cutouts');
   await captureSettled('git-log-dark.png');
 
-  await click('button[aria-label="Copy full hash"]');
+  const copyButton = 'button[aria-label="Copy full hash"]';
+  const copyLayout = () => evaluate(`(() => {
+    const copy = document.querySelector('.git-history-details-copy');
+    const icon = copy.querySelector('button path');
+    return { top: copy.offsetTop, height: copy.offsetHeight, icon: icon.getAttribute('d') };
+  })()`);
+  const beforeCopy = await copyLayout();
+  assert(await evaluate(`(() => {
+    const copy = document.querySelector('.git-history-details-copy');
+    return getComputedStyle(copy).backgroundColor === 'rgba(0, 0, 0, 0)' && copy.clientHeight > copy.parentElement.clientHeight / 2;
+  })()`), 'Short file lists must leave room for the commit message on the glass rail');
+  await click(copyButton);
+  await waitFor(`document.querySelector('.git-history-details-meta [role="status"][aria-live="polite"]')?.textContent === 'Copied'`,
+    'Copying the full hash should announce success');
   assert.deepEqual(await evaluate('window.historyFixture.copied'), [firstOid]);
+  const copied = await copyLayout();
+  assert.notEqual(copied.icon, beforeCopy.icon);
+  assert.equal(copied.top, beforeCopy.top, 'The success cue must not move commit details');
+  assert.equal(copied.height, beforeCopy.height, 'The success cue must not resize commit details');
+  assert(await evaluate(`!document.querySelector('.git-history-notice')`));
+  await waitFor(`document.querySelector('.git-history-copy-status')?.textContent === ''`, 'The copy confirmation should clear automatically');
+  assert.deepEqual(await copyLayout(), beforeCopy);
+  await evaluate(`navigator.clipboard.writeText = async () => { throw new Error('Clipboard unavailable'); }`);
+  await click(copyButton);
+  await waitFor(`document.querySelector('.git-history-notice[role="alert"]') && document.querySelector('.git-history-details-meta code').textContent === '${firstOid}'`,
+    'Copy failure must still show an alert and the full hash for manual copying');
   const diffButton = '.git-history-file .icon-button';
   await evaluate(`(() => {
     window.historyFixture.holdRequest('open_git_history_diff');
@@ -190,7 +234,9 @@ export async function verifyGitHistory({ send, evaluate, navigate, capture }) {
   })()`);
   await expectSpinner(diffButton, 'picket-spin');
   await motionPreference('reduce');
-  await expectSpinner(diffButton, 'none');
+  await expectSpinner(diffButton, 'picket-busy');
+  assert.equal(await evaluate(`getComputedStyle(${spinner(diffButton)}).transform`), 'none',
+    'Reduce Motion must keep the busy indicator legible without rotation');
   await evaluate('window.historyFixture.releaseRequest()');
   await waitFor(`!document.querySelector('${diffButton}').disabled`, 'Diff controls should be enabled after opening the diff');
   await motionPreference('no-preference');
@@ -204,11 +250,17 @@ export async function verifyGitHistory({ send, evaluate, navigate, capture }) {
   assert.equal(await evaluate(`window.historyFixture.requests.filter(({ command }) => command === 'open_git_history_diff').length`), 1,
     'An outgoing commit must not launch a diff during the fade');
 
+  for (const [key, oid] of [['End', fixture.page.commits.at(-1).oid], ['Home', firstOid], ['ArrowDown', nextOid]]) {
+    await evaluate(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: '${key}', bubbles: true, cancelable: true }))`);
+    await waitFor(`document.activeElement?.matches('[data-oid="${oid}"][aria-pressed="true"]')
+      && document.querySelector('.git-history-details-meta code')?.title === '${oid}'`, `${key} should focus and select the target commit`);
+  }
   await motionPreference('reduce');
   await waitFor(`matchMedia('(prefers-reduced-motion: reduce)').matches`, 'Chrome should emulate Reduce Motion');
   assert(await expectFadeSwap(`[data-oid="${firstOid}"]`, '.git-history-detail-content'),
     'Reduce Motion should still allow the stationary detail fades');
   assert(await evaluate(detailLoaded));
+  await evaluate('window.historyFixture.showAdjacentBranch(true)');
   assert(await expectFadeSwap('.git-history-branch-item[title="retry"]', '.git-history-commit-list'),
     'Choosing a branch should transition the list without moving the panes or losing focus');
   await motionPreference('no-preference');
@@ -217,17 +269,18 @@ export async function verifyGitHistory({ send, evaluate, navigate, capture }) {
   assert.deepEqual(lastListRequest.scope, { kind: 'branch', name: 'refs/heads/retry' });
   assert.deepEqual(lastListRequest.target, fixture.page.target);
   const { x, y } = await evaluate(`(() => {
-    const { left, top, width, height } = document.querySelector('.git-history-branch-group .git-history-branch-item[title="main"]').getBoundingClientRect();
+    const { left, top, width, height } = document.querySelector('.git-history-branch-group .git-history-branch-item[title="hotfix"]').getBoundingClientRect();
     return { x: left + width / 2, y: top + height / 2 };
   })()`);
   await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
   await waitFor(`(() => {
-    const hovered = document.querySelector('.git-history-branch-group .git-history-branch-item[title="main"]');
+    const hovered = document.querySelector('.git-history-branch-group .git-history-branch-item[title="hotfix"]');
     const selected = document.querySelector('.git-history-branch-item[title="retry"][aria-pressed="true"]');
-    return selected && hovered.matches(':hover') && getComputedStyle(hovered).backgroundColor !== 'rgba(0, 0, 0, 0)'
+    return selected && hovered.nextElementSibling === selected && hovered.matches(':hover') && getComputedStyle(hovered).backgroundColor !== 'rgba(0, 0, 0, 0)'
       && selected.getBoundingClientRect().top - hovered.getBoundingClientRect().bottom >= 1.5;
   })()`, 'The hovered and selected Git Log branches must have space between their backgrounds');
 
+  await evaluate('window.historyFixture.showAdjacentBranch(false)');
   const searchInput = '.git-history-search[data-slot="input-group"] > [data-slot="input-group-control"]';
   const searchHistory = (query) => evaluate(`(() => {
     const input = document.querySelector('${searchInput}');
@@ -260,21 +313,27 @@ export async function verifyGitHistory({ send, evaluate, navigate, capture }) {
   await evaluate(`window.historyFixture.openHistory('repo-orders', 'orders'); window.historyFixture.refreshProcesses()`);
   await waitFor(`${tabs}.length === 2 && document.querySelector('${pane} .git-history-search input')?.value === '${search}'`, 'Reopening the same repo should reuse its tab and keep the search');
 
+  await size(740, 320);
+  assert(await evaluate(`document.querySelector('.git-history-branches').offsetWidth === 164`), 'Three panes must fit at 740px');
+  await size(739, 320);
+  assert(await evaluate(`!document.querySelector('.git-history-branches').offsetWidth && document.querySelector('.git-history-branch-select').offsetWidth`),
+    'Below 740px the branch selector must take over from the rail');
   await size(480, 320);
   await waitFor(`document.querySelector('.git-history-branch-select').getClientRects().length > 0 && document.querySelector('.git-history-branches').getClientRects().length === 0`, 'Narrow Git Log must collapse the branch sidebar');
   assert(await evaluate(`(() => {
     const input = document.querySelector('${searchInput}');
     const group = input.parentElement;
     const clear = group.querySelector('[data-slot="input-group-button"]');
-    return group.offsetHeight === 28 && input.clientWidth > 0
-      && clear.getBoundingClientRect().right <= group.getBoundingClientRect().right;
+    const location = document.querySelector('.git-history-location');
+    return location.clientWidth >= 112 && group.offsetHeight === 28 && input.clientWidth > 0
+      && clear.clientWidth > 0 && clear.getBoundingClientRect().right <= group.getBoundingClientRect().right;
   })()`), 'The minimum-width Git Log toolbar must fit the search input and clear button');
   await evaluate(`(() => {
     const trigger = document.querySelector('.git-history-branch-select');
     trigger.focus();
     trigger.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
   })()`);
-  await waitFor(`document.querySelectorAll('[data-history-ref]').length === 4`, 'The narrow branch menu should open with the keyboard');
+  await waitFor(`document.querySelectorAll('[data-history-ref]').length === 3`, 'The narrow branch menu should open with the keyboard');
   assert(await evaluate(`(() => {
     const trigger = document.querySelector('.git-history-branch-select');
     const selected = getComputedStyle(trigger);
@@ -290,7 +349,7 @@ export async function verifyGitHistory({ send, evaluate, navigate, capture }) {
       && (solid ? style.backgroundImage === 'none' : style.backgroundImage.startsWith('linear-gradient('));
   })()`), 'The tools window branch picker must apply the shared floating glass surface');
   assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('[data-history-ref]'), option => option.dataset.historyRef)`),
-    ['@head', 'refs/heads/main', 'refs/heads/retry', 'refs/remotes/origin/main']);
+    ['@head', 'refs/heads/retry', 'refs/remotes/origin/main']);
   await evaluate(`(() => {
     const option = document.querySelector('[data-history-ref="refs/remotes/origin/main"]');
     option.dispatchEvent(new PointerEvent('pointerdown', { pointerType: 'mouse', bubbles: true }));
@@ -305,6 +364,11 @@ export async function verifyGitHistory({ send, evaluate, navigate, capture }) {
   await click(narrowCommit);
   await waitFor(`document.querySelector('.git-history-details').getClientRects().length > 0 && document.querySelector('.git-history-commits').getClientRects().length === 0`, 'Narrow commit selection should open the detail view');
   assert(await evaluate(`document.activeElement?.matches('.git-history-back')`));
+  await evaluate(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))`);
+  await waitFor(`document.activeElement?.matches('${narrowCommit}[aria-pressed="true"]') && !document.querySelector('.git-history-details').getClientRects().length`,
+    'Escape in narrow details should restore the selected commit and its focus');
+  await click(narrowCommit);
+  await waitFor(`document.activeElement?.matches('.git-history-back')`, 'Opening details again should focus Back');
   await evaluate(`window.historyFixture.setAppearance('zh', 'light')`);
   await waitFor(`document.documentElement.lang === 'zh-CN' && document.documentElement.dataset.theme === 'light'`, 'Git Log should follow locale and theme');
   await captureSettled('git-log-light-detail.png');

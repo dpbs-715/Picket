@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ActionApprovalMode } from '../../../shared/custom-action-protocol';
 import type { AppLocale, CommitLanguage } from '../../../shared/language-protocol';
 import type { SkillsStateSnapshot } from '../../../shared/skills-protocol';
 import type { AppTheme } from '../../../shared/theme-protocol';
 import type { UpdateStateSnapshot } from '../../../shared/update-protocol';
 import { useI18n } from '../../i18n';
+import { IconButton } from '../../ui/controls';
 import { Overlay, type OverlayVariant } from '../../ui/Overlay';
 import { useInstantMotion } from '../../ui/motion';
 import { Alert } from '../../ui/shadcn/alert';
@@ -25,6 +26,7 @@ interface Props {
   actionApprovalMode: ActionApprovalMode;
   repositoryName?: string;
   editor: EditorId;
+  unavailableEditor?: EditorId;
   commitLanguage: CommitLanguage;
   installedEditors?: EditorId[];
   connections: ProviderConnection[];
@@ -42,14 +44,14 @@ interface Props {
   onDeleteProvider(connectionId: string): Promise<void>;
   onAddModel(connection: ProviderConnection): void;
   onEditModel(connection: ProviderConnection, model: ModelConfiguration): void;
-  onDeleteModel(id: string): void;
+  onDeleteModel(id: string): Promise<void>;
   skillsState?: SkillsStateSnapshot;
   skillsBusy?: 'sync' | 'toggle' | 'reset' | null;
   skillsError?: string;
   skillsNotice?: string;
   onSyncSkills?(sourceRepo?: string): Promise<boolean> | void;
   onToggleSkill?(name: string, enabled: boolean): void;
-  onResetSkills?(): void;
+  onResetSkills?(): Promise<void>;
   updateState?: UpdateStateSnapshot;
   gitBusyForUpdate?: boolean;
   onCheckUpdate?(): void;
@@ -59,7 +61,8 @@ interface Props {
   onClose(): void;
   closeDisabled?: boolean;
   overlayVariant?: OverlayVariant;
-  error?: string;
+  notice?: { text: string; tone: 'error' | 'warning' };
+  onDismissNotice(): void;
   focusModels?: boolean;
 }
 
@@ -67,6 +70,11 @@ export function SettingsPanel(props: Props) {
   const { t } = useI18n();
   const instantMotion = useInstantMotion();
   const [activeTab, setActiveTab] = useState<SettingsTabId>(() => (props.focusModels ? 'models' : 'general'));
+  const content = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    if (content.current) content.current.scrollTop = 0;
+  }, [activeTab]);
 
   useEffect(() => {
     if (props.focusModels) {
@@ -104,7 +112,12 @@ export function SettingsPanel(props: Props) {
               data-settings-tab="general"
             >
               <span>{t.settings.tabs.general}</span>
-              {hasUpdate && <span className="settings-tab-dot" aria-hidden="true" />}
+              {hasUpdate && (
+                <>
+                  <span className="settings-tab-dot" aria-hidden="true" />
+                  <span className="settings-sr-only">{t.settings.updates.availableLabel}</span>
+                </>
+              )}
             </TabsTrigger>
             <TabsTrigger
               id="settings-tab-models"
@@ -127,10 +140,13 @@ export function SettingsPanel(props: Props) {
           </TabsList>
         </div>
 
-        <TabsContent className="settings-content scroll-area" value={activeTab} tabIndex={-1}>
-          {props.error && (
+        <TabsContent ref={content} className="settings-content scroll-area" value={activeTab} tabIndex={-1}>
+          {props.notice && (
             <div className="settings-global-error">
-              <Alert render={<p />} className="form-result danger">{props.error}</Alert>
+              <Alert className={`form-result ${props.notice.tone === 'error' ? 'danger' : 'warning'}`}>
+                <span>{props.notice.text}</span>
+                <IconButton icon="close" label={t.common.dismissNotice} onClick={props.onDismissNotice} />
+              </Alert>
             </div>
           )}
 
@@ -142,6 +158,7 @@ export function SettingsPanel(props: Props) {
               actionApprovalMode={props.actionApprovalMode}
               repositoryName={props.repositoryName}
               editor={props.editor}
+              unavailableEditor={props.unavailableEditor}
               commitLanguage={props.commitLanguage}
               installedEditors={props.installedEditors}
               onLocale={props.onLocale}

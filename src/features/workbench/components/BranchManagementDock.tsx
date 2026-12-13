@@ -2,7 +2,6 @@ import { useId, useLayoutEffect, useRef } from 'react';
 import type { LocalGitOperation } from '../../../../shared/local-git-protocol';
 import { useI18n } from '../../../i18n';
 import { HelpTip, Icon, IconButton, type IconName } from '../../../ui/controls';
-import { Alert } from '../../../ui/shadcn/alert';
 import { Button } from '../../../ui/shadcn/button';
 import { Checkbox } from '../../../ui/shadcn/checkbox';
 import { Field, FieldLabel } from '../../../ui/shadcn/field';
@@ -12,7 +11,7 @@ import { Spinner } from '../../../ui/shadcn/spinner';
 import type { BranchManagementPanel } from '../hooks/useBranchManagementDock';
 import { describeWorktreeDraft, type BranchManagementDraft, type BranchManagementIntent } from '../state/branchManagement';
 import type { Repository, Worktree } from '../state/workbench';
-import { MessageDockSheet, type MessageDockResizeControls } from './MessageDockSheet';
+import { DockFormAlert, MessageDockSheet, type MessageDockResizeControls } from './MessageDockSheet';
 import './branch-management-dock.css';
 
 interface BranchManagementDockProps extends MessageDockResizeControls {
@@ -71,7 +70,7 @@ export function BranchManagementDock({ panel, worktree, worktrees, repository, s
     else if (removal.gitMetadataId !== intent.tree.gitMetadataId || removal.branchToken !== intent.tree.branchToken) removalBlocked = c.stale;
   }
   const pendingMerge = worktree.pendingMerge;
-  const conflicts = worktree.files.filter((file) => file.status === 'C');
+  const conflicts = worktree.files.filter((file) => file.status === 'U');
   const problem = error || (stale ? c.stale : removalBlocked || (!busy && repoBusy ? c.repositoryBusy : undefined));
   const disabled = busy || repoBusy || stale || !!removalBlocked;
 
@@ -118,18 +117,11 @@ export function BranchManagementDock({ panel, worktree, worktrees, repository, s
     value={draft.name} onChange={(event) => onEdit({ name: event.target.value })}
     disabled={busy || !enabled} autoComplete="off" spellCheck={false} />;
 
-  return <MessageDockSheet {...resize} kind={phase === 'submitting' ? 'progress' : 'question'} tone={problem ? 'warning' : 'info'}
+  return <MessageDockSheet {...resize} kind={phase === 'submitting' ? 'progress' : 'question'} tone={error ? 'error' : problem ? 'warning' : 'info'}
     title={title} subtitle={repository?.name} icon={icon} spin={phase === 'submitting'}
-    onCollapse={onCollapse} onDismiss={busy ? undefined : onDismiss} actionLayout="row"
+    onCollapse={onCollapse} collapseOnEscape={!busy} onDismiss={busy ? undefined : onDismiss} actionLayout="row"
     content={<form id={formId} ref={formRef} tabIndex={-1} className="d2-form-content local-git-dock-content scroll-area" data-local-git-form={intent.kind}
-      aria-busy={busy || undefined} onSubmit={(event) => { event.preventDefault(); if (!disabled && operation) onSubmit(operation); }}
-      onKeyDown={(event) => {
-        if (event.key !== 'Escape' || event.defaultPrevented || busy
-          || event.target instanceof Element && event.target.closest('[data-slot="select-content"]')) return;
-        event.preventDefault();
-        event.stopPropagation();
-        onCollapse();
-      }}>
+      aria-busy={busy || undefined} onSubmit={(event) => { event.preventDefault(); if (!disabled && operation) onSubmit(operation); }}>
       {creating && <>
         <Field className="local-git-field">
           <FieldLabel htmlFor={sourceId}>{c.source}</FieldLabel>
@@ -182,7 +174,7 @@ export function BranchManagementDock({ panel, worktree, worktrees, repository, s
           </Select>
         </Field>}
         {!!fetchRemote && <p>{c.confirmFetch(fetchRemote)}</p>}
-        {!fetchRemotes.length && <Alert className="local-git-error">{c.fetchRemoteUnavailable}</Alert>}
+        {!fetchRemotes.length && <DockFormAlert tone="warning">{c.fetchRemoteUnavailable}</DockFormAlert>}
       </>}
       {intent.kind === 'deleteBranch' && <p>{c.confirmDelete(intent.tip.name, panel.owner.branch)}</p>}
       {intent.kind === 'removeWorktree' && <><p className="local-git-path mono">{intent.tree.path}</p><p>{c.confirmRemove(intent.tree.branch)}</p></>}
@@ -200,13 +192,13 @@ export function BranchManagementDock({ panel, worktree, worktrees, repository, s
           </Button></li>)}
         </ul>}
       </>}
-      {problem && <Alert className="local-git-error">{problem}</Alert>}
+      {problem && <DockFormAlert tone={error ? 'danger' : 'warning'}>{problem}</DockFormAlert>}
     </form>}
     actions={intent.kind === 'mergeStatus' ? <>
       <Button className="secondary" disabled={refreshing} onClick={onRefresh}>{t.changes.refreshChanges}</Button>
       {pendingMerge && <>
         {!pendingMerge.canAbort && <HelpTip text={c.cannotAbort} />}
-        <Button className="secondary" disabled={repoBusy || !pendingMerge.canAbort}
+        <Button className="danger-action" disabled={repoBusy || !pendingMerge.canAbort}
           onClick={() => onConfirmRecovery({ kind: 'abortMerge', mergeId: pendingMerge.id, source: pendingMerge.source })}>{c.abortMerge}…</Button>
         <Button className="primary" disabled={repoBusy || !pendingMerge.canContinue}
           onClick={() => onConfirmRecovery({ kind: 'continueMerge', mergeId: pendingMerge.id, source: pendingMerge.source })}>{c.continueMerge}…</Button>
@@ -216,7 +208,7 @@ export function BranchManagementDock({ panel, worktree, worktrees, repository, s
         ? () => onConfirmRecovery({ kind: 'mergeStatus' }) : onDismiss}>{t.common.cancel}</Button>
       {intent.kind === 'newBranch' && source && <Button className="secondary" disabled={disabled || !draft.name.trim()}
         onClick={() => onSubmit({ kind: 'createBranch', name: draft.name.trim(), start: source.start, checkout: false })}>{c.create}</Button>}
-      <Button className={destructive ? 'local-git-danger' : 'primary'} type="submit" form={formId} data-local-git-confirm
+      <Button className={destructive ? 'danger-action' : 'primary'} type="submit" form={formId} data-local-git-confirm
         disabled={disabled || !operation}>{phase === 'submitting' ? c.working : submitLabel}</Button>
     </>}
   />;

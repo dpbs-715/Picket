@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ResolvedTheme } from '../../../../shared/theme-protocol';
+import { useInstantMotion } from '../../../ui/useInstantMotion';
 import '../../splash/splash.css';
+import './splash-preview.css';
 import { WhaleSplashStage } from '../../splash/WhaleSplashStage';
 import { computeParabolicProgress, type SplashLaunchPlan, type SplashPhase } from '../../splash/whaleMath';
 
@@ -67,6 +69,7 @@ function computePreviewPlan(preset: Preset, slowLoad: boolean, theme: ResolvedTh
 }
 
 export function SplashPreview() {
+  const reducedMotion = useInstantMotion();
   const [presetId, setPresetId] = useState(PRESETS[0].id);
   const [whaleTheme, setWhaleTheme] = useState<ResolvedTheme>('dark');
   const [wallpaper, setWallpaper] = useState<'dark' | 'light'>('dark');
@@ -82,7 +85,7 @@ export function SplashPreview() {
   useEffect(() => {
     const host = whaleHostRef.current;
     if (!host) return;
-    host.innerHTML = '';
+    host.replaceChildren();
     setWindowVisible(false);
 
     const { plan, startX, startY, endX, endY } = computePreviewPlan(preset, slowLoad, whaleTheme);
@@ -92,6 +95,7 @@ export function SplashPreview() {
     let loadTimer: number | null = null;
 
     const stage = new WhaleSplashStage(plan, {
+      reducedMotion,
       onPhaseChange: (next) => setPhase(next),
       onLaunchJump: () => new Promise<void>((resolve) => {
         const started = performance.now();
@@ -134,7 +138,7 @@ export function SplashPreview() {
       stage.dispose();
       stageRef.current = null;
     };
-  }, [preset, slowLoad, runKey]);
+  }, [preset, slowLoad, runKey, reducedMotion]);
 
   useEffect(() => {
     stageRef.current?.setTheme(whaleTheme);
@@ -158,7 +162,7 @@ export function SplashPreview() {
         fontFamily: 'Inter, -apple-system, BlinkMacSystemFont, sans-serif',
       }}
     >
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' }}>
+      <div className="splash-preview-controls">
         {PRESETS.map((item) => (
           <button
             key={item.id}
@@ -259,7 +263,7 @@ export function SplashPreview() {
             border: isLightTheme ? '1px solid rgba(15,23,42,0.12)' : '1px solid rgba(255,255,255,0.14)',
             boxShadow: isLightTheme ? '0 18px 42px rgba(15,23,42,0.22)' : '0 18px 42px rgba(0,0,0,0.48)',
             opacity: windowVisible ? 1 : 0,
-            transition: 'opacity 240ms cubic-bezier(0.22, 1, 0.36, 1)',
+            transition: reducedMotion ? 'none' : 'opacity 240ms cubic-bezier(0.22, 1, 0.36, 1)',
             display: 'flex',
             flexDirection: 'column',
             justifyContent: 'space-between',
@@ -289,6 +293,7 @@ export function SplashPreview() {
             width: `${WHALE_SIZE}px`,
             height: `${WHALE_SIZE}px`,
             pointerEvents: 'none',
+            visibility: reducedMotion && windowVisible ? 'hidden' : 'visible',
             zIndex: 10,
           }}
         />

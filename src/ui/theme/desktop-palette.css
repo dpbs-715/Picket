@@ -27,9 +27,10 @@
   --text-muted: #a1a1aa;
   --text-slate: #8a93a6;
   --text-slate-dim: #7c879e;
-  --muted: #71717a;
-  --text-dim: #6b7280;
-  --text-placeholder: #52525b;
+  --muted: #8b909c;
+  --text-dim: #878d99;
+  --text-faint: #7e8799;
+  --text-placeholder: #767d8c;
 
   --line: rgb(var(--picket-neutral-ink) / 7%);
   --line-faint: rgb(var(--picket-neutral-ink) / 4%);
@@ -121,7 +122,8 @@
   --text-slate-dim: var(--text-slate);
   --muted: #6b7280;
   --text-dim: var(--muted);
-  --text-placeholder: #9ca3af;
+  --text-faint: #64748b;
+  --text-placeholder: #6b7280;
 
   --line: rgb(var(--picket-neutral-ink) / 8.5%);
   --line-faint: rgb(var(--picket-neutral-ink) / 5%);
@@ -170,7 +172,8 @@
   --picket-log-chrome: var(--surface-hover-chip);
   --picket-log-panel: var(--bg);
   --picket-reader-muted: #596578;
-  --picket-reader-success: #047857;
+  --green: #047857;
+  --picket-reader-success: var(--green);
   --picket-reader-error: var(--red-text);
   --picket-reader-warning: var(--amber-text);
   --picket-reader-accent: var(--indigo);

@@ -69,6 +69,7 @@ export interface DesktopMessages {
     changesCount(count: number): string;
     localKeepOnly(count: number): string;
     statusUnavailable: string;
+    stopFailed: string;
     detachedHead: string;
     commitsToPushShort(count: number): string;
     commitsToPullShort(count: number): string;
@@ -78,6 +79,7 @@ export interface DesktopMessages {
     statusWaitingManual: string;
     statusPushFailed: string;
     foldedCleanRow(count: number): string;
+    current: string;
     openRepositoryHint(name: string): string;
     openMainWindow: string;
     quit: string;
@@ -157,6 +159,7 @@ export const desktopEn: DesktopMessages = {
     changesCount: (count) => (count === 1 ? '1 uncommitted change' : `${count} uncommitted changes`),
     localKeepOnly: (count) => `${count} local keep only`,
     statusUnavailable: 'Status unavailable',
+    stopFailed: 'Could not stop the service. Try again.',
     detachedHead: 'Detached HEAD',
     commitsToPushShort: (count) => `↑ ${count} to push`,
     commitsToPullShort: (count) => `↓ ${count} to pull`,
@@ -167,6 +170,7 @@ export const desktopEn: DesktopMessages = {
     statusPushFailed: 'Push failed',
     foldedCleanRow: (count) =>
       count === 1 ? '1 other clean workspace' : `${count} other clean workspaces`,
+    current: 'Current',
     openRepositoryHint: (name) => `Open ${name} in Picket`,
     openMainWindow: 'Open Main Window',
     quit: 'Quit',
@@ -246,6 +250,7 @@ export const desktopZh: DesktopMessages = {
     changesCount: (count) => `${count} 项未提交改动`,
     localKeepOnly: (count) => `仅 ${count} 项本地保留`,
     statusUnavailable: '状态不可用',
+    stopFailed: '停止服务失败，请重试。',
     detachedHead: '分离 HEAD',
     commitsToPushShort: (count) => `↑ ${count} 待推送`,
     commitsToPullShort: (count) => `↓ ${count} 待拉取`,
@@ -255,6 +260,7 @@ export const desktopZh: DesktopMessages = {
     statusWaitingManual: '等待外部合并',
     statusPushFailed: '推送失败',
     foldedCleanRow: (count) => `其余 ${count} 个工作区干净`,
+    current: '当前',
     openRepositoryHint: (name) => `在主窗口打开 ${name}`,
     openMainWindow: '打开主窗口',
     quit: '退出',

@@ -350,6 +350,9 @@ export function compactStatusSummary(
   if (worktree.readError) {
     return { tone: 'danger', label: t.readError, expandTarget: 'changes' };
   }
+  if (worktree.mergeInProgress) {
+    return { tone: 'danger', label: `${messages.localGit.mergePaused} ▸`, expandTarget: 'mergeStatus' };
+  }
   if (isActiveSession(worktree)) {
     switch (worktree.sessionStatus) {
       case 'conflict':

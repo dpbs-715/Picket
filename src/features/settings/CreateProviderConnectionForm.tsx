@@ -6,14 +6,11 @@ import type {
 import { useI18n } from '../../i18n';
 import { HelpTip } from '../../ui/controls';
 import { Overlay } from '../../ui/Overlay';
-import { MOTION_DURATION, MOTION_EASE, m, useInstantMotion } from '../../ui/motion';
-import { Alert } from '../../ui/shadcn/alert';
-import { Button } from '../../ui/shadcn/button';
-import { Spinner } from '../../ui/shadcn/spinner';
 import { Field, FieldLabel, FieldLegend, FieldSet } from '../../ui/shadcn/field';
 import { Input } from '../../ui/shadcn/input';
 import { RadioGroup, RadioGroupItem } from '../../ui/shadcn/radio-group';
 import { ModelAdvancedFields } from './ModelAdvancedFields';
+import { ModelFormFooter, useModelFormFeedback } from './ModelFormFooter';
 import { ModelIdField } from './ModelIdField';
 import {
   newProviderConnectionInput,
@@ -21,12 +18,12 @@ import {
   providerFor,
   providers,
   resolveDefaultTokenLimits,
-  validateBaseUrl,
+  validateProviderCredentials,
   validateCreateProviderConnection,
 } from './modelProviders';
 import type { ApiFormatId } from './modelProviders';
 import {
-  parseOptionalPositiveInt,
+  parseTokenLimit,
   sanitizeModelError,
   type CreateProviderConnectionFormProps,
 } from './providerConnectionFormUtils';
@@ -46,7 +43,6 @@ export function CreateProviderConnectionForm({
   create,
 }: CreateProviderConnectionFormProps) {
   const { locale, t } = useI18n();
-  const instantMotion = useInstantMotion();
   const apiKeyInputId = useId();
   const [input, setInput] = useState<CreateProviderConnectionInput>(() =>
     newProviderConnectionInput('anthropic', locale),
@@ -60,7 +56,7 @@ export function CreateProviderConnectionForm({
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [failedSignature, setFailedSignature] = useState<string | null>(null);
   const [operation, setOperation] = useState<'idle' | 'testing' | 'saving'>('idle');
-  const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
+  const { formRef, result, setResult, reportIssue } = useModelFormFeedback(setAdvancedOpen);
   const [fetchedModels, setFetchedModels] = useState<RemoteModelOption[]>([]);
   const [fetchingModels, setFetchingModels] = useState(false);
   const [fetchError, setFetchError] = useState<string | null>(null);
@@ -72,7 +68,7 @@ export function CreateProviderConnectionForm({
   const autoLimitsRef = useRef<{ contextWindow: number; maxOutputTokens: number }>(
     resolveDefaultTokenLimits('anthropic', 'anthropic-messages', providerFor('anthropic').model),
   );
-  const autoModelNameRef = useRef<string>(providerFor('anthropic').name);
+  const modelNameEdited = useRef(false);
 
   useEffect(() => () => {
     generation.current += 1;
@@ -123,7 +119,8 @@ export function CreateProviderConnectionForm({
 
   function changeModelId(nextModelId: string) {
     const nextDefaults = resolveDefaultTokenLimits(input.provider, effectiveFormat, nextModelId);
-    applyAutoLimits(nextDefaults, { ...input, modelId: nextModelId });
+    const modelName = modelNameEdited.current ? input.modelName : nextModelId.trim();
+    applyAutoLimits(nextDefaults, { ...input, modelId: nextModelId, modelName });
   }
 
   function selectFetchedModel(option: RemoteModelOption) {
@@ -131,10 +128,7 @@ export function CreateProviderConnectionForm({
     const nextCtx = option.contextWindow ?? presetDefaults.contextWindow;
     const rawOut = option.maxOutputTokens ?? presetDefaults.maxOutputTokens;
     const nextOut = Math.min(rawOut, nextCtx);
-    const currentName = input.modelName.trim();
-    const shouldUpdateName = !currentName || currentName === autoModelNameRef.current;
-    const nextName = shouldUpdateName ? (option.displayName ?? '') : input.modelName;
-    if (shouldUpdateName) autoModelNameRef.current = nextName;
+    const nextName = modelNameEdited.current ? input.modelName : option.displayName || option.id;
     applyAutoLimits(
       { contextWindow: nextCtx, maxOutputTokens: nextOut },
       { ...input, modelId: option.id, modelName: nextName },
@@ -145,7 +139,7 @@ export function CreateProviderConnectionForm({
     const base = newProviderConnectionInput(nextProviderId, locale);
     const nextLimits = resolveDefaultTokenLimits(nextProviderId, base.apiFormat, base.modelId);
     autoLimitsRef.current = nextLimits;
-    autoModelNameRef.current = base.modelName;
+    modelNameEdited.current = false;
     resetAsyncState();
     resetFetchedModels();
     setInput(base);
@@ -161,19 +155,8 @@ export function CreateProviderConnectionForm({
 
   async function handleFetchModels() {
     if (!listModels || fetchingModels || operation === 'saving') return;
-    if (provider.needsUrl) {
-      const urlErr = validateBaseUrl(input.baseUrl, locale);
-      if (urlErr) {
-        setFetchError(urlErr);
-        setFetchStatus(null);
-        return;
-      }
-    }
-    if (provider.needsKey && !input.apiKey.trim()) {
-      setFetchError(t.modelForm.validation.missingApiKey);
-      setFetchStatus(null);
-      return;
-    }
+    const issue = validateProviderCredentials(input, locale);
+    if (issue) return reportIssue(issue);
     const version = ++fetchGeneration.current;
     setFetchingModels(true);
     setFetchError(null);
@@ -198,29 +181,6 @@ export function CreateProviderConnectionForm({
     }
   }
 
-  function buildNormalized(): { normalized?: CreateProviderConnectionInput; error?: string } {
-    const parsedCtx = parseOptionalPositiveInt(contextWindowText);
-    if (parsedCtx === 'invalid') {
-      setAdvancedOpen(true);
-      return { error: t.modelForm.validation.tokenLimit('context_range') };
-    }
-    const parsedOut = parseOptionalPositiveInt(maxOutputTokensText);
-    if (parsedOut === 'invalid') {
-      setAdvancedOpen(true);
-      return { error: t.modelForm.validation.tokenLimit('output_range') };
-    }
-    const candidate: CreateProviderConnectionInput = {
-      ...input,
-      contextWindow: parsedCtx ?? defaultLimits.contextWindow,
-      maxOutputTokens: parsedOut ?? defaultLimits.maxOutputTokens,
-      ...(keepActiveModel ? { keepActiveModel: true } : {}),
-      locale,
-    };
-    const error = validateCreateProviderConnection(candidate, locale);
-    if (error) return { error };
-    return { normalized: normalizeCreateProviderConnection(candidate, locale) };
-  }
-
   const currentSignature = JSON.stringify([
     input.provider,
     input.baseUrl.trim(),
@@ -233,11 +193,16 @@ export function CreateProviderConnectionForm({
 
   async function submit(kind: 'testing' | 'saving') {
     if (inFlight.current !== null) return;
-    const { normalized, error } = buildNormalized();
-    if (error || !normalized) {
-      setResult({ ok: false, text: error ?? t.modelForm.saveErrorFallback });
-      return;
-    }
+    const candidate: CreateProviderConnectionInput = {
+      ...input,
+      contextWindow: parseTokenLimit(contextWindowText, defaultLimits.contextWindow),
+      maxOutputTokens: parseTokenLimit(maxOutputTokensText, defaultLimits.maxOutputTokens),
+      ...(keepActiveModel ? { keepActiveModel: true } : {}),
+      locale,
+    };
+    const issue = validateCreateProviderConnection(candidate, locale);
+    if (issue) return reportIssue(issue);
+    const normalized = normalizeCreateProviderConnection(candidate, locale);
     const version = ++generation.current;
     inFlight.current = version;
     setResult(null);
@@ -280,26 +245,25 @@ export function CreateProviderConnectionForm({
     }
   }
 
-  const submitLabel = operation === 'saving'
-    ? t.modelForm.saving
-    : failedSignature === currentSignature
-      ? t.modelForm.saveAnyway
-      : keepActiveModel
-        ? t.modelForm.saveModel
-        : t.modelForm.saveAndUse;
+  const submitLabel = failedSignature === currentSignature
+    ? t.modelForm.saveAnyway
+    : keepActiveModel
+      ? t.modelForm.saveModel
+      : t.modelForm.saveAndUse;
 
   return (
     <Overlay
       title={t.modelForm.addProviderTitle}
       covered={covered}
       depth={depth}
-      onBack={onBack}
+      onBack={operation === 'saving' ? undefined : onBack}
       backLabel={backLabel}
-      closeDisabled={closeDisabled}
+      closeDisabled={closeDisabled || operation === 'saving'}
       onClose={onClose}
       variant={overlayVariant}
     >
       <form
+        ref={formRef}
         className="model-form"
         data-form-mode="create-provider"
         noValidate
@@ -314,8 +278,8 @@ export function CreateProviderConnectionForm({
             <RadioGroup className="provider-grid" aria-label={t.modelForm.providerLegend}
               value={input.provider} onValueChange={changeProvider} disabled={operation === 'saving'}>
               {providers.map((item) => (
-                <RadioGroupItem key={item.id} value={item.id}>
-                  {t.providers[item.id]}
+                <RadioGroupItem key={item.id} value={item.id} title={t.providers[item.id]}>
+                  <span className="truncate">{t.providers[item.id]}</span>
                 </RadioGroupItem>
               ))}
             </RadioGroup>
@@ -326,10 +290,11 @@ export function CreateProviderConnectionForm({
             {t.modelForm.connectionNameLabel}
             <Input
               data-field="connection-name"
+              data-autofocus=""
               disabled={operation === 'saving'}
               value={input.connectionName}
               onChange={(event) => setInput({ ...input, connectionName: event.target.value })}
-              placeholder={t.modelForm.connectionNamePlaceholder}
+              placeholder={input.provider === 'custom' ? t.providers.custom : t.modelForm.connectionNamePlaceholder}
             />
           </FieldLabel>
           {provider.needsUrl && (
@@ -338,6 +303,7 @@ export function CreateProviderConnectionForm({
               <Input
                 className="mono"
                 data-field="base-url"
+                aria-invalid={result?.field === 'base-url' || undefined}
                 disabled={operation === 'saving'}
                 value={input.baseUrl}
                 onChange={(event) => change({ ...input, baseUrl: event.target.value }, true)}
@@ -349,15 +315,14 @@ export function CreateProviderConnectionForm({
           {provider.needsKey && (
             <Field>
               <div className="label-row api-key-label-row">
-                <FieldLabel htmlFor={apiKeyInputId} className="label-row">
-                  <span>API Key</span>
-                  <HelpTip align="start" label={t.modelForm.apiKeyTipLabel} text={t.modelForm.apiKeyTipText} />
-                </FieldLabel>
+                <FieldLabel htmlFor={apiKeyInputId}>API Key</FieldLabel>
+                <HelpTip align="start" label={t.modelForm.apiKeyTipLabel} text={t.modelForm.apiKeyTipText} />
               </div>
               <Input
                 id={apiKeyInputId}
                 className="mono"
                 data-field="api-key"
+                aria-invalid={result?.field === 'api-key' || undefined}
                 disabled={operation === 'saving'}
                 type="password"
                 value={input.apiKey}
@@ -373,6 +338,7 @@ export function CreateProviderConnectionForm({
           <div className="form-section-label">{t.modelForm.firstModelSectionHeading}</div>
           <ModelIdField
             value={input.modelId}
+            invalid={result?.field === 'model-id'}
             placeholder={provider.model}
             disabled={operation === 'saving'}
             fetchedModels={fetchedModels}
@@ -390,13 +356,17 @@ export function CreateProviderConnectionForm({
               data-field="model-name"
               disabled={operation === 'saving'}
               value={input.modelName}
-              onChange={(event) => setInput({ ...input, modelName: event.target.value })}
-              placeholder={t.modelForm.displayNamePlaceholder}
+              onChange={(event) => {
+                modelNameEdited.current = true;
+                setInput({ ...input, modelName: event.target.value });
+              }}
+              placeholder={input.provider === 'custom' ? t.modelForm.customModelNamePlaceholder : t.modelForm.displayNamePlaceholder}
             />
           </FieldLabel>
 
           <ModelAdvancedFields
             open={advancedOpen}
+            invalidField={result?.field}
             disabled={operation === 'saving'}
             effectiveFormat={effectiveFormat}
             contextWindowText={contextWindowText}
@@ -415,36 +385,13 @@ export function CreateProviderConnectionForm({
           />
         </div>
 
-        <div className="overlay-footer">
-          {result && (
-            <Alert
-              key={result.text}
-              role="status"
-              className={`form-result ${result.ok ? 'success' : 'danger'}`}
-              render={<m.p
-                initial={instantMotion ? false : { opacity: 0, y: 3 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: MOTION_DURATION.fast, ease: MOTION_EASE }}
-              />}
-            >
-              {result.text}
-            </Alert>
-          )}
-          <div className="form-actions">
-            <Button
-              className="secondary"
-              disabled={operation !== 'idle'}
-              onClick={() => void submit('testing')}
-            >
-              {operation === 'testing' && <Spinner icon="refresh" />}
-              {operation === 'testing' ? t.modelForm.testing : t.modelForm.testConnection}
-            </Button>
-            <div className="row">
-              <Button onClick={onBack ?? onClose}>{t.common.cancel}</Button>
-              <Button type="submit" className="primary" disabled={operation !== 'idle'}>{submitLabel}</Button>
-            </div>
-          </div>
-        </div>
+        <ModelFormFooter
+          result={result}
+          operation={operation}
+          submitLabel={submitLabel}
+          onTest={() => void submit('testing')}
+          onCancel={onBack ?? onClose}
+        />
       </form>
     </Overlay>
   );

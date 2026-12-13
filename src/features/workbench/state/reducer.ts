@@ -318,12 +318,16 @@ export function workbenchReducer(state: WorkbenchState, action: WorkbenchAction)
     };
   }
   if (action.type === 'editor') {
+    const unavailableEditors = state.unavailableEditors && new Map(state.unavailableEditors);
+    unavailableEditors?.delete(null);
     if (action.repositoryId) {
+      unavailableEditors?.delete(action.repositoryId);
       const prev = state.repositorySettings[action.repositoryId];
       const keepPaths = localKeepPathsFor(state, action.repositoryId);
       return {
         ...state,
         editor: action.editor,
+        unavailableEditors,
         repositorySettings: {
           ...state.repositorySettings,
           [action.repositoryId]: {
@@ -339,7 +343,7 @@ export function workbenchReducer(state: WorkbenchState, action: WorkbenchAction)
         settingsModified: true,
       };
     }
-    return { ...state, editor: action.editor, settingsModified: true };
+    return { ...state, editor: action.editor, unavailableEditors, settingsModified: true };
   }
   if (action.type === 'commitLanguage') {
     if (action.repositoryId) {

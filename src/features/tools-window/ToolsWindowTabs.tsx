@@ -28,6 +28,35 @@ export function ToolsWindowTabs({ tabs, activeId, onClose }: ToolsWindowTabsProp
     tabListRef.current?.querySelector('.run-logs-tab.is-active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }, [activeId, activeIndex, tabs.length]);
 
+  useLayoutEffect(() => {
+    const list = tabListRef.current;
+    if (!list) return;
+
+    const updateOverflow = () => {
+      list.toggleAttribute('data-overflow-left', list.scrollLeft > 1);
+      list.toggleAttribute('data-overflow-right', list.scrollLeft + list.clientWidth < list.scrollWidth - 1);
+    };
+    const scrollTabs = (event: WheelEvent) => {
+      if (event.ctrlKey || event.shiftKey || Math.abs(event.deltaX) >= Math.abs(event.deltaY)
+        || list.scrollWidth <= list.clientWidth) return;
+      const unit = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? list.clientHeight
+        : event.deltaMode === WheelEvent.DOM_DELTA_PAGE ? list.clientWidth : 1;
+      event.preventDefault();
+      list.scrollLeft += event.deltaY * unit;
+    };
+    updateOverflow();
+    const observer = new ResizeObserver(updateOverflow);
+    observer.observe(list);
+    for (const tab of list.children) observer.observe(tab);
+    list.addEventListener('scroll', updateOverflow);
+    list.addEventListener('wheel', scrollTabs, { passive: false });
+    return () => {
+      observer.disconnect();
+      list.removeEventListener('scroll', updateOverflow);
+      list.removeEventListener('wheel', scrollTabs);
+    };
+  }, [tabs.length]);
+
   function closeTab(index: number, closeButton: HTMLButtonElement) {
     const nextIndex = index === activeIndex ? (index + 1 < tabs.length ? index + 1 : index - 1) : activeIndex;
     if (document.activeElement === closeButton) {

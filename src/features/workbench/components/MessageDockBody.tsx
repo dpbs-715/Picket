@@ -8,10 +8,10 @@ import { useI18n } from '../../../i18n';
 import { Icon } from '../../../ui/controls';
 import { Badge } from '../../../ui/shadcn/badge';
 import { Button } from '../../../ui/shadcn/button';
-import { Spinner } from '../../../ui/shadcn/spinner';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../../../ui/shadcn/collapsible';
 import type { Message } from '../state/workbench';
 import { MessageBlocks } from './MessageBlocks';
+import { MessageLink } from './MessageLink';
 
 interface MessageDockBodyProps {
   primary: Message;
@@ -31,8 +31,6 @@ interface MessageDockBodyProps {
   onScrollStickChange(atBottom: boolean): void;
   onOpenFile(fileId: string): void;
   onOpenRepoPath(path: string, line?: number): void;
-  onOpenActionLink?(url: string): void;
-  openingActionLinkUrl?: string;
 }
 
 function TraceDetails({
@@ -49,7 +47,8 @@ function TraceDetails({
         <div className="session-timeline" aria-label={t.dock.timelineLabel}>
           {timeline.map((step, index) => (
             <div className={`timeline-step timeline-${step.state}`} key={`${index}:${step.label}`}>
-              <span className="status-dot" />
+              <span className="status-dot" aria-hidden="true" />
+              <span className="d2-sr-only">{t.dock.timelineStates[step.state]} </span>
               <span className={step.state === 'failed' ? 'timeline-failure-detail' : 'truncate'}>{step.label}</span>
             </div>
           ))}
@@ -86,8 +85,6 @@ export function MessageDockBody({
   onScrollStickChange,
   onOpenFile,
   onOpenRepoPath,
-  onOpenActionLink,
-  openingActionLinkUrl,
 }: MessageDockBodyProps) {
   const { t } = useI18n();
 
@@ -150,31 +147,7 @@ export function MessageDockBody({
 
       {!!effectiveLinks?.length && (
         <div className="d2-pill-row">
-          {effectiveLinks.map((link) => {
-            const key = `${link.label}:${link.url}`;
-            const isOpening = openingActionLinkUrl === link.url;
-            const content = (
-              <>
-                <span className="truncate">{link.label}</span>
-                {isOpening ? <Spinner /> : <Icon name="arrowUpRight" />}
-              </>
-            );
-            return onOpenActionLink ? (
-              <Button
-                key={key}
-                className="d2-pill d2-link-pill"
-                disabled={openingActionLinkUrl !== undefined}
-                aria-busy={isOpening || undefined}
-                onClick={() => onOpenActionLink(link.url)}
-              >
-                {content}
-              </Button>
-            ) : (
-              <a key={key} className="d2-pill d2-link-pill" href={link.url} target="_blank" rel="noreferrer">
-                {content}
-              </a>
-            );
-          })}
+          {effectiveLinks.map((link) => <MessageLink key={`${link.label}:${link.url}`} {...link} />)}
         </div>
       )}
 

@@ -6,8 +6,8 @@ import type {
 } from 'react';
 import {
   LOCAL_KEEP_DEFAULT_HEIGHT_PX,
-  LOCAL_KEEP_PEEK_HEIGHT_PX,
   clampLocalKeepHeight,
+  maxLocalKeepHeight,
   readSavedLocalKeepHeight,
   writeSavedLocalKeepHeight,
 } from './changesPanelSelection';
@@ -16,14 +16,12 @@ interface UseLocalKeepResizeParams {
   panelRef: RefObject<HTMLElement | null>;
   localKeepExpanded: boolean;
   keptCount: number;
-  layoutMode: 'idle' | 'peek' | 'hidden';
 }
 
 export function useLocalKeepResize({
   panelRef,
   localKeepExpanded,
   keptCount,
-  layoutMode,
 }: UseLocalKeepResizeParams) {
   const [preferredLocalKeepHeight, setPreferredLocalKeepHeight] = useState<number>(
     () => readSavedLocalKeepHeight() ?? LOCAL_KEEP_DEFAULT_HEIGHT_PX,
@@ -33,10 +31,8 @@ export function useLocalKeepResize({
   const localKeepListRef = useRef<HTMLDivElement>(null);
   const cleanupResizeRef = useRef<(() => void) | null>(null);
 
-  const canResizeLocalKeep = localKeepExpanded && keptCount > 0 && layoutMode === 'idle';
-  const effectiveLocalKeepHeight = layoutMode === 'peek'
-    ? LOCAL_KEEP_PEEK_HEIGHT_PX
-    : clampLocalKeepHeight(preferredLocalKeepHeight, panelHeight);
+  const canResizeLocalKeep = localKeepExpanded && keptCount > 0;
+  const effectiveLocalKeepHeight = clampLocalKeepHeight(preferredLocalKeepHeight, panelHeight);
 
   useEffect(() => {
     if (!canResizeLocalKeep) {
@@ -144,6 +140,7 @@ export function useLocalKeepResize({
   return {
     localKeepListRef,
     canResizeLocalKeep,
+    localKeepMaxHeight: maxLocalKeepHeight(panelHeight),
     effectiveLocalKeepHeight,
     resizingLocalKeep,
     handleLocalKeepResizeStart,

@@ -148,7 +148,7 @@ export function Workbench({
   const editorShort = state.installedEditors?.length === 0 ? 'IDE' : editor.short;
   const { selected } = changeSelection(worktree);
 
-  const { setFeedback, viewNotice, activeNotice, setNoticePaused, dismissActiveNotice, notify } = useNoticeFeedback(viewKey);
+  const { setFeedback, activeNotice, setNoticePaused, dismissActiveNotice, notify } = useNoticeFeedback(viewKey);
   const actionLink = useOpenActionLink(actions.openActionLink, worktree?.activeRun, state.locale, notify);
   const gitHistory = useOpenGitHistory(repositories.openGitHistoryWindow, worktree, activeEditor, state.locale, notify);
   const repositoryMenuActions = useRepositoryMenuActions(repositories, dispatch, notify);
@@ -265,6 +265,8 @@ export function Workbench({
         WORKBENCH_NOTICE_KEY, { tone: 'success', shortLabel: copy.receipt, showOverWorkspaceStatus: true });
     },
   });
+  const resumeCloneLabel = repositoryClone.stage.kind === 'cloning' ? t.repositoryClone.viewProgress
+    : repositoryClone.stage.kind === 'saved' ? t.repositoryClone.viewSaved : undefined;
   const repositoryPicker: RepositoryPickerControls = {
     pending: pendingRepositoryPicker(commands.pending),
     locked: repositoryClone.locked || localGitPicking,
@@ -272,8 +274,8 @@ export function Workbench({
       if (!localGitPicking && !repositoryClone.isLocked()) void commands.execute({ kind, requestId: crypto.randomUUID(), locale: state.locale });
     },
     clone: repositories.repositoryClone ? {
-      label: repositoryClone.stage.kind === 'cloning' ? t.repositoryClone.viewProgress
-        : repositoryClone.stage.kind === 'saved' ? t.repositoryClone.viewSaved : t.repositoryClone.menu,
+      label: resumeCloneLabel ?? t.repositoryClone.menu,
+      compactLabel: resumeCloneLabel ?? t.compact.cloneRepository,
       open: () => {
         if (windowMode.pinInFlight.current || !repositoryClone.open()) return;
         remoteBinding.closeManual();
@@ -321,7 +323,8 @@ export function Workbench({
     && (localGit.expanded || (!workflowDockExpanded && !!worktree && !isActiveSession(worktree)));
   const branchDockExpanded = showBranchDock && localGit.expanded;
   const hasExpandedDock = repositoryClone.visible || branchDockExpanded || workflowDockExpanded;
-  const hasCollapsedDockBar = !hasExpandedDock && (showBranchDock || Boolean(worktree?.messages.length));
+  const showCloneSummary = !hasExpandedDock && (repositoryClone.stage.kind === 'cloning' || repositoryClone.stage.kind === 'saved');
+  const hasCollapsedDockBar = !hasExpandedDock && (showCloneSummary || showBranchDock || Boolean(worktree?.messages.length));
 
   useLayoutEffect(() => {
     if (!promptFocusRequestedRef.current) return;
@@ -396,9 +399,7 @@ export function Workbench({
     dockSplit,
     changesLayoutMode,
     resizingDock,
-    handleDockResizeStart,
-    handleDockResizeDoubleClick,
-    handleDockResizeKeyDown,
+    resizeControls,
   } = useDockResize({
     hasExpandedDock,
     formKind: repositoryClone.visible ? 'repositoryClone'
@@ -602,22 +603,16 @@ export function Workbench({
                     onEditAction={(action) => setActionStack([{ kind: 'edit', action }])}
                     dispatch={dispatch}
                   />
-                  {repositoryClone.visible && <RepositoryCloneDock
+                  {(repositoryClone.visible || showCloneSummary) && repositoryPicker.clone && <RepositoryCloneDock
+                    {...resizeControls}
                     clone={repositoryClone}
+                    onShow={repositoryPicker.clone.open}
                     focusAddress={windowMode.transitionKind === 'idle' && !windowMode.pinBusy}
-                    fullHeight={dockSplit.fullHeight}
-                    resizing={resizingDock}
-                    dockHeightPx={dockSplit.dockHeightPx}
-                    onResizeStart={handleDockResizeStart}
-                    onResizeDoubleClick={handleDockResizeDoubleClick}
-                    onResizeKeyDown={handleDockResizeKeyDown}
                   />}
                   {showBranchDock && worktree && localGit.panel && <BranchManagementDock
                     key={localGit.panel.id} panel={localGit.panel} worktree={worktree} worktrees={state.worktrees} repository={repository}
                     stale={localGit.stale} expanded={branchDockExpanded} mayFocus={windowMode.transitionKind === 'idle' && !windowMode.pinBusy}
-                    repoBusy={repoGitBusy} refreshing={refreshing} fullHeight={dockSplit.fullHeight} resizing={resizingDock}
-                    dockHeightPx={dockSplit.dockHeightPx} onResizeStart={handleDockResizeStart}
-                    onResizeDoubleClick={handleDockResizeDoubleClick} onResizeKeyDown={handleDockResizeKeyDown}
+                    repoBusy={repoGitBusy} refreshing={refreshing} {...resizeControls}
                     onShow={() => localGit.panel && localGit.show(localGit.panel)} onCollapse={localGit.hide}
                     onDismiss={() => { if (localGit.panel) localGit.discard(localGit.panel); }}
                     onEdit={(patch) => { if (localGit.panel) localGit.edit(localGit.panel, patch); }}
@@ -634,12 +629,7 @@ export function Workbench({
                         focusRemoteAddress={!repositoryClone.visible && windowMode.transitionKind === 'idle' && !windowMode.pinBusy}
                         busy={dockBusy}
                         editorShort={editorShort}
-                        fullHeight={dockSplit.fullHeight}
-                        resizing={resizingDock}
-                        dockHeightPx={dockSplit.dockHeightPx}
-                        onResizeStart={handleDockResizeStart}
-                        onResizeDoubleClick={handleDockResizeDoubleClick}
-                        onResizeKeyDown={handleDockResizeKeyDown}
+                        {...resizeControls}
                         onExpanded={(expanded) => {
                           if (!expanded && manualBindingOpen) remoteBinding.closeManual();
                           else dispatch({ type: 'dock', worktreeId: worktree.worktreeId, expanded });
@@ -654,6 +644,7 @@ export function Workbench({
                         onRespond={commands.respond}
                         onOpenFile={commands.openFile}
                         onOpenRepoPath={commands.openRepoPath}
+                        allowPreviewLinks={!windowController.isDesktopWindow}
                         onOpenActionLink={actionLink.open}
                         openingActionLinkUrl={actionLink.openingUrl}
                         onCancelCustomAction={commands.cancelActiveCustomAction}
@@ -707,7 +698,8 @@ export function Workbench({
               repository={repository}
               activeEditor={activeEditor}
               activeCommitLanguage={activeCommitLanguage}
-              activeNotice={viewNotice}
+              activeNotice={activeNotice}
+              onDismissNotice={dismissActiveNotice}
               settings={services}
               gitBusyForUpdate={gitBusyForUpdate}
               onSelectModel={commands.selectModel}

@@ -49,8 +49,10 @@ export function CompactNoticeStatus({
         <div className="compact-notice-summary" title={notice.text}>{content}</div>
       )}
       {notice.showModelSettings && (
-        <Button className="operation-notice-action" onClick={onOpenModelSettings}>
-          {t.workbench.openModelSettingsAction}
+        <Button className="operation-notice-action" onClick={onOpenModelSettings}
+          aria-label={t.workbench.openModelSettingsAction} tooltip={t.workbench.openModelSettingsAction}>
+          <Icon name="settings" />
+          <span>{t.workbench.openModelSettingsAction}</span>
         </Button>
       )}
     </div>

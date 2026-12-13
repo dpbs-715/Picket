@@ -100,8 +100,15 @@ export async function runRunCommandGroupChecks({ mount, checks, zh, waitUntil }:
   await click('Add Command');
   assert(!groupInput().disabled && !currentDialog().querySelector('[data-slot="combobox-trigger"]'),
     'An empty repository must have an editable optional group but no empty group picker');
+  const footerError = () => currentDialog().querySelector('.overlay-footer .form-result.danger[role="alert"]');
+  await click('Save Command');
+  assert(footerError()?.textContent === 'Enter a name for this run command.', 'Missing name must be reported in the pinned Run footer');
   type(currentDialog().querySelector<HTMLInputElement>('[data-autofocus]')!, 'Ungrouped command');
+  assert(!footerError(), 'Editing the name must clear the error');
+  await click('Save Command');
+  assert(footerError()?.textContent === 'Enter the command to execute.', 'Missing command must be reported in the footer');
   type(currentDialog().querySelector<HTMLTextAreaElement>('textarea')!, 'echo ungrouped');
+  assert(!footerError(), 'Editing the command must clear the error');
   await click('Save Command');
   await tick();
   assert(document.querySelector('.run-service-card')?.textContent?.includes('Ungrouped command'),

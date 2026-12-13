@@ -13,6 +13,7 @@ export interface RemoteBindingMessages {
     connected: string;
     savedRefresh: string;
     refreshStatus: string;
+    refreshShort: string;
     statusNotRefreshed: string;
     remoteNoLongerConfigured: string;
     failed: string;
@@ -34,6 +35,7 @@ export const remoteBindingEn: RemoteBindingMessages = {
     connected: 'Remote connected. Nothing was pushed.',
     savedRefresh: 'Remote address saved. Nothing was pushed. Refresh to see the updated status.',
     refreshStatus: 'Refresh Remote Status',
+    refreshShort: 'Refresh',
     statusNotRefreshed: 'Could not refresh the remote status. Try refreshing again.',
     remoteNoLongerConfigured: 'Git no longer has a remote configured. Confirm an address to connect again.',
     failed: 'Could not connect the remote. Try again.',
@@ -55,6 +57,7 @@ export const remoteBindingZh: RemoteBindingMessages = {
     connected: '远程仓库已绑定，未推送任何提交。',
     savedRefresh: '远程地址已保存，未推送任何提交。请刷新以查看最新状态。',
     refreshStatus: '刷新远程状态',
+    refreshShort: '刷新',
     statusNotRefreshed: '无法读取最新的远程状态，请重新刷新。',
     remoteNoLongerConfigured: 'Git 已没有远程配置。请确认地址后重新绑定。',
     failed: '无法绑定远程仓库，请重试。',

@@ -35,8 +35,7 @@
 .local-git-dock-content p { margin: 0; overflow-wrap: anywhere; }
 .local-git-path { color: var(--text-muted); }
 .local-git-direction { color: var(--text-strong); font-weight: 600; }
-.local-git-error { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--amber); }
-.d2-form-actions > .local-git-danger { border: 1px solid var(--line-medium); color: var(--red); }
+.workbench[data-liquid-glass] .d2-sheet:has([data-local-git-confirm].danger-action) { background: var(--dock-sheet); }
 .local-git-conflicts { display: grid; gap: 4px; list-style: none; margin: 0; padding: 0; }
 .local-git-conflicts > li > button { display: flex; min-width: 0; width: 100%; justify-content: flex-start; gap: 6px; }
 .local-git-conflicts > li > button > .truncate { flex: 1; text-align: start; }

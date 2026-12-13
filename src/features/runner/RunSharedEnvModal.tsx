@@ -7,7 +7,7 @@ import { Alert } from '../../ui/shadcn/alert';
 import { Button } from '../../ui/shadcn/button';
 import { FieldLabel } from '../../ui/shadcn/field';
 import { Textarea } from '../../ui/shadcn/textarea';
-import { appendRunEnvPreset, formatRunEnvEntries, parseRunEnvText } from './runEnv';
+import { appendRunEnvPreset, formatRunEnvEntries, parseRunEnvText, runEnvKeys } from './runEnv';
 
 interface Props {
   repositoryName: string;
@@ -17,16 +17,25 @@ interface Props {
   onSave(env: RunEnvEntry[]): void;
 }
 
-const SHARED_ENV_PRESETS: ReadonlyArray<{ key: string; value: string; label: string }> = [
-  { key: 'JAVA_HOME', value: '', label: 'JAVA_HOME' },
-  { key: 'SPRING_PROFILES_ACTIVE', value: 'dev', label: 'SPRING_PROFILES_ACTIVE=dev' },
-  { key: 'MAVEN_OPTS', value: '-Xmx1024m', label: 'MAVEN_OPTS=-Xmx1024m' },
+const SHARED_ENV_PRESETS: readonly RunEnvEntry[] = [
+  { key: 'PORT', value: '3000' },
+  { key: 'LOG_LEVEL', value: 'debug' },
+  { key: 'JAVA_HOME', value: '' },
+  { key: 'SPRING_PROFILES_ACTIVE', value: 'dev' },
+  { key: 'MAVEN_OPTS', value: '-Xmx1024m' },
 ];
 
 export function RunSharedEnvModal(props: Props) {
   const { t } = useI18n();
   const [envText, setEnvText] = useState(() => formatRunEnvEntries(props.initialEnv));
   const [error, setError] = useState<string | null>(null);
+
+  const presentKeys = runEnvKeys(envText);
+
+  function updateEnv(text: string) {
+    setEnvText(text);
+    setError(null);
+  }
 
   function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
@@ -60,18 +69,19 @@ export function RunSharedEnvModal(props: Props) {
             </p>
 
             <div className="run-env-presets" role="group" aria-label={t.run.sharedEnvPresetsLabel}>
-              {SHARED_ENV_PRESETS.map((preset) => (
-                <Button
-                  key={preset.key}
-                  className="secondary compact mono run-env-preset-chip"
-                  onClick={() => {
-                    setEnvText((prev) => appendRunEnvPreset(prev, preset.key, preset.value));
-                    setError(null);
-                  }}
-                >
-                  + {preset.label}
-                </Button>
-              ))}
+              {SHARED_ENV_PRESETS.map(({ key, value }) => {
+                const present = presentKeys.has(key);
+                return (
+                  <Button
+                    key={key}
+                    className="secondary compact mono run-env-preset-chip"
+                    disabled={present}
+                    onClick={() => updateEnv(appendRunEnvPreset(envText, key, value))}
+                  >
+                    {present ? `✓ ${key}` : `+ ${key}${value ? `=${value}` : ''}`}
+                  </Button>
+                );
+              })}
             </div>
 
             <FieldLabel className="form-field">
@@ -81,25 +91,18 @@ export function RunSharedEnvModal(props: Props) {
                 className="mono"
                 rows={7}
                 value={envText}
-                onChange={(e) => setEnvText(e.target.value)}
+                onChange={(e) => updateEnv(e.target.value)}
                 placeholder={t.run.sharedEnvPlaceholder}
                 spellCheck={false}
               />
             </FieldLabel>
-
-            {error && <Alert render={<p />} className="error-text small">{error}</Alert>}
           </div>
 
           <div className="overlay-footer">
+            {error && <Alert className="form-result danger">{error}</Alert>}
             <div className="form-actions">
               {envText.trim().length > 0 ? (
-                <Button
-                  className="secondary"
-                  onClick={() => {
-                    setEnvText('');
-                    setError(null);
-                  }}
-                >
+                <Button className="secondary" onClick={() => updateEnv('')}>
                   {t.run.sharedEnvClearButton}
                 </Button>
               ) : <span />}

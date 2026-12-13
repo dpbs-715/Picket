@@ -185,8 +185,29 @@ try {
     const { left, top, width, height } = element.getBoundingClientRect();
     return { x: left + width / 2, y: top + height / 2, active: element.matches(':active') };
   })()`);
+  // Use real reverse tab navigation so a hidden hover action cannot silently leave the tab order.
+  await evaluate(`document.querySelectorAll('.file-row .file-checkbox')[1].focus()`);
+  for (const selector of ['.file-more', '.file-diff-link', '.file-open', '.file-checkbox']) {
+    for (const type of ['rawKeyDown', 'keyUp']) {
+      await send('Input.dispatchKeyEvent', { type, key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9, modifiers: 8 });
+    }
+    assert(await evaluate(`document.activeElement === document.querySelector('.file-row ${selector}')
+      && document.activeElement.matches(':focus-visible') && document.activeElement.checkVisibility({ checkOpacity: true })`),
+    `Shift+Tab should reveal and focus the first file's ${selector}`);
+  }
+  assert(await evaluate(`getComputedStyle(document.querySelector('.file-row .file-stats')).opacity === '1'`),
+    'Focusing only a file checkbox must keep its stats visible');
   const rowCenter = await readCenter('.file-row');
   await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: rowCenter.x, y: rowCenter.y });
+  const more = await readCenter('.file-row:hover .file-more');
+  await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: more.x, y: more.y });
+  for (const open of [true, false]) {
+    for (const type of ['mousePressed', 'mouseReleased']) {
+      await send('Input.dispatchMouseEvent', { type, button: 'left', clickCount: 1, x: more.x, y: more.y });
+    }
+    assert(await evaluate(`document.querySelector('.file-row .file-more').getAttribute('aria-expanded') === '${open}'
+      && !!document.querySelector('.file-context-menu') === ${open}`), `Clicking the file menu should ${open ? 'open' : 'close'} it`);
+  }
   const diffSelector = '.file-row:hover .file-diff-link';
   const { x, y } = await readCenter(diffSelector);
   await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
@@ -212,6 +233,10 @@ try {
 
   await navigate('scenario=question');
   const minHeightDockCheck = await readFullLayout();
+  assert(await evaluate(`!!document.querySelector('.changes-panel.is-peek .changes-heading .icon-button')
+    && !document.querySelector('.local-keep-section')
+    && [...document.querySelectorAll('.changes-heading .icon-button')].every(button => button.getBoundingClientRect().height >= 24)`),
+  'Minimum-height peek must omit the empty Local Keep bar and retain 24px toolbar targets');
   assert(
     minHeightDockCheck.innerHeight === 480
       && minHeightDockCheck.changesHeight === 84
@@ -233,15 +258,17 @@ try {
       const choices = tray.querySelector('.d2-option-list').getBoundingClientRect();
       const separatePreview = tray.querySelector('.d2-preview-btn');
       const recommendation = tray.querySelector('.option-recommended-badge');
+      const beforeScroll = tray.querySelector('.questionnaire-footer').getBoundingClientRect();
       tray.scrollTop = tray.scrollHeight;
+      tray.querySelector('.d2-option-list').scrollTop = tray.querySelector('.d2-option-list').scrollHeight;
       const footer = tray.querySelector('.questionnaire-footer').getBoundingClientRect();
       return {
         startsBelowHeader: Math.abs(header.bottom - trayBounds.top) <= 1,
         usesRemainingHeight: Math.abs(sheet.getBoundingClientRect().bottom - trayBounds.bottom) <= 1,
         showsPromptAndChoices: prompt.top >= trayBounds.top && prompt.bottom <= choices.top && choices.bottom <= trayBounds.bottom,
         showsOnlyWriteChoices: !separatePreview && !recommendation,
-        canReachFooter: footer.top >= trayBounds.top && footer.bottom <= trayBounds.bottom + 1,
-        scrolls: tray.scrollHeight > tray.clientHeight + 1,
+        canReachFooter: footer.top === beforeScroll.top && footer.top >= trayBounds.top && footer.bottom <= trayBounds.bottom + 1,
+        scrolls: [tray, ...tray.querySelectorAll('.scroll-area')].some((area) => area.scrollHeight > area.clientHeight + 1),
       };
     })()`);
     assert(

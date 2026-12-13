@@ -14,8 +14,9 @@ import './repository-menu.css';
 
 type RepositoryMenuState = Pick<WorkbenchState, 'activeWorktreeId' | 'navigationUsage' | 'repositories' | 'worktrees'>;
 
-export function RepositoryMenuList({ state, actions, repositoryPicker, onSwitch, onClose }: {
+export function RepositoryMenuList({ state, actions, repositoryPicker, onSwitch, onClose, compact = false }: {
   state: RepositoryMenuState;
+  compact?: boolean;
   actions?: RepositoryMenuActions;
   repositoryPicker: RepositoryPickerControls;
   onSwitch(worktreeId: string): void;
@@ -56,26 +57,32 @@ export function RepositoryMenuList({ state, actions, repositoryPicker, onSwitch,
       <div className="repository-menu-footer">
         <Button
           className="repository-menu-open"
+          aria-label={compact ? t.header.openLocalRepository : undefined}
+          title={compact ? t.header.openLocalRepository : undefined}
           disabled={pickerDisabled}
           onClick={() => { onClose(); repositoryPicker.pick('openRepository'); }}
         >
           <Icon name="folder" />
-          <span className="truncate">{t.header.openLocalRepository}</span>
+          <span className="truncate">{compact ? t.compact.openRepository : t.header.openLocalRepository}</span>
         </Button>
         {repositoryPicker.clone && (
           <Button className="repository-menu-clone" disabled={menuActionDisabled}
+            aria-label={compact ? repositoryPicker.clone.label : undefined}
+            title={compact ? repositoryPicker.clone.label : undefined}
             onClick={() => { onClose(); repositoryPicker.clone?.open(); }}>
             <Icon name="download" />
-            <span className="truncate">{repositoryPicker.clone.label}</span>
+            <span className="truncate">{compact ? repositoryPicker.clone.compactLabel ?? repositoryPicker.clone.label : repositoryPicker.clone.label}</span>
           </Button>
         )}
         <Button
           className="repository-menu-create"
+          aria-label={compact ? t.header.createLocalRepository : undefined}
+          title={compact ? t.header.createLocalRepository : undefined}
           disabled={pickerDisabled}
           onClick={() => { onClose(); repositoryPicker.pick('createLocalRepository'); }}
         >
           <Icon name="plus" />
-          <span className="truncate">{t.header.createLocalRepository}</span>
+          <span className="truncate">{compact ? t.compact.newRepository : t.header.createLocalRepository}</span>
         </Button>
       </div>
     </>
@@ -103,6 +110,7 @@ function RepositoryMenuItem({ state, repository, actions, onSwitch, onClose }: {
     <RepositoryRowActions current={isCurrent} repository={repository} worktree={target} actions={actions} onClose={onClose} row={
       <Button
         className="repository-menu-item"
+        aria-current={isCurrent || undefined}
         aria-pressed={isCurrent}
         onClick={() => { if (target) onSwitch(target.worktreeId); }}
       >

@@ -4,7 +4,7 @@ import { getMessages } from '../../../../i18n';
 import { disconnectedBackend, type WorkbenchBackend } from '../backend';
 import { fixture } from '../fixtures';
 import { repositorySnapshot } from '../repository-fixture';
-import { assert, button, click, clickElement, createControlledWindow, isPointerTarget, type, type BrowserCheckHarness } from './harness';
+import { assert, button, click, clickElement, createControlledWindow, isPointerTarget, pressKey, type, type BrowserCheckHarness } from './harness';
 
 export async function runRepositoryCloneChecks({ mount, waitUntil, nextReadSequence, checks, setInstantMotion }: BrowserCheckHarness) {
   const t = getMessages('en');
@@ -49,6 +49,7 @@ export async function runRepositoryCloneChecks({ mount, waitUntil, nextReadSeque
     },
   };
   const form = () => document.querySelector<HTMLFormElement>('.clone-dock-form');
+  const summary = () => document.querySelector<HTMLButtonElement>('.message-collapsed-wrap[data-clone-stage] .message-collapsed');
   const url = () => form()?.querySelector<HTMLInputElement>('input') ?? null;
   const name = () => form()?.querySelectorAll('input')[1] ?? null;
   const chooseLocation = () => form()!.querySelector<HTMLButtonElement>('.clone-dock-location')!;
@@ -75,8 +76,17 @@ export async function runRepositoryCloneChecks({ mount, waitUntil, nextReadSeque
   try {
     root.style.height = '480px';
     await mount({ ...fixture('empty'), theme: 'dark', liquidGlass: true }, backend, createControlledWindow().controller);
+    const emptyClone = document.querySelector<HTMLButtonElement>('.repository-empty-actions .repository-clone-button');
+    assert(emptyClone?.textContent === copy.menu && emptyClone.classList.contains('secondary') && isPointerTarget(emptyClone),
+      'The empty state should offer Clone beside the local repository actions when available');
+    await clickElement(emptyClone);
+    await waitUntil(() => !!url() && document.activeElement === url(), 'empty-state Clone opens the sheet and focuses the URL');
+    await click(t.dock.collapseMessage);
+    assert(!form() && !requests.length, 'Opening then collapsing the clone form must not start a download');
     await openMenu();
-    await click(copy.menu);
+    const menuClone = document.querySelector<HTMLButtonElement>('.repository-menu-clone');
+    assert(menuClone?.textContent === copy.menu, 'The same Clone label must remain available in the repository menu');
+    await clickElement(menuClone);
     await waitUntil(() => !!url() && document.activeElement === url() && !document.querySelector('.repository-menu'),
       'empty workbench closes the menu, opens the clone sheet, and focuses the URL');
     const submit = button(copy.submit);
@@ -119,6 +129,8 @@ export async function runRepositoryCloneChecks({ mount, waitUntil, nextReadSeque
     assert(requests.length === 1 && requests[0].folderName === folder && requests[0].url === address
       && requests[0].destinationToken === picked.token && !document.querySelector('.clone-dock-result [role="progressbar"]'),
     'Clone must start once with the approved address and token, without inventing a percentage');
+    assert(emptyClone.textContent === copy.viewProgress && !emptyClone.disabled && button(t.changes.openLocalRepository).disabled
+      && button(t.header.createLocalRepository).disabled, 'An active clone should remain reachable without allowing competing folder picks');
     await act(async () => { emit?.({ phase: 'receiving', percent: 42 }); });
     assert(document.querySelector('.clone-dock-result [role="progressbar"]')?.getAttribute('aria-valuenow') === '42',
       'Show the percentage reported by Git for the current phase');
@@ -131,9 +143,14 @@ export async function runRepositoryCloneChecks({ mount, waitUntil, nextReadSeque
     await click(copy.submit);
     assert(requests.at(-1)?.requestId !== requests[0].requestId, 'Retry must use a new request identity');
     await settleClone({ kind: 'cloned', path, snapshot: null });
-    assert(!form() && document.querySelector('.clone-dock-result')?.textContent?.includes(copy.openFailed),
-      'A completed download with a read error shows the saved location, not another clone form');
+    assert(!form() && document.querySelector('.clone-dock-result .form-result.warning')?.textContent?.includes(copy.openFailed)
+      && document.querySelector('.clone-dock-result .form-result .icon'),
+    'A completed download with a read error shows the saved location and a warning, not another clone form');
     const downloads = requests.length;
+    await pressKey(button(copy.retryOpen), 'Escape');
+    assert(isPointerTarget(summary()) && summary()?.querySelector('[data-slot="spinner"]') && summary()?.textContent?.includes(copy.viewSaved) && !retries.length,
+      'Escape on a saved result exposes a shortcut without reopening the checkout');
+    await clickElement(summary()!);
     await click(copy.retryOpen);
     assert(retries[0]?.requestId === requests.at(-1)?.requestId && requests.length === downloads
       && document.querySelector('.repository-button')?.textContent?.includes(folder),
@@ -145,6 +162,12 @@ export async function runRepositoryCloneChecks({ mount, waitUntil, nextReadSeque
   const window = createControlledWindow();
   await mount(fixture('compact'), backend, window.controller);
   await openMenu(true);
+  const footer = document.querySelector<HTMLElement>('.compact-projects-drawer .repository-menu-footer')!;
+  const actions = [button(t.header.openLocalRepository), button(copy.menu), button(t.header.createLocalRepository)];
+  assert(actions.map((item) => item.textContent).join() === 'Open,Clone,New'
+    && actions.every((item) => footer.contains(item) && isPointerTarget(item) && item.offsetTop === actions[0].offsetTop)
+    && footer.getBoundingClientRect().height <= 34,
+  'Open, Clone, and New must share a single compact row while retaining their full accessible names');
   await click(copy.menu);
   await waitUntil(() => !!url() && document.querySelector('.workbench')?.getAttribute('data-window-size') === 'full',
     'clone expands from Compact Mode through the normal sheet');
@@ -156,6 +179,12 @@ export async function runRepositoryCloneChecks({ mount, waitUntil, nextReadSeque
   await click(copy.submit);
   await click(t.dock.collapseMessage);
   assert(!document.querySelector('.clone-dock-result') && cancels.length === 1, 'Collapsing the sheet does not cancel the clone');
+  assert(isPointerTarget(summary()) && summary()?.querySelector('[data-slot="spinner"]')
+    && summary()?.textContent?.includes(copy.phases.connecting), 'The collapsed clone shows the current phase and an expand control');
+  const downloads = requests.length;
+  await clickElement(summary()!);
+  assert(document.querySelector('.clone-dock-result') && requests.length === downloads, 'Expanding the status bar does not restart the job');
+  await click(t.dock.collapseMessage);
   await openMenu();
   await click(copy.viewProgress);
   assert(document.querySelector('.clone-dock-result')?.textContent?.includes(copy.phases.connecting), 'Reopening shows the same running job');
@@ -164,7 +193,7 @@ export async function runRepositoryCloneChecks({ mount, waitUntil, nextReadSeque
   assert(otherRepo, 'The fixture must offer another repository');
   await clickElement(otherRepo);
   await settleClone({ kind: 'cloned', path, snapshot: snapshot() });
-  assert(!document.querySelector('.clone-dock-result') && document.querySelector('.repository-button')?.textContent?.includes('picket-cli')
+  assert(!document.querySelector('.clone-dock-result') && !summary() && document.querySelector('.repository-button')?.textContent?.includes('picket-cli')
     && document.querySelector('.footer-notice-announcement')?.textContent === copy.completed(folder),
   'A late clone adds the repository but does not restore the sheet or switch away from the new selection');
   await openMenu();
@@ -180,6 +209,12 @@ export async function runRepositoryCloneChecks({ mount, waitUntil, nextReadSeque
     await waitUntil(() => !document.querySelector('.repository-menu') && document.activeElement === url(),
       'the closing project menu keeps focus on the explicitly opened clone address');
     assert(!isPointerTarget(reply), 'The workbench must not show both action surfaces at once');
+    type(url()!, address);
+    await pressKey(url()!, 'Escape');
+    await waitUntil(() => !form() && isPointerTarget(reply), 'Escape collapses the clone without changing the existing MessageDock');
+    await openMenu();
+    await click(copy.menu);
+    await waitUntil(() => url()?.value === address, 'Escape keeps the clone address draft');
     await clickElement(form()!.closest('.d2-sheet')!.querySelector<HTMLButtonElement>('.d2-header-tools button')!);
     await waitUntil(() => !form() && isPointerTarget(reply), 'the existing MessageDock returns when clone is collapsed');
     assert(reply.value === 'Keep this decision draft', 'Opening a clone sheet must not replace the original Git decision or its draft');

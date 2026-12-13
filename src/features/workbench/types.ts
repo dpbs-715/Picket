@@ -1,5 +1,5 @@
 import type { Dispatch } from 'react';
-import type { CustomActionConfig } from '../../../shared/custom-action-protocol';
+import type { CustomActionConfig, CustomActionSyncResult } from '../../../shared/custom-action-protocol';
 import type { RunCommandConfig } from '../../../shared/run-protocol';
 import type { WindowPosition, WindowSize } from '../../../shared/workbench-persistence-protocol';
 import type { ModelConfiguration, ProviderConnection } from '../settings/modelProviders';
@@ -11,7 +11,7 @@ export type WorkbenchDispatch = Dispatch<Parameters<typeof workbenchReducer>[1]>
 export interface RepositoryPickerControls {
   pending: RepositoryPickerKind | undefined;
   locked?: boolean;
-  clone?: { label: string; open(): void };
+  clone?: { label: string; compactLabel?: string; open(): void };
   pick(kind: RepositoryPickerKind): void;
 }
 
@@ -54,8 +54,12 @@ export type ModelOverlayState =
   | { kind: 'addModel'; connection: ProviderConnection }
   | { kind: 'editModel'; connection: ProviderConnection; model: ModelConfiguration };
 
+export type ActionManagerNotice =
+  | { kind: 'deleted'; label: string }
+  | { kind: 'synced'; action: CustomActionConfig; result: CustomActionSyncResult };
+
 export type ActionOverlayItem =
-  | { kind: 'manage' }
+  | { kind: 'manage'; notice?: ActionManagerNotice }
   | { kind: 'create'; mode: 'manual' | 'create' }
   | { kind: 'edit'; action: CustomActionConfig };
 

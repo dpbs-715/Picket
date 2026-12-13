@@ -154,6 +154,8 @@ export interface WorkbenchState {
   repositorySettings: Record<string, RepositorySettings>;
   windowPrefs: PersistedWindowPreferences;
   installedEditors?: EditorId[];
+  /** Original preferences replaced by installed editors on restore. Null denotes the project default. */
+  unavailableEditors?: ReadonlyMap<string | null, EditorId>;
   settingsModified?: boolean;
   navigationUsage: PersistedRepositoryUsage[];
   navigationRevision: number;
@@ -191,7 +193,7 @@ export type CompactStatusTone = 'muted' | 'ready' | 'running' | 'warning' | 'dan
 export interface CompactStatusSummary {
   tone: CompactStatusTone;
   label: string;
-  expandTarget?: CompactExpandTarget;
+  expandTarget?: CompactExpandTarget | 'mergeStatus';
 }
 
 export type WorkbenchEvent =

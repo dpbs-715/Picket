@@ -17,7 +17,7 @@ export function SubmoduleChanges({ paths }: { paths?: string[] }) {
       </div>
       <CollapsibleContent>
         <ul className="mono">
-          {paths.map((path) => <li key={path} title={path} className="truncate">{path}</li>)}
+          {paths.map((path) => <li key={path} title={path}><span className="truncate">{path}</span></li>)}
         </ul>
       </CollapsibleContent>
     </Collapsible>

@@ -195,7 +195,7 @@ export function BranchPickerContent({ compact, searchInputRef, state, repository
     const selected = detail?.kind === choice.kind && detail.name === choice.branch.name;
     const linked = branch?.worktreeId ? worktreeById.get(branch.worktreeId) : undefined;
     const actions = actionsFor(choice);
-    const trigger = <BranchMenuItem label={label} depth={depth} title={choice.branch.name} aria-pressed={current}
+    const trigger = <BranchMenuItem label={label} depth={depth} title={choice.branch.name} aria-current={current || undefined} aria-pressed={current}
       aria-label={choice.kind === 'remote' ? choice.branch.name : undefined}
       className={choice.kind === 'remote' ? 'remote-branch-leaf' : 'local-branch-leaf'}
       aria-expanded={inlineActions ? selected : undefined}
@@ -266,9 +266,13 @@ export function BranchPickerContent({ compact, searchInputRef, state, repository
       onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); closeDetail(); } }}>
       {selected && <section className="branch-detail branch-inline-actions" data-branch-actions aria-label={c.branchActions(selected.branch.name)}>
         <div className="branch-detail-heading"><Button className="branch-back-button" aria-label={t.common.back} onClick={closeDetail}><Icon name="left" /></Button><strong className="mono truncate" title={selected.branch.name}>{selected.branch.name}</strong></div>
-        {actionsFor(selected).map((action, index, actions) => <Button key={action.id} className="branch-inline-action"
-          data-branch-action={action.id} data-separated={index > 0 && action.group !== actions[index - 1].group || undefined}
-          disabled={action.disabled} onClick={(event) => { if (event.detail <= 1) action.run(); }} title={action.label}><span className="truncate">{action.label}</span></Button>)}
+        {actionsFor(selected).map((action, index, actions) => <Fragment key={action.id}>
+          {index > 0 && action.group !== actions[index - 1].group && <div className="branch-action-separator" role="separator" />}
+          <Button className="branch-inline-action" data-branch-action={action.id} disabled={action.disabled}
+            onClick={(event) => { if (event.detail <= 1) action.run(); }} title={action.label}>
+            <span className="truncate">{action.label}</span>
+          </Button>
+        </Fragment>)}
       </section>}
     </div>}
   </div>;

@@ -32,16 +32,21 @@ export function parseRunEnvText(raw: string): { ok: true; entries: RunEnvEntry[]
   return { ok: true, entries };
 }
 
+export function runEnvKeys(raw: string): Set<string> {
+  // Recognize existing keys even while another line is incomplete.
+  const keys = new Set<string>();
+  for (const line of raw.split('\n')) {
+    const separator = line.indexOf('=');
+    if (separator <= 0) continue;
+    const key = line.slice(0, separator).trim();
+    if (isValidRunEnvKey(key)) keys.add(key);
+  }
+  return keys;
+}
+
 export function appendRunEnvPreset(currentText: string, key: string, defaultValue: string): string {
-  const normalized = currentText.replace(/\r\n/g, '\n');
-  const lines = normalized.split('\n');
-  const alreadyPresent = lines.some((line) => {
-    const trimmed = line.trim();
-    const eqIndex = trimmed.indexOf('=');
-    return eqIndex > 0 && trimmed.slice(0, eqIndex).trim() === key;
-  });
-  if (alreadyPresent) return currentText;
-  const trimmedEnd = normalized.trimEnd();
+  if (runEnvKeys(currentText).has(key)) return currentText;
+  const trimmedEnd = currentText.replace(/\r\n/g, '\n').trimEnd();
   const nextLine = `${key}=${defaultValue}`;
   return trimmedEnd ? `${trimmedEnd}\n${nextLine}` : nextLine;
 }

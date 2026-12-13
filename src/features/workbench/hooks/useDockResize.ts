@@ -36,6 +36,8 @@ export function useDockResize({
     else setDockSizePref(preference);
   }
   const [dockAvailableHeight, setDockAvailableHeight] = useState(0);
+  const [defaultDockHeight, setDefaultDockHeight] = useState<number>();
+  const autoSize = sizePreference === null;
   const [resizingDock, setResizingDock] = useState(false);
   const cleanupDockResizeRef = useRef<(() => void) | null>(null);
 
@@ -73,10 +75,9 @@ export function useDockResize({
   useLayoutEffect(() => {
     if (!canMeasureDock) return;
     const syncAvailable = () => {
-      const { available } = measureDockArea();
-      if (available > 0) {
-        setDockAvailableHeight((prev) => (prev === available ? prev : available));
-      }
+      const { available, dock } = measureDockArea();
+      if (available > 0) setDockAvailableHeight(available);
+      if (autoSize && dock > 0) setDefaultDockHeight(dock);
     };
     syncAvailable();
     const contentEl = workbenchContentRef.current;
@@ -84,7 +85,7 @@ export function useDockResize({
     const observer = new ResizeObserver(() => syncAvailable());
     observer.observe(contentEl);
     return () => observer.disconnect();
-  }, [canMeasureDock, activeMainView, formKind]);
+  }, [canMeasureDock, activeMainView, formKind, autoSize]);
 
   function saveSizePreference(preference: DockSizePreference) {
     if (!formKind) writeSavedDockSize(preference);
@@ -185,8 +186,14 @@ export function useDockResize({
     dockSplit,
     changesLayoutMode,
     resizingDock,
-    handleDockResizeStart,
-    handleDockResizeDoubleClick,
-    handleDockResizeKeyDown,
+    resizeControls: {
+      fullHeight: dockSplit.fullHeight,
+      resizing: resizingDock,
+      dockHeightPx: dockSplit.dockHeightPx ?? defaultDockHeight,
+      dockMaxHeightPx: dockAvailableHeight || undefined,
+      onResizeStart: handleDockResizeStart,
+      onResizeDoubleClick: handleDockResizeDoubleClick,
+      onResizeKeyDown: handleDockResizeKeyDown,
+    },
   };
 }

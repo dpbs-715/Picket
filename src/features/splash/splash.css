@@ -12,6 +12,11 @@ html:has(.splash-body),
   pointer-events: none;
 }
 
+#splash-root {
+  display: grid;
+  place-items: center;
+}
+
 .whale-stage {
   /* Pearl Whale (Dark Theme): luminous alabaster-ice silhouette with subtle indigo contour and sparkling ripples. */
   --whale-body-filter:

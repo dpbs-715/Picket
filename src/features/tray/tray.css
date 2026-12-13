@@ -6,11 +6,14 @@
   --tray-bg: var(--picket-tray-panel);
   --tray-card-hover: rgb(var(--picket-neutral-ink) / 5.5%);
   --tray-btn-hover: rgb(var(--picket-neutral-ink) / 7%);
+  --tray-current-badge-bg: rgb(var(--picket-neutral-ink) / 8%);
+  --tray-current-badge-border: rgb(var(--picket-neutral-ink) / 10%);
   --tray-stop-bg: rgb(var(--picket-danger-ink) / 10%);
   --tray-stop-bg-hover: rgb(var(--picket-danger-ink) / 18%);
   --tray-live-ring: rgb(var(--picket-success-ink) / 18%);
   --tray-line: rgb(var(--picket-neutral-ink) / 8%);
   --tray-border: var(--line-hover);
+  --tray-shadow: var(--picket-picker-shadow);
   --tray-scrollbar: var(--line-active);
   --tray-text-strong: var(--text-strong);
   --tray-text-hover: var(--text-hover);
@@ -27,14 +30,16 @@
 }
 
 :root[data-theme='light'] {
+  --tray-current-badge-bg: rgb(var(--picket-neutral-ink) / 6.5%);
+  --tray-current-badge-border: rgb(var(--picket-neutral-ink) / 10%);
   --tray-stop-bg: rgb(var(--picket-danger-ink) / 8%);
   --tray-stop-bg-hover: rgb(var(--picket-danger-ink) / 15%);
   --tray-live-ring: rgb(var(--picket-success-ink) / 16%);
   --tray-border: rgb(var(--picket-neutral-ink) / 13%);
   --tray-scrollbar: var(--scrollbar);
   --tray-muted: var(--text-slate);
-  --tray-subtle: #94a3b8;
-  --tray-dot-muted: var(--tray-subtle);
+  --tray-subtle: var(--text-slate);
+  --tray-dot-muted: #94a3b8;
 }
 
 * {
@@ -69,8 +74,10 @@ body.tray-body,
 }
 
 .tray-card[data-liquid-glass] {
-  --tray-muted: var(--tray-text-secondary);
-  --tray-text-secondary: var(--tray-text-strong);
+  --tray-muted: var(--text-secondary);
+  --tray-text-secondary: var(--text);
+  --tray-current-badge-bg: rgb(var(--picket-neutral-ink) / 11%);
+  --tray-current-badge-border: rgb(var(--picket-neutral-ink) / 13%);
   border: 0;
   border-radius: var(--picket-tray-glass-radius);
   background: var(--picket-tray-glass-tint);
@@ -258,6 +265,10 @@ button:focus-visible {
   opacity: 1;
 }
 
+.tray-repo-card.is-current .tray-repo-name {
+  font-weight: 600;
+}
+
 .tray-status-dot {
   width: 7px;
   height: 7px;
@@ -282,17 +293,39 @@ button:focus-visible {
 
 .tray-repo-top {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   gap: 8px;
   min-width: 0;
 }
 
+.tray-repo-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 1;
+}
+
 .tray-repo-name {
+  min-width: 0;
+  flex: 0 1 auto;
   font-size: 12.5px;
   font-weight: 500;
   line-height: 1.3;
   color: var(--tray-text-strong);
+}
+
+.tray-current-badge {
+  height: 16px;
+  padding: 0 5px;
+  border: 1px solid var(--tray-current-badge-border);
+  border-radius: 4px;
+  background: var(--tray-current-badge-bg);
+  color: var(--tray-text-secondary);
+  font-size: 10px;
+  font-weight: 500;
+  line-height: 1;
 }
 
 .tray-repo-sync {
@@ -448,9 +481,9 @@ button:focus-visible {
   border-bottom: 1px solid var(--tray-line);
 }
 
-.tray-running-heading {
-  display: flex;
-  align-items: center;
+.tray-running-heading,
+.tray-repo-heading {
+  margin: 0;
   padding: 4px 8px 4px 10px;
   font-size: 10.5px;
   font-weight: 500;
@@ -465,20 +498,11 @@ button:focus-visible {
 }
 
 .tray-running-row {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  min-height: 46px;
-  padding: 6px 8px 6px 10px;
-  border-radius: 8px;
-  background: transparent;
-  transition: background-color 110ms var(--ease-out);
-}
-
-.tray-running-row:hover,
-.tray-running-row:focus-within {
-  background: var(--tray-card-hover);
+  column-gap: 8px;
+  padding-right: 8px;
 }
 
 .tray-running-info {
@@ -486,13 +510,15 @@ button:focus-visible {
   align-items: center;
   gap: 10px;
   min-width: 0;
-  flex: 1;
-  border: 0;
-  padding: 0;
-  background: transparent;
-  color: inherit;
+  min-height: 46px;
+  padding: 6px 8px 6px 10px;
+  border-radius: 6px;
   text-align: left;
-  cursor: pointer;
+  transition: background-color 110ms var(--ease-out);
+}
+
+.tray-running-info:hover:not(:disabled) {
+  background: var(--tray-card-hover);
 }
 
 .tray-running-text {
@@ -525,23 +551,11 @@ button:focus-visible {
   color: var(--tray-muted);
 }
 
-.tray-running-actions {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  flex-shrink: 0;
-}
-
-.tray-run-btn {
-  width: 24px;
-  height: 24px;
-  opacity: 0.72;
-  transition: opacity 110ms var(--ease-out), background-color 110ms var(--ease-out), color 110ms var(--ease-out);
-}
-
-.tray-running-row:hover .tray-run-btn,
-.tray-running-row:focus-within .tray-run-btn {
-  opacity: 1;
+.tray-stop-error {
+  grid-column: 1 / -1;
+  padding: 0 0 4px 10px;
+  color: var(--red-text);
+  font-size: 11px;
 }
 
 .tray-stop-btn {
@@ -562,6 +576,8 @@ button:focus-visible {
   transition: background-color 110ms var(--ease-out), color 110ms var(--ease-out);
 }
 
+:root[data-theme='light'] .tray-stop-btn { color: var(--red-text); }
+
 .tray-stop-btn:hover:not(:disabled) {
   background: var(--tray-stop-bg-hover);
 }
@@ -574,4 +590,9 @@ button:focus-visible {
 .tray-stop-btn .icon {
   width: 10px;
   height: 10px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tray-repo-card .tray-repo-chevron,
+  .tray-clean-toggle .chevron-rotator { transition: none; }
 }

@@ -5,7 +5,7 @@ import { Button } from '../../../ui/shadcn/button';
 import { treeIndentPx } from './changesPanelTree';
 
 interface BranchMenuItemProps extends Pick<ComponentPropsWithRef<'button'>,
-  'aria-label' | 'aria-expanded' | 'aria-pressed' | 'aria-haspopup' | 'className' | 'disabled' | 'onClick' | 'title' | 'ref'
+  'aria-label' | 'aria-current' | 'aria-expanded' | 'aria-pressed' | 'aria-haspopup' | 'className' | 'disabled' | 'onClick' | 'title' | 'ref'
 > {
   label: string;
   depth?: number;

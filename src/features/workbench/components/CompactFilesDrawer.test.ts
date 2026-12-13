@@ -1,6 +1,7 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
+import { getMessages } from '../../../i18n';
 import { sampleWorktree } from '../testing/fixtures';
 import { ChangesPanel } from './ChangesPanel';
 import { CompactFilesDrawer } from './CompactFilesDrawer';
@@ -32,6 +33,29 @@ describe('Compact Files Drawer', () => {
     }
   });
 
+  it('announces Git status and preserves conflict and partial-staging cues in both groups', () => {
+    const { changes } = getMessages('en');
+    const worktree = sampleWorktree();
+    const [partial, conflict] = worktree.files;
+    worktree.files = [partial, { ...conflict, status: 'U' },
+      { ...partial, id: 'kept-partial', path: 'kept.ts', localKeep: true },
+      { ...conflict, id: 'kept-conflict', path: 'conflict.ts', localKeep: true, status: 'U' }];
+    const render = (localKeepOpen: boolean) => renderToStaticMarkup(createElement(CompactFilesDrawer, {
+      id: 'files', worktree, localKeepOpen, onToggleLocalKeep() {}, onSelect() {},
+    }));
+    const collapsed = render(false);
+    expect(collapsed).toContain('local-keep-conflict-badge danger');
+    expect(collapsed).toContain(changes.localKeepConflicts(1));
+    const expanded = render(true);
+    expect(expanded).toContain('compact-file-row compact-keep-row conflicted');
+    expect(expanded.match(/class="file-badge warning"/g)).toHaveLength(2);
+    expect(expanded.match(/class="file-badge danger"/g)).toHaveLength(2);
+    expect(expanded.split(changes.conflictBadge)).toHaveLength(3);
+    const description = checkbox(expanded, 'conflict.ts')?.match(/aria-describedby="([^"]+)"/)?.[1];
+    expect(description).toBeTruthy();
+    expect(expanded).toContain(`id="${description}" class="git-status git-U" role="img" aria-label="${changes.gitStatus('U')}">!</span>`);
+  });
+
   it('windows normal and kept groups independently, retaining the shared checkbox scope and badges', () => {
     const worktree = sampleWorktree();
     const count = 500;
@@ -41,7 +65,7 @@ describe('Compact Files Drawer', () => {
     worktree.submoduleChanges = ['vendor/changed'];
     worktree.selectedIds = ['id0', `id${count}`];
     const html = renderToStaticMarkup(createElement(CompactFilesDrawer, {
-      worktree, localKeepOpen: true, onToggleLocalKeep() {}, onSelect() {},
+      id: 'files', worktree, localKeepOpen: true, onToggleLocalKeep() {}, onSelect() {},
     }));
     expect(html.match(/data-virtualized="true"/g)).toHaveLength(2);
     expect(html.match(/data-file-path=/g)!.length).toBeLessThan(100);

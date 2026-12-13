@@ -1,4 +1,12 @@
+import type { Change } from '../../../shared/generated';
 import type { GitOpenFileAction } from '../../../shared/ide-protocol';
+
+function gitStatusLabels(labels: Record<Change['status'], string>) {
+  const names = new Map(Object.entries(labels));
+  return (status: string) => names.get(status) ?? status;
+}
+import type { MessageChecklistStatus } from '../../../shared/message-user-protocol';
+import type { WorkflowTimelineItem } from '../../../shared/workflow-message-protocol';
 
 export interface WorkbenchMessages {
   header: {
@@ -124,6 +132,8 @@ export interface WorkbenchMessages {
     resizeDockTitle: string;
     taskProgressLabel: string;
     timelineLabel: string;
+    timelineStates: Record<WorkflowTimelineItem['state'], string>;
+    checklistStates: Record<MessageChecklistStatus, string>;
     qaLogLabel: string;
     qaEntry(question: string, answer: string): string;
     detailsToggle: string;
@@ -147,6 +157,7 @@ export interface WorkbenchMessages {
     cancelAction: string;
     copyCode: string;
     copiedCode: string;
+    copyCodeFailed: string;
     expandCode: string;
     collapseCode: string;
     defaultCodeTitle: string;
@@ -179,7 +190,9 @@ export interface WorkbenchMessages {
     filesDrawerLabel: string;
     actionsDrawerLabel: string;
     selectedTrigger(selected: number, total: number): string;
-    noModelBadge: string;
+    openRepository: string;
+    cloneRepository: string;
+    newRepository: string;
     status: {
       noRepo: string;
       gitNotInitialized: string;
@@ -313,7 +326,9 @@ export const workbenchEn: WorkbenchMessages = {
     switchToListView: 'Switch to list view',
     refreshChanges: 'Refresh Changes',
     selectFile: (path) => `Select ${path}`,
-    gitStatus: (status) => `Git status ${status}`,
+    gitStatus: gitStatusLabels({
+      M: 'Modified', A: 'Added', D: 'Deleted', R: 'Renamed', U: 'Conflict', T: 'Type changed', C: 'Copied',
+    }),
     ideActions: {
       merge: 'Merge',
       stagedDiff: 'Staged Diff',
@@ -368,6 +383,8 @@ export const workbenchEn: WorkbenchMessages = {
     resizeDockTitle: 'Drag to resize message panel (double-click to toggle full height / reset)',
     taskProgressLabel: 'Task progress',
     timelineLabel: 'Session execution steps',
+    timelineStates: { done: 'Completed', active: 'In progress', failed: 'Failed' },
+    checklistStates: { pass: 'Passed', fail: 'Failed', warn: 'Warning', skip: 'Skipped', running: 'Running' },
     qaLogLabel: 'Session Q&A log',
     qaEntry: (question, answer) => `Q&A: ${question} → ${answer}`,
     detailsToggle: 'Execution details',
@@ -391,6 +408,7 @@ export const workbenchEn: WorkbenchMessages = {
     cancelAction: 'Cancel',
     copyCode: 'Copy',
     copiedCode: 'Copied',
+    copyCodeFailed: 'Could not copy the code.',
     expandCode: 'Expand',
     collapseCode: 'Collapse',
     defaultCodeTitle: 'Output',
@@ -423,7 +441,9 @@ export const workbenchEn: WorkbenchMessages = {
     filesDrawerLabel: 'Changed files',
     actionsDrawerLabel: 'Switch primary action',
     selectedTrigger: (selected, total) => `Selected ${selected}/${total}`,
-    noModelBadge: 'No model',
+    openRepository: 'Open',
+    cloneRepository: 'Clone',
+    newRepository: 'New',
     status: {
       noRepo: 'Open a repository ▸',
       gitNotInitialized: 'Git not initialized ▸',
@@ -564,7 +584,9 @@ export const workbenchZh: WorkbenchMessages = {
     switchToListView: '切换列表视图',
     refreshChanges: '刷新变更',
     selectFile: (path) => `选择 ${path}`,
-    gitStatus: (status) => `Git 状态 ${status}`,
+    gitStatus: gitStatusLabels({
+      M: '已修改', A: '已添加', D: '已删除', R: '已重命名', U: '冲突', T: '类型已更改', C: '已复制',
+    }),
     ideActions: {
       merge: '合并',
       stagedDiff: '已暂存 Diff',
@@ -618,6 +640,8 @@ export const workbenchZh: WorkbenchMessages = {
     resizeDockTitle: '上下拖拽调整高度（双击撑满或恢复默认）',
     taskProgressLabel: '任务进度',
     timelineLabel: '会话执行步骤',
+    timelineStates: { done: '已完成', active: '进行中', failed: '失败' },
+    checklistStates: { pass: '通过', fail: '失败', warn: '警告', skip: '已跳过', running: '运行中' },
     qaLogLabel: '会话问答记录',
     qaEntry: (question, answer) => `问答：${question} → ${answer}`,
     detailsToggle: '执行过程',
@@ -641,6 +665,7 @@ export const workbenchZh: WorkbenchMessages = {
     cancelAction: '取消执行',
     copyCode: '复制',
     copiedCode: '已复制',
+    copyCodeFailed: '无法复制代码。',
     expandCode: '展开',
     collapseCode: '收起',
     defaultCodeTitle: '输出',
@@ -673,7 +698,9 @@ export const workbenchZh: WorkbenchMessages = {
     filesDrawerLabel: '变更文件',
     actionsDrawerLabel: '切换主按钮动作',
     selectedTrigger: (selected, total) => `已选 ${selected}/${total}`,
-    noModelBadge: '未配模型',
+    openRepository: '打开',
+    cloneRepository: '克隆',
+    newRepository: '新建',
     status: {
       noRepo: '打开仓库 ▸',
       gitNotInitialized: '未初始化 Git ▸',

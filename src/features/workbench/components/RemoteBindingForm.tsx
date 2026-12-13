@@ -1,12 +1,12 @@
 import { useEffect, useId, useRef } from 'react';
 import { useI18n } from '../../../i18n';
 import { HelpTip, Icon } from '../../../ui/controls';
-import { Alert } from '../../../ui/shadcn/alert';
 import { Button } from '../../../ui/shadcn/button';
 import { FieldLabel } from '../../../ui/shadcn/field';
 import { InputGroup, InputGroupAddon, InputGroupInput } from '../../../ui/shadcn/input-group';
 import { Spinner } from '../../../ui/shadcn/spinner';
 import type { RemoteBindingPanel } from '../hooks/useRemoteBinding';
+import { DockFormAlert } from './MessageDockSheet';
 import './remote-binding-form.css';
 
 interface BindingFormProps {
@@ -43,7 +43,7 @@ export function RemoteBindingForm({ formId, panel, busy, focusAddress }: Binding
       data-after-message={panel.kind === 'push' || undefined} aria-busy={saving || undefined}
       onSubmit={(event) => { event.preventDefault(); if (!submitDisabled) panel.submit(); }}>
       {panel.kind === 'push' && <p className="muted remote-binding-branch">{text.pushBranch(panel.branch)}</p>}
-      {saved ? <Alert>{text.savedRefresh}</Alert> : (
+      {saved ? <DockFormAlert role="status" tone="warning">{text.savedRefresh}</DockFormAlert> : (
         <>
           <div className="label-row remote-binding-label">
             <FieldLabel htmlFor={addressId}>{text.address}</FieldLabel>
@@ -67,7 +67,7 @@ export function RemoteBindingForm({ formId, panel, busy, focusAddress }: Binding
           </InputGroup>
         </>
       )}
-      {error && <Alert id={errorId} className="remote-binding-error">{error}</Alert>}
+      {error && <DockFormAlert id={errorId}>{error}</DockFormAlert>}
     </form>
   );
 }

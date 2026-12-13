@@ -108,6 +108,7 @@ function ToolsWindowApp() {
   );
 }
 
+document.documentElement.classList.toggle('native-titlebar', isTauri());
 const root = document.getElementById('run-logs-root');
 if (!root) throw new Error('Missing tools window root');
 createRoot(root).render(<StrictMode><ToolsWindowApp /></StrictMode>);

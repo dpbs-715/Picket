@@ -2,7 +2,9 @@ import { useRef, useState } from 'react';
 import { isRunProcessActive, type RunLogLine, type RunProcessSnapshot } from '../../../shared/run-protocol';
 import type { RunProcessTarget } from '../../../shared/run-process-protocol';
 import { useI18n } from '../../i18n';
-import { Icon } from '../../ui/controls';
+import { Icon, IconButton } from '../../ui/controls';
+import { SearchInput } from '../../ui/searchInput';
+import { Alert } from '../../ui/shadcn/alert';
 import { Badge } from '../../ui/shadcn/badge';
 import { Button } from '../../ui/shadcn/button';
 import { Empty, EmptyDescription, EmptyMedia, EmptyTitle } from '../../ui/shadcn/empty';
@@ -19,7 +21,7 @@ export interface RunLogsPanelProps {
   onOpenUrl: (url: string) => Promise<void>;
 }
 
-type RunLogAction = 'clear' | 'stop';
+type RunLogAction = 'clear' | 'stop' | { url: string };
 const EMPTY_LINES: readonly RunLogLine[] = [];
 
 export function RunLogsPanel({ process, loadLogs, subscribeLogs, onStop, onClear, onOpenUrl }: RunLogsPanelProps) {
@@ -43,7 +45,63 @@ export function RunLogsPanel({ process, loadLogs, subscribeLogs, onStop, onClear
   const isActive = isRunProcessActive(process.status);
   const lines = !isActive && process.logLineCount === 0 ? EMPTY_LINES : bucket?.lines ?? EMPTY_LINES;
   const instance = `${generation}:${process.processId}`;
-  const pendingAction = pendingActions.get(instance);
+  const urlLock = `url:${instance}`;
+
+  async function runAction(action: RunLogAction) {
+    const lock = typeof action === 'string' ? instance : urlLock;
+    if (!processId || !process || actionLock.current.has(lock)) return;
+    if (action === 'stop' && (!isActive || process.status === 'stopping')) return;
+    if (action === 'clear' && !lines.length) return;
+    actionLock.current.set(lock, action);
+    setPendingActions(new Map(actionLock.current));
+    try {
+      if (action === 'stop') {
+        await onStop({ processId, generation });
+      } else if (action === 'clear') {
+        const watermark = lastReceivedSeq(processId, generation);
+        const cleared = await onClear({ processId, generation });
+        if (!cleared) throw new Error(t.logsClearFailed);
+        clearThrough(processId, generation, watermark);
+      } else {
+        await onOpenUrl(action.url);
+      }
+    } finally {
+      actionLock.current.delete(lock);
+      setPendingActions(new Map(actionLock.current));
+    }
+  }
+
+  // Keep the command locks across tab switches, but scope search and feedback to the displayed instance.
+  const pendingLink = pendingActions.get(urlLock);
+  return (
+    <RunLogReader key={instance} process={process} lines={lines} pendingAction={pendingActions.get(instance)}
+      openingUrl={typeof pendingLink === 'object' ? pendingLink.url : undefined} onAction={runAction} />
+  );
+}
+
+function bindLogSearch(input: HTMLInputElement | null) {
+  if (!input) return;
+  const focusSearch = (event: KeyboardEvent) => {
+    if (event.defaultPrevented || event.isComposing || event.altKey || event.shiftKey
+      || !(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== 'f') return;
+    event.preventDefault();
+    input.focus({ preventScroll: true });
+    input.select();
+  };
+  window.addEventListener('keydown', focusSearch);
+  return () => window.removeEventListener('keydown', focusSearch);
+}
+
+function RunLogReader({ process, lines, pendingAction, openingUrl, onAction }: {
+  process: RunProcessSnapshot;
+  lines: readonly RunLogLine[];
+  pendingAction?: RunLogAction;
+  openingUrl?: string;
+  onAction(action: RunLogAction): Promise<void>;
+}) {
+  const { t: { run: t, common, workbench } } = useI18n();
+  const [query, setQuery] = useState('');
+  const [error, setError] = useState<string>();
   const statusText = {
     starting: t.statusStarting,
     running: t.statusRunning,
@@ -53,25 +111,13 @@ export function RunLogsPanel({ process, loadLogs, subscribeLogs, onStop, onClear
   }[process.status];
   const location = process.cwd === '.' ? process.repositoryName : `${process.repositoryName} / ${process.cwd}`;
 
-  async function runAction(action: RunLogAction) {
-    if (!processId || !process || actionLock.current.has(instance)) return;
-    if (action === 'stop' ? !isActive || process.status === 'stopping' : !lines.length) return;
-    actionLock.current.set(instance, action);
-    setPendingActions(new Map(actionLock.current));
+  async function perform(action: RunLogAction) {
+    setError(undefined);
     try {
-      if (action === 'stop') {
-        await onStop({ processId, generation });
-      } else {
-        const watermark = lastReceivedSeq(processId, generation);
-        if (await onClear({ processId, generation })) {
-          clearThrough(processId, generation, watermark);
-        }
-      }
-    } catch {
-      // A failed command must not change the displayed process state or erase output.
-    } finally {
-      actionLock.current.delete(instance);
-      setPendingActions(new Map(actionLock.current));
+      await onAction(action);
+    } catch (cause) {
+      const message = cause instanceof Error ? cause.message : typeof cause === 'string' ? cause : '';
+      setError(message || workbench.genericOperationFailed);
     }
   }
 
@@ -83,21 +129,23 @@ export function RunLogsPanel({ process, loadLogs, subscribeLogs, onStop, onClear
           <code className="truncate">{process.command}</code>
         </div>
         <div className="run-logs-actions">
+          <SearchInput className="run-logs-filter" label={t.logsFilter} clearLabel={t.filterClearAction}
+            value={query} onValueChange={setQuery} inputRef={bindLogSearch} spellCheck={false} />
           <Button
             className="run-logs-btn"
             disabled={!!pendingAction || lines.length === 0}
             aria-busy={pendingAction === 'clear' || undefined}
-            onClick={() => void runAction('clear')}
+            onClick={() => void perform('clear')}
           >
             {pendingAction === 'clear' ? <Spinner /> : <Icon name="trash" />}
             {t.logsClearButton}
           </Button>
-          {isActive && (
+          {isRunProcessActive(process.status) && (
             <Button
               className="run-logs-btn is-danger"
               disabled={!!pendingAction || process.status === 'stopping'}
               aria-busy={pendingAction === 'stop' || undefined}
-              onClick={() => void runAction('stop')}
+              onClick={() => void perform('stop')}
             >
               {pendingAction === 'stop' ? <Spinner /> : <Icon name="square" />}
               {t.stopAction}
@@ -121,17 +169,25 @@ export function RunLogsPanel({ process, loadLogs, subscribeLogs, onStop, onClear
                   className="run-logs-url-chip"
                   tooltip={t.logsOpenUrlTitle(url)}
                   aria-label={t.logsOpenUrlTitle(url)}
-                  onClick={() => void onOpenUrl(url).catch(() => {})}
+                  disabled={openingUrl !== undefined}
+                  aria-busy={openingUrl === url || undefined}
+                  onClick={() => void perform({ url })}
                 >
                   <span className="truncate">{url.replace(/^https?:\/\//, '')}</span>
-                  <Icon name="arrowUpRight" />
+                  {openingUrl === url ? <Spinner /> : <Icon name="external" />}
                 </Button>
               ))}
             </div>
           )}
         </div>
       </div>
-      <RunLogsOutput key={instance} lines={lines} />
+      {error && (
+        <Alert className="run-logs-error">
+          <span>{error}</span>
+          <IconButton icon="close" label={common.dismissNotice} onClick={() => setError(undefined)} />
+        </Alert>
+      )}
+      <RunLogsOutput lines={lines} query={query} />
     </section>
   );
 }

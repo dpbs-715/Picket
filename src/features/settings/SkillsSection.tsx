@@ -1,7 +1,7 @@
-import { useState } from 'react';
-import type { SkillsStateSnapshot } from '../../../shared/skills-protocol';
+import { useId, useLayoutEffect, useRef, useState } from 'react';
+import type { SkillCatalogItem, SkillsStateSnapshot } from '../../../shared/skills-protocol';
 import { useI18n } from '../../i18n';
-import { Icon } from '../../ui/controls';
+import { HelpTip, Icon } from '../../ui/controls';
 import { Alert } from '../../ui/shadcn/alert';
 import { Badge } from '../../ui/shadcn/badge';
 import { Button } from '../../ui/shadcn/button';
@@ -9,6 +9,8 @@ import { Spinner } from '../../ui/shadcn/spinner';
 import { Checkbox } from '../../ui/shadcn/checkbox';
 import { FieldLabel } from '../../ui/shadcn/field';
 import { Input } from '../../ui/shadcn/input';
+import { Tooltip, TooltipContent, TooltipTrigger } from '../../ui/shadcn/tooltip';
+import { SettingsConfirmation } from './SettingsConfirmation';
 
 function formatSyncedTimestamp(iso: string): string {
   const date = new Date(iso);
@@ -24,7 +26,7 @@ interface SkillsSectionProps {
   skillsNotice?: string;
   onSyncSkills?(sourceRepo?: string): Promise<boolean> | void;
   onToggleSkill?(name: string, enabled: boolean): void;
-  onResetSkills?(): void;
+  onResetSkills?(): Promise<void>;
 }
 
 export function SkillsSection({
@@ -39,7 +41,16 @@ export function SkillsSection({
   const { t } = useI18n();
   const [editingSkillSource, setEditingSkillSource] = useState(false);
   const [skillSourceDraft, setSkillSourceDraft] = useState('');
+  const [confirmReset, setConfirmReset] = useState(false);
+  const resetTrigger = useRef<HTMLButtonElement>(null);
+  const editTrigger = useRef<HTMLButtonElement>(null);
+  const wasEditing = useRef(false);
   const isSkillsBusy = Boolean(skillsBusy);
+
+  useLayoutEffect(() => {
+    if (wasEditing.current && !editingSkillSource) editTrigger.current?.focus();
+    wasEditing.current = editingSkillSource;
+  }, [editingSkillSource]);
 
   async function triggerSyncSkills() {
     if (!onSyncSkills || isSkillsBusy) return;
@@ -52,6 +63,19 @@ export function SkillsSection({
     }
   }
 
+  const syncButton = onSyncSkills && (
+    <Button
+      className="secondary compact"
+      data-skills-sync
+      disabled={isSkillsBusy}
+      aria-busy={skillsBusy === 'sync'}
+      onClick={() => void triggerSyncSkills()}
+    >
+      {skillsBusy === 'sync' ? <Spinner icon="refresh" /> : <Icon name="refresh" />}
+      {skillsBusy === 'sync' ? t.settings.skills.syncingButton : t.settings.skills.syncButton}
+    </Button>
+  );
+
   return (
     <section id="settings-skills-section" className="settings-tab-section" data-skills-mode={skills.mode}>
       <div className="section-heading">
@@ -60,18 +84,11 @@ export function SkillsSection({
           <Badge className={`skills-mode-badge ${skills.mode === 'synced' ? 'is-synced' : ''}`}>
             {skills.mode === 'synced' ? t.settings.skills.modeSynced : t.settings.skills.modeBundled}
           </Badge>
+          {skills.mode === 'bundled' && (
+            <HelpTip label={t.settings.skills.bundledTipLabel} text={t.settings.skills.bundledReadonlyHint} />
+          )}
         </div>
-        {onSyncSkills && (
-          <Button
-            className="secondary compact"
-            data-skills-sync
-            disabled={isSkillsBusy}
-            onClick={() => void triggerSyncSkills()}
-          >
-            {skillsBusy === 'sync' ? <Spinner icon="refresh" /> : <Icon name="refresh" />}
-            {skillsBusy === 'sync' ? t.settings.skills.syncingButton : t.settings.skills.syncButton}
-          </Button>
-        )}
+        {!editingSkillSource && syncButton}
       </div>
 
       <div className="skills-card">
@@ -80,6 +97,7 @@ export function SkillsSection({
             <span className="skills-source-url mono truncate" title={skills.sourceRepo}>{skills.sourceRepo}</span>
             <Button
               className="skills-inline-link"
+              ref={editTrigger}
               data-skills-edit-source
               disabled={isSkillsBusy}
               onClick={() => {
@@ -95,6 +113,7 @@ export function SkillsSection({
             <Input
               type="url"
               className="mono skills-source-input"
+              autoFocus
               data-skills-source-input
               aria-label={t.settings.skills.sourceRepoLabel}
               placeholder={t.settings.skills.sourceRepoPlaceholder}
@@ -102,7 +121,12 @@ export function SkillsSection({
               disabled={isSkillsBusy}
               onChange={(event) => setSkillSourceDraft(event.target.value)}
               onKeyDown={(event) => {
-                if (event.key === 'Enter') {
+                if (event.nativeEvent.isComposing) return;
+                if (event.key === 'Escape') {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  setEditingSkillSource(false);
+                } else if (event.key === 'Enter') {
                   event.preventDefault();
                   void triggerSyncSkills();
                 }
@@ -123,6 +147,7 @@ export function SkillsSection({
               >
                 {t.settings.skills.cancelEditSource}
               </Button>
+              {syncButton}
             </div>
           </div>
         )}
@@ -143,13 +168,26 @@ export function SkillsSection({
               <Button
                 className="skills-inline-link skills-reset-link"
                 data-skills-reset
-                disabled={isSkillsBusy}
-                onClick={onResetSkills}
+                ref={resetTrigger}
+                aria-haspopup="dialog"
+                disabled={isSkillsBusy || editingSkillSource}
+                onClick={() => setConfirmReset(true)}
               >
                 {skillsBusy === 'reset' ? t.settings.skills.restoringButton : t.settings.skills.restoreBundledButton}
               </Button>
             )}
           </div>
+        )}
+
+        {confirmReset && skills.mode === 'synced' && onResetSkills && (
+          <SettingsConfirmation
+            kind="skills-reset"
+            action={t.settings.skills.restoreBundledButton}
+            description={t.settings.skills.restoreBundledConfirm}
+            returnFocus={resetTrigger}
+            onClose={() => setConfirmReset(false)}
+            onConfirm={onResetSkills}
+          />
         )}
 
         {skillsError && (
@@ -161,39 +199,57 @@ export function SkillsSection({
       </div>
 
       <div className="skills-catalog-list" data-skills-catalog>
-        {skills.skills.map((skill) => {
-          const isSyncedOverride = skill.source === 'synced' && skill.enabled;
-          const badgeLabel = isSyncedOverride
-            ? t.settings.skills.badgeSynced
-            : !skill.builtIn
-              ? t.settings.skills.badgeCustom
-              : t.settings.skills.badgeBuiltIn;
-          return (
-            <FieldLabel
-              key={skill.name}
-              className={`skill-catalog-row ${!skill.enabled ? 'is-disabled' : ''}`}
-              data-skill-name={skill.name}
-              title={skill.description || skill.name}
-            >
-              <Checkbox
-                checked={skill.enabled}
-                disabled={skills.mode !== 'synced' || isSkillsBusy || !onToggleSkill}
-                aria-label={skill.name}
-                onCheckedChange={(checked) => onToggleSkill?.(skill.name, checked)}
-              />
-              <span className="skill-catalog-title-row min-width-zero">
-                <span className="mono skill-catalog-name truncate">{skill.name}</span>
-                {skill.referenceCount > 0 && (
-                  <Badge className="muted mono skill-refs-badge">
-                    {t.settings.skills.refsCount(skill.referenceCount)}
-                  </Badge>
-                )}
-                <Badge className={`skill-origin-badge ${isSyncedOverride ? 'is-synced' : ''}`}>{badgeLabel}</Badge>
-              </span>
-            </FieldLabel>
-          );
-        })}
+        {skills.skills.map((skill) => (
+          <SkillCatalogRow
+            key={skill.name}
+            skill={skill}
+            disabled={skills.mode !== 'synced' || isSkillsBusy || !onToggleSkill}
+            onToggle={onToggleSkill}
+          />
+        ))}
       </div>
     </section>
+  );
+}
+
+function SkillCatalogRow({ skill, disabled, onToggle }: {
+  skill: SkillCatalogItem;
+  disabled: boolean;
+  onToggle: SkillsSectionProps['onToggleSkill'];
+}) {
+  const { t } = useI18n();
+  const descriptionId = useId();
+  const isSyncedOverride = skill.source === 'synced' && skill.enabled;
+  const badgeLabel = isSyncedOverride ? t.settings.skills.badgeSynced
+    : skill.builtIn ? t.settings.skills.badgeBuiltIn : t.settings.skills.badgeCustom;
+  const references = skill.referenceCount > 0 ? t.settings.skills.references(skill.referenceCount) : undefined;
+  const description = skill.description || skill.name;
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={<FieldLabel tabIndex={disabled ? 0 : undefined} />}
+        className={`skill-catalog-row ${!skill.enabled ? 'is-disabled' : ''}`}
+        data-skill-name={skill.name}
+      >
+        <Checkbox
+          checked={skill.enabled}
+          disabled={disabled}
+          aria-describedby={skill.description ? descriptionId : undefined}
+          onCheckedChange={(checked) => onToggle?.(skill.name, checked)}
+        />
+        <span className="skill-catalog-title-row min-width-zero">
+          <span className="mono skill-catalog-name truncate">{skill.name}</span>
+          {references && (
+            <Badge className="muted mono skill-refs-badge">
+              <span aria-hidden="true">{t.settings.skills.refsCount(skill.referenceCount)}</span>
+              <span className="settings-sr-only">{references}</span>
+            </Badge>
+          )}
+          <Badge className={`skill-origin-badge ${isSyncedOverride ? 'is-synced' : ''}`}>{badgeLabel}</Badge>
+        </span>
+      </TooltipTrigger>
+      {skill.description && <span id={descriptionId} hidden>{skill.description}</span>}
+      <TooltipContent>{description}{references && ` · ${references}`}</TooltipContent>
+    </Tooltip>
   );
 }

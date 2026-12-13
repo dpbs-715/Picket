@@ -91,6 +91,13 @@ enum StartupPhase {
     Completed,
 }
 
+impl StartupPhase {
+    fn needs_reveal_on_completion(&self) -> bool {
+        // WebKit can request reduced motion after setup. Without a jump the main window is still hidden.
+        matches!(self, Self::Splashing { .. })
+    }
+}
+
 #[derive(Default)]
 pub struct StartupSplashCoordinator {
     phase: Mutex<StartupPhase>,
@@ -342,13 +349,14 @@ impl StartupSplashCoordinator {
     }
 }
 
-async fn finish_splash_and_reveal(app: &AppHandle, force_show_main: bool) {
+async fn finish_splash_and_reveal(app: &AppHandle, mut force_show_main: bool) {
     {
         let coordinator = app.state::<StartupSplashCoordinator>();
         if let Ok(mut phase) = coordinator.phase.lock() {
             if matches!(*phase, StartupPhase::Completed) {
                 return;
             }
+            force_show_main |= phase.needs_reveal_on_completion();
             *phase = StartupPhase::Completed;
         }
     }
@@ -551,6 +559,22 @@ mod tests {
             width: 2560.0,
             height: 1415.0,
         }
+    }
+
+    #[test]
+    fn completing_without_a_jump_reveals_the_hidden_workbench() {
+        let monitor = primary_monitor();
+        let phase = StartupPhase::Splashing {
+            plan: compute_startup_window_plan(None, &[monitor], Some(monitor), 900.0),
+            theme: "dark",
+            splash_ready: true,
+            workbench_ready: true,
+            jump_started: false,
+        };
+        assert!(phase.needs_reveal_on_completion());
+        assert!(!StartupPhase::HandingOff.needs_reveal_on_completion());
+        assert!(!StartupPhase::Bypassed.needs_reveal_on_completion());
+        assert!(!StartupPhase::Completed.needs_reveal_on_completion());
     }
 
     #[test]

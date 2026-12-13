@@ -1,8 +1,10 @@
+import { CUSTOM_ACTION_LIMITS } from '../../../shared/custom-action-protocol';
 import { useI18n } from '../../i18n';
 import { Icon } from '../../ui/controls';
 import { Badge } from '../../ui/shadcn/badge';
 import { Checkbox } from '../../ui/shadcn/checkbox';
 import { FieldLabel } from '../../ui/shadcn/field';
+import { Tooltip, TooltipContent, TooltipTrigger } from '../../ui/shadcn/tooltip';
 import type {
   classifyCustomActionSyncTarget,
   CustomActionSyncRepoTarget,
@@ -70,7 +72,7 @@ export function ActionSyncRepoPicker({
                 : repo.status === 'full'
                   ? { text: t.actions.syncStatusFull, tone: 'muted' }
                   : null;
-            return (
+            const row = (
               <FieldLabel
                 key={repo.id}
                 data-sync-repo-id={repo.id}
@@ -79,15 +81,21 @@ export function ActionSyncRepoPicker({
                 <Checkbox
                   checked={checked}
                   disabled={disabled}
-                  aria-label={repo.name}
                   onCheckedChange={() => onToggleRepo(repo.id)}
                 />
                 <Icon name="folder" />
-                <span className="mono truncate action-sync-repo-name" title={repo.name}>{repo.name}</span>
+                <span className="mono truncate action-sync-repo-name" title={disabled ? undefined : repo.name}>{repo.name}</span>
                 {badge && (
                   <Badge className={`action-sync-badge is-${badge.tone}`}>{badge.text}</Badge>
                 )}
               </FieldLabel>
+            );
+            if (!disabled) return row;
+            return (
+              <Tooltip key={repo.id}>
+                <TooltipTrigger render={row} tabIndex={0} />
+                <TooltipContent>{t.actions.syncLimitHint(CUSTOM_ACTION_LIMITS.maxPerRepo)}</TooltipContent>
+              </Tooltip>
             );
           })}
         </div>

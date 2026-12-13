@@ -1,11 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { useI18n } from '../../i18n';
 import { Icon, IconButton, RotatingChevron } from '../../ui/controls';
 import { Badge } from '../../ui/shadcn/badge';
 import { Button } from '../../ui/shadcn/button';
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '../../ui/shadcn/empty';
 import { AnimatedCollapsibleContent, Collapsible, CollapsibleTrigger } from '../../ui/shadcn/collapsible';
-import { ProviderDeleteConfirmation } from './ProviderDeleteConfirmation';
+import { SettingsConfirmation } from './SettingsConfirmation';
 import {
   formatTokenCount,
   providerFor,
@@ -24,33 +24,14 @@ interface ModelsSectionProps {
   onDeleteProvider(connectionId: string): Promise<void>;
   onAddModel(connection: ProviderConnection): void;
   onEditModel(connection: ProviderConnection, model: ModelConfiguration): void;
-  onDeleteModel(id: string): void;
+  onDeleteModel(id: string): Promise<void>;
 }
 
 export function ModelsSection(props: ModelsSectionProps) {
   const { t } = useI18n();
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
-  const [deletion, setDeletion] = useState<{ id: string; phase: 'confirm' | 'deleting' } | null>(null);
+  const [deletingProvider, setDeletingProvider] = useState<string | null>(null);
   const deleteTrigger = useRef<HTMLButtonElement>(null);
-  const deleteInFlight = useRef(false);
-
-  useEffect(() => {
-    if (deletion?.phase === 'confirm' && !props.connections.some((c) => c.id === deletion.id)) {
-      setDeletion(null);
-    }
-  }, [deletion, props.connections]);
-
-  async function deleteConfirmedConnection(connectionId: string) {
-    if (deleteInFlight.current || deletion?.id !== connectionId) return;
-    deleteInFlight.current = true;
-    setDeletion({ id: connectionId, phase: 'deleting' });
-    try {
-      await props.onDeleteProvider(connectionId);
-    } finally {
-      deleteInFlight.current = false;
-      setDeletion(null);
-    }
-  }
 
   return (
     <section id="settings-models-section" className="settings-tab-section">
@@ -82,7 +63,6 @@ export function ModelsSection(props: ModelsSectionProps) {
             const providerDefaults = providerFor(conn.provider);
             const providerLabel = t.providers[conn.provider];
             const includesActive = childModels.some((item) => item.id === props.activeModelId);
-            const confirmingDelete = deletion?.id === conn.id;
 
             return (
               <Collapsible className="provider-card" key={conn.id} data-connection-id={conn.id} open={isExpanded}
@@ -109,6 +89,9 @@ export function ModelsSection(props: ModelsSectionProps) {
                       </span>
                     </span>
                   </CollapsibleTrigger>
+                  {includesActive && !isExpanded && (
+                    <Badge className="model-active-badge"><span className="status-dot" />{t.settings.activeModelBadge}</Badge>
+                  )}
                   <div className="model-actions">
                     <IconButton
                       icon="pencil"
@@ -121,24 +104,22 @@ export function ModelsSection(props: ModelsSectionProps) {
                       className="model-delete"
                       label={t.settings.deleteConnectionLabel(conn.name)}
                       aria-haspopup="dialog"
-                      disabled={deletion?.phase === 'deleting'}
                       onClick={(event) => {
                         deleteTrigger.current = event.currentTarget;
-                        setDeletion({ id: conn.id, phase: 'confirm' });
+                        setDeletingProvider(conn.id);
                       }}
                     />
                   </div>
                 </div>
 
-                {confirmingDelete && (
-                  <ProviderDeleteConfirmation
-                    name={conn.name}
-                    modelCount={childModels.length}
-                    includesActive={includesActive}
-                    deleting={deletion.phase === 'deleting'}
+                {deletingProvider === conn.id && (
+                  <SettingsConfirmation
+                    kind="provider-delete"
+                    action={t.settings.confirmDeleteConnection}
+                    description={t.settings.deleteConnectionConfirm(conn.name, childModels.length, includesActive)}
                     returnFocus={deleteTrigger}
-                    onCancel={() => setDeletion(null)}
-                    onConfirm={() => void deleteConfirmedConnection(conn.id)}
+                    onClose={() => setDeletingProvider(null)}
+                    onConfirm={() => props.onDeleteProvider(conn.id)}
                   />
                 )}
 
@@ -148,71 +129,17 @@ export function ModelsSection(props: ModelsSectionProps) {
                       <EmptyDescription className="muted help provider-empty-note">{t.settings.emptyConnectionHint}</EmptyDescription>
                     ) : (
                       <div className="provider-model-list">
-                        {childModels.map((model) => {
-                          const active = model.id === props.activeModelId;
-                          const effectiveFormat = model.apiFormat ?? providerDefaults.defaultApiFormat;
-                          const formatShort = t.apiFormats[effectiveFormat].short;
-                          const showFormat = conn.provider === 'custom' || effectiveFormat !== providerDefaults.defaultApiFormat;
-                          const fallbackLimits = resolveDefaultTokenLimits(conn.provider, effectiveFormat);
-                          const contextWindow = model.contextWindow ?? fallbackLimits.contextWindow;
-                          const maxOutputTokens = model.maxOutputTokens ?? fallbackLimits.maxOutputTokens;
-                          const tokenSummary = `${formatTokenCount(contextWindow)}/${formatTokenCount(maxOutputTokens)}`;
-                          const detailTitle = t.settings.modelDetailTitle({
-                            connectionName: conn.name,
-                            providerLabel,
-                            formatShort,
-                            modelId: model.modelId,
-                            contextWindow,
-                            maxOutputTokens,
-                            baseUrl: conn.baseUrl,
-                          });
-                          return (
-                            <div className={`model-row ${active ? 'is-active' : ''}`} key={model.id}>
-                              <Button
-                                className="model-select"
-                                aria-pressed={active}
-                                title={detailTitle}
-                                onClick={() => props.onSelectModel(model.id)}
-                              >
-                                <span className="model-body">
-                                  <span className="model-title-row">
-                                    <strong className="truncate">{model.name}</strong>
-                                    {active && (
-                                      <Badge className="model-active-badge">
-                                        <span className="status-dot" />{t.settings.activeModelBadge}
-                                      </Badge>
-                                    )}
-                                  </span>
-                                  <span className="model-meta-row">
-                                    <span className="mono model-id truncate">{model.modelId}</span>
-                                    {showFormat && (
-                                      <>
-                                        <span className="model-sep" aria-hidden="true">·</span>
-                                        <span className="model-provider">{formatShort}</span>
-                                      </>
-                                    )}
-                                    <span className="model-sep" aria-hidden="true">·</span>
-                                    <span className="mono model-tokens">{tokenSummary}</span>
-                                  </span>
-                                </span>
-                              </Button>
-                              <div className="model-actions">
-                                <IconButton
-                                  icon="pencil"
-                                  className="model-edit"
-                                  label={t.settings.editModelLabel(model.name)}
-                                  onClick={() => props.onEditModel(conn, model)}
-                                />
-                                <IconButton
-                                  icon="trash"
-                                  className="model-delete"
-                                  label={t.settings.deleteModelLabel(model.name)}
-                                  onClick={() => props.onDeleteModel(model.id)}
-                                />
-                              </div>
-                            </div>
-                          );
-                        })}
+                        {childModels.map((model) => (
+                          <ModelRow
+                            key={model.id}
+                            conn={conn}
+                            model={model}
+                            active={model.id === props.activeModelId}
+                            onSelectModel={props.onSelectModel}
+                            onEditModel={props.onEditModel}
+                            onDeleteModel={props.onDeleteModel}
+                          />
+                        ))}
                       </div>
                     )}
                     <Button
@@ -230,5 +157,91 @@ export function ModelsSection(props: ModelsSectionProps) {
         </div>
       )}
     </section>
+  );
+}
+
+function ModelRow({ conn, model, active, onSelectModel, onEditModel, onDeleteModel }: Pick<
+  ModelsSectionProps, 'onSelectModel' | 'onEditModel' | 'onDeleteModel'
+> & { conn: ProviderConnection; model: ModelConfiguration; active: boolean }) {
+  const { t } = useI18n();
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const deleteTrigger = useRef<HTMLButtonElement>(null);
+  const providerDefaults = providerFor(conn.provider);
+  const effectiveFormat = model.apiFormat ?? providerDefaults.defaultApiFormat;
+  const formatShort = t.apiFormats[effectiveFormat].short;
+  const showFormat = conn.provider === 'custom' || effectiveFormat !== providerDefaults.defaultApiFormat;
+  const fallbackLimits = resolveDefaultTokenLimits(conn.provider, effectiveFormat);
+  const contextWindow = model.contextWindow ?? fallbackLimits.contextWindow;
+  const maxOutputTokens = model.maxOutputTokens ?? fallbackLimits.maxOutputTokens;
+  const tokenSummary = `${formatTokenCount(contextWindow)}/${formatTokenCount(maxOutputTokens)}`;
+  const detailTitle = t.settings.modelDetailTitle({
+    connectionName: conn.name,
+    providerLabel: t.providers[conn.provider],
+    formatShort,
+    modelId: model.modelId,
+    contextWindow,
+    maxOutputTokens,
+    baseUrl: conn.baseUrl,
+  });
+
+  return (
+    <>
+      <div className={`model-row ${active ? 'is-active' : ''}`}>
+        <Button
+          className="model-select"
+          aria-pressed={active}
+          title={detailTitle}
+          onClick={() => onSelectModel(model.id)}
+        >
+          <span className="model-body">
+            <span className="model-title-row">
+              <strong className="truncate">{model.name}</strong>
+              {active && (
+                <Badge className="model-active-badge">
+                  <span className="status-dot" />{t.settings.activeModelBadge}
+                </Badge>
+              )}
+            </span>
+            <span className="model-meta-row">
+              <span className="mono model-id truncate">{model.modelId}</span>
+              {showFormat && (
+                <>
+                  <span className="model-sep" aria-hidden="true">·</span>
+                  <span className="model-provider">{formatShort}</span>
+                </>
+              )}
+              <span className="model-sep" aria-hidden="true">·</span>
+              <span className="mono model-tokens">{tokenSummary}</span>
+            </span>
+          </span>
+        </Button>
+        <div className="model-actions">
+          <IconButton
+            icon="pencil"
+            className="model-edit"
+            label={t.settings.editModelLabel(model.name)}
+            onClick={() => onEditModel(conn, model)}
+          />
+          <IconButton
+            icon="trash"
+            className="model-delete"
+            label={t.settings.deleteModelLabel(model.name)}
+            aria-haspopup="dialog"
+            ref={deleteTrigger}
+            onClick={() => setConfirmingDelete(true)}
+          />
+        </div>
+      </div>
+      {confirmingDelete && (
+        <SettingsConfirmation
+          kind="model-delete"
+          action={t.settings.confirmDeleteModel}
+          description={t.settings.deleteModelConfirm(model.name, active)}
+          returnFocus={deleteTrigger}
+          onClose={() => setConfirmingDelete(false)}
+          onConfirm={() => onDeleteModel(model.id)}
+        />
+      )}
+    </>
   );
 }

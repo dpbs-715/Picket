@@ -3,7 +3,7 @@ import { DEFAULT_SKILLS_SOURCE_REPO, SKILLS_PROTOCOL_VERSION, type SkillsStateSn
 import { disconnectedBackend } from '../backend';
 import type { WorkbenchState } from '../../state/workbench';
 import { fixture } from '../fixtures';
-import { assert, checkboxState, click, clickElement, openSettingsTab, tick, type, type BrowserCheckHarness } from './harness';
+import { assert, checkboxState, click, clickElement, isPointerTarget, openSettingsTab, pressKey, tick, type, type BrowserCheckHarness } from './harness';
 
 export async function runSkillsAndSyncChecks(harness: BrowserCheckHarness) {
   const { checks, mount } = harness;
@@ -21,12 +21,14 @@ export async function runSkillsAndSyncChecks(harness: BrowserCheckHarness) {
     };
     let currentSkills: SkillsStateSnapshot = structuredClone(baseBundledSkills);
     let failNextSync = true;
+    let completeSync!: () => void;
+    const delayedSync = new Promise<void>((resolve) => { completeSync = resolve; });
     const syncedRepos: Array<string | undefined> = [];
     const toggledSets: string[][] = [];
     let resetCount = 0;
     let skillReads = 0;
 
-    await mount(fixture('typing'), {
+    await mount({ ...fixture('typing'), liquidGlass: true }, {
       ...disconnectedBackend,
       async getSkillsState() {
         skillReads += 1;
@@ -38,6 +40,7 @@ export async function runSkillsAndSyncChecks(harness: BrowserCheckHarness) {
           failNextSync = false;
           throw new Error('Repository not reachable');
         }
+        await delayedSync;
         currentSkills = {
           protocolVersion: SKILLS_PROTOCOL_VERSION,
           mode: 'synced',
@@ -85,12 +88,23 @@ export async function runSkillsAndSyncChecks(harness: BrowserCheckHarness) {
     );
     const bundledCommitCheck = document.querySelector('[data-skill-name="commit"] [role="checkbox"]');
     assert(bundledCommitCheck?.getAttribute('aria-disabled') === 'true', 'Bundled skill checkbox should be read-only before syncing');
-
+    const bundledHelp = skillsSection()!.querySelector<HTMLElement>('[data-help-tip]')!;
+    await act(async () => { bundledHelp.focus(); });
+    await harness.waitUntil(() => !!document.querySelector('[data-slot="tooltip-content"][data-open]')?.textContent?.includes('individual skills'),
+      'Built-in HelpTip explains that syncing enables individual toggles');
+    await pressKey(bundledHelp, 'Escape');
+    await clickElement(document.querySelector<HTMLButtonElement>('[data-skills-edit-source]')!);
+    const firstDraft = document.querySelector<HTMLInputElement>('[data-skills-source-input]')!;
+    type(firstDraft, 'https://example.org/cancelled');
+    await pressKey(firstDraft, 'Escape');
+    assert(!firstDraft.isConnected && document.activeElement?.hasAttribute('data-skills-edit-source') && !syncedRepos.length,
+      'Escape must discard the draft, keep Settings open, and return focus to Edit without syncing');
     await clickElement(document.querySelector<HTMLButtonElement>('[data-skills-edit-source]')!);
     const sourceInput = document.querySelector<HTMLInputElement>('[data-skills-source-input]')!;
+    assert(sourceInput.value === DEFAULT_SKILLS_SOURCE_REPO, 'Reopening the source editor must restore the saved source');
     type(sourceInput, 'https://github.com/acme/team-skills');
     await tick();
-    await clickElement(document.querySelector<HTMLButtonElement>('[data-skills-sync]')!);
+    await pressKey(sourceInput, 'Enter');
     await tick();
     assert(
       skillsSection()?.dataset.skillsMode === 'bundled'
@@ -99,7 +113,11 @@ export async function runSkillsAndSyncChecks(harness: BrowserCheckHarness) {
       'Failed skill sync did not preserve mode, error alert, and edited source repository URL',
     );
 
-    await clickElement(document.querySelector<HTMLButtonElement>('[data-skills-sync]')!);
+    const inlineSync = document.querySelector<HTMLButtonElement>('.skills-source-editor-actions [data-skills-sync]')!;
+    await act(async () => { inlineSync.click(); inlineSync.click(); });
+    assert(Number(syncedRepos.length) === 2 && inlineSync.disabled && sourceInput.disabled && inlineSync.getAttribute('aria-busy') === 'true',
+      'A retry must start exactly one sync and lock competing source edits while waiting');
+    await act(async () => { completeSync(); });
     await tick();
     assert(
       skillsSection()?.dataset.skillsMode === 'synced'
@@ -113,6 +131,15 @@ export async function runSkillsAndSyncChecks(harness: BrowserCheckHarness) {
 
     const customSkillCheck = document.querySelector<HTMLElement>('[data-skill-name="release-tag"] [role="checkbox"]')!;
     assert(customSkillCheck.getAttribute('aria-disabled') !== 'true' && checkboxState(customSkillCheck) === 'false', 'Synced custom skill should start unchecked and interactive');
+    const label = document.getElementById(customSkillCheck.getAttribute('aria-labelledby')!);
+    const description = document.getElementById(customSkillCheck.getAttribute('aria-describedby')!);
+    assert(!customSkillCheck.hasAttribute('aria-label') && label?.textContent?.includes('1 reference file')
+      && label.textContent.includes('Custom') && description?.textContent === 'Tag release versions safely.',
+      'Skill checkboxes should expose their full row label, reference count, and description');
+    await act(async () => { customSkillCheck.focus(); });
+    await harness.waitUntil(() => !!document.querySelector('[data-slot="tooltip-content"][data-open]')?.textContent?.includes('1 reference file'),
+      'The skill tooltip exposes references on keyboard focus');
+    await pressKey(customSkillCheck, 'Escape');
     await act(async () => { customSkillCheck.click(); });
     await tick();
     assert(
@@ -123,10 +150,22 @@ export async function runSkillsAndSyncChecks(harness: BrowserCheckHarness) {
       `Toggling custom skill did not invoke setEnabledSkills or update enabled count (${JSON.stringify(toggledSets)})`,
     );
 
-    await clickElement(document.querySelector<HTMLButtonElement>('[data-skills-reset]')!);
+    const resetTrigger = document.querySelector<HTMLButtonElement>('[data-skills-reset]')!;
+    await clickElement(resetTrigger);
+    const resetDialog = document.querySelector<HTMLElement>('.skills-reset-confirm[role="alertdialog"]')!;
+    const cancelReset = resetDialog.querySelector<HTMLButtonElement>('button')!;
+    await harness.waitUntil(() => document.activeElement === cancelReset && isPointerTarget(cancelReset), 'Restore Cancel is focused and reachable');
+    assert(resetCount === 0 && !getComputedStyle(resetDialog).backgroundColor.includes(' / '),
+      'Restore must wait for confirmation on a solid surface under glass');
+    await pressKey(cancelReset, 'Escape');
+    await harness.waitUntil(() => document.activeElement === resetTrigger && !resetDialog.isConnected, 'Cancelling restore returns focus');
+    assert(resetCount === 0 && skillsSection()?.dataset.skillsMode === 'synced', 'Cancelled restore must keep synced skills');
+    await clickElement(resetTrigger);
+    const confirmReset = document.querySelector<HTMLButtonElement>('.skills-reset-confirm .danger-action')!;
+    await act(async () => { confirmReset.click(); confirmReset.click(); });
     await tick();
     assert(
-      resetCount === 1
+      Number(resetCount) === 1
         && skillsSection()?.dataset.skillsMode === 'bundled'
         && !document.querySelector('[data-skills-reset]'),
       'Restore Built-in did not reset Skills section back to bundled mode',
@@ -167,7 +206,9 @@ export async function runSkillsAndSyncChecks(harness: BrowserCheckHarness) {
         && !managerOverlay!.hasAttribute('inert'),
       'Back from New Custom Action must reveal the same mounted Manage Actions instance without remounting or flashing workbench',
     );
-    await click('Create');
+    assert(managerOverlay?.querySelectorAll('.custom-action-create').length === 1,
+      'An empty manager must offer a single set of creation actions');
+    await click('Create with Picket');
     assert(document.querySelectorAll('.overlay').length === 2, 'Pushing Create from Manage Actions must stack over Manage Actions');
     await click('Close New Custom Action');
     assert(!document.querySelector('.overlay'), 'Clicking × on stacked New Custom Action must close all action overlays straight back to workbench');

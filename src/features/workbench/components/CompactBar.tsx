@@ -44,6 +44,7 @@ import {
 } from './CompactDrawers';
 import { CompactNoticeDetails, CompactNoticeStatus } from './CompactOperationNotice';
 import { RemoteBindingTrigger } from './RemoteBindingTrigger';
+import { useCompactDrawerFocus } from './useCompactDrawerFocus';
 import { WindowPinButton } from './WindowPinButton';
 
 interface Props {
@@ -129,6 +130,7 @@ export function CompactBar(props: Props) {
 
   const canShowSelectionTrigger = !!worktree
     && !isActiveSession(worktree)
+    && !worktree.mergeInProgress
     && !worktree.readError
     && !worktree.detached
     && (worktree.files.length > 0 || !!worktree.submoduleChanges?.length);
@@ -146,11 +148,13 @@ export function CompactBar(props: Props) {
     || ((drawer === 'actions' || drawer === 'run') && !worktree)
       ? 'none'
       : drawer;
+  const { drawerId, bottomTrigger, closeDrawer } = useCompactDrawerFocus(effectiveDrawer, setDrawer);
 
   const {
     normal: normalFiles, kept: keptFiles, selected: selectedList, selectedKept: selectedKeptFiles,
     allNormalSelected, partiallySelectedNormal: selectAllIndeterminate, totalSelectable,
   } = changeSelection(worktree);
+  const keptNotice = selectedKeptFiles.length > 0 ? t.changes.localKeepSelectedNotice(selectedKeptFiles.length) : undefined;
 
   function setSection(section: BranchSection, open: boolean) {
     setExpandedSections((previous) => ({ ...previous, [section]: open }));
@@ -180,14 +184,15 @@ export function CompactBar(props: Props) {
           && !(event.target instanceof Element && event.target.closest('[role="menu"], [role="alertdialog"]'))) {
         event.preventDefault();
         if (effectiveDrawer === 'branches') closeBranchesDrawer('escape');
-        else setDrawer('none');
+        else closeDrawer();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [effectiveDrawer, closeBranchesDrawer]);
+  }, [effectiveDrawer, closeBranchesDrawer, closeDrawer]);
 
   const status = compactStatusSummary(worktree, props.hasModel, locale);
+  const expandTarget = status.expandTarget;
   const action = primaryAction(worktree, props.hasModel, locale, props.activeAction);
   const showSplitToggle = Boolean(props.hasModel && worktree && !action.resume && !action.configureModel);
   const primaryDisabled = action.disabled
@@ -407,6 +412,7 @@ export function CompactBar(props: Props) {
 
       {effectiveDrawer === 'files' && worktree && (
         <CompactFilesDrawer
+          id={drawerId}
           worktree={worktree}
           localKeepOpen={localKeepOpen}
           onToggleLocalKeep={() => setLocalKeepOpen((prev) => !prev)}
@@ -416,9 +422,10 @@ export function CompactBar(props: Props) {
 
       {effectiveDrawer === 'actions' && worktree && (
         <CompactActionsDrawer
+          id={drawerId}
           customActions={props.customActions}
           activeAction={props.activeAction}
-          onCloseDrawer={() => setDrawer('none')}
+          onCloseDrawer={closeDrawer}
           onSelectAction={props.onSelectAction}
           onNewAction={props.onNewAction}
           onManageActions={props.onManageActions}
@@ -427,6 +434,7 @@ export function CompactBar(props: Props) {
 
       {effectiveDrawer === 'run' && worktree && (
         <CompactRunDrawer
+          id={drawerId}
           worktreeId={worktree.worktreeId}
           commands={(props.compareRunCommandUsage ? props.runCommands?.toSorted(props.compareRunCommandUsage) : props.runCommands) ?? []}
           processes={props.runProcesses ?? []}
@@ -443,11 +451,11 @@ export function CompactBar(props: Props) {
             props.onRestartRunCommand?.(cmd, process);
           }}
           onOpenLogs={(pid) => {
-            setDrawer('none');
+            closeDrawer();
             props.onOpenRunLogs?.(pid);
           }}
           onManageInMain={(mode) => {
-            setDrawer('none');
+            closeDrawer();
             props.onManageRunFromCompact?.(mode);
           }}
         />
@@ -488,7 +496,7 @@ export function CompactBar(props: Props) {
               <Checkbox
                 className="file-checkbox"
                 checked={allNormalSelected}
-                indeterminate={selectAllIndeterminate}
+                indeterminate={normalFiles.length > 0 ? selectAllIndeterminate : selectedKeptFiles.length > 0}
                 disabled={normalFiles.length === 0 && selectedList.length === 0}
                 aria-label={
                   allNormalSelected || (normalFiles.length === 0 && selectedList.length > 0)
@@ -500,23 +508,28 @@ export function CompactBar(props: Props) {
             )}
             <Button
               className={`compact-files-trigger ${selectedList.length === 0 ? 'is-muted' : props.hasModel ? 'is-ready' : 'is-warning'}`}
-              aria-expanded={effectiveDrawer === 'files'}
-              onClick={() => setDrawer(effectiveDrawer === 'files' ? 'none' : 'files')}
+              {...bottomTrigger('files')}
             >
               <span className="truncate">
                 {worktree.files.length ? t.compact.selectedTrigger(selectedList.length, totalSelectable) : t.changes.submoduleChangesTitle}
               </span>
-              {!props.hasModel && selectedList.length > 0 && (
-                <span className="warning small compact-inline-note">· {t.compact.noModelBadge}</span>
+              {keptNotice && (
+                <Badge className="compact-kept-selection warning small" role="img" title={keptNotice} aria-label={keptNotice}>
+                  <Icon name="shield" />{selectedKeptFiles.length}
+                </Badge>
               )}
               <RotatingChevron open={effectiveDrawer === 'files'} direction="down-up" className="compact-chevron" />
             </Button>
           </div>
-        ) : status.expandTarget ? (
+        ) : expandTarget ? (
           <Button
             className={`compact-status compact-status-${status.tone}`}
-            data-expand-target={status.expandTarget}
-            onClick={() => props.onExpandTarget(status.expandTarget!)}
+            data-expand-target={expandTarget}
+            disabled={expandTarget === 'mergeStatus' && !props.branchManagement}
+            onClick={() => {
+              if (expandTarget === 'mergeStatus') props.branchManagement?.({ kind: expandTarget });
+              else props.onExpandTarget(expandTarget);
+            }}
             title={status.label}
           >
             {statusIndicator}
@@ -558,10 +571,9 @@ export function CompactBar(props: Props) {
                   className="compact-idea-picker is-empty"
                   aria-label={t.run.buttonLabel}
                   tooltip={t.run.buttonLabel}
-                  aria-expanded={effectiveDrawer === 'run'}
+                  {...bottomTrigger('run')}
                   data-compact-run-trigger
                   onMouseDown={(event) => event.preventDefault()}
-                  onClick={() => setDrawer(effectiveDrawer === 'run' ? 'none' : 'run')}
                 >
                   <Icon name="play" className="run-start-icon" />
                   <RotatingChevron open={effectiveDrawer === 'run'} direction="down-up" className="compact-chevron" />
@@ -576,10 +588,9 @@ export function CompactBar(props: Props) {
                   className={`compact-idea-picker ${activeCount > 0 ? 'has-running' : ''}`}
                   aria-label={activeCount > 0 ? t.run.runningBadgeTitle(activeCount) : `${quickCmd.label} · ${t.run.buttonLabel}`}
                   title={quickCmd.label}
-                  aria-expanded={effectiveDrawer === 'run'}
+                  {...bottomTrigger('run')}
                   data-compact-run-trigger
                   onMouseDown={(event) => event.preventDefault()}
-                  onClick={() => setDrawer(effectiveDrawer === 'run' ? 'none' : 'run')}
                 >
                   <RunCommandIcon icon={iconId} size="sm" running={quickRunning} />
                   {activeCount > 1 && (
@@ -629,9 +640,8 @@ export function CompactBar(props: Props) {
               <Button
                 className="primary action-split-toggle"
                 aria-label={t.footer.switchActionAriaLabel}
-                aria-expanded={effectiveDrawer === 'actions'}
+                {...bottomTrigger('actions')}
                 disabled={props.busy}
-                onClick={() => setDrawer(effectiveDrawer === 'actions' ? 'none' : 'actions')}
               >
                 <RotatingChevron open={effectiveDrawer === 'actions'} direction="down-up" />
               </Button>

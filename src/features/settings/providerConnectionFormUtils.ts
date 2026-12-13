@@ -26,13 +26,11 @@ export function sanitizeModelError(error: unknown, secrets: readonly string[], f
   return text.trim() || fallback;
 }
 
-export function parseOptionalPositiveInt(raw: string): number | 'invalid' | undefined {
+export function parseTokenLimit(raw: string, fallback: number): number {
   const trimmed = raw.trim();
-  if (!trimmed) return undefined;
-  if (!/^\d+$/.test(trimmed)) return 'invalid';
-  const parsed = Number(trimmed);
-  if (!Number.isSafeInteger(parsed) || parsed <= 0) return 'invalid';
-  return parsed;
+  if (!trimmed) return fallback;
+  // Invalid text must fail validateTokenLimitsCode, not silently use the default.
+  return /^\d+$/.test(trimmed) ? Number(trimmed) : Number.NaN;
 }
 
 export type CreateProviderConnectionFormProps = {

@@ -14,6 +14,7 @@ export function Overlay({
   children,
   onClose,
   onBack,
+  onEscape,
   backLabel,
   covered = false,
   depth = 0,
@@ -24,6 +25,7 @@ export function Overlay({
   children: ReactNode;
   onClose: () => void;
   onBack?: () => void;
+  onEscape?: () => void;
   backLabel?: string;
   covered?: boolean;
   depth?: number;
@@ -32,27 +34,29 @@ export function Overlay({
 }) {
   const { t } = useI18n();
   const ref = useRef<HTMLDivElement>(null);
+  const lastFocused = useRef<HTMLElement | null>(null);
   const instant = useInstantMotion();
   const isPresent = useIsPresent();
   const inert = covered || !isPresent;
 
   function initialFocus() {
     const panel = ref.current;
-    const autofocusTarget = panel?.querySelector<HTMLElement>('[data-autofocus]:not(:disabled)');
-    if (autofocusTarget instanceof HTMLInputElement && autofocusTarget.selectionStart !== null) {
+    const previous = lastFocused.current;
+    const restore = previous && panel?.contains(previous) && !previous.closest(':disabled, [hidden], [inert], [role="tab"][aria-selected="false"]');
+    const autofocusTarget = restore ? previous : panel?.querySelector<HTMLElement>('[data-autofocus]:not(:disabled)');
+    if (!restore && autofocusTarget instanceof HTMLInputElement && autofocusTarget.selectionStart !== null) {
       const end = autofocusTarget.value.length;
       autofocusTarget.setSelectionRange(end, end);
     }
-    // Base UI queues initial focus on a rendering frame, which an occluded WebView can suspend.
-    if (panel && autofocusTarget && panel.ownerDocument.visibilityState === 'hidden') {
-      if (panel.isConnected && !panel.inert && !panel.contains(panel.ownerDocument.activeElement)) {
-        autofocusTarget.focus({ preventScroll: true });
-      }
-      return false;
-    }
-    return autofocusTarget
-      ?? panel?.querySelector<HTMLElement>('button:not([data-overlay-back]):not(:disabled)')
+    const target = autofocusTarget
+      ?? panel?.querySelector<HTMLElement>('[role="tabpanel"]:not([hidden])')
+      ?? panel?.querySelector<HTMLElement>('button:not([data-overlay-back], [data-overlay-close], :disabled, [tabindex="-1"])')
       ?? panel;
+    // A queued frame can be suspended in a hidden WebView or reactivate a tab after the user switches it.
+    if (panel?.isConnected && !panel.inert && !panel.contains(panel.ownerDocument.activeElement)) {
+      target?.focus({ preventScroll: true });
+    }
+    return false;
   }
 
   const initialProps = instant || variant === 'standalone'
@@ -83,6 +87,9 @@ export function Overlay({
           if (ref.current?.querySelector('[data-overlay-popup][data-open]')) {
             details.cancel();
             details.allowPropagation();
+          } else if (onEscape) {
+            details.cancel();
+            onEscape();
           } else if (onBack) onBack();
           else if (!closeDisabled) onClose();
         } else if (details.reason === 'close-press' && !closeDisabled) onClose();
@@ -98,6 +105,13 @@ export function Overlay({
         inert={inert}
         hidden={false}
         initialFocus={initialFocus}
+        finalFocus={depth === 0 && !covered}
+        onFocusCapture={(event) => {
+          // Record focus before inert hides the covered page and the browser clears activeElement.
+          if (!inert && event.target instanceof HTMLElement && event.currentTarget.contains(event.target)) {
+            lastFocused.current = event.target;
+          }
+        }}
         render={<m.div
           initial={initialProps}
           animate={animateProps}
@@ -117,6 +131,7 @@ export function Overlay({
                   <Button
                     className="overlay-back-button"
                     data-overlay-back
+                    tooltip={backLabel ? t.common.backTo(backLabel) : t.common.back}
                     aria-label={backLabel ? t.common.backTo(backLabel) : t.common.back}
                     onClick={onBack}
                   >
@@ -126,9 +141,9 @@ export function Overlay({
                   <span className="overlay-heading-sep" aria-hidden="true">/</span>
                 </>
               )}
-              <DialogTitle render={<h1 />} className="truncate" data-tauri-drag-region>{title}</DialogTitle>
+              <DialogTitle title={title} render={<h1 />} className="truncate" data-tauri-drag-region>{title}</DialogTitle>
             </div>
-            <DialogClose render={<IconButton icon="close" label={t.common.closeOverlay(title)} />} disabled={closeDisabled} />
+            <DialogClose data-overlay-close render={<IconButton icon="close" label={t.common.closeOverlay(title)} />} disabled={closeDisabled} />
           </div>
           {children}
         </OverlayPortalContext.Provider>

@@ -1,13 +1,14 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { I18nProvider } from '../../../i18n';
+import { getMessages, I18nProvider } from '../../../i18n';
 import {
   DOCK_MIN_HEIGHT_PX,
   computeDraggedDockPreference,
   resolveDockSplit,
 } from '../components/dockResize';
 import { MessageDock } from '../components/MessageDock';
+import { MessageBlocks } from '../components/MessageBlocks';
 import { fixture } from '../testing/fixtures';
 import { workbenchReducer, type Message } from './workbench';
 
@@ -175,6 +176,27 @@ describe('Direction 2 MessageDock dismiss, rich message_user blocks, and interac
     expect(confirmHtml).toContain('Skip this step');
     expect(confirmHtml).not.toContain('option-recommended-badge');
     expect(confirmHtml).not.toContain('d2-preview-btn');
+  });
+
+  it('keeps standalone Markdown inert and exposes every checklist state in both locales', () => {
+    const statuses = ['pass', 'fail', 'warn', 'running', 'skip'] as const;
+    for (const locale of ['en', 'zh'] as const) {
+      const html = renderToStaticMarkup(createElement(I18nProvider, {
+        locale,
+        children: createElement(MessageBlocks, {
+          editorShort: 'IDEA',
+          blocks: [
+            { type: 'markdown', content: '[Read](https://unlisted.test/) https://example.test/ <em>result</em>' },
+            { type: 'checklist', items: statuses.map((status) => ({ status, label: 'Step' })) },
+          ],
+        }),
+      }));
+      expect(html).toContain('https://unlisted.test/');
+      expect(html).toContain('&lt;em&gt;result&lt;/em&gt;');
+      expect(html).not.toContain('href=');
+      expect(html).not.toContain('d2-md-link');
+      for (const status of statuses) expect(html).toContain(getMessages(locale).dock.checklistStates[status]);
+    }
   });
 
   it('omits header dismiss button on error cards with options and shows header dismiss on standalone errors', () => {

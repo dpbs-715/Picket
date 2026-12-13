@@ -70,6 +70,7 @@ export async function runGlassOverlayChecks({ checks, mount, setInstantMotion, w
     await mount(pickerFixture('typing', 'dark'));
     await clickElement(document.querySelector<HTMLElement>('.repository-button')!);
     const projectMenu = await expectFrosted('.repository-menu');
+    assert(projectMenu.querySelector('.repository-menu-item[aria-current="true"]'), 'The current repository must be announced');
     const projectSelection = getComputedStyle(projectMenu.querySelector('[data-current]')!).backgroundColor;
     const projectMark = getComputedStyle(projectMenu.querySelector('.repository-menu-current')!).color;
     await pressKey(projectMenu, 'Escape');
@@ -78,7 +79,8 @@ export async function runGlassOverlayChecks({ checks, mount, setInstantMotion, w
     await clickElement(document.querySelector<HTMLElement>('.model-button')!);
     const modelMenu = await expectFrosted('.model-menu');
     const currentModel = modelMenu.querySelector('button[aria-pressed="true"]')!;
-    assert(getComputedStyle(currentModel).backgroundColor === projectSelection
+    assert(currentModel.getAttribute('aria-current') === 'true'
+      && getComputedStyle(currentModel).backgroundColor === projectSelection
       && getComputedStyle(currentModel.querySelector('.icon')!).color === projectMark,
     'The current project and model must share the same selection styling');
     expectSeparatedRows(modelMenu, ':scope > button[aria-pressed]');
@@ -90,7 +92,7 @@ export async function runGlassOverlayChecks({ checks, mount, setInstantMotion, w
     await openSettingsTab('models');
     await click('Delete connection Anthropic');
     const confirmation = document.querySelector<HTMLElement>('.provider-delete-confirm')!;
-    assert(confirmation && (solidRequested || !getComputedStyle(confirmation).backgroundColor.includes(' / ')),
+    assert(confirmation && !/rgba\(| \/ /.test(getComputedStyle(confirmation).backgroundColor),
       'Delete confirmation should keep a solid warning surface when the window is glass');
     await pressKey(confirmation, 'Escape');
     await waitUntil(() => !document.querySelector('.provider-delete-confirm'), 'glass confirmation closed');
@@ -199,7 +201,7 @@ export async function runGlassOverlayChecks({ checks, mount, setInstantMotion, w
     await waitUntil(() => !document.querySelector('.compact-projects-drawer'), 'Compact project picker closed');
     await click(t.footer.switchActionAriaLabel);
     const actionDrawer = await expectFrosted('.compact-actions-drawer');
-    expectCurrentAction(actionDrawer, '[aria-pressed="true"]');
+    expectCurrentAction(actionDrawer, '.compact-action-item[aria-current="true"]');
     expectSeparatedRows(actionDrawer, '.compact-action-item');
     await click(t.footer.switchActionAriaLabel);
     await waitUntil(() => !document.querySelector('.compact-actions-drawer'), 'Compact action picker closed');

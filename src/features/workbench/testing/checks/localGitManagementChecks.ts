@@ -87,11 +87,12 @@ export async function runLocalGitManagementChecks({ mount, waitUntil, checks, ne
         if (pauseNextMerge) {
           pauseNextMerge = false;
           landed.mergeInProgress = true;
+          landed.files = [{ ...repositorySnapshot().worktrees[0].files[0], path: 'conflict.ts', status: 'U', gitStatus: 'UU' }];
           landed.pendingMerge = { id: request.requestId, source: operation.source.name, canContinue: false, canAbort: true };
           landed.branchToken = 'conflict-token';
         }
       }
-      if (operation.kind === 'abortMerge') { landed.mergeInProgress = undefined; landed.pendingMerge = undefined; }
+      if (operation.kind === 'abortMerge') { landed.files = []; landed.mergeInProgress = undefined; landed.pendingMerge = undefined; }
       gitState = snapshot;
       return { protocolVersion: 1, kind: 'localGit', requestId: request.requestId, target: request.target,
         snapshot, outcome, removedWorktreeId: removed } satisfies LocalGitReply;
@@ -127,7 +128,7 @@ export async function runLocalGitManagementChecks({ mount, waitUntil, checks, ne
     await expectDock('removeWorktree');
   };
 
-  await mount(state, backend);
+  await mount({ ...state, liquidGlass: true }, backend);
   const trigger = await openBranches();
   const invoice = localRow('feat/invoice');
   await act(async () => { invoice.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })); });
@@ -148,8 +149,13 @@ export async function runLocalGitManagementChecks({ mount, waitUntil, checks, ne
     'Merge must submit one pinned source and destination, even after two confirmation clicks');
   await expectDock('mergeStatus');
   assert(form()?.textContent?.includes(copy.mergeResolution), 'A paused merge stays in the same Message Dock');
+  assert(form()?.querySelector('.local-git-conflicts button[title="conflict.ts"]'), 'Unmerged files must be actionable in Merge Status');
+  assert(button(`${copy.abortMerge}…`).classList.contains('danger-action'), 'Mark Abort Merge as destructive before confirmation');
   await clickElement(button(`${copy.abortMerge}…`));
   await expectDock('abortMerge');
+  const confirmationStyle = getComputedStyle(confirm().closest('.d2-sheet')!);
+  assert(confirm().classList.contains('danger-action') && confirmationStyle.backgroundImage === 'none'
+    && confirmationStyle.backgroundColor.startsWith('rgb('), 'Abort confirmation remains solid and destructive on Liquid Glass');
   await clickElement(confirm());
   assert(calls.at(-1)?.operation.kind === 'abortMerge' && !form(), 'Recovery confirmation uses the active merge and clears the Dock only after Git returns');
 
@@ -171,6 +177,8 @@ export async function runLocalGitManagementChecks({ mount, waitUntil, checks, ne
     await waitUntil(() => document.querySelector('.workbench')?.getAttribute('data-window-size') === 'full', 'Compact opens the normal Message Dock');
     assert(form()?.querySelector('[data-slot="select-trigger"]')?.textContent?.trim() === 'feat/pay'
       && form()?.querySelector('[role="checkbox"]')?.getAttribute('aria-checked') === 'true', 'From branch defaults to the current branch; an occupied branch needs a new one');
+    assert(form()?.querySelector('.local-git-new-branch > label + [data-help-tip]') && !form()?.querySelector('label [data-help-tip]'),
+      'The required-branch HelpTip is separate from the checkbox label');
     type(form()!.querySelector<HTMLInputElement>(`input[aria-label="${copy.branchName}"]`)!, 'feat/parallel');
     await clickElement(form()!.querySelector<HTMLButtonElement>('.local-git-location')!);
     assert(pickOwners[0] === 'pay-tree' && form()?.textContent?.includes('/test-only/feat-parallel'), 'Use the native parent selection and show the final path');
@@ -210,7 +218,8 @@ export async function runLocalGitManagementChecks({ mount, waitUntil, checks, ne
   await mount(state, backend);
   const full = await openBranches();
   await worktreeMenu('main (primary)', false);
-  assert(confirm().disabled && form()?.textContent?.includes(copy.removalPrimary), 'A primary worktree explains why it cannot be removed');
+  assert(confirm().disabled && confirm().classList.contains('danger-action') && form()?.querySelector('.form-result.warning')?.textContent?.includes(copy.removalPrimary),
+    'A primary worktree explains why it cannot be removed');
   await clickElement(button(common.cancel));
   await openBranches();
   await worktreeMenu('fix/npe', true);
@@ -218,7 +227,8 @@ export async function runLocalGitManagementChecks({ mount, waitUntil, checks, ne
     && full.textContent?.includes('feat/pay'), 'Right-click does not switch worktree; the Dock shows the directory and the branch that stays');
   rejectNext = true;
   await clickElement(confirm());
-  assert(form()?.querySelector('[role="alert"]')?.textContent?.includes('.env.local'), 'Show the live removal rejection and the blocked path in the Dock');
+  assert(form()?.querySelector('.form-result.danger[role="alert"]')?.textContent?.includes('.env.local') && form()?.querySelector('.form-result .icon'),
+    'Show the live removal rejection and the blocked path in the Dock');
   const remove = calls.at(-1)!;
   assert(remove.operation.kind === 'removeWorktree' && remove.operation.worktreeId === 'fix-tree'
     && remove.operation.worktreeToken === 'token-fix-tree' && remove.operation.worktreeMetadataId === 'checkout-fix-tree'
@@ -265,7 +275,15 @@ export async function runLocalGitManagementChecks({ mount, waitUntil, checks, ne
   assert(calls.length === beforeRemote && confirm().disabled, 'With multiple remotes, Fetch waits for a choice instead of selecting all');
   await clickElement(form()!.querySelector<HTMLButtonElement>('[data-slot="select-trigger"]')!);
   const emptyRemote = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((item) => item.textContent?.trim() === 'empty-remote')!;
-  await clickElement(emptyRemote);
+  const positioner = emptyRemote.closest('[data-slot="select-positioner"]')!;
+  const layer = Number(getComputedStyle(positioner).zIndex);
+  assert(layer > 20 && layer > Number(getComputedStyle(form()!.closest('.d2-wrap')!).zIndex),
+    'Remote choices must open above the management dock');
+  await pressKey(emptyRemote, 'Escape');
+  await waitUntil(() => !document.querySelector('[data-slot="select-content"][data-open]'), 'Escape closes the select first');
+  assert(form()?.dataset.localGitForm === 'fetchRemote' && confirm().disabled, 'Closing a select does not collapse or submit the Dock');
+  await clickElement(form()!.querySelector<HTMLButtonElement>('[data-slot="select-trigger"]')!);
+  await clickElement([...document.querySelectorAll<HTMLElement>('[role="option"]')].find((item) => item.textContent?.trim() === 'empty-remote')!);
   assert(form()?.textContent?.includes(copy.confirmFetch('empty-remote')) && !confirm().disabled, 'A configured remote with no tracking branches can be selected in the Dock');
   await clickElement(confirm());
   const fetch = calls.at(-1)!;

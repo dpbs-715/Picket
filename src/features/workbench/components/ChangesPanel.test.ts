@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { getMessages } from '../../../i18n';
 import type { Change } from '../state/workbench';
 import { summarizeDirectories } from './changesPanelTree';
 import { measureVirtualRows } from './changesPanelVirtual';
@@ -84,6 +85,19 @@ describe('ChangesPanel drag-to-edge auto-scroll delta calculation', () => {
     const scroll = { scrollTop: 200, scrollHeight: 900, clientHeight: 208 };
     expect(computeChangesDragScrollDelta(10, rect, scroll)).toBe(0);
     expect(computeChangesDragScrollDelta(420, rect, scroll)).toBe(0);
+  });
+});
+
+describe('ChangesPanel Git status labels', () => {
+  it('names every status in both languages and keeps unknown codes readable', () => {
+    const codes = ['M', 'A', 'D', 'R', 'U', 'T', 'C'];
+    const en = getMessages('en').changes.gitStatus;
+    const zh = getMessages('zh').changes.gitStatus;
+    expect(codes.map(en)).toEqual(['Modified', 'Added', 'Deleted', 'Renamed', 'Conflict', 'Type changed', 'Copied']);
+    expect(new Set(codes.map(zh)).size).toBe(codes.length);
+    for (const code of codes) expect(zh(code)).toMatch(/^\p{Script=Han}+$/u);
+    expect(en('?')).toBe('?');
+    expect(zh('?')).toBe('?');
   });
 });
 
@@ -181,6 +195,8 @@ describe('ChangesPanel Local Keep vertical height clamping', () => {
     expect(clampLocalKeepHeight(500, 540)).toBe(380);
     expect(clampLocalKeepHeight(300, 320)).toBe(160);
     expect(clampLocalKeepHeight(240, 0)).toBe(240);
+    expect(clampLocalKeepHeight(500, 0)).toBe(360);
+    expect(clampLocalKeepHeight(500, 100)).toBe(LOCAL_KEEP_MIN_HEIGHT_PX);
   });
 });
 

@@ -12,7 +12,8 @@ import { historyPendingMotion, historySwapMotion } from './historyMotion';
 
 const ROW_HEIGHT = 44;
 const LANE_STEP_PX = 11;
-const MAX_GRAPH_WIDTH_PX = 104;
+const GRAPH_INSET_PX = 10;
+const MIN_COMMIT_COPY_WIDTH_PX = 170;
 const GRAPH_COLORS = 5;
 
 export function shortHistoryOid(oid: string) { return oid.slice(0, 8); }
@@ -22,19 +23,21 @@ export function formatHistoryDate(instant: number, format: Intl.DateTimeFormat) 
   return Number.isFinite(date.getTime()) ? format.format(date) : '—';
 }
 
-function GraphRow({ row, laneCount }: { row: HistoryGraphRow; laneCount: number }) {
-  const width = Math.min(MAX_GRAPH_WIDTH_PX, 20 + (laneCount - 1) * LANE_STEP_PX);
-  const x = (column: number) => 10 + column * ((width - 20) / Math.max(1, laneCount - 1));
+function GraphRow({ row, width }: { row: HistoryGraphRow; width: number }) {
+  const x = (column: number) => GRAPH_INSET_PX + column * LANE_STEP_PX;
   const middle = ROW_HEIGHT / 2;
   return (
-    <svg className="git-history-graph" width={width} height={ROW_HEIGHT} viewBox={`0 0 ${width} ${ROW_HEIGHT}`} aria-hidden="true">
-      {row.edges.map(({ part, from, to, color }, index) => {
-        const y0 = part === 'parent' ? middle : 0;
-        const y1 = part === 'incoming' ? middle : ROW_HEIGHT;
-        const bend = (y0 + y1) / 2;
-        return <path key={index} className={`graph-color-${color % GRAPH_COLORS}`} d={`M ${x(from)} ${y0} C ${x(from)} ${bend}, ${x(to)} ${bend}, ${x(to)} ${y1}`} />;
-      })}
-      <circle className={`graph-color-${row.color % GRAPH_COLORS}`} cx={x(row.column)} cy={middle} r={3.4} />
+    <svg className="git-history-graph" width={width} style={{ aspectRatio: `${width} / ${ROW_HEIGHT}` }} aria-hidden="true">
+      {/* Stretch the rails to meet adjacent rows, keeping the node round at larger text sizes. */}
+      <svg viewBox={`0 0 ${width} ${ROW_HEIGHT}`} preserveAspectRatio="none">
+        {row.edges.map(({ part, from, to, color }, index) => {
+          const y0 = part === 'parent' ? middle : 0;
+          const y1 = part === 'incoming' ? middle : ROW_HEIGHT;
+          const bend = (y0 + y1) / 2;
+          return <path key={index} className={`graph-color-${color % GRAPH_COLORS}`} d={`M ${x(from)} ${y0} C ${x(from)} ${bend}, ${x(to)} ${bend}, ${x(to)} ${y1}`} />;
+        })}
+      </svg>
+      <circle className={`graph-color-${row.color % GRAPH_COLORS}`} cx={x(row.column)} cy="50%" r={3.4} />
     </svg>
   );
 }
@@ -85,6 +88,7 @@ function CommitRows({ page, query, selected, listRef, animated, reading, error, 
   }, [listRef]);
   const dateFormat = useMemo(() => new Intl.DateTimeFormat(locale, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }), [locale]);
   const graph = useMemo(() => query ? undefined : buildHistoryGraph(page.commits), [query, page.commits]);
+  const graphWidth = graph ? GRAPH_INSET_PX * 2 + (graph.laneCount - 1) * LANE_STEP_PX : 0;
   const refsByOid = useMemo(() => {
     const byOid = new Map<string, string[]>();
     for (const ref of page.refs) {
@@ -95,7 +99,8 @@ function CommitRows({ page, query, selected, listRef, animated, reading, error, 
     return byOid;
   }, [page.refs]);
   return (
-    <m.ul className="git-history-commit-list" inert={!present} {...historySwapMotion(animated)}>
+    <m.ul className="git-history-commit-list" style={{ minWidth: graphWidth + MIN_COMMIT_COPY_WIDTH_PX }}
+      inert={!present} {...historySwapMotion(animated)}>
       {page.commits.map((commit, index) => {
         const labels = refsByOid.get(commit.oid) ?? [];
         const head = page.headOid === commit.oid;
@@ -104,14 +109,22 @@ function CommitRows({ page, query, selected, listRef, animated, reading, error, 
             <Button className="git-history-commit" data-oid={commit.oid}
               aria-pressed={selected?.oid === commit.oid} tabIndex={selected?.oid === commit.oid ? 0 : -1}
               onClick={() => { if (present) onChoose(commit, true); }} onKeyDown={(event) => {
-                if (!present || (event.key !== 'ArrowDown' && event.key !== 'ArrowUp')) return;
-                const next = page.commits[index + (event.key === 'ArrowDown' ? 1 : -1)];
-                if (!next) return;
+                if (!present) return;
+                let destination: number;
+                switch (event.key) {
+                  case 'ArrowDown': destination = index + 1; break;
+                  case 'ArrowUp': destination = index - 1; break;
+                  case 'Home': destination = 0; break;
+                  case 'End': destination = page.commits.length - 1; break;
+                  default: return;
+                }
                 event.preventDefault();
+                const next = page.commits[destination];
+                if (!next || next === commit) return;
                 listRef.current?.querySelector<HTMLButtonElement>(`[data-oid="${next.oid}"]`)?.focus();
                 onChoose(next, false);
               }}>
-              {graph && <GraphRow row={graph.rows[index]} laneCount={graph.laneCount} />}
+              {graph && <GraphRow row={graph.rows[index]} width={graphWidth} />}
               <span className="git-history-commit-copy">
                 <span className="git-history-subject-line">
                   <span className="git-history-subject truncate" title={commit.subject}>{commit.subject || t.noSubject}</span>

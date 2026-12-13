@@ -66,10 +66,11 @@ function svgEl<K extends keyof SVGElementTagNameMap>(
 }
 
 export interface WhaleSplashHooks {
+  reducedMotion?: boolean;
   onPhaseChange?: (phase: SplashPhase) => void;
   /** Called at the exact takeoff frame of the parabolic leap. */
   onLaunchJump?: () => Promise<void> | void;
-  /** Called as soon as the landing splash ripple finishes. */
+  /** Called after landing or when the workbench is ready with reduced motion. */
   onComplete?: () => void;
 }
 
@@ -105,8 +106,7 @@ export class WhaleSplashStage {
 
     const stage = document.createElement('div');
     stage.className = 'whale-stage';
-    stage.setAttribute('role', 'img');
-    stage.setAttribute('aria-label', 'Picket launching');
+    stage.setAttribute('aria-hidden', 'true');
 
     const svg = svgEl('svg', {
       class: 'whale-svg',
@@ -212,7 +212,7 @@ export class WhaleSplashStage {
     this.element = stage;
 
     this.setTheme(resolveSplashTheme(plan.theme));
-    this.applyPose(evaluateEntrancePose(0));
+    this.applyPose(evaluateEntrancePose(hooks.reducedMotion ? 1 : 0));
   }
 
   getTheme(): ResolvedTheme {
@@ -232,6 +232,12 @@ export class WhaleSplashStage {
 
   start(): void {
     if (this.disposed) return;
+    if (this.hooks.reducedMotion) {
+      // Hold the still mark until hydration completes. Never start the native window jump.
+      this.setPhase('waiting', performance.now());
+      if (this.readyToLand) this.markWorkbenchReady();
+      return;
+    }
     this.phase = 'entering';
     this.bounceCount = 0;
     this.jumpTriggered = false;
@@ -243,6 +249,10 @@ export class WhaleSplashStage {
 
   markWorkbenchReady(): void {
     this.readyToLand = true;
+    if (!this.disposed && this.phase === 'waiting') {
+      this.setPhase('done', performance.now());
+      this.hooks.onComplete?.();
+    }
   }
 
   updatePlan(nextPlan: SplashLaunchPlan): void {
@@ -297,7 +307,7 @@ export class WhaleSplashStage {
       const t = elapsed / SPLASH_TIMING.entranceMs;
       if (t >= 1) {
         this.applyPose(evaluateEntrancePose(1));
-        this.setPhase('bouncing', now);
+        this.setPhase(this.readyToLand ? 'aiming' : 'bouncing', now);
       } else {
         this.applyPose(evaluateEntrancePose(t));
       }

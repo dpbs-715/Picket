@@ -64,7 +64,7 @@ export function ActionContextStrip({
           <div className="action-context-bar">
             <CollapsibleTrigger
               className={`action-context-pill min-width-zero ${actionPreviewOpen ? 'is-open' : ''}`}
-              aria-label={actionPreviewOpen ? t.actions.collapseActionPreview : t.actions.expandActionPreview}
+              aria-label={actionPreviewOpen ? t.actions.collapseActionPreview(activeCustomAction.label) : t.actions.expandActionPreview(activeCustomAction.label)}
             >
               <Icon name="sparkles" className="accent" />
               <span className="action-context-name truncate">{activeCustomAction.label}</span>

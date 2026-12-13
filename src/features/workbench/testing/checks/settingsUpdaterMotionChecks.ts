@@ -8,7 +8,7 @@ import type { WindowController } from '../../../../desktop/window';
 import type { ModelConfiguration, ProviderConnection } from '../../../settings/modelProviders';
 import { disconnectedBackend, type WorkbenchBackend } from '../backend';
 import { fixture } from '../fixtures';
-import { assert, button, click, clickElement, createControlledWindow, openSettingsTab, pressKey, text, tick, type, type BrowserCheckHarness } from './harness';
+import { assert, button, click, clickElement, createControlledWindow, isPointerTarget, openSettingsTab, pressKey, text, tick, type, type BrowserCheckHarness } from './harness';
 
 export async function runSettingsUpdaterMotionChecks(harness: BrowserCheckHarness) {
   const { checks, setInstantMotion, waitUntil, mount } = harness;
@@ -28,6 +28,8 @@ export async function runSettingsUpdaterMotionChecks(harness: BrowserCheckHarnes
     saveModelCalls: [] as unknown[],
   };
   const getRevealCalls = () => tracker.revealCalls;
+  let finishAuthentication!: () => void;
+  const firstAuthentication = new Promise<void>((resolve) => { finishAuthentication = resolve; });
   const persistedPayloads: WorkbenchSaveRequest[] = [];
   let liveConnections: ProviderConnection[] = [
     {
@@ -82,6 +84,7 @@ export async function runSettingsUpdaterMotionChecks(harness: BrowserCheckHarnes
     },
     async revealProviderApiKey(connectionId) {
       tracker.revealCalls += 1;
+      if (tracker.revealCalls === 1) await firstAuthentication;
       return { ...revealOutcome, connectionId };
     },
     async testModel(input) {
@@ -178,8 +181,20 @@ export async function runSettingsUpdaterMotionChecks(harness: BrowserCheckHarnes
   await clickElement(approvalAutoBtn!);
   await tick();
 
+  // A short content viewport makes both tab panels scroll even at the default window height.
+  const settingsContent = document.querySelector<HTMLElement>('.settings-content')!;
+  settingsContent.style.maxHeight = '180px';
+  settingsContent.scrollTop = 100;
+  assert(settingsContent.scrollTop > 0, 'General fixture should be scrolled before the tab changes');
+  await openSettingsTab('skills');
+  assert(settingsContent.scrollTop === 0, 'Skills should start at the top after leaving General');
+  settingsContent.scrollTop = 100;
+  assert(settingsContent.scrollTop > 0, 'Skills fixture should be scrolled before the tab changes');
+
   // Opening Models tab displays `keyHint` on provider cards without calling revealProviderApiKey:
   await openSettingsTab('models');
+  assert(settingsContent.scrollTop === 0, 'Models should start at the top after leaving Skills');
+  settingsContent.style.removeProperty('max-height');
   const providerCards = [...document.querySelectorAll<HTMLElement>('.provider-card')];
   assert(
     providerCards.length === 2
@@ -189,8 +204,15 @@ export async function runSettingsUpdaterMotionChecks(harness: BrowserCheckHarnes
     'Settings provider list must show keyHint only for key-bearing connections without invoking reveal',
   );
 
+  await click('Collapse connection Company Gateway');
+  assert(providerCards[0].querySelector('.provider-card-header .model-active-badge')?.textContent === 'Active',
+    'Collapsing a connection must keep the active model indicator visible');
+  await click('Expand connection Company Gateway');
+  assert(!providerCards[0].querySelector('.provider-card-header .model-active-badge'), 'Expanded connections should not duplicate the active badge');
+
   // Edit Connection shows immutable provider/URL + keyHint + Eye reveal button; Cancelled auth shows short notice without revealing secret:
   await click('Edit connection Company Gateway');
+  await waitUntil(() => document.activeElement === document.querySelector('[data-field="connection-name"]'), 'Edit Connection autofocus');
   assert(
     !!document.querySelector('.model-form[data-form-mode="edit-provider"]')
       && text().includes('https://gw.example.com/v1')
@@ -199,7 +221,11 @@ export async function runSettingsUpdaterMotionChecks(harness: BrowserCheckHarnes
       && !!document.querySelector('button[aria-label="Reveal saved API key"]'),
     'Edit Connection form must lock baseUrl as read-only identity and display keyHint + Reveal button',
   );
-  await click('Reveal saved API key');
+  const revealTrigger = button('Reveal saved API key');
+  await act(async () => { revealTrigger.click(); revealTrigger.click(); });
+  assert(getRevealCalls() === 1 && revealTrigger.getAttribute('aria-busy') === 'true' && !!revealTrigger.querySelector('[data-slot="spinner"]'),
+    'Repeated reveal requests must show one pending authentication without exposing the key');
+  await act(async () => { finishAuthentication(); });
   await tick();
   assert(
     getRevealCalls() === 1
@@ -232,13 +258,16 @@ export async function runSettingsUpdaterMotionChecks(harness: BrowserCheckHarnes
       getRevealCalls() === 2
         && document.querySelector('.revealed-api-key')?.textContent === fakeRevealedSecret
         && document.querySelector<HTMLInputElement>('input[type="password"]')?.value === ''
+        && document.querySelector('.model-form [role="status"]')?.textContent?.includes('30 seconds')
+        && !document.querySelector('.model-form [role="status"]')?.textContent?.includes(fakeRevealedSecret)
         && !!captured30sCallback,
       'Authenticated reveal must render read-only key, leave password input empty, and arm 30s auto-hide timer',
     );
     await act(async () => { captured30sCallback!(); });
     await tick();
     assert(
-      !document.querySelector('.revealed-api-key') && !text().includes(fakeRevealedSecret),
+      !document.querySelector('.revealed-api-key') && !text().includes(fakeRevealedSecret)
+        && document.querySelector('.model-form [role="status"]')?.textContent === 'API key hidden.',
       'Revealed API key must auto-hide and clear from memory after 30 seconds',
     );
   } finally {
@@ -302,7 +331,13 @@ export async function runSettingsUpdaterMotionChecks(harness: BrowserCheckHarnes
       && !document.querySelector('.model-form [data-field="base-url"]'),
     'Add Model under existing connection must focus Model ID and omit API Key / Base URL fields',
   );
+  await click('Save');
+  assert(document.activeElement === childModelIdInput && childModelIdInput.getAttribute('aria-invalid') === 'true'
+    && document.querySelector('.model-form .form-result[role="alert"]')?.textContent === 'Enter a model ID'
+    && !tracker.saveModelCalls.length, 'An empty Model ID should be focused and announced without attempting a save');
   type(childModelIdInput, 'coder-beta');
+  assert(!childModelIdInput.hasAttribute('aria-invalid') && !document.querySelector('.model-form .form-result'),
+    'Editing the failing model ID clears the invalid state');
   type(childModelNameInput, 'Coder Beta');
   await tick();
   tracker.testCalls = [];
@@ -320,7 +355,7 @@ export async function runSettingsUpdaterMotionChecks(harness: BrowserCheckHarnes
   await click('Save Anyway');
   await tick();
   assert(
-    tracker.saveModelCalls.length === 1
+    Number(tracker.saveModelCalls.length) === 1
       && !!document.querySelector('#settings-models-section')
       && !document.querySelector('.model-form')
       && document.querySelectorAll('.provider-card[data-connection-id="conn-gw"] .model-row').length === 2
@@ -449,6 +484,7 @@ export async function runSettingsUpdaterMotionChecks(harness: BrowserCheckHarnes
   assert(
     !document.querySelector('.compact-bar')
       && text().includes('v0.1.1 available')
+      && document.querySelector('#settings-tab-general .settings-sr-only')?.textContent === 'Update available'
       && text().includes('Faster diff reads')
       && !!button('Update & Restart')
       && !!button('Download on GitHub'),
@@ -465,7 +501,8 @@ export async function runSettingsUpdaterMotionChecks(harness: BrowserCheckHarnes
     text().includes('Preparing download…')
       && !!document.querySelector('.update-progress-row [data-slot="spinner"]')
       && !downloadProgress()
-      && !button('Cancel').disabled,
+      && button('Cancel').matches('.secondary.compact:not(:disabled)')
+      && getComputedStyle(document.querySelector('.update-progress-row > .row')!).fontSize === '11px',
     'Before any download data arrives, show a cancellable preparation message with no filled progress bar',
   );
   const packageBytes = 48 * 1024 * 1024;
@@ -508,9 +545,12 @@ export async function runSettingsUpdaterMotionChecks(harness: BrowserCheckHarnes
   assert(openedReleaseCount === 1, 'Download on GitHub button must invoke openReleasePage');
 
   // Signing-key-unconfigured blocker hides Update & Restart while keeping Download on GitHub:
+  const longVersion = `0.1.0-beta.20261201+${'7'.repeat(48)}`;
   await act(async () => {
     updateSub.receive?.({
       ...currentMockUpdate,
+      currentVersion: longVersion,
+      availableVersion: longVersion,
       phase: 'available',
       installBlocker: 'signingKeyUnconfigured',
       canInstall: false,
@@ -523,6 +563,11 @@ export async function runSettingsUpdaterMotionChecks(harness: BrowserCheckHarnes
       && !!button('Download on GitHub'),
     'Install blocker must hide Update & Restart and explain manual GitHub download',
   );
+  const updateRow = document.querySelector<HTMLElement>('.settings-update-row')!;
+  assert(updateRow.scrollWidth <= updateRow.clientWidth
+    && updateRow.querySelector('.model-count')?.getAttribute('title') === `v${longVersion}`
+    && button('Check for Updates').getBoundingClientRect().right <= updateRow.getBoundingClientRect().right + 1,
+    'Long update tags must remain inspectable without pushing the check button off the Settings row');
   await click('Close Settings');
   await tick();
   assert(!!document.querySelector('.compact-bar'), 'Closing Settings opened from Compact Mode after inspecting updates must return to Compact Mode');
@@ -530,7 +575,7 @@ export async function runSettingsUpdaterMotionChecks(harness: BrowserCheckHarnes
 
   // 31. Real DOM motion system: sliding Settings tab indicator, overlay sheet/drill exit animations, popover/collapse/rotating chevrons, dock expand/collapse, and zero-flash compact Settings with animations enabled:
   setInstantMotion(false);
-  await mount(fixture('question'));
+  await mount({ ...fixture('question'), liquidGlass: true });
   await click('Settings');
   assert(
     document.querySelector('.overlay')?.getAttribute('data-overlay-variant') === 'sheet',
@@ -551,6 +596,14 @@ export async function runSettingsUpdaterMotionChecks(harness: BrowserCheckHarnes
     () => Math.abs(indicator.getBoundingClientRect().left - modelsTab.getBoundingClientRect().left) <= 2,
     'tab-indicator-slide-to-models',
   );
+  const childDelete = button('Delete model GPT-4.1');
+  await clickElement(childDelete);
+  const confirmation = document.querySelector<HTMLElement>('.model-delete-confirm[role="alertdialog"]')!;
+  const background = getComputedStyle(confirmation).backgroundColor;
+  assert(!background.includes(' / ') && !background.startsWith('rgba('), 'Child delete must use a solid warning surface under glass');
+  await waitUntil(() => isPointerTarget(confirmation.querySelector('.danger-action')), 'Child model confirmation above the glass backdrop');
+  await click('Cancel');
+  await waitUntil(() => !confirmation.isConnected && document.activeElement === childDelete, 'Child delete cancel restores focus');
   await click('Provider');
   assert(
     document.querySelectorAll('.overlay')[1]?.getAttribute('data-overlay-variant') === 'drill',
@@ -664,6 +717,8 @@ export async function runSettingsUpdaterMotionChecks(harness: BrowserCheckHarnes
   });
   const promptEditor = document.querySelector<HTMLTextAreaElement>('.prompt-textarea')!;
   promptEditor.focus();
+  const alertRegion = document.querySelector('.footer-notice-announcement [role="alert"]');
+  const statusRegion = document.querySelector('.footer-notice-announcement [role="status"]');
   const changesBefore = document.querySelector('.changes-panel')!.getBoundingClientRect();
   await click('C-Push');
   const summary = document.querySelector<HTMLElement>('.action-footer .footer-notice-summary');
@@ -686,7 +741,9 @@ export async function runSettingsUpdaterMotionChecks(harness: BrowserCheckHarnes
     && Math.abs((triggerBounds.top + triggerBounds.bottom) - (promptToggleBounds.top + promptToggleBounds.bottom)) <= 1
     && triggerBounds.height >= 28 && noticeBounds.left >= modelBounds.right && noticeBounds.right <= actionsBounds.left,
   'The notice group must be centered between the model and actions, aligned in the same row, and not overlap either side');
-  detailsTrigger.focus();
+  assert(alertRegion?.isConnected && alertRegion.textContent && statusRegion?.isConnected && !statusRegion.textContent,
+    'Errors update only the pre-existing alert region');
+  await act(async () => { detailsTrigger.focus(); });
   await clickElement(detailsTrigger);
   const errorDetails = document.querySelector<HTMLElement>('.footer-notice-text')!;
   assert(
@@ -695,7 +752,7 @@ export async function runSettingsUpdaterMotionChecks(harness: BrowserCheckHarnes
       && errorDetails.closest('.footer-notice-details')!.getBoundingClientRect().bottom <= detailsTrigger.getBoundingClientRect().top + 1,
     'The error should open above the trigger with all of its text in a scrollable panel',
   );
-  errorDetails.focus();
+  await act(async () => { errorDetails.focus(); });
   await pressKey(errorDetails, 'Escape');
   await waitUntil(() => !document.querySelector('.footer-notice-details') && document.activeElement === detailsTrigger,
     'Escape closes details and restores focus to the footer summary');
@@ -814,6 +871,22 @@ export async function runSettingsUpdaterMotionChecks(harness: BrowserCheckHarnes
       && !!document.getElementById(previewId)?.textContent?.includes('git tag -a v0.2.0'),
     'Clicking Preview must reveal the inline snippet in a panel controlled by the trigger',
   );
+  const checkRoot = document.getElementById('root')!;
+  const previousHeight = checkRoot.style.height;
+  try {
+    checkRoot.style.height = '480px';
+    const tray = document.querySelector<HTMLElement>('.d2-bottom')!;
+    const choices = tray.querySelector<HTMLElement>('.d2-option-list')!;
+    const footer = tray.querySelector<HTMLElement>('.questionnaire-footer')!;
+    const actionTop = footer.getBoundingClientRect().top;
+    assert(choices.scrollHeight > choices.clientHeight && choices.clientHeight > 0 && isPointerTarget(footer.querySelector('.primary'))
+      && isPointerTarget(footer.querySelector('.secondary')), 'A minimum-height questionnaire must keep Submit and Cancel visible before scrolling');
+    choices.scrollTop = choices.scrollHeight;
+    tray.scrollTop = tray.scrollHeight;
+    assert(choices.scrollTop > 0 && footer.getBoundingClientRect().top === actionTop && isPointerTarget(footer.querySelector('.primary'))
+      && isPointerTarget(footer.querySelector('.secondary')), 'Scrolling options must not displace either questionnaire action');
+    choices.scrollTop = 0;
+  } finally { checkRoot.style.height = previousHeight; }
   const lightweight = document.querySelector<HTMLButtonElement>('.d2-opt-btn[role="radio"][data-option-id="lightweight"]')!;
   const annotated = document.querySelector<HTMLButtonElement>('.d2-opt-btn[role="radio"][data-option-id="annotated"]')!;
   await clickElement(lightweight);
@@ -855,10 +928,34 @@ export async function runSettingsUpdaterMotionChecks(harness: BrowserCheckHarnes
     await click('Configure Model');
     await click('Custom Compatible');
     const presetModelInput = document.querySelector<HTMLInputElement>('[data-field="model-id"]')!;
+    const presetName = document.querySelector<HTMLInputElement>('[data-field="model-name"]')!;
+    const presetUrl = document.querySelector<HTMLInputElement>('[data-field="base-url"]')!;
+    const presetKey = document.querySelector<HTMLInputElement>('[data-field="api-key"]')!;
+    assert(!presetModelInput.value && !presetName.value && !presetUrl.value
+      && !document.querySelector<HTMLInputElement>('[data-field="connection-name"]')!.value
+      && presetModelInput.placeholder === 'custom-code-model' && presetUrl.placeholder === 'https://api.example.com/v1',
+      'Custom connection examples must be placeholders, not submitted draft values');
+    await click('Save & Use');
+    assert(document.activeElement === presetUrl && presetUrl.getAttribute('aria-invalid') === 'true'
+      && document.querySelector('.model-form .form-result[role="alert"]')?.textContent === 'Enter a base URL',
+      'Save must identify the missing custom endpoint first');
+    type(presetUrl, 'https://gateway.example.org/v1');
+    await click('Test Connection');
+    assert(document.activeElement === presetKey && presetKey.getAttribute('aria-invalid') === 'true', 'Test must focus the missing API key');
+    type(presetKey, 'placeholder');
+    await click('Save & Use');
+    assert(document.activeElement === presetModelInput && presetModelInput.getAttribute('aria-invalid') === 'true',
+      'A custom endpoint and key must still require the user to enter a Model ID');
     await clickElement(document.querySelector<HTMLButtonElement>('.advanced-toggle')!);
     const readPresetCtx = () => document.querySelector<HTMLInputElement>('input[aria-label="Context Window"]')!;
     const readPresetOut = () => document.querySelector<HTMLInputElement>('input[aria-label="Max Output Tokens"]')!;
+    type(presetModelInput, 'temporary-id'); await tick();
+    assert(presetName.value === 'temporary-id', 'An untouched model display name should follow the typed ID');
+    type(presetModelInput, ''); await tick();
+    assert(!presetName.value, 'Clearing the ID must clear its automatic display name');
+    type(presetName, 'Team model');
     type(presetModelInput, 'kimi-k3.1-pro'); await tick();
+    assert(String(presetName.value) === 'Team model', 'A manually chosen display name must not follow the ID');
     assert(readPresetCtx().value === '1048576' && readPresetOut().value === '131072', `Typing kimi-k3.1-pro should auto-fill 1048576 / 131072 (got ${readPresetCtx().value} / ${readPresetOut().value})`);
     type(presetModelInput, 'deepseek-v4-pro'); await tick();
     assert(readPresetCtx().value === '1048576' && readPresetOut().value === '393216', `Typing deepseek-v4-pro should auto-fill 1048576 / 393216 (got ${readPresetCtx().value} / ${readPresetOut().value})`);
@@ -871,8 +968,14 @@ export async function runSettingsUpdaterMotionChecks(harness: BrowserCheckHarnes
     type(readPresetCtx(), '500000'); await tick();
     type(presetModelInput, 'kimi-k2.8'); await tick();
     assert(readPresetCtx().value === '500000' && readPresetOut().value === '131072', `Manual contextWindow edit must not be overwritten while untouched maxOutputTokens updates (got ${readPresetCtx().value} / ${readPresetOut().value})`);
+    type(readPresetCtx(), '120000');
+    await clickElement(document.querySelector<HTMLButtonElement>('.advanced-toggle')!);
+    await click('Save & Use');
+    assert(document.activeElement === readPresetOut() && readPresetOut().getAttribute('aria-invalid') === 'true'
+      && document.querySelector('.model-form .form-result[role="alert"]')?.textContent === 'Max output tokens cannot exceed context window',
+      'Saving with invalid advanced limits should reopen Advanced and focus the failing input');
     await click('Cancel');
-    checks.push('Model ID preset auto-fill for Kimi & DeepSeek models while preserving manual user overrides');
+    checks.push('Custom provider validation, Model ID/name sync and token presets while preserving manual user overrides');
   }
 
   // Fetch remote provider models + filter/select + manual fallback (both Add Provider and Add Model):
@@ -932,9 +1035,18 @@ export async function runSettingsUpdaterMotionChecks(harness: BrowserCheckHarnes
       'Switching to a fetched Kimi model must apply Kimi preset limits cleanly',
     );
     await act(async () => { modelInput.focus(); });
+    const remoteName = document.querySelector<HTMLInputElement>('[data-field="model-name"]')!;
+    assert(remoteName.value === 'Kimi K3.1 Pro', 'Choosing a fetched model should apply its display name');
+    type(modelInput, 'manual-no-match'); await tick();
+    assert(modelInput.getAttribute('aria-expanded') === 'true' && !document.querySelector('.remote-model-picker [role="option"]'),
+      'An unmatched draft must keep the empty picker open before Enter');
+    const prevented = await pressKey(modelInput, 'Enter');
+    assert(prevented && modelInput.getAttribute('aria-expanded') === 'false' && modelInput.value === 'manual-no-match'
+      && String(remoteName.value) === 'manual-no-match' && !document.querySelector('.model-form .form-result'),
+      'Enter on an empty model list should close it without submitting the form or keeping a stale display name');
     type(modelInput, 'typed-after-fetch'); await tick();
     await pressKey(modelInput, 'Escape');
-    assert(modelInput.getAttribute('aria-expanded') === 'false' && modelInput.value === 'typed-after-fetch',
+    assert(modelInput.getAttribute('aria-expanded') === 'false' && String(modelInput.value) === 'typed-after-fetch',
       'Dismissing the model list must preserve an unmatched ID and keep the provider form open');
     await click('Cancel');
 

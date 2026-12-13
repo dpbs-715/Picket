@@ -31,6 +31,8 @@ function installRunLogsFixture() {
   const processControls = [];
   const openedUrls = [];
   let finishClear;
+  let failNext;
+  const failures = [];
   let logTarget = null;
   let nextListenerId = 0;
   const emit = (name, payload) => {
@@ -45,6 +47,11 @@ function installRunLogsFixture() {
   window.__TAURI_INTERNALS__ = {
     transformCallback: (callback) => callback,
     async invoke(command, args) {
+      if (command === failNext) {
+        failNext = undefined;
+        failures.push([command, args.request]);
+        throw new Error(`Rejected ${command}`);
+      }
       switch (command) {
         case 'plugin:event|listen':
           listeners.set(++nextListenerId, args);
@@ -69,7 +76,8 @@ function installRunLogsFixture() {
     },
   };
   window.runLogsFixture = {
-    processControls, openedUrls,
+    processControls, openedUrls, failures,
+    rejectNext(command) { failNext = command; },
     get logTarget() { return logTarget; },
     get logListeners() { return [...listeners.values()].filter(({ event }) => event === 'picket:run-log-batch').length; },
     setHidden(hidden) {
@@ -141,6 +149,25 @@ export async function verifyRunLogTabs({ send, evaluate, navigate, capture }) {
   await expectLayout(3, '$ pnpm build:test');
   await expectGlass(true);
   assert(await evaluate(`(() => {
+    const titlebar = document.querySelector('.run-logs-titlebar');
+    const tabs = document.querySelector('.run-logs-tabs');
+    const close = tabs.querySelector('.run-logs-tab-close').getBoundingClientRect();
+    if (getComputedStyle(titlebar).paddingLeft !== '84px' || close.width < 24 || close.height < 24) return false;
+    document.documentElement.classList.remove('native-titlebar');
+    const browserInset = getComputedStyle(titlebar).paddingLeft;
+    document.documentElement.classList.add('native-titlebar');
+    tabs.scrollLeft = 0;
+    return browserInset === '12px' && tabs.scrollWidth > tabs.clientWidth;
+  })()`), 'The native titlebar inset must apply only in the desktop window and leave room for tab Close targets');
+  await waitFor(`(() => {
+    const tabs = document.querySelector('.run-logs-tabs');
+    return tabs.hasAttribute('data-overflow-right') && !tabs.hasAttribute('data-overflow-left')
+      && getComputedStyle(tabs).maskImage !== 'none';
+  })()`, 'Only the overflowing edge should fade at the start of the strip');
+  await evaluate(`document.querySelector('.run-logs-tabs').dispatchEvent(new WheelEvent('wheel', { deltaY: 72, cancelable: true }))`);
+  await waitFor(`document.querySelector('.run-logs-tabs[data-overflow-left]')?.scrollLeft > 0`,
+    'Vertical wheel input must reveal more tabs and update the overflow cue');
+  assert(await evaluate(`(() => {
     const root = document.documentElement.style;
     const token = '--text-strong';
     const saved = root.getPropertyValue(token);
@@ -200,7 +227,10 @@ export async function verifyRunLogTabs({ send, evaluate, navigate, capture }) {
         return {
           ordered: toolbar.bottom <= viewport.top && viewport.bottom <= footer.top && footer.bottom <= innerHeight + 1,
           controlsFit: bounds('.run-logs-command').right <= bounds('.run-logs-actions').left
-            && links.getBoundingClientRect().right <= toolbar.right,
+            && bounds('.run-logs-filter').height === 28 && bounds('.run-logs-filter').width >= 120
+            && bounds('.run-logs-filter').right <= bounds('.run-logs-btn').left
+            && bounds('.run-logs-actions').right <= toolbar.right
+            && bounds('.run-logs-url-chip').height >= 24 && links.getBoundingClientRect().right <= toolbar.right,
           linksScroll: links.scrollWidth > links.clientWidth,
           urlScrollbarHeight: links.offsetHeight - links.clientHeight,
           outputHeight: viewport.height,
@@ -222,8 +252,32 @@ export async function verifyRunLogTabs({ send, evaluate, navigate, capture }) {
   await evaluate(`window.runLogsFixture.setAppearance('en', 'dark'); document.querySelector('${activeTab}').focus()`);
   await pressKey('Home', 36);
   await expectLayout(3, '$ pnpm dev');
+  await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'f', code: 'KeyF', windowsVirtualKeyCode: 70, modifiers: 4 });
+  await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'f', code: 'KeyF', windowsVirtualKeyCode: 70 });
+  const filter = '.run-logs-filter input[data-slot="input-group-control"]';
+  await waitFor(`document.activeElement.matches('${filter}[aria-label="Filter logs"]')`, 'Cmd+F should focus the shared log filter');
+  await send('Input.insertText', { text: 'PREVIEW' });
+  await waitFor(`document.querySelector('.run-logs-footer').textContent.includes('1 of 9 lines matched')
+    && document.querySelector('[role="log"]').textContent.startsWith('[preview]') && !!document.querySelector('.stream-stderr')
+    && document.querySelector('.run-logs-filter button').getBoundingClientRect().width >= 24
+    && document.querySelector('.run-logs-actions').getBoundingClientRect().right <= innerWidth
+    && document.querySelector('.run-logs-command').getBoundingClientRect().width >= 100`,
+    'Case-insensitive filtering should keep the matching stream and count only matching lines');
+  await evaluate(`window.runLogsFixture.appendOutput('dev', ['Unrelated update', 'New preview output'])`);
+  await waitFor(`document.querySelector('.run-logs-footer').textContent.includes('2 of 11 lines matched')
+    && document.querySelector('[role="log"]').textContent.endsWith('New preview output')
+    && !document.querySelector('[role="log"]').textContent.includes('Unrelated update')`, 'The filter must apply to live output');
+  await send('Input.insertText', { text: '-missing' });
+  await waitFor(`document.querySelector('[role="log"] [data-slot="empty-description"]')?.textContent === 'No matching log lines'
+    && document.querySelector('.run-logs-footer').textContent.includes('0 of 11 lines matched')`, 'An unmatched filter must not appear to erase output');
+  await evaluate(`document.querySelector('.run-logs-filter button[aria-label="Clear filter"]').click()`);
+  await waitFor(`document.activeElement.matches('${filter}') && !document.activeElement.value
+    && document.querySelector('.run-logs-footer').textContent.includes('11 lines shown')`, 'Clearing the log filter restores the full tail and input focus');
+  await send('Input.insertText', { text: 'vite' });
+  await evaluate(`document.querySelector('${activeTab}').focus()`);
   await pressKey('ArrowRight', 39);
   await expectLayout(3, '$ pnpm build:test');
+  assert.equal(await evaluate(`document.querySelector('${filter}').value`), '', 'A log filter must not hide another service’s output');
   await closeTab(0);
   await expectLayout(2, '$ pnpm build:test');
 
@@ -300,6 +354,20 @@ export async function verifyRunLogTabs({ send, evaluate, navigate, capture }) {
     const viewport = log.getBoundingClientRect();
     return text.width > 0 && text.top >= viewport.top && text.bottom <= viewport.bottom;
   })()`), 'Thousands of lines should use a small number of text blocks with the last line visible');
+  await evaluate(`document.querySelector('[role="log"]').scrollTop -= 4`);
+  await waitFor(`!!document.querySelector('.run-logs-follow-button') && !${outputAtBottom}`,
+    'Even a small upward scroll must pause following inside the resume threshold');
+  const scrollFromBottom = (distance) => evaluate(`new Promise(resolve => {
+    const log = document.querySelector('[role="log"]');
+    log.scrollTop = log.scrollHeight - log.clientHeight - ${distance};
+    requestAnimationFrame(() => requestAnimationFrame(resolve));
+  })`);
+  await scrollFromBottom(20);
+  await scrollFromBottom(9);
+  assert(await evaluate(`!!document.querySelector('.run-logs-follow-button') && !${outputAtBottom}`),
+    'Scrolling down outside the eight-pixel threshold must stay paused');
+  await scrollFromBottom(8);
+  await waitFor(`!!document.querySelector('.run-logs-follow-state') && ${outputAtBottom}`, 'Scrolling down within eight pixels must resume following');
   await evaluate(`document.querySelector('[role="log"]').scrollTop = 0`);
   await waitFor(`!!document.querySelector('.run-logs-follow-button')`, 'Scrolling up should reveal Jump to latest');
   await evaluate(`window.runLogsFixture.appendOutput('dev', ['Output while paused'])`);
@@ -326,7 +394,26 @@ export async function verifyRunLogTabs({ send, evaluate, navigate, capture }) {
   assert.deepEqual(await evaluate('window.runLogsFixture.processControls'), [['clear_run_process_logs', 'dev', 1]]);
   await evaluate(`window.runLogsFixture.completeClear(false)`);
   await waitFor(`!document.querySelector('.run-logs-btn').disabled
-    && document.querySelector('[role="log"]').textContent.includes('Long tail output')`, 'A rejected Clear should keep the output and allow retry');
+    && document.querySelector('.run-logs-error[role="alert"]')?.textContent.includes('Could not clear the logs.')
+    && document.querySelector('[role="log"]').textContent.includes('Long tail output')`, 'A rejected Clear should report failure, keep the output and allow retry');
+  for (const [command, selector] of [
+    ['clear_run_process_logs', '.run-logs-btn'], ['stop_run_command', '.run-logs-btn.is-danger'], ['open_run_local_url', '.run-logs-url-chip'],
+  ]) {
+    await evaluate(`window.runLogsFixture.rejectNext('${command}');
+      document.querySelector('${selector}').click(); document.querySelector('${selector}').click()`);
+    await waitFor(`document.querySelector('.run-logs-error[role="alert"]')?.textContent.includes('Rejected ${command}')
+      && !document.querySelector('${selector}').disabled && !!document.querySelector('.run-logs-status.is-running')
+      && document.querySelector('[role="log"]').textContent.includes('Long tail output')`, `${command} should report rejection without losing output or mutating service status`);
+    await evaluate(`document.querySelector('.run-logs-error button[aria-label="Dismiss notice"]').click()`);
+    await waitFor(`!document.querySelector('.run-logs-error')`, 'The error should be dismissible inline');
+  }
+  assert.deepEqual(await evaluate('window.runLogsFixture.failures'), [
+    ['clear_run_process_logs', { processId: 'dev', generation: 1 }],
+    ['stop_run_command', { processId: 'dev', generation: 1, locale: 'en' }],
+    ['open_run_local_url', { url: 'http://127.0.0.1:5173/', locale: 'en' }],
+  ], 'The errors must belong to the currently displayed instance and URL');
+  assert.deepEqual(await evaluate('window.runLogsFixture.processControls'), [['clear_run_process_logs', 'dev', 1]], 'Rapid repeated clicks must not send another process request');
+  assert.equal(await evaluate('window.runLogsFixture.openedUrls.length'), 1, 'Rapid repeated clicks must not open the URL twice');
   await evaluate(`window.runLogsFixture.appendOutput('dev', ['Buffered before Clear']);
     document.querySelector('.run-logs-btn').click();
     window.runLogsFixture.appendOutput('dev', ['Output after Clear was clicked']); window.runLogsFixture.completeClear(true)`);

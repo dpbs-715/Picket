@@ -10,6 +10,7 @@ import type { RemoteBindingPanel } from '../hooks/useRemoteBinding';
 import { orderedMessages } from '../state/workbench';
 import type { Message, Worktree } from '../state/workbench';
 import { MessageDockBody } from './MessageDockBody';
+import { MessageLinkContext, type MessageLinkRoute } from './MessageLink';
 import { MessageDockQuestionnaire } from './MessageDockQuestionnaire';
 import { MessageDockSessionActions, type PendingDockAction } from './MessageDockSessionActions';
 import { MessageDockSheet, type MessageDockResizeControls } from './MessageDockSheet';
@@ -34,6 +35,7 @@ interface Props extends MessageDockResizeControls {
   ): void | Promise<boolean | void>;
   onOpenFile(fileId: string): void;
   onOpenRepoPath(path: string, line?: number): void;
+  allowPreviewLinks?: boolean;
   onOpenActionLink?(url: string): void;
   openingActionLinkUrl?: string;
   onCancelCustomAction?(): void | boolean | Promise<boolean | void>;
@@ -172,6 +174,13 @@ export function MessageDock(props: Props) {
 
   const firstQuestion = questions[0];
   const effectiveLinks = primary?.links ?? questionnaire?.context?.links;
+  const linkRoute: MessageLinkRoute | undefined = props.onOpenActionLink
+    ? activeRun && {
+      published: [...activeRun.links, ...(effectiveLinks ?? []), ...(primary?.card?.links ?? [])],
+      open: props.onOpenActionLink,
+      openingUrl: props.openingActionLinkUrl,
+    }
+    : props.allowPreviewLinks ? 'preview' : undefined;
   const displayTitle = primary
     ? (primary.card?.title || primary.title || firstQuestion?.header || t.messageLabels[primary.kind])
     : t.remoteBinding.title;
@@ -288,17 +297,19 @@ export function MessageDock(props: Props) {
             fullHeight={props.fullHeight}
             resizing={props.resizing}
             dockHeightPx={props.dockHeightPx}
+            dockMaxHeightPx={props.dockMaxHeightPx}
             onResizeStart={props.onResizeStart}
             onResizeDoubleClick={props.onResizeDoubleClick}
             onResizeKeyDown={props.onResizeKeyDown}
             onCollapse={() => props.onExpanded(false)}
+            collapseOnEscape={!dockActionLocked && (remoteForm?.phase === 'editing' || remoteForm?.phase === 'saved')}
             onDismiss={canDismiss ? dismissDone : undefined}
             actionLayout={remoteForm ? 'row' : 'stack'}
             actions={remoteForm
               ? <RemoteBindingActions formId={bindingFormId} panel={remoteForm} busy={dockActionLocked} secondary={formSecondary} />
               : primary && hasBottomTray ? sessionActions(primary) : undefined}
             content={(
-              <>
+              <MessageLinkContext.Provider value={linkRoute}>
                 {progress && (
                   <div className="d2-progress-pinned message-progress">
                     <div className="d2-progress-head">
@@ -330,12 +341,10 @@ export function MessageDock(props: Props) {
                   onScrollStickChange={(atBottom) => { stickToBottomRef.current = atBottom; }}
                   onOpenFile={props.onOpenFile}
                   onOpenRepoPath={props.onOpenRepoPath}
-                  onOpenActionLink={props.onOpenActionLink}
-                  openingActionLinkUrl={props.openingActionLinkUrl}
                 />}
                 {remoteForm && <RemoteBindingForm key={remoteForm.id} formId={bindingFormId} panel={remoteForm}
                   busy={dockActionLocked} focusAddress={!!manualForm && props.focusRemoteAddress} />}
-              </>
+              </MessageLinkContext.Provider>
             )}
           />
         )}

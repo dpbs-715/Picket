@@ -76,13 +76,14 @@ export function newProviderConnectionInput(
 ): CreateProviderConnectionInput {
   const defaults = providerFor(provider);
   const limits = resolveDefaultTokenLimits(provider, defaults.defaultApiFormat);
+  const custom = provider === 'custom';
   return {
     provider,
-    connectionName: getMessages(locale).providers[provider],
-    baseUrl: defaults.url,
+    connectionName: custom ? '' : getMessages(locale).providers[provider],
+    baseUrl: custom ? '' : defaults.url,
     apiKey: '',
-    modelName: defaults.name,
-    modelId: defaults.model,
+    modelName: custom ? '' : defaults.name,
+    modelId: custom ? '' : defaults.model,
     apiFormat: defaults.defaultApiFormat,
     contextWindow: limits.contextWindow,
     maxOutputTokens: limits.maxOutputTokens,
@@ -127,7 +128,12 @@ export function editModelEntryInput(model: ModelConfiguration): SaveModelInput {
   };
 }
 
-export function validateBaseUrl(raw: string, locale: AppLocale = DEFAULT_APP_LOCALE): string | undefined {
+export interface ModelValidationIssue {
+  field: 'base-url' | 'api-key' | 'model-id' | 'context-window' | 'max-output-tokens';
+  text: string;
+}
+
+function validateBaseUrl(raw: string, locale: AppLocale): string | undefined {
   const validation = getMessages(locale).modelForm.validation;
   const trimmed = raw.trim();
   if (!trimmed) return validation.missingBaseUrl;
@@ -142,42 +148,41 @@ export function validateBaseUrl(raw: string, locale: AppLocale = DEFAULT_APP_LOC
   return undefined;
 }
 
+export function validateProviderCredentials(
+  input: CreateProviderConnectionInput,
+  locale: AppLocale,
+): ModelValidationIssue | undefined {
+  const provider = providerFor(input.provider);
+  if (provider.needsUrl) {
+    const text = validateBaseUrl(input.baseUrl, locale);
+    if (text) return { field: 'base-url', text };
+  }
+  if (provider.needsKey && !input.apiKey.trim()) {
+    return { field: 'api-key', text: getMessages(locale).modelForm.validation.missingApiKey };
+  }
+}
+
 export function validateCreateProviderConnection(
   input: CreateProviderConnectionInput,
   locale: AppLocale = input.locale ?? DEFAULT_APP_LOCALE,
-): string | undefined {
-  const validation = getMessages(locale).modelForm.validation;
-  const provider = providerFor(input.provider);
-  if (provider.needsUrl) {
-    const urlErr = validateBaseUrl(input.baseUrl, locale);
-    if (urlErr) return urlErr;
-  }
-  if (provider.needsKey && !input.apiKey.trim()) {
-    return validation.missingApiKey;
-  }
-  if (!input.modelId.trim()) return validation.missingModelId;
-  const effectiveFormat = input.apiFormat ?? provider.defaultApiFormat;
-  const fallbackLimits = resolveDefaultTokenLimits(input.provider, effectiveFormat, input.modelId);
-  const contextWindow = input.contextWindow ?? fallbackLimits.contextWindow;
-  const maxOutputTokens = input.maxOutputTokens ?? fallbackLimits.maxOutputTokens;
-  const code = validateTokenLimitsCode(contextWindow, maxOutputTokens);
-  return code ? validation.tokenLimit(code) : undefined;
+): ModelValidationIssue | undefined {
+  return validateProviderCredentials(input, locale) ?? validateModelEntry(input.provider, input, locale);
 }
 
 export function validateModelEntry(
   providerId: ProviderId,
-  input: SaveModelInput,
+  input: SaveModelInput | CreateProviderConnectionInput,
   locale: AppLocale = input.locale ?? DEFAULT_APP_LOCALE,
-): string | undefined {
+): ModelValidationIssue | undefined {
   const validation = getMessages(locale).modelForm.validation;
-  const provider = providerFor(providerId);
-  if (!input.modelId.trim()) return validation.missingModelId;
-  const effectiveFormat = input.apiFormat ?? provider.defaultApiFormat;
-  const fallbackLimits = resolveDefaultTokenLimits(providerId, effectiveFormat, input.modelId);
+  if (!input.modelId.trim()) return { field: 'model-id', text: validation.missingModelId };
+  const fallbackLimits = resolveDefaultTokenLimits(providerId, input.apiFormat, input.modelId);
   const contextWindow = input.contextWindow ?? fallbackLimits.contextWindow;
   const maxOutputTokens = input.maxOutputTokens ?? fallbackLimits.maxOutputTokens;
   const code = validateTokenLimitsCode(contextWindow, maxOutputTokens);
-  return code ? validation.tokenLimit(code) : undefined;
+  if (code) {
+    return { field: code === 'context_range' ? 'context-window' : 'max-output-tokens', text: validation.tokenLimit(code) };
+  }
 }
 
 export function normalizeCreateProviderConnection(

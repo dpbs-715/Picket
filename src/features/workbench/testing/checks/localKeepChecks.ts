@@ -1,11 +1,12 @@
 import { act, createElement } from 'react';
 import type { GitOpenFileReply } from '../../../../../shared/ide-protocol';
 import type { WorkbenchRestoreReply } from '../../../../../shared/workbench-persistence-protocol';
+import { LOCAL_KEEP_MIN_HEIGHT_PX } from '../../components/changesPanelSelection';
 import { ROW_HEIGHT_LIST_FILE_PX } from '../../components/changesPanelVirtual';
 import { Workbench, disconnectedBackend } from '../backend';
 import { fixture } from '../fixtures';
 import { repositorySnapshot } from '../repository-fixture';
-import { assert, checkboxState, click, clickElement, pressKey, text, tick, type BrowserCheckHarness } from './harness';
+import { assert, checkboxState, click, clickElement, isPointerTarget, pressKey, text, tick, type BrowserCheckHarness } from './harness';
 
 export async function runLocalKeepChecks(harness: BrowserCheckHarness) {
   const { root, checks, nextKey, nextReadSequence, createReadsBackend, mount } = harness;
@@ -16,7 +17,7 @@ export async function runLocalKeepChecks(harness: BrowserCheckHarness) {
   const localKeepState = fixture();
   localKeepState.worktrees = localKeepState.worktrees.map((tree) => ({
     ...tree,
-    files: tree.files.map((file) => ({ ...file, commitToken: `tok-lk-${tree.worktreeId}-${file.id}` })),
+    files: tree.files.map((file) => ({ ...file, ignoredForReview: file.id === 'lock', commitToken: `tok-lk-${tree.worktreeId}-${file.id}` })),
   }));
   await mount(localKeepState, {
     ...disconnectedBackend,
@@ -87,6 +88,15 @@ export async function runLocalKeepChecks(harness: BrowserCheckHarness) {
       && nestedFile.querySelector('.file-directory')?.textContent === 'src/service',
     'Flat list rows must have equal heights and show the root or directory below the filename',
   );
+  const lockRow = rowByPath('pnpm-lock.yaml');
+  const lockBox = lockRow.querySelector<HTMLElement>('.file-checkbox')!;
+  await clickElement(lockBox);
+  assert(lockRow.classList.contains('ignored') && checkboxState(lockBox) === 'true'
+    && getComputedStyle(lockRow).opacity === '1' && getComputedStyle(lockBox).opacity === '1'
+    && getComputedStyle(lockRow.querySelector('.file-name')!).color !== getComputedStyle(rootFile.querySelector('.file-name')!).color
+    && lockRow.querySelector('.file-open')?.getAttribute('aria-pressed') === 'false',
+  'Ignored-for-review files must keep a full-opacity checkbox independent of row selection');
+  await clickElement(lockBox);
   const clickRowWithMods = async (path: string, init: MouseEventInit = {}) => {
     await act(async () => {
       rowByPath(path).querySelector<HTMLButtonElement>('.file-open')!.dispatchEvent(
@@ -97,6 +107,8 @@ export async function runLocalKeepChecks(harness: BrowserCheckHarness) {
   await clickRowWithMods('src/service/Order.ts');
   assert(
     rowByPath('src/service/Order.ts').classList.contains('is-selected')
+      && nestedFile.querySelector('.file-open')?.getAttribute('aria-pressed') === 'true'
+      && nestedFile.querySelector('.git-status')?.getAttribute('aria-label') === 'Modified'
       && document.querySelectorAll('.file-row.is-selected').length === 1
       && localKeepOpenCalls.length === 0,
     'Single click must select only the clicked file row without opening IDE',
@@ -122,6 +134,17 @@ export async function runLocalKeepChecks(harness: BrowserCheckHarness) {
   );
   await clickRowWithMods('src/api/pay.ts', { metaKey: true });
   assert(document.querySelectorAll('.file-row.is-selected').length === 3, 'Cmd+Click on an unselected row must add it to selection');
+  const more = nestedFile.querySelector<HTMLButtonElement>('.file-more')!;
+  await act(async () => { more.focus(); });
+  assert(isPointerTarget(more) && more.getAttribute('aria-haspopup') === 'menu'
+    && more.getAttribute('aria-label') === 'Actions for src/service/Order.ts', 'Keyboard focus should reveal a named file menu button');
+  await clickElement(more);
+  assert(more.getAttribute('aria-expanded') === 'true' && document.querySelector('.file-context-menu [data-slot="badge"]')?.textContent === '3',
+    'The visible row menu should reuse the batch selection');
+  await pressKey(document.querySelector<HTMLElement>('.file-context-menu')!, 'Escape');
+  await harness.waitUntil(() => document.activeElement === more, 'Escape restores keyboard focus to the file menu button');
+  assert(more.getAttribute('aria-expanded') === 'false' && !localKeepSetCalls.length && !localKeepOpenCalls.length,
+    'Dismissing the visible row menu must not move files or launch the editor');
   await act(async () => {
     rowByPath('src/api/pay.ts').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 90, clientY: 150 }));
   });
@@ -197,6 +220,7 @@ export async function runLocalKeepChecks(harness: BrowserCheckHarness) {
   assert(
     checkboxState(keptCheckbox()) === 'true'
       && !!document.querySelector('.local-keep-notice')
+      && document.querySelector('.local-keep-notice button')!.getBoundingClientRect().height >= 24
       && text().includes('1 Local Keep file is checked and will be included'),
     'Checking a Local Keep file did not display the inline gentle notice',
   );
@@ -360,6 +384,24 @@ export async function runLocalKeepChecks(harness: BrowserCheckHarness) {
       && (document.querySelector('.local-keep-conflict-badge')?.textContent ?? '').includes('conflict'),
     'Collapsed Local Keep header must surface conflict badge when a conflicted file is inside Local Keep',
   );
+
+  await click('Collapse Message');
+  await clickElement(keepHeader());
+  assert(document.querySelector('.local-keep-list .conflicted .git-status')?.getAttribute('aria-label') === 'Conflict',
+    'A kept conflict should announce the status when expanded');
+  await clickElement(document.querySelector<HTMLButtonElement>('.message-collapsed')!);
+  assert(document.querySelector('.changes-panel.is-peek') && keepHeader().disabled && keepHeader().getAttribute('aria-expanded') === 'false'
+    && keepCount() === '1' && document.querySelector('.local-keep-conflict-badge') && !document.querySelector('.local-keep-list, .local-keep-resizer'),
+  'Peek must temporarily collapse Local Keep, retaining its count and conflict warning');
+  const peekUncheck = document.querySelector<HTMLButtonElement>('.local-keep-notice button');
+  assert(peekUncheck && isPointerTarget(peekUncheck) && isPointerTarget(document.querySelector('.local-keep-conflict-badge'))
+    && document.querySelector('.changes-list')!.clientHeight >= ROW_HEIGHT_LIST_FILE_PX,
+  'Peek must leave the checked-file warning and conflict badge visible without crowding out the first change');
+  await clickElement(peekUncheck);
+  await click('Collapse Message');
+  assert(!keepHeader().disabled && keepHeader().getAttribute('aria-expanded') === 'true'
+    && checkboxState(document.querySelector('.local-keep-list .conflicted .file-checkbox')) === 'false',
+  'Returning to idle must restore Local Keep expansion and keep the selection change made in peek');
 
   const coldKeepSnap = repositorySnapshot(nextReadSequence());
   coldKeepSnap.repository.localKeepPaths = ['RELEASE_NOTES.md'];
@@ -559,6 +601,17 @@ export async function runLocalKeepChecks(harness: BrowserCheckHarness) {
       `Expanded Local Keep with 12 files should default to ~180px height with resize handle (got ${initialKeepHeight})`,
     );
 
+    await act(async () => { keepHeader().focus(); });
+    assert(getComputedStyle(keepHeader()).outlineOffset === '-2px', 'Local Keep keyboard focus should stay inside the full-width header');
+    await act(async () => { resizer.focus(); });
+    const maxHeight = Number(resizer.getAttribute('aria-valuemax'));
+    assert(Number(resizer.getAttribute('aria-valuemin')) === LOCAL_KEEP_MIN_HEIGHT_PX && maxHeight > initialKeepHeight
+      && Number(resizer.getAttribute('aria-valuenow')) === initialKeepHeight && getComputedStyle(resizer).outlineStyle === 'solid',
+    'The keyboard splitter must show focus and expose the allowed Local Keep height range');
+    await pressKey(resizer, 'ArrowDown');
+    assert(Number(resizer.getAttribute('aria-valuenow')) === initialKeepHeight - 24, 'A keyboard resize must update the announced height');
+    await pressKey(resizer, 'Home');
+
     // Drag splitter upward by 120px -> Local Keep grows, normal changes retains headroom:
     const resizerRect = resizer.getBoundingClientRect();
     const startY = resizerRect.top + 4;
@@ -570,7 +623,8 @@ export async function runLocalKeepChecks(harness: BrowserCheckHarness) {
     const tallerHeight = keepList.getBoundingClientRect().height;
     const normalListHeight = document.querySelector<HTMLElement>('.changes-list')!.getBoundingClientRect().height;
     assert(
-      tallerHeight >= initialKeepHeight + 90 && normalListHeight >= 90,
+      tallerHeight >= initialKeepHeight + 90 && normalListHeight >= 90 && tallerHeight <= maxHeight
+        && Number(resizer.getAttribute('aria-valuenow')) === tallerHeight,
       `Dragging Local Keep resizer upward must enlarge Local Keep while keeping normal changes visible (taller=${tallerHeight}, normal=${normalListHeight})`,
     );
 
@@ -584,5 +638,5 @@ export async function runLocalKeepChecks(harness: BrowserCheckHarness) {
       `Double-clicking Local Keep resizer must restore default height (got ${resetHeight})`,
     );
   }
-  checks.push('Local Keep fixed group: collapsed default, right-click & drag move-in/move-out, resizable height, full list/tree filenames, select-all tri-state, gentle notice, conflict badge, and cold-restart restore');
+  checks.push('Local Keep: row menu, right-click and drag, keyboard and pointer resizing, list/tree filenames, selection notice, peek collapse and restore, conflict badge, and cold restart');
 }

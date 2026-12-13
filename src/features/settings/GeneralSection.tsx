@@ -23,6 +23,7 @@ interface GeneralSectionProps {
   actionApprovalMode: ActionApprovalMode;
   repositoryName?: string;
   editor: EditorId;
+  unavailableEditor?: EditorId;
   commitLanguage: CommitLanguage;
   installedEditors?: EditorId[];
   onLocale(locale: AppLocale): void;
@@ -41,12 +42,9 @@ interface GeneralSectionProps {
 export function GeneralSection(props: GeneralSectionProps) {
   const { t } = useI18n();
   const { liquidGlass } = props;
-  const visibleEditors = props.installedEditors
-    ? editors.filter((item) => props.installedEditors!.includes(item.id))
-    : editors;
-  const editor = visibleEditors.find((item) => item.id === props.editor)
-    ?? editors.find((item) => item.id === props.editor)
-    ?? editors[0];
+  const { installedEditors } = props;
+  const visibleEditors = installedEditors ? editors.filter((item) => installedEditors.includes(item.id)) : editors;
+  const unavailableEditor = editors.find((item) => item.id === props.unavailableEditor);
   const badgeText = props.repositoryName ?? t.settings.noProjectBadge;
 
   return (
@@ -62,16 +60,19 @@ export function GeneralSection(props: GeneralSectionProps) {
         <div className="settings-subgroup">
           <div className="settings-subheading">
             <span>{t.settings.editorIntegration}</span>
+            {unavailableEditor && (
+              <span className="warning truncate" role="status">{t.settings.unavailableEditor(unavailableEditor.name)}</span>
+            )}
           </div>
           {visibleEditors.length === 0 ? (
             <div className="settings-empty-inline">
               <EmptyDescription className="muted help">{t.settings.noEditorsDetected}</EmptyDescription>
             </div>
           ) : (
-            <ToggleGroup className="editor-grid" data-setting-group="editor" aria-label={t.settings.preferredEditor} value={editor.id} onValueChange={props.onEditor}>
+            <ToggleGroup className="editor-grid" data-setting-group="editor" aria-label={t.settings.preferredEditor} value={props.editor} onValueChange={props.onEditor}>
               {visibleEditors.map((item) => (
                 <ToggleGroupItem key={item.id} value={item.id}>
-                  {item.name}{item.id === editor.id && <Icon name="check" />}
+                  {item.name}{item.id === props.editor && <Icon name="check" />}
                 </ToggleGroupItem>
               ))}
             </ToggleGroup>

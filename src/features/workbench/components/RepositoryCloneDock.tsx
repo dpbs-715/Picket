@@ -1,7 +1,6 @@
 import { useEffect, useId, useRef } from 'react';
 import { useI18n } from '../../../i18n';
 import { Icon } from '../../../ui/controls';
-import { Alert } from '../../../ui/shadcn/alert';
 import { Button } from '../../../ui/shadcn/button';
 import { Field, FieldLabel } from '../../../ui/shadcn/field';
 import { Input } from '../../../ui/shadcn/input';
@@ -9,12 +8,13 @@ import { InputGroup, InputGroupAddon, InputGroupInput } from '../../../ui/shadcn
 import { Progress } from '../../../ui/shadcn/progress';
 import { Spinner } from '../../../ui/shadcn/spinner';
 import type { RepositoryClonePanel } from '../hooks/useRepositoryClone';
-import { MessageDockSheet, type MessageDockResizeControls } from './MessageDockSheet';
+import { DockFormAlert, MessageDockSheet, type MessageDockResizeControls } from './MessageDockSheet';
 import './repository-clone-dock.css';
 
-export function RepositoryCloneDock({ clone, focusAddress, ...resize }: MessageDockResizeControls & {
+export function RepositoryCloneDock({ clone, focusAddress, onShow, ...resize }: MessageDockResizeControls & {
   clone: RepositoryClonePanel;
   focusAddress: boolean;
+  onShow(): void;
 }) {
   const { t } = useI18n();
   const copy = t.repositoryClone;
@@ -32,6 +32,7 @@ export function RepositoryCloneDock({ clone, focusAddress, ...resize }: MessageD
   const submitDisabled = clone.locked || !draft.url.trim() || !draft.destination || !clone.folderName.trim();
   const progress = running ? stage.progress : undefined;
   const step = running && stage.cancelling ? copy.cancelling : copy.phases[progress?.phase ?? 'connecting'];
+  const progressLabel = progress?.percent != null && running && !stage.cancelling ? `${step} ${progress.percent}%` : step;
   const error = 'error' in stage ? stage.error : undefined;
 
   useEffect(() => {
@@ -40,8 +41,24 @@ export function RepositoryCloneDock({ clone, focusAddress, ...resize }: MessageD
     focused.current = true;
   }, [editing, focusAddress]);
 
-  return <MessageDockSheet {...resize} kind={running ? 'progress' : 'question'} tone={error || saved ? 'warning' : 'info'}
-    title={copy.title} icon="download" spin={running || (saved && stage.opening)} onCollapse={clone.hide} actionLayout="row"
+  if (!clone.visible) {
+    const kind = running ? 'message-progress' : 'message-question';
+    const status = running ? progressLabel : saved && stage.opening ? copy.opening : copy.viewSaved;
+    const summary = `${status} · ${clone.folderName}`;
+    return (
+      <div className={`message-collapsed-wrap ${kind}`} data-clone-stage={stage.kind}>
+        <Button className={`message-collapsed ${kind}`} aria-label={t.dock.expandMessage(`${copy.title} · ${summary}`)} onClick={onShow}>
+          <Spinner className="message-status" />
+          <span className="truncate" title={summary}>{summary}</span>
+          <Icon name="up" />
+        </Button>
+      </div>
+    );
+  }
+
+  return <MessageDockSheet {...resize} kind={running ? 'progress' : 'question'} tone={error ? 'error' : saved ? 'warning' : 'info'}
+    title={copy.title} icon="download" spin={running || (saved && stage.opening)} onCollapse={clone.hide}
+    collapseOnEscape={!clone.locked} actionLayout="row"
     content={editing ? (
       <form className="d2-form-content clone-dock-form scroll-area" id={formId} aria-busy={picking || undefined}
         onSubmit={(event) => { event.preventDefault(); if (!submitDisabled) void clone.start(); }}>
@@ -74,12 +91,12 @@ export function RepositoryCloneDock({ clone, focusAddress, ...resize }: MessageD
         </div>
         {clone.destinationPath && <p className="clone-dock-path small muted">{copy.destination(clone.destinationPath)}</p>}
         {stage.kind === 'editing' && stage.cancelled && <p role="status" className="small muted">{copy.cancelled}</p>}
-        {error && <Alert className="clone-dock-error">{error}</Alert>}
+        {error && <DockFormAlert>{error}</DockFormAlert>}
       </form>
     ) : (
       <div className="d2-form-content clone-dock-result scroll-area" data-clone-stage={stage.kind}>
         {running && <>
-          <p role="status" className="clone-dock-status">{step}{progress?.percent != null && !stage.cancelling ? ` ${progress.percent}%` : ''}</p>
+          <p role="status" className="clone-dock-status">{progressLabel}</p>
           {progress?.percent != null && !stage.cancelling && <Progress aria-label={step} value={progress.percent} max={100} />}
           {clone.destinationPath && <p className="clone-dock-path small muted">{clone.destinationPath}</p>}
         </>}
@@ -87,7 +104,7 @@ export function RepositoryCloneDock({ clone, focusAddress, ...resize }: MessageD
           <p className="clone-dock-status">{copy.saved}</p>
           <p className="clone-dock-path mono">{stage.path}</p>
         </>}
-        {(saved || error) && <Alert className="clone-dock-error">{error ?? copy.openFailed}</Alert>}
+        {(saved || error) && <DockFormAlert tone={error ? 'danger' : 'warning'}>{error ?? copy.openFailed}</DockFormAlert>}
       </div>
     )}
     actions={running ? (

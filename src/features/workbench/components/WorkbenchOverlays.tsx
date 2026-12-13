@@ -48,6 +48,7 @@ interface Props {
   activeEditor: EditorId;
   activeCommitLanguage: CommitLanguage;
   activeNotice: NoticeItem | undefined;
+  onDismissNotice(): void;
   settings: ReturnType<typeof useSettingsServices>;
   gitBusyForUpdate: boolean;
   onSelectModel: (id: string) => Promise<void>;
@@ -78,6 +79,7 @@ export function WorkbenchOverlays({
   activeEditor,
   activeCommitLanguage,
   activeNotice,
+  onDismissNotice,
   settings,
   gitBusyForUpdate,
   onSelectModel,
@@ -92,6 +94,9 @@ export function WorkbenchOverlays({
   const liquidGlass = useLiquidGlass(state.liquidGlass, backend.workspace.setLiquidGlass, (enabled) => {
     dispatch({ type: 'liquidGlass', enabled });
   });
+  const savedEditor = state.unavailableEditors?.get(worktree?.repositoryId ?? null)
+    ?? (worktree && state.repositorySettings[worktree.repositoryId]?.editor)
+    ?? state.editor;
   const modelOverlayOpen = modelOverlay.kind !== 'closed';
   const actionOverlayOpen = actionStack.length > 0;
   const runOverlayOpen = runOverlay.kind !== 'closed';
@@ -109,6 +114,7 @@ export function WorkbenchOverlays({
             actionApprovalMode={state.actionApprovalMode}
             repositoryName={repository?.name}
             editor={activeEditor}
+            unavailableEditor={state.installedEditors && !state.installedEditors.includes(savedEditor) ? savedEditor : undefined}
             commitLanguage={activeCommitLanguage}
             installedEditors={state.installedEditors}
             connections={state.connections}
@@ -125,14 +131,14 @@ export function WorkbenchOverlays({
             onDeleteProvider={onDeleteProviderConnection}
             onAddModel={(connection) => setModelOverlay({ kind: 'addModel', connection })}
             onEditModel={(connection, target) => setModelOverlay({ kind: 'editModel', connection, model: target })}
-            onDeleteModel={(id) => void onDeleteModel(id)}
+            onDeleteModel={onDeleteModel}
             skillsState={settings.skillsState}
             skillsBusy={settings.skillsBusy}
             skillsError={settings.skillsError}
             skillsNotice={settings.skillsNotice}
             onSyncSkills={settings.handleSyncSkills}
             onToggleSkill={(name, enabled) => void settings.handleToggleSkill(name, enabled)}
-            onResetSkills={() => void settings.handleResetSkills()}
+            onResetSkills={settings.handleResetSkills}
             updateState={settings.updateState}
             gitBusyForUpdate={gitBusyForUpdate}
             onCheckUpdate={() => void settings.handleCheckUpdate()}
@@ -141,7 +147,9 @@ export function WorkbenchOverlays({
             onOpenReleasePage={settings.handleOpenReleasePage}
             covered={modelOverlayOpen}
             closeDisabled={pinBusy && settingsSession?.returnTo === 'compact'}
-            error={activeNotice?.text}
+            notice={activeNotice?.tone === 'error' || activeNotice?.tone === 'warning'
+              ? { text: activeNotice.text, tone: activeNotice.tone } : undefined}
+            onDismissNotice={onDismissNotice}
             focusModels={settingsSession?.focusModels ?? false}
             onClose={() => void onCloseSettings()}
           />

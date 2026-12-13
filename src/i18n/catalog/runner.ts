@@ -12,6 +12,7 @@ export interface RunnerMessages {
     popoverTitle: string;
     emptyTitle: string;
     aiDiscoverButton: string;
+    aiScanButton: string;
     aiRediscoverButton: string;
     addManualButton: string;
     sharedEnvButton: string;
@@ -93,6 +94,10 @@ export interface RunnerMessages {
     logsEmptyTitle: string;
     logsEmptyDescription: string;
     logsClearButton: string;
+    logsClearFailed: string;
+    logsFilter: string;
+    logsMatchCount: (matches: number, total: number) => string;
+    logsNoMatches: string;
     logsFollowingLatest: string;
     logsFollowBottom: string;
     logsLineCount: (count: number) => string;
@@ -128,7 +133,8 @@ export const runnerEn: RunnerMessages = {
     popoverTitle: 'Run Commands',
     emptyTitle: 'No run commands yet',
     aiDiscoverButton: 'Scan Project with Picket',
-    aiRediscoverButton: 'Scan with Picket',
+    aiScanButton: 'Scan with Picket',
+    aiRediscoverButton: 'Scan',
     addManualButton: 'Add Command',
     sharedEnvButton: 'Shared Env',
     sharedEnvButtonActive: (count) => `Shared Env (${count})`,
@@ -226,6 +232,10 @@ export const runnerEn: RunnerMessages = {
     logsEmptyTitle: 'No log tabs open',
     logsEmptyDescription: 'Open Logs for a command in Picket’s Run view.',
     logsClearButton: 'Clear',
+    logsClearFailed: 'Could not clear the logs.',
+    logsFilter: 'Filter logs',
+    logsMatchCount: (matches, total) => `${matches.toLocaleString('en')} of ${total.toLocaleString('en')} ${total === 1 ? 'line' : 'lines'} matched`,
+    logsNoMatches: 'No matching log lines',
     logsFollowingLatest: 'Following latest',
     logsFollowBottom: 'Jump to latest',
     logsLineCount: (count) => `${count.toLocaleString('en')} ${count === 1 ? 'line' : 'lines'} shown`,
@@ -261,7 +271,8 @@ export const runnerZh: RunnerMessages = {
     popoverTitle: '运行命令',
     emptyTitle: '暂未配置运行命令',
     aiDiscoverButton: 'Picket 扫描项目',
-    aiRediscoverButton: 'Picket 扫描',
+    aiScanButton: 'Picket 扫描',
+    aiRediscoverButton: '扫描',
     addManualButton: '手动添加',
     sharedEnvButton: '共享环境变量',
     sharedEnvButtonActive: (count) => `共享环境变量 (${count})`,
@@ -355,6 +366,10 @@ export const runnerZh: RunnerMessages = {
     logsEmptyTitle: '暂无打开的日志标签',
     logsEmptyDescription: '在 Picket 的「运行」视图中点击命令旁的「日志」。',
     logsClearButton: '清空',
+    logsClearFailed: '无法清空日志。',
+    logsFilter: '筛选日志',
+    logsMatchCount: (matches, total) => `匹配 ${matches.toLocaleString('zh')} 行，共 ${total.toLocaleString('zh')} 行`,
+    logsNoMatches: '没有匹配的日志行',
     logsFollowingLatest: '跟随最新',
     logsFollowBottom: '跳到最新',
     logsLineCount: (count) => `显示 ${count.toLocaleString('zh')} 行`,

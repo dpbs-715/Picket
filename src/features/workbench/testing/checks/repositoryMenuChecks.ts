@@ -197,7 +197,7 @@ export async function runRepositoryMenuChecks({ mount, checks, waitUntil, nextRe
     }
     await openSwitcher();
     await chooseRemoval('picket-cli', 'cli');
-    await waitUntil(() => Boolean(document.querySelector('.footer-notice-announcement[role="status"]')?.textContent?.includes(running)), 'rejection announced for picket-cli');
+    await waitUntil(() => Boolean(document.querySelector('.footer-notice-announcement [role="status"]')?.textContent?.includes(running)), 'rejection announced for picket-cli');
     await openSwitcher();
     assert(document.querySelector('.repository-menu-error[data-slot="alert"][role="alert"]')?.textContent?.includes(running)
       && hasRepository('picket-cli'), 'A rejected removal must leave the repository in the list with the reason');
@@ -257,6 +257,7 @@ export async function runRepositoryMenuChecks({ mount, checks, waitUntil, nextRe
 
     const busyCompact = fixture('question');
     busyCompact.windowPrefs = compact.windowPrefs;
+    busyCompact.repositories.push({ id: 'extra', name: 'Another repository', branches: [] });
     removeBlocked = true;
     await mount(busyCompact, backend, createControlledWindow().controller);
     await openSwitcher(true);
@@ -265,6 +266,12 @@ export async function runRepositoryMenuChecks({ mount, checks, waitUntil, nextRe
     await clickElement(document.querySelector<HTMLButtonElement>('.compact-notice-trigger')!);
     await click(common.dismissNotice);
     assert(!document.querySelector('.compact-notice-status'), 'Dismissing a repository warning must clear the workbench notice');
+    await openSwitcher(true);
+    const compactList = document.querySelector<HTMLElement>('.compact-projects-drawer .repository-menu-list')!;
+    assert(document.querySelector('.compact-projects-drawer .repository-menu-error')?.textContent?.includes(running)
+      && compactList.clientHeight >= 2 * 44 + 4 && compactList.scrollHeight > compactList.clientHeight
+      && isPointerTarget(button(header.openLocalRepository)) && isPointerTarget(button(header.createLocalRepository)),
+    'A removal error must leave room for two complete repository rows, scrolling, and the Compact footer');
     checks.push('Repository menu: lower-right row actions, guarded removal, immediate and expiring footer receipts, no replay after reopening, and dismissible rejections in Full and Compact Mode');
   } finally {
     if (clipboardDescriptor) Object.defineProperty(navigator, 'clipboard', clipboardDescriptor);

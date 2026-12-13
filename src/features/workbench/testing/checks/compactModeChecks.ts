@@ -1,10 +1,46 @@
 import { act } from 'react';
+import { DesktopCommandError } from '../../../../desktop/errors';
+import { getMessages } from '../../../../i18n';
 import { disconnectedBackend } from '../backend';
 import type { WorkbenchCommand } from '../../commands';
 import { targetOf } from '../../state/workbench';
 import type { WorkbenchEvent } from '../../state/workbench';
 import { fixture, releaseQuestion } from '../fixtures';
-import { assert, button, checkboxState, click, clickElement, createControlledWindow, text, tick, type BrowserCheckHarness } from './harness';
+import { assert, button, checkboxState, click, clickElement, createControlledWindow, pressKey, text, tick, type BrowserCheckHarness } from './harness';
+
+async function checkBottomDrawers({ mount, checks }: BrowserCheckHarness) {
+  const state = fixture('compact');
+  const action = { id: 'release', label: 'Package and release the entire application', prompt: 'Create a release.' };
+  state.repositorySettings.orders.customActions = [action];
+  state.repositorySettings.orders.runCommands = [{ id: 'dev', label: 'Development', command: 'pnpm dev' }];
+  await mount(state, disconnectedBackend, createControlledWindow().controller);
+  for (const [triggerSelector, firstItem] of [
+    ['.compact-files-trigger', '.compact-file-row [role="checkbox"]'],
+    ['[data-compact-run-trigger]', '.compact-run-select'],
+    ['.action-split-toggle', '.compact-action-item[aria-current="true"]'],
+  ]) {
+    const trigger = document.querySelector<HTMLButtonElement>(triggerSelector)!;
+    await act(async () => { trigger.focus(); trigger.click(); });
+    const id = trigger.getAttribute('aria-controls');
+    const drawer = id && document.getElementById(id);
+    assert(drawer && trigger.getAttribute('aria-expanded') === 'true' && drawer.querySelector(firstItem) === document.activeElement,
+      `Keyboard opening ${triggerSelector} must enter the controlled drawer`);
+    await pressKey(document.activeElement as HTMLElement, 'Escape');
+    assert(!drawer.isConnected && document.activeElement === trigger && !trigger.hasAttribute('aria-controls')
+      && trigger.getAttribute('aria-expanded') === 'false', `Escape must close ${triggerSelector} and return keyboard focus`);
+  }
+  const toggle = document.querySelector<HTMLButtonElement>('.action-split-toggle')!;
+  await act(async () => { toggle.click(); });
+  const custom = document.querySelectorAll<HTMLButtonElement>('.compact-action-item')[1];
+  await act(async () => { custom.focus(); custom.click(); });
+  assert(document.activeElement === toggle && !document.querySelector('.compact-actions-drawer')
+    && document.querySelector('.action-split-main')?.getBoundingClientRect().width === 112,
+  'Selecting a long custom action must restore trigger focus and preserve the 112px action cap');
+  await act(async () => { toggle.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 })); });
+  assert(document.activeElement === toggle && document.querySelector('.compact-action-item[aria-current="true"] .model-menu-name')?.textContent === action.label,
+    'Pointer opening preserves focus and marks the newly selected action as current');
+  checks.push('Compact bottom drawers: keyboard entry and focus return, pointer opening, and current custom action');
+}
 
 export async function runCompactModeChecks(harness: BrowserCheckHarness) {
   const { checks, setInstantMotion, mount } = harness;
@@ -25,6 +61,7 @@ export async function runCompactModeChecks(harness: BrowserCheckHarness) {
     'Clicking Expand in browser preview without native window must report unsupported resize instead of pretending OS window resized',
   );
 
+  await checkBottomDrawers(harness);
 
   // The virtual drawer must keep keyboard focus when a pointer scrolls far away.
   {
@@ -84,6 +121,7 @@ export async function runCompactModeChecks(harness: BrowserCheckHarness) {
         && !compactBranchBtn.hasAttribute('data-tauri-drag-region')
         && !compactRemoteBtn.hasAttribute('data-tauri-drag-region')
         && compactDragSpacer.hasAttribute('data-tauri-drag-region')
+        && compactDragSpacer.getBoundingClientRect().width >= 18
         && !expandBtn.hasAttribute('data-tauri-drag-region')
         && !unpinBtn.hasAttribute('data-tauri-drag-region')
         && !compactSettingsBtn.hasAttribute('data-tauri-drag-region')
@@ -241,7 +279,7 @@ export async function runCompactModeChecks(harness: BrowserCheckHarness) {
   assert(
     !!document.querySelector('[aria-label="Opened repositories"]')
       && text().includes('picket-cli')
-      && text().includes('Open Local Repository\u2026')
+      && button('Open Local Repository\u2026').textContent === 'Open'
       && winMock2.getSize().height > 120
       && winMock2.getSize().height <= 280
       && winMock2.getPos().x === 210
@@ -656,7 +694,10 @@ export async function runCompactModeChecks(harness: BrowserCheckHarness) {
   zeroModelCompact.windowPrefs = { ...zeroModelCompact.windowPrefs, pinned: true, compactMode: true };
   await mount(zeroModelCompact, disconnectedBackend, jumpWin.controller);
   const compactPrimaryBtn = document.querySelector<HTMLButtonElement>('.compact-bottom button.primary')!;
-  assert(compactPrimaryBtn.textContent?.includes('Configure Model') && text().includes('No model'), 'Zero-model Compact Mode must show No model badge and Configure Model button');
+  const compactPrimaryLabel = compactPrimaryBtn.querySelector<HTMLElement>('.truncate')!;
+  assert(compactPrimaryLabel.textContent === 'Configure Model' && compactPrimaryLabel.scrollWidth <= compactPrimaryLabel.clientWidth
+    && document.querySelector('.compact-files-trigger')?.textContent === 'Selected 4/5' && !text().includes('No model'),
+  'Zero-model Compact Mode must show the full Configure Model label without a redundant selection suffix');
   await clickElement(compactPrimaryBtn);
   await tick();
   assert(!document.querySelector('.compact-bar') && !!document.querySelector('.model-form'), 'Clicking Configure Model in Compact Mode must expand and open AddModelForm');
@@ -670,6 +711,43 @@ export async function runCompactModeChecks(harness: BrowserCheckHarness) {
       && document.querySelector<HTMLButtonElement>('.compact-bottom button.primary')?.disabled === true,
     'Detached HEAD in Compact Mode must explain reason in Row 2 and disable C-Push',
   );
+
+  const merging = fixture('compact');
+  merging.worktrees[0].mergeInProgress = true;
+  merging.worktrees[0].files[1].status = 'U';
+  const mergeCalls: WorkbenchCommand[] = [];
+  await mount(merging, {
+    ...disconnectedBackend,
+    async pickWorktreeParent() { return null; },
+    async execute(command) { mergeCalls.push(command); },
+  }, jumpWin.controller);
+  const mergeLink = document.querySelector<HTMLButtonElement>('.compact-status-danger[data-expand-target="mergeStatus"]');
+  assert(mergeLink?.textContent === `${getMessages('en').localGit.mergePaused} ▸` && !document.querySelector('.compact-files-trigger')
+    && button('C-Push').disabled && jumpWin.getSize().height <= 94, 'A paused merge must replace file selection without expanding the window');
+  await clickElement(mergeLink);
+  assert(!document.querySelector('.compact-bar') && !mergeCalls.length
+    && document.querySelector('[data-local-git-form="mergeStatus"] .local-git-conflicts button[title="src/api/pay.ts"]'),
+  'The paused merge link must open Merge Status for this worktree without issuing a command');
+
+  const quota = fixture('compact');
+  quota.repositorySettings.orders.runCommands = [{ id: 'dev', label: 'Development', command: 'pnpm dev' }];
+  await mount(quota, {
+    ...disconnectedBackend,
+    async execute(command) {
+      if (command.kind === 'startAction') throw new DesktopCommandError({ code: 'modelRateLimited', category: 'model', message: 'Model quota exceeded.' });
+      return disconnectedBackend.execute(command);
+    },
+  }, jumpWin.controller);
+  await click('C-Push');
+  const settings = button(getMessages('en').workbench.openModelSettingsAction);
+  assert(settings.closest('.compact-notice-status') && settings.querySelector('.icon')?.getBoundingClientRect().width
+    && settings.getBoundingClientRect().width === 28 && settings.getBoundingClientRect().right < document.querySelector('.compact-bottom-right')!.getBoundingClientRect().left,
+  'In a narrow status column Model Settings must shrink to an accessible, separate icon button');
+  await clickElement(settings);
+  await harness.waitUntil(() => !!document.activeElement?.closest('.overlay')
+    && document.querySelector('main')?.getAttribute('data-window-transition') === 'idle', 'standalone settings receives focus');
+  assert(document.querySelector('#settings-tab-models[aria-selected="true"]') && document.querySelector('#settings-models-section'),
+    'The compact notice shortcut must still open Model Settings after initial focus');
 
   // (d) Compact Mode status notices and explicit details with real animations enabled:
   setInstantMotion(false);

@@ -16,11 +16,19 @@ export interface GitHistoryBranchesProps {
 
 const HEAD = '@head';
 
-export function GitHistoryBranches({ refs, headRef, scope, onSelect }: GitHistoryBranchesProps) {
+function branchOptions({ refs, headRef, scope }: GitHistoryBranchesProps) {
+  return {
+    currentBranch: headRef?.replace(/^refs\/heads\//, ''),
+    selected: scope.kind === 'head' || scope.name === headRef ? HEAD : scope.name,
+    local: refs.filter((ref) => ref.kind === 'local' && ref.fullName !== headRef),
+    remote: refs.filter((ref) => ref.kind === 'remote'),
+  };
+}
+
+export function GitHistoryBranches(props: GitHistoryBranchesProps) {
   const { t: { gitHistory: t } } = useI18n();
-  const local = refs.filter((ref) => ref.kind === 'local');
-  const remote = refs.filter((ref) => ref.kind === 'remote');
-  const currentBranch = headRef?.replace(/^refs\/heads\//, '');
+  const { onSelect } = props;
+  const { local, remote, currentBranch, selected } = branchOptions(props);
 
   function branchGroup(branches: GitHistoryRef[], title: string, open = false) {
     return branches.length > 0 && (
@@ -31,7 +39,7 @@ export function GitHistoryBranches({ refs, headRef, scope, onSelect }: GitHistor
         <CollapsibleContent>
           {branches.map((ref) => (
             <Button key={ref.fullName} className="git-history-branch-item" title={ref.name}
-              aria-pressed={scope.kind === 'branch' && scope.name === ref.fullName}
+              aria-pressed={selected === ref.fullName}
               onClick={() => onSelect({ kind: 'branch', name: ref.fullName })}>
               <Icon name="branch" /><span className="truncate">{ref.name}</span>
             </Button>
@@ -45,7 +53,7 @@ export function GitHistoryBranches({ refs, headRef, scope, onSelect }: GitHistor
     <aside className="git-history-branches" aria-label={t.branches}>
       <h2 className="git-history-heading">{t.branches}</h2>
       <div className="git-history-scroll git-history-branch-scroll">
-        <Button className="git-history-branch-item" aria-pressed={scope.kind === 'head'}
+        <Button className="git-history-branch-item" aria-pressed={selected === HEAD}
           onClick={() => onSelect({ kind: 'head' })} title={currentBranch}>
           <Icon name="branch" />
           <span className="truncate">{currentBranch || t.currentBranch}</span>
@@ -58,18 +66,18 @@ export function GitHistoryBranches({ refs, headRef, scope, onSelect }: GitHistor
   );
 }
 
-export function GitHistoryBranchSelect({ refs, headRef, scope, onSelect, container }: GitHistoryBranchesProps & {
+export function GitHistoryBranchSelect(props: GitHistoryBranchesProps & {
   container: RefObject<HTMLDivElement | null>;
 }) {
   const { t: { gitHistory: t } } = useI18n();
-  const current = headRef?.replace(/^refs\/heads\//, '');
-  const headLabel = current ? `${current} · HEAD` : t.currentBranch;
-  const selectedRef = scope.kind === 'branch' ? refs.find((ref) => ref.fullName === scope.name) : undefined;
-  const missingBranch = scope.kind === 'branch' && !selectedRef ? scope.name.replace(/^refs\/(?:heads|remotes)\//, '') : null;
+  const { refs, onSelect, container } = props;
+  const { local, remote, currentBranch, selected } = branchOptions(props);
+  const headLabel = currentBranch ? `${currentBranch} · HEAD` : t.currentBranch;
+  const selectedRef = selected === HEAD ? undefined : refs.find((ref) => ref.fullName === selected);
+  const missingBranch = selected !== HEAD && !selectedRef ? selected.replace(/^refs\/(?:heads|remotes)\//, '') : null;
   const selectedLabel = selectedRef?.name ?? missingBranch ?? headLabel;
 
-  function branchGroup(kind: GitHistoryRef['kind'], label: string) {
-    const branches = refs.filter((ref) => ref.kind === kind);
+  function branchGroup(branches: GitHistoryRef[], label: string) {
     if (!branches.length) return null;
     return (
       <SelectGroup>
@@ -84,7 +92,7 @@ export function GitHistoryBranchSelect({ refs, headRef, scope, onSelect, contain
   }
 
   return (
-    <Select<string> modal={false} value={scope.kind === 'head' ? HEAD : scope.name}
+    <Select<string> modal={false} value={selected}
       onValueChange={(ref) => {
         if (ref !== null) onSelect(ref === HEAD ? { kind: 'head' } : { kind: 'branch', name: ref });
       }}>
@@ -93,10 +101,10 @@ export function GitHistoryBranchSelect({ refs, headRef, scope, onSelect, contain
       </SelectTrigger>
       <SelectContent container={container} aria-label={t.branches}>
         <SelectItem value={HEAD} data-history-ref={HEAD}>{headLabel}</SelectItem>
-        {branchGroup('local', t.localBranches)}
-        {branchGroup('remote', t.remoteBranches)}
-        {scope.kind === 'branch' && missingBranch && (
-          <SelectItem value={scope.name} disabled>{missingBranch}</SelectItem>
+        {branchGroup(local, t.localBranches)}
+        {branchGroup(remote, t.remoteBranches)}
+        {missingBranch && (
+          <SelectItem value={selected} disabled>{missingBranch}</SelectItem>
         )}
       </SelectContent>
     </Select>

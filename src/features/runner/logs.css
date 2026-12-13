@@ -108,12 +108,14 @@ button:disabled {
   color: var(--logs-indigo);
 }
 
+:root.native-titlebar { --titlebar-leading-inset: 84px; }
+
 .run-logs-titlebar {
   display: flex;
   flex: none;
   gap: 8px;
   height: 38px;
-  padding: 0 12px 0 84px;
+  padding: 0 12px 0 var(--titlebar-leading-inset, 12px);
   background: var(--logs-chrome);
   border-bottom: 1px solid var(--logs-border);
   user-select: none;
@@ -128,6 +130,13 @@ button:disabled {
   overflow-x: auto;
   overflow-y: hidden;
   scrollbar-width: none;
+  scroll-padding-inline: 12px;
+}
+
+.run-logs-tabs[data-overflow-left] { --fade-left: 12px; }
+.run-logs-tabs[data-overflow-right] { --fade-right: 12px; }
+.run-logs-tabs:is([data-overflow-left], [data-overflow-right]) {
+  mask-image: linear-gradient(to right, transparent, black var(--fade-left, 0px), black calc(100% - var(--fade-right, 0px)), transparent);
 }
 
 .run-logs-tabs::-webkit-scrollbar {
@@ -197,8 +206,8 @@ button:disabled {
 .run-logs-tab-close {
   justify-content: center;
   flex: none;
-  width: 22px;
-  height: 22px;
+  width: 24px;
+  height: 24px;
   color: var(--logs-muted);
 }
 
@@ -254,7 +263,7 @@ button:disabled {
   .run-logs-toolbar {
     /* Make room for a space-reserving URL scrollbar without shrinking the controls. */
     row-gap: 1px;
-    padding-block: 2px;
+    padding-block: 2px 1px;
   }
 }
 
@@ -279,6 +288,21 @@ button:disabled {
   display: flex;
   align-items: center;
   gap: 6px;
+}
+
+.run-logs-filter {
+  --input-group-border: var(--logs-border);
+  --input-group-bg: var(--logs-bg);
+  --input-group-muted: var(--logs-muted);
+  --input-group-text: var(--logs-text);
+  --input-group-hover: var(--logs-hover);
+  --input-group-hover-text: var(--logs-text-strong);
+  --input-group-gap: 4px;
+  --input-group-inset: 7px 2px;
+  --input-group-radius: 6px;
+  --input-group-font-size: 12px;
+  --input-group-button-size: 24px;
+  width: clamp(130px, 30vw, 224px);
 }
 
 .run-logs-btn,
@@ -370,21 +394,57 @@ button:disabled {
   gap: 4px;
   flex: none;
   max-width: min(100%, 260px);
-  min-height: 22px;
+  min-height: 24px;
   padding: 2px 6px;
-  border: 1px solid var(--logs-border);
+  border: 1px solid color-mix(in srgb, currentColor 24%, transparent);
   border-radius: 5px;
-  color: var(--logs-indigo);
+  color: var(--logs-green);
+  background: color-mix(in srgb, currentColor 10%, transparent);
   font: 11px/1.25 var(--logs-mono);
 }
 
 .run-logs-url-chip .icon {
-  width: 12px;
-  height: 12px;
+  width: 10px;
+  height: 10px;
 }
 
-.run-logs-url-chip:hover,
+.run-logs-url-chip:hover:not(:disabled) {
+  background: color-mix(in srgb, currentColor 14%, transparent);
+}
+
 .run-logs-follow-button:hover {
+  background: var(--logs-hover);
+}
+
+.run-logs-error {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px var(--logs-gutter);
+  border-bottom: 1px solid color-mix(in srgb, currentColor 24%, transparent);
+  background: color-mix(in srgb, currentColor 8%, transparent);
+  color: var(--logs-red);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.run-logs-error > span {
+  flex: 1;
+  max-height: 4.2em;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+
+.run-logs-error .icon-button {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 5px;
+}
+
+.run-logs-error .icon-button:hover {
   background: var(--logs-hover);
 }
 

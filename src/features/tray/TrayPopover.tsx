@@ -8,6 +8,8 @@ import type {
 } from '../../../shared/tray-protocol';
 import { getMessages, I18nProvider, useI18n, type Messages } from '../../i18n';
 import { Icon, IconButton, RotatingChevron } from '../../ui/controls';
+import { Alert } from '../../ui/shadcn/alert';
+import { Badge } from '../../ui/shadcn/badge';
 import { Button } from '../../ui/shadcn/button';
 import { Spinner } from '../../ui/shadcn/spinner';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../../ui/shadcn/collapsible';
@@ -110,6 +112,7 @@ function TrayRepoRow({
       className={`tray-repo-card ${repo.active ? 'is-current' : ''} ${cleanIdle ? 'is-clean-idle' : ''}`}
       onClick={() => onSelect(repo)}
       aria-label={t.tray.openRepositoryHint(repo.name)}
+      aria-current={repo.active || undefined}
       aria-describedby={descriptionId}
       data-tray-repo={repo.repositoryId}
     >
@@ -117,7 +120,10 @@ function TrayRepoRow({
       <span className={`tray-status-dot tone-${status.dot}`} aria-hidden="true" />
       <span className="tray-repo-content">
         <span className="tray-repo-top">
-          <span className="tray-repo-name truncate" title={repo.name}>{repo.name}</span>
+          <span className="tray-repo-title">
+            <span className="tray-repo-name truncate" title={repo.name}>{repo.name}</span>
+            {repo.active && <Badge className="tray-current-badge" aria-hidden="true">{t.tray.current}</Badge>}
+          </span>
           {sync && <span className="tray-repo-sync" title={sync.description}>{sync.label}</span>}
         </span>
         <span className="tray-repo-details">
@@ -133,6 +139,56 @@ function TrayRepoRow({
       </span>
       <Icon name="right" className="tray-repo-chevron" />
     </Button>
+  );
+}
+
+const STOP_ERROR_MS = 4_000;
+
+function TrayRunningRow({ service, onOpenRunLogs, onStopRunService }: Pick<TrayPopoverProps, 'onOpenRunLogs' | 'onStopRunService'> & {
+  service: TrayRunningServiceSummary;
+}) {
+  const { t } = useI18n();
+  const pending = useRef(false);
+  const [stopState, setStopState] = useState<'pending' | 'failed'>();
+  const stopping = service.status === 'stopping' || stopState === 'pending';
+  const openLabel = `${service.label} · ${service.repositoryName} — ${t.run.trayOpenLogsTitle}`;
+
+  useEffect(() => {
+    if (stopState !== 'failed') return;
+    const timer = window.setTimeout(() => setStopState(undefined), STOP_ERROR_MS);
+    return () => window.clearTimeout(timer);
+  }, [stopState]);
+
+  async function stopService() {
+    if (!onStopRunService || stopping || pending.current) return;
+    pending.current = true;
+    setStopState('pending');
+    try {
+      // Rust removes the stopped instance from the next tray snapshot.
+      await onStopRunService(service);
+    } catch {
+      pending.current = false;
+      setStopState('failed');
+    }
+  }
+
+  return (
+    <div className="tray-running-row">
+      <Button className="tray-running-info" tooltip={openLabel} aria-label={openLabel} disabled={!onOpenRunLogs}
+        onClick={() => onOpenRunLogs?.(service.processId)}>
+        <span className={`tray-status-dot ${service.status === 'stopping' ? 'tone-warning' : 'tone-success is-live'}`} aria-hidden="true" />
+        <span className="tray-running-text">
+          <span className="tray-running-label truncate">{service.label}</span>
+          <span className="tray-running-repo mono truncate">{service.repositoryName}</span>
+        </span>
+      </Button>
+      <Button className="tray-stop-btn" disabled={!onStopRunService || stopping} aria-busy={stopping || undefined}
+        onClick={() => void stopService()}>
+        {stopping ? <Spinner /> : <Icon name="square" />}
+        <span>{t.run.trayStopButton}</span>
+      </Button>
+      {stopState === 'failed' && !stopping && <Alert className="tray-stop-error">{t.tray.stopFailed}</Alert>}
+    </div>
   );
 }
 
@@ -154,8 +210,6 @@ export function TrayPopover({
   const runningServices = snapshot.runningServices ?? [];
   useResolvedTheme(snapshot.theme ?? DEFAULT_APP_THEME);
   const [cleanExpanded, setCleanExpanded] = useState(false);
-  const pendingStops = useRef(new Set<string>());
-  const [stoppingIds, setStoppingIds] = useState<ReadonlySet<string>>(new Set());
   const cardRef = useRef<HTMLDivElement>(null);
   const lastReportedHeightRef = useRef(0);
   const latestHeightChangeRef = useRef(onHeightChange);
@@ -207,21 +261,6 @@ export function TrayPopover({
     return () => observer.disconnect();
   }, [primary.length, foldedClean.length, cleanExpanded, snapshot.repositories.length, runningServices.length]);
 
-  async function stopService(service: TrayRunningServiceSummary) {
-    const { processId } = service;
-    if (!onStopRunService || pendingStops.current.has(processId)) return;
-    pendingStops.current.add(processId);
-    setStoppingIds(new Set(pendingStops.current));
-    try {
-      await onStopRunService(service);
-    } catch {
-      // Rust remains the source of the running state. A failed stop can be retried.
-    } finally {
-      pendingStops.current.delete(processId);
-      setStoppingIds(new Set(pendingStops.current));
-    }
-  }
-
   const handleSelectRepo = (repo: TrayRepositorySummary) => {
     onOpenMainWindow({
       kind: 'focusWorktree',
@@ -272,48 +311,16 @@ export function TrayPopover({
           <div className="tray-body-scroll" data-tray-list>
             {runningServices.length > 0 && (
               <div className="tray-running-section" data-tray-running-services>
-                <div className="tray-running-heading">
-                  <span>{runText.trayRunningSectionTitle(runningServices.length)}</span>
-                </div>
+                <h2 className="tray-running-heading">{runText.trayRunningSectionTitle(runningServices.length)}</h2>
                 <div className="tray-running-list">
-                  {runningServices.map((svc) => (
-                    <div key={svc.processId} className="tray-running-row">
-                      <Button
-                        className="tray-running-info"
-                        tooltip={`${svc.label} · ${svc.repositoryName} — ${runText.trayOpenLogsTitle}`}
-                        onClick={() => onOpenRunLogs?.(svc.processId)}
-                      >
-                        <span
-                          className={`tray-status-dot ${svc.status === 'stopping' ? 'tone-warning' : 'tone-success is-live'}`}
-                          aria-hidden="true"
-                        />
-                        <span className="tray-running-text">
-                          <span className="tray-running-label truncate">{svc.label}</span>
-                          <span className="tray-running-repo mono truncate">{svc.repositoryName}</span>
-                        </span>
-                      </Button>
-                      <div className="tray-running-actions">
-                        <IconButton
-                          icon="terminal"
-                          className="tray-icon-btn tray-run-btn"
-                          label={runText.trayOpenLogsTitle}
-                          onClick={() => onOpenRunLogs?.(svc.processId)}
-                        />
-                        <Button
-                          className="tray-stop-btn"
-                          disabled={!onStopRunService || svc.status === 'stopping' || stoppingIds.has(svc.processId)}
-                          aria-busy={stoppingIds.has(svc.processId) || undefined}
-                          onClick={() => void stopService(svc)}
-                        >
-                          {stoppingIds.has(svc.processId) ? <Spinner /> : <Icon name="square" />}
-                          <span>{runText.trayStopButton}</span>
-                        </Button>
-                      </div>
-                    </div>
+                  {runningServices.map((service) => (
+                    <TrayRunningRow key={`${service.generation}:${service.processId}`} service={service}
+                      onOpenRunLogs={onOpenRunLogs} onStopRunService={onStopRunService} />
                   ))}
                 </div>
               </div>
             )}
+            {runningServices.length > 0 && <h2 className="tray-repo-heading">{t.header.repositoriesTitle}</h2>}
             {snapshot.repositories.length === 0 ? (
               <Empty className="tray-empty">
                 <EmptyTitle className="tray-empty-title">{trayText.emptyTitle}</EmptyTitle>

@@ -58,6 +58,7 @@ export async function runTrayThemeTransitionsChecks(harness: BrowserCheckHarness
   });
   await tick();
   assert(!document.querySelector('input[type="search"], input[type="text"]'), 'Tray popover must not render a search box');
+  assert(!document.querySelector('.tray-repo-heading'), 'Without running services the tray needs no extra section label');
   assert(!!document.querySelector('.tray-update-dot'), 'Tray popover did not display update indicator dot on Settings');
   const visibleCardsBeforeFold = [...document.querySelectorAll<HTMLButtonElement>('[data-tray-repo]')].map((el) => el.dataset.trayRepo);
   assert(
@@ -499,10 +500,13 @@ export async function runTrayThemeTransitionsChecks(harness: BrowserCheckHarness
       theme: 'light' | 'dark',
       liquidGlass: boolean,
       repositories: TrayStateSnapshot['repositories'] = [],
+      runningServices: TrayStateSnapshot['runningServices'] = [],
     ) {
       await act(async () => {
         root.render(createElement(TrayPopover, {
-          snapshot: { ...traySnapshot, locale: 'en', theme, liquidGlass, hasUpdate: false, repositories },
+          snapshot: { ...traySnapshot, locale: 'en', theme, liquidGlass, hasUpdate: false, repositories, runningServices },
+          onOpenRunLogs: () => {},
+          onStopRunService: () => {},
           onRefresh: () => {},
           onOpenSettings: () => {},
           onOpenMainWindow: () => {},
@@ -543,9 +547,13 @@ export async function runTrayThemeTransitionsChecks(harness: BrowserCheckHarness
       const repositories = traySnapshot.repositories.slice(0, 2);
       for (const [theme, cleanColor, changedColor] of [
         ['dark', 'rgb(167, 179, 197)', 'rgb(52, 211, 153)'],
-        ['light', 'rgb(148, 163, 184)', 'rgb(5, 150, 105)'],
+        ['light', 'rgb(148, 163, 184)', 'rgb(4, 120, 87)'],
       ] as const) {
-        await renderTray(theme, true, repositories);
+        const glass = await renderTray(theme, true, repositories);
+        assert(glass.getPropertyValue('--tray-muted') === glass.getPropertyValue('--text-secondary')
+          && glass.getPropertyValue('--tray-text-secondary') === glass.getPropertyValue('--text')
+          && glass.getPropertyValue('--tray-text-secondary') !== glass.getPropertyValue('--tray-muted'),
+        `Tray glass should preserve distinct secondary and muted text in ${theme} mode`);
         const cleanDot = document.querySelector('[data-tray-repo="r-clean-1"] .tray-status-dot');
         const changedDot = document.querySelector('[data-tray-repo="r-dirty"] .tray-status-dot');
         assert(
@@ -555,6 +563,13 @@ export async function runTrayThemeTransitionsChecks(harness: BrowserCheckHarness
         );
       }
       const tracked = repositories[1];
+      await renderTray('light', true, repositories, [{
+        processId: 'w-dirty::serve', generation: 1, repositoryId: tracked.repositoryId, repositoryName: tracked.name,
+        worktreeId: tracked.worktreeId, commandId: 'serve', label: 'Serve', status: 'running',
+      }]);
+      assert(getComputedStyle(document.querySelector('.tray-stop-btn')!).color === 'rgb(185, 28, 28)'
+        && getComputedStyle(document.querySelector('.tray-repo-chevron')!).color === 'rgb(100, 116, 139)',
+      'Light tray controls need high-contrast danger text and chevrons distinct from clean status dots');
       const solid = await renderTray('dark', false, [
         { ...tracked, repositoryId: 'r-push' },
         { ...tracked, repositoryId: 'r-detached', detached: true, hasUpstream: false, ahead: 0 },
@@ -581,7 +596,7 @@ export async function runTrayThemeTransitionsChecks(harness: BrowserCheckHarness
     // Verify startup WhaleSplashStage adapts SVG gradient stops and CSS tokens across dark & light themes:
     const splashHost = document.createElement('div');
     document.body.append(splashHost);
-    const splashStage = new WhaleSplashStage({
+    const splashPlan = {
       dx: 0,
       dy: 0,
       distance: 0,
@@ -590,7 +605,9 @@ export async function runTrayThemeTransitionsChecks(harness: BrowserCheckHarness
       compactMode: false,
       workbenchAlreadyReady: true,
       theme: 'dark',
-    });
+    } as const;
+    const phases: string[] = [];
+    const splashStage = new WhaleSplashStage(splashPlan, { onPhaseChange: (phase) => phases.push(phase) });
     splashHost.append(splashStage.element);
     try {
       const splashDomTheme = () => splashStage.element.dataset.theme;
@@ -606,16 +623,7 @@ export async function runTrayThemeTransitionsChecks(harness: BrowserCheckHarness
         `Dark splash whale must use Pearl Whale palette (stop0=${darkStop0}, eye=${darkEyeFill}, droplet=${darkDropletFill})`,
       );
 
-      splashStage.updatePlan({
-        dx: 0,
-        dy: 0,
-        distance: 0,
-        arcHeight: 76,
-        leapDurationMs: 440,
-        compactMode: false,
-        workbenchAlreadyReady: true,
-        theme: 'light',
-      });
+      splashStage.updatePlan({ ...splashPlan, theme: 'light' });
       const lightStop0 = splashStage.element.querySelector('#picket-whale-fill stop')?.getAttribute('stop-color');
       const lightEyeFill = getComputedStyle(splashStage.element.querySelector('.whale-eye')!).fill;
       const lightDropletFill = getComputedStyle(splashStage.element.querySelector('.whale-droplet')!).fill;
@@ -627,11 +635,32 @@ export async function runTrayThemeTransitionsChecks(harness: BrowserCheckHarness
           && lightDropletFill === 'rgb(96, 165, 250)',
         `Light splash whale must use Slate Marine palette (stop0=${lightStop0}, eye=${lightEyeFill}, droplet=${lightDropletFill})`,
       );
+      assert(splashStage.element.getAttribute('aria-hidden') === 'true', 'The decorative whale should not be announced');
+      splashStage.start();
+      await waitUntil(() => phases.length > 1, 'Splash should complete its entrance');
+      assert(phases[0] === 'entering' && phases[1] === 'aiming', 'A ready workbench must not wait for an idle bounce');
     } finally {
       splashStage.dispose();
       splashHost.remove();
     }
-    checks.push('Appearance theme setting (System / Dark / Light): live workbench, tray & startup whale splash tokens, native window sync, persistence, and EN/ZH labels');
+    const reducedPhases: string[] = [];
+    const stillStage = new WhaleSplashStage({ ...splashPlan, workbenchAlreadyReady: false }, {
+      reducedMotion: true,
+      onPhaseChange: (phase) => reducedPhases.push(phase),
+      onLaunchJump: () => { reducedPhases.push('jump'); },
+      onComplete: () => reducedPhases.push('complete'),
+    });
+    try {
+      stillStage.start();
+      assert(reducedPhases.join() === 'waiting' && stillStage.element.querySelector('.whale-body-shadow')?.getAttribute('opacity') === '1.000',
+        'A reduced-motion splash must show a still mark while the workbench loads');
+      stillStage.markWorkbenchReady();
+      stillStage.markWorkbenchReady();
+      assert(reducedPhases.join() === 'waiting,done,complete', 'Reduced motion must complete exactly once without a native jump');
+    } finally {
+      stillStage.dispose();
+    }
+    checks.push('Appearance theme setting (System / Dark / Light): live workbench, tray & startup whale splash tokens, native window sync, persistence, EN/ZH labels and reduced-motion startup');
   }
 
   // Regression: Compact -> Full workbench switch with persisted numeric dock height must not flash MessageDock to bottom on first grab-handle click:

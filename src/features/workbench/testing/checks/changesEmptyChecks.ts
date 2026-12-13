@@ -8,6 +8,10 @@ export async function runChangesEmptyChecks({ checks, mount, zh }: BrowserCheckH
   const emptyState = () => document.querySelector<HTMLElement>('[data-changes-empty]');
   const keepHeader = () => document.querySelector<HTMLButtonElement>('.local-keep-header')!;
   const pendingCommits = { kind: 'tracked', branch: 'upstream/feat/pay', ahead: 2, behind: 0, localOnly: true } as const;
+  await mount(fixture('empty'));
+  assert(!document.querySelector('.repository-empty-actions .repository-clone-button'),
+    'Without a clone backend the empty state must not offer an unavailable action');
+
   const clean = fixture('clean');
   clean.worktrees[0].remote = pendingCommits;
   await mount(clean);
@@ -60,10 +64,16 @@ export async function runChangesEmptyChecks({ checks, mount, zh }: BrowserCheckH
     'Clearing the only selection should remove the selection controls again');
 
   const withSubmoduleChanges = fixture('local-keep-only');
-  withSubmoduleChanges.worktrees[0].submoduleChanges = ['vendor/changed'];
+  const longPath = `vendor/${'nested/'.repeat(20)}changed`;
+  withSubmoduleChanges.worktrees[0].submoduleChanges = [longPath];
   await mount(withSubmoduleChanges);
   assert(document.querySelector('.submodule-changes') && !emptyState(),
     'Read-only submodule changes outside Local Keep must not be presented as an empty changes area');
+  await clickElement(document.querySelector<HTMLButtonElement>('.submodule-changes-toggle')!);
+  const truncated = document.querySelector<HTMLElement>('.submodule-changes li > .truncate');
+  assert(truncated && truncated.scrollWidth > truncated.clientWidth && getComputedStyle(truncated).textOverflow === 'ellipsis'
+    && truncated.parentElement?.title === longPath && getComputedStyle(truncated.parentElement).display === 'list-item',
+  'Long submodule paths should truncate inside the list item, preserving its marker and full title');
 
   const compact = { ...fixture('local-keep-only'), windowPrefs: fixture('compact').windowPrefs, theme: 'light' as const };
   await mount(compact, disconnectedBackend, createControlledWindow().controller);
@@ -75,6 +85,15 @@ export async function runChangesEmptyChecks({ checks, mount, zh }: BrowserCheckH
     && getComputedStyle(compactState).flexDirection === 'row',
   'Compact Mode should use a smaller presentation of the same Local Keep status');
   await clickElement(drawer.querySelector<HTMLButtonElement>('.compact-keep-toggle')!);
-  assert(drawer.querySelector('.compact-keep-row'), 'The compact empty state must leave the kept file accessible');
+  const compactKept = drawer.querySelector<HTMLElement>('.compact-keep-row [role="checkbox"]');
+  assert(compactKept, 'The compact empty state must leave the kept file accessible');
+  await clickElement(compactKept);
+  const compactAll = document.querySelector<HTMLElement>('.compact-selection-group > [role="checkbox"]')!;
+  assert(checkboxState(compactAll) === 'mixed' && compactAll.getAttribute('aria-label') === en.changes.deselectAll
+    && document.querySelector('.compact-files-trigger .compact-kept-selection')?.getAttribute('aria-label') === en.changes.localKeepSelectedNotice(1),
+  'An explicitly checked kept file must be visible in the compact summary and enable clearing the mixed selection');
+  await clickElement(compactAll);
+  assert(checkboxState(compactKept) === 'false' && checkboxState(compactAll) === 'false'
+    && !document.querySelector('.compact-kept-selection'), 'Clearing the only selected kept file must clear the compact indicator');
   checks.push('Git empty states: centered clean and Local Keep statuses, distinct badges, pending pushes, working controls, and a compact layout');
 }

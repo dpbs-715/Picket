@@ -97,7 +97,7 @@
 
 .git-history-workspace {
   display: grid;
-  grid-template-columns: 144px minmax(0, 1fr) 234px;
+  grid-template-columns: 164px minmax(0, 1fr) 234px;
   flex: 1;
   min-height: 0;
 }
@@ -209,7 +209,7 @@
 .git-history-commit {
   display: flex;
   width: 100%;
-  height: 44px;
+  min-height: 44px;
   align-items: center;
   padding-inline-end: 10px;
   text-align: start;
@@ -218,7 +218,7 @@
 
 .git-history-graph { flex: none; align-self: stretch; }
 .git-history-graph path { stroke: currentColor; stroke-width: 1.35; fill: none; }
-.git-history-graph circle { fill: currentColor; stroke: var(--logs-bg); stroke-width: 1; }
+.git-history-graph circle { fill: currentColor; }
 .git-history-graph .graph-color-0 { color: var(--history-graph-0); }
 .git-history-graph .graph-color-1 { color: var(--history-graph-1); }
 .git-history-graph .graph-color-2 { color: var(--history-graph-2); }
@@ -233,6 +233,7 @@
   flex-direction: column;
   gap: 3px;
   min-width: 0;
+  padding-block: 4px;
 }
 
 .git-history-subject-line,
@@ -322,20 +323,35 @@
   background: var(--logs-bg);
 }
 
+.git-history-detail-content[data-short-list] .git-history-file-scroll { flex: 0 1 auto; max-height: 50%; }
+.git-history-detail-content[data-short-list] .git-history-details-copy { flex: 1; max-height: none; }
+
+.git-history-copy-status {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 .git-history-details-meta { display: flex; align-items: center; gap: 4px; }
 .git-history-details-meta code { flex: 1; min-width: 0; overflow-wrap: anywhere; color: var(--logs-indigo); font: 10.5px/1.35 var(--logs-mono); }
 .git-history-details-author { margin: 3px 0 6px; color: var(--logs-muted); font-size: 10.5px; }
 .git-history-message { margin: 0; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
 
-@media (max-width: 699px) {
+@media (max-width: 739px) {
   .git-history-workspace { grid-template-columns: minmax(0, 1fr) minmax(190px, 36%); }
   .git-history-branches { display: none; }
   .git-history-toolbar .git-history-branch-select {
     display: inline-flex;
     flex: 0 1 auto;
     width: auto;
-    max-width: 32%;
+    max-width: 28%;
   }
+  .git-history-search { width: min(35%, 240px); }
+  .git-history-location { gap: 4px; }
+  .git-history-location strong:not(:last-child) { max-width: 48%; }
 }
 
 @media (max-width: 559px) {

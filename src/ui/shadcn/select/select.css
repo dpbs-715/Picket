@@ -15,6 +15,11 @@
   text-align: start;
 }
 
+[data-slot='select-trigger']:where(:hover:not(:disabled)) {
+  border-color: var(--line-active);
+  background: var(--select-hover, var(--surface-hover-chip));
+}
+
 [data-slot='select-trigger'] .icon {
   display: block;
   width: 12px;
@@ -31,7 +36,7 @@
 }
 
 [data-slot='select-positioner'] {
-  z-index: 2;
+  z-index: 35;
 }
 
 [data-slot='select-content'] {
@@ -44,7 +49,7 @@
   border: 1px solid var(--select-border, var(--line-strong));
   border-radius: 8px;
   background: var(--select-popover, var(--surface-popover));
-  box-shadow: var(--select-shadow, var(--shadow-notice));
+  box-shadow: var(--select-shadow, var(--shadow-picker));
   color: var(--select-text, var(--text));
   font-size: 12px;
 }

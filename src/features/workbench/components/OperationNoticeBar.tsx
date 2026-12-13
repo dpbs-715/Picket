@@ -69,7 +69,7 @@ function FooterNoticeSummary({ notice, onOpenModelSettings, onDismiss }: Pick<No
         title={label}
         className="footer-notice-details"
         trigger={(
-          <Button className="footer-notice-trigger" aria-label={`${t.workbench.showNoticeDetails}: ${label}`} title={label}>
+          <Button className="footer-notice-trigger" aria-label={`${t.workbench.showNoticeDetails}: ${label}`} tooltip={label}>
             <Icon name={noticeIcon(notice)} className="operation-notice-icon" />
             <span className="footer-notice-label truncate">{label}</span>
             <span className="footer-notice-short truncate">{shortLabel}</span>
@@ -89,7 +89,7 @@ function FooterNoticeSummary({ notice, onOpenModelSettings, onDismiss }: Pick<No
       </Popover>
       {notice.showModelSettings && (
         <Button className="footer-notice-cta" aria-label={t.workbench.openModelSettingsAction}
-          title={t.workbench.openModelSettingsAction} onClick={openSettings}>
+          tooltip={t.workbench.openModelSettingsAction} onClick={openSettings}>
           <Icon name="settings" />
           <span className="truncate">{t.workbench.openModelSettingsAction}</span>
         </Button>
@@ -101,10 +101,13 @@ function FooterNoticeSummary({ notice, onOpenModelSettings, onDismiss }: Pick<No
 export function OperationNoticeBar({ notice, ...actions }: NoticeActions & { notice: NoticeItem | undefined }) {
   const current = notice?.text ? notice : undefined;
   const persistent = !!current && isPersistentNotice(current);
+  const error = persistent && (current.tone ?? 'error') === 'error';
+  const announcement = persistent ? current.title ?? current.text.split('\n')[0] : current?.text;
   return (
     <div className="footer-notice-slot">
-      <span className="footer-notice-announcement" role={persistent && (current?.tone ?? 'error') === 'error' ? 'alert' : 'status'}>
-        {persistent ? current?.title ?? current?.text.split('\n')[0] : current?.text}
+      <span className="footer-notice-announcement">
+        <span role="status">{!error && announcement}</span>
+        <span role="alert">{error && announcement}</span>
       </span>
       <MotionPresence initial={false}>
         {current && !persistent && (

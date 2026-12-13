@@ -61,7 +61,7 @@ async function checkScanWithoutModel({ checks, mount, waitUntil, zh }: BrowserCh
   await mount(compact, backend, createControlledWindow().controller);
   assertFooterGuidance();
   await clickElement(document.querySelector<HTMLButtonElement>('[data-compact-run-trigger]')!);
-  await clickElement(button('Picket 扫描'));
+  await clickElement(button('扫描'));
   await waitUntil(() => !!document.querySelector('.run-discover-empty'), 'Picket Scan opens from Compact Mode');
   assertScanGuidance();
   checks.push('Without a model: Picket Scan opens in Full and Compact Mode without making a scan request, while the Custom Actions switcher is hidden');
@@ -110,7 +110,7 @@ export async function runRunCommandsChecks(harness: BrowserCheckHarness) {
           {
             label: 'Web Dev',
             command: 'pnpm dev',
-            cwd: 'web',
+            cwd: 'apps/frontend/development/preview/internal-dashboard',
             description: 'Launch frontend dev server.',
             category: 'dev',
           },
@@ -190,11 +190,37 @@ export async function runRunCommandsChecks(harness: BrowserCheckHarness) {
       && text().includes('Detected 2 runnable commands.'),
     'Scan dialog must use padded .overlay-footer without redundant hint text and list scanned commands',
   );
+  const webEditor = () => document.querySelectorAll<HTMLButtonElement>('.run-discover-edit-btn')[1];
+  const webFields = () => document.querySelectorAll<HTMLInputElement>('[data-discover-editing] .run-discover-edit-input');
+  const cwd = document.querySelector<HTMLElement>('.run-discover-row .run-cwd-badge')!;
+  assert(cwd.title === cwd.textContent && cwd.clientWidth <= 112 && cwd.scrollWidth > cwd.clientWidth
+    && getComputedStyle(cwd).textOverflow === 'ellipsis', 'Scanned directories must truncate with a full path title');
+  await clickElement(webEditor());
+  const [name, command] = webFields();
+  assert(document.activeElement === name && name.getAttribute('aria-label') === 'Name' && name.placeholder
+    && command.getAttribute('aria-label') === 'Shell Command' && command.placeholder,
+    'Both inline Run editors must be labelled and have placeholders');
+  type(name, 'Web Dev (edited)');
+  type(command, 'pnpm dev --host localhost');
+  assert(await pressKey(command, 'Enter') && !webFields().length && document.activeElement === webEditor(),
+    'Enter must commit the row and return to Edit without submitting the scan');
+  await clickElement(webEditor());
+  const [editedName, editedCommand] = webFields();
+  assert(editedName.value === 'Web Dev (edited)' && editedCommand.value === 'pnpm dev --host localhost',
+    'Committed scan fields must survive re-entering the editor');
+  type(editedName, 'Discard this name');
+  type(editedCommand, 'discard this command');
+  await pressKey(editedName, 'Enter', { isComposing: true });
+  assert(editedName.isConnected, 'IME confirmation must not end the inline edit');
+  assert(await pressKey(editedName, 'Escape') && !webFields().length && document.activeElement === webEditor()
+    && text().includes('Web Dev (edited)') && text().includes('pnpm dev --host localhost') && !text().includes('Discard this name'),
+    'Escape must restore both scan fields and leave the dialog open');
   await clickElement(button('Add Selected (2)'));
   await tick();
 
   assert(
-    text().includes('Desktop Dev') && text().includes('Web Dev'),
+    text().includes('Desktop Dev') && text().includes('Web Dev (edited)') && text().includes('pnpm dev --host localhost')
+      && document.querySelector<HTMLElement>('.run-service-card .run-cwd-badge')?.title === cwd.title,
     'Added run commands should render as service cards in RunServicesPanel',
   );
   await clickElement(document.querySelector<HTMLButtonElement>('.run-start-icon')!);
@@ -207,6 +233,19 @@ export async function runRunCommandsChecks(harness: BrowserCheckHarness) {
       && text().includes('ready in 140ms'),
     'Starting a service must update Run tab running indicator, show clickable port chip, and render live last-line output preview',
   );
+
+  const runningCard = document.querySelector<HTMLElement>('.run-service-card.is-running')!;
+  const edit = runningCard.querySelector<HTMLButtonElement>('[aria-label="Edit"]');
+  assert(edit && !edit.disabled && Number(getComputedStyle(edit).opacity) >= 0.45
+    && !runningCard.querySelector('button.run-telemetry-output')
+    && runningCard.querySelectorAll('.run-telemetry-strip button').length === 2
+    && [...runningCard.querySelectorAll('button.run-port-chip, button.run-log-pill')].every((chip) => chip.getBoundingClientRect().height >= 24),
+    'Running cards must expose Edit and one Logs action alongside the accessible port chip');
+  await clickElement(edit);
+  assert(button('Delete').classList.contains('danger-action') && button('Delete').getAttribute('aria-haspopup') === 'dialog',
+    'Edit on the running card must offer a guarded destructive action');
+  await clickElement(button('Cancel'));
+  assert(!stoppedProcesses.length, 'Inspecting a running command must not stop it');
 
   // Clicking port chip opens validated local URL; clicking Logs pill opens pop-out logs window; starting a second service exposes Stop All:
   await clickElement(document.querySelector<HTMLButtonElement>('.run-port-chip')!);
@@ -233,7 +272,7 @@ export async function runRunCommandsChecks(harness: BrowserCheckHarness) {
   assert(document.querySelector('.run-inline-status.is-exited[data-slot="badge"]')?.textContent === 'Exited (0)',
     'Stopped services with logs must keep their exit code in the status badge');
   const telemetryStrip = document.querySelector<HTMLElement>('.run-telemetry-strip');
-  const telemetryOutput = telemetryStrip?.querySelector<HTMLButtonElement>('.run-telemetry-output');
+  const telemetryOutput = telemetryStrip?.querySelector<HTMLElement>('.run-telemetry-output');
   const telemetryActions = telemetryStrip?.querySelector<HTMLElement>('.run-telemetry-actions');
   const telemetryStyle = telemetryOutput ? getComputedStyle(telemetryOutput) : null;
   const stripRect = telemetryStrip?.getBoundingClientRect();
@@ -481,13 +520,25 @@ export async function runRunCommandsChecks(harness: BrowserCheckHarness) {
   // Configure repository Shared Env with preset chips and verify it propagates on Start:
   await clickElement(document.querySelector<HTMLButtonElement>('[data-run-shared-env-btn]')!);
   await tick();
+  const env = document.querySelector<HTMLTextAreaElement>('.overlay textarea')!;
+  type(env, 'LOG_LEVEL =warn\n# PORT=8080\nincomplete');
+  await clickElement(button('Save Shared Env'));
+  assert(document.querySelector('.overlay-footer .form-result.danger[role="alert"]')?.textContent?.includes('KEY=VALUE')
+    && button('✓ LOG_LEVEL').disabled && !button('+ PORT=3000').disabled,
+    'Invalid shared env must show an error in the footer and recognize completed, uncommented keys');
+  type(env, 'LOG_LEVEL=warn');
+  assert(!document.querySelector('.overlay-footer .form-result'), 'Editing the shared env must dismiss its validation error');
+  await clickElement(button('+ PORT=3000'));
+  assert(button('✓ PORT').disabled && env.value === 'LOG_LEVEL=warn\nPORT=3000', 'General presets must insert once without replacing edits');
+  await clickElement(button('Clear'));
   await clickElement(button('+ SPRING_PROFILES_ACTIVE=dev'));
+  assert(button('✓ SPRING_PROFILES_ACTIVE').disabled, 'An inserted JVM preset must become a checked, disabled chip');
   await clickElement(button('Save Shared Env'));
   await tick();
-  assert(
-    document.querySelector('.run-toolbar-env-count[data-slot="badge"]')?.textContent?.trim() === '1',
-    'Toolbar Shared Env button must show count badge after saving shared env',
-  );
+  const envCount = document.querySelector<HTMLElement>('.run-toolbar-env-count[data-slot="badge"]');
+  assert(envCount?.textContent?.trim() === '1' && getComputedStyle(envCount).fontSize === '9px'
+    && envCount.offsetWidth >= 13 && envCount.offsetHeight >= 13,
+    'Toolbar Shared Env button must show a readable count badge after saving shared env');
 
   // Filter down to BusinessServerApplication, start it, clear filter, and verify it pins into Running Now:
   const filterInput = document.querySelector<HTMLInputElement>('[data-run-filter-input]')!;
@@ -528,6 +579,17 @@ export async function runRunCommandsChecks(harness: BrowserCheckHarness) {
   assert(document.querySelector('[data-run-group]')?.getAttribute('data-run-group') === 'Maven'
     && document.querySelector('[data-run-group="Spring Boot"] .run-service-name')?.textContent?.trim() === 'BusinessServerApplication',
     'Run should rank commands inside their group without changing the order of the groups');
+
+  await clickElement(document.querySelector<HTMLButtonElement>('[data-run-group-toggle="Spring Boot"]')!);
+  type(filterInput, 'Business');
+  await clickElement(button('C-Push Session History'));
+  const otherTree = [...document.querySelectorAll<HTMLButtonElement>('.history-entry')].find((item) => item.textContent?.includes('fix/npe'));
+  assert(otherTree, 'A second worktree must be available to test Run view reset');
+  await clickElement(otherTree);
+  await waitUntil(() => !!document.querySelector('.context-bottom')?.textContent?.includes('fix/npe'), 'switch to the other worktree');
+  assert(document.querySelector<HTMLInputElement>('[data-run-filter-input]')?.value === ''
+    && document.querySelectorAll('[data-run-group="Spring Boot"] .run-service-card').length === 6,
+    'A new worktree must clear the old filter and collapsed groups even for the same repository');
 
   // Compact Run: start a service and keep its receipt beside the footer controls, with or without a drawer.
   const compactState = { ...fixture('compact'), theme: 'dark' as const, liquidGlass: true };
@@ -583,6 +645,7 @@ export async function runRunCommandsChecks(harness: BrowserCheckHarness) {
   const trayEvents: string[] = [];
   const longTrayBranch = 'feature/long-branch-for-testing-the-menu-bar-popover-at-320-points';
   let finishTrayStop: (() => void) | undefined;
+  let rejectTrayStop: (() => void) | undefined;
   const traySnap: TrayStateSnapshot = {
     protocolVersion: 1,
     locale: 'en',
@@ -648,7 +711,10 @@ export async function runRunCommandsChecks(harness: BrowserCheckHarness) {
           onStopRunService: ({ processId, generation }) => {
             assert(generation === 12, 'Tray stop must use the displayed generation');
             trayEvents.push(`stop:${processId}`);
-            return new Promise<void>((resolve) => { finishTrayStop = resolve; });
+            return new Promise<void>((resolve, reject) => {
+              finishTrayStop = resolve;
+              rejectTrayStop = () => reject(new Error('Fixture stop failed'));
+            });
           },
           onOpenRunLogs: (pid) => { trayEvents.push(`logs:${pid}`); },
           onQuit: () => {},
@@ -658,7 +724,11 @@ export async function runRunCommandsChecks(harness: BrowserCheckHarness) {
     });
     await tick();
     const trayText = document.body.textContent ?? '';
-    assert(!!document.querySelector('[data-tray-running-services]') && trayText.includes('Desktop Dev'), 'Tray popover should display running services section');
+    assert(!!document.querySelector('[data-tray-running-services]') && trayText.includes('Desktop Dev')
+      && document.querySelector('.tray-repo-heading')?.textContent === 'Repositories'
+      && [...document.querySelectorAll('.tray-running-row')].every((row) => row.querySelectorAll('button').length === 2
+        && row.querySelector('.tray-running-info')?.getAttribute('aria-label')?.includes('Open Run Logs')),
+    'Tray should label both sections and offer one Logs target plus Stop per service');
     const trayCardRect = document.querySelector<HTMLElement>('.tray-card')!.getBoundingClientRect();
     const runningDots = document.querySelectorAll<HTMLElement>('.tray-running-info .tray-status-dot.tone-success.is-live');
     const repoCard = document.querySelector<HTMLButtonElement>('.tray-repo-card.is-current')!;
@@ -667,11 +737,15 @@ export async function runRunCommandsChecks(harness: BrowserCheckHarness) {
     const repoSync = repoCard.querySelector<HTMLElement>('.tray-repo-sync')!;
     const repoBranch = repoCard.querySelector<HTMLElement>('.tray-repo-branch .mono')!;
     const repoSummary = repoCard.querySelector<HTMLElement>('.tray-repo-summary')!;
+    const currentBadge = repoCard.querySelector<HTMLElement>('.tray-current-badge');
     const syncRect = repoSync.getBoundingClientRect();
     const nameRect = repoName.getBoundingClientRect();
     assert(
       repoSync.textContent === '↑12 ↓4' && repoSync.scrollWidth <= repoSync.clientWidth
-        && nameRect.right <= syncRect.left && repoName.scrollWidth > repoName.clientWidth
+        && !!currentBadge && currentBadge.textContent === 'Current'
+        && nameRect.right <= currentBadge.getBoundingClientRect().left
+        && currentBadge.getBoundingClientRect().right <= syncRect.left
+        && repoName.scrollWidth > repoName.clientWidth
         && repoBranch.getBoundingClientRect().top >= nameRect.bottom
         && repoBranch.scrollWidth > repoBranch.clientWidth
         && getComputedStyle(repoBranch).textOverflow === 'ellipsis'
@@ -689,6 +763,7 @@ export async function runRunCommandsChecks(harness: BrowserCheckHarness) {
         && Math.abs(runningDots[0].getBoundingClientRect().left - repoDot.getBoundingClientRect().left) <= 1
         && runningInfoOverflow === 'visible'
         && (currentCardBg === 'rgba(0, 0, 0, 0)' || currentCardBg === 'transparent')
+        && repoCard.getAttribute('aria-current') === 'true' && getComputedStyle(repoCard).boxShadow === 'none'
         && syncRect.right <= trayCardRect.right && trayCardRect.right - syncRect.right <= 18
         && stopBtns.every((btn) => btn.getBoundingClientRect().right <= trayCardRect.right + 1),
       `Tray popover alignment/overflow failed (dotDelta=${repoDot ? Math.round(runningDots[0].getBoundingClientRect().left - repoDot.getBoundingClientRect().left) : 'n/a'}, infoOverflow=${runningInfoOverflow}, currentBg=${currentCardBg}, rightInset=${Math.round(trayCardRect.right - syncRect.right)}, maxStopRight=${Math.round(Math.max(...stopBtns.map((b) => b.getBoundingClientRect().right)))}, cardRight=${Math.round(trayCardRect.right)})`,
@@ -697,6 +772,13 @@ export async function runRunCommandsChecks(harness: BrowserCheckHarness) {
     assert(stopBtns[0].disabled && stopBtns[0].getAttribute('aria-busy') === 'true'
       && trayEvents.filter((event) => event === 'stop:wt-1::run-1').length === 1,
     'Tray Stop must report a pending request and ignore duplicate presses');
+    await act(async () => { rejectTrayStop?.(); });
+    const trayStopError = () => document.querySelector('.tray-running-row [role="alert"]');
+    assert(!stopBtns[0].disabled && !stopBtns[1].disabled && trayStopError()?.textContent?.includes('Could not stop'),
+      'Failure should show an inline tray alert and allow the same service to be retried');
+    await clickElement(stopBtns[0]);
+    assert(!trayStopError() && stopBtns[0].disabled && trayEvents.filter((event) => event === 'stop:wt-1::run-1').length === 2,
+      'Retry should clear the error and request one stop for the displayed instance');
     await act(async () => { finishTrayStop?.(); });
     await clickElement(document.querySelector<HTMLButtonElement>('.tray-running-info')!);
     assert(
@@ -714,10 +796,13 @@ export async function runRunCommandsChecks(harness: BrowserCheckHarness) {
     a3State.repositorySettings[a3RepoId] = {
       editor: 'idea',
       commitLanguage: 'en',
-      runCommands: [{ id: 'run-a4', label: 'Running API', command: 'node server.js' }],
+      runCommands: [
+        { id: 'run-a4', label: 'Running API', command: 'node server.js' },
+        ...Array.from({ length: 5 }, (_, i) => ({ id: `run-idle-${i}`, label: `Idle ${i}`, command: `echo ${i}` })),
+      ],
     };
     let a4StoppedIds: string[] = [];
-    let discoverFailOnce = true;
+    let scanAttempts = 0;
     const a4RunningSnap: RunProcessSnapshot = {
       processId: `${a3State.worktrees[0].worktreeId}::run-a4`,
       generation: 1, revision: 1,
@@ -761,8 +846,7 @@ export async function runRunCommandsChecks(harness: BrowserCheckHarness) {
         return stopped;
       },
       async discoverRunCommands(request) {
-        if (discoverFailOnce) {
-          discoverFailOnce = false;
+        if (++scanAttempts === 1) {
           throw new Error('Temporary scan failure');
         }
         return {
@@ -785,14 +869,14 @@ export async function runRunCommandsChecks(harness: BrowserCheckHarness) {
       !!runPanelWithDock
         && !!document.querySelector('.lower-workspace.is-dock-expanded')
         && !!document.querySelector('.message-expanded')
-        && runPanelWithDock.dataset.layoutMode !== 'idle',
+        && runPanelWithDock.dataset.layoutMode !== 'idle' && !runPanelWithDock.querySelector('.run-filter-bar'),
       'Switching to Run view must keep MessageDock expanded and share space with RunServicesPanel',
     );
     // Collapsing & re-expanding MessageDock while on Run view must stay on Run view:
     await clickElement(document.querySelector<HTMLButtonElement>('.message-expanded [aria-label="Collapse Message"]')!);
     await tick();
     assert(
-      !!document.querySelector('.run-services-panel') && !!document.querySelector('.message-collapsed'),
+      !!document.querySelector('.run-services-panel .run-filter-bar') && !!document.querySelector('.message-collapsed'),
       'Collapsing MessageDock on Run view must keep Run view active',
     );
     await clickElement(document.querySelector<HTMLButtonElement>('.message-collapsed')!);
@@ -805,15 +889,17 @@ export async function runRunCommandsChecks(harness: BrowserCheckHarness) {
     await tick();
 
     // First-scan failure in DiscoverRunCommandsModal must expose Scan Again retry button:
-    await clickElement(button('Scan with Picket'));
+    await clickElement(button('Scan'));
     await tick();
     assert(
-      text().includes('Temporary scan failure') && !!button('Scan Again'),
+      document.querySelector('.overlay-footer .form-result.danger[role="alert"]')?.textContent === 'Temporary scan failure' && !!button('Scan Again'),
       'First-scan error in DiscoverRunCommandsModal must display error and Scan Again retry button',
     );
-    await clickElement(button('Scan Again'));
+    const retryScan = button('Scan Again');
+    await act(async () => { retryScan.click(); retryScan.click(); });
     await tick();
-    assert(text().includes('Recovered on retry.'), 'Clicking Scan Again after initial error must retry discovery');
+    assert(scanAttempts === 2 && text().includes('Recovered on retry.') && !document.querySelector('.overlay-footer .form-result'),
+      'Repeated Scan Again presses after the initial error must retry discovery once and clear the error');
     await clickElement(button('Cancel'));
     await tick();
 
@@ -845,6 +931,7 @@ export async function runRunCommandsChecks(harness: BrowserCheckHarness) {
       'Escape must dismiss the confirmation only and leave the running service unchanged');
     await clickElement(button('Delete'));
     const confirmDelete = document.querySelector<HTMLButtonElement>('[data-run-delete-confirm-btn]')!;
+    assert(confirmDelete.classList.contains('danger-action'), 'Stop & Delete must use the destructive button style');
     await waitUntil(() => isPointerTarget(confirmDelete), 'Run Stop and Delete can be reached by the pointer');
     await act(async () => { confirmDelete.click(); confirmDelete.click(); });
     await tick();

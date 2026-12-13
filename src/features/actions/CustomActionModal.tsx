@@ -24,6 +24,7 @@ import {
 } from '../workbench/state/workbench';
 import { ActionSyncRepoPicker } from './ActionSyncRepoPicker';
 import { CreateWithPiPane } from './CreateWithPiPane';
+import { CustomActionDeleteConfirmation } from './CustomActionDeleteConfirmation';
 
 interface Props {
   repositoryName: string;
@@ -51,7 +52,7 @@ interface Props {
     callId: string,
     response: MessageUserResponse,
   ): Promise<boolean>;
-  onCancelGenerate?(runId: string): void;
+  onCancelGenerate?(runId: string): Promise<void>;
   onConfigureModel(): void;
 }
 
@@ -69,7 +70,10 @@ export function CustomActionModal(props: Props) {
   const [draftSummary, setDraftSummary] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [selectedSyncRepoIds, setSelectedSyncRepoIds] = useState<string[]>([]);
-  const cancelGenerateRef = useRef<() => void>(() => {});
+  const cancelGenerateRef = useRef<(() => void) | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const deleteTrigger = useRef<HTMLButtonElement>(null);
+  const saved = useRef(false);
 
   const syncTargets = props.otherRepositories.map((repo) => ({
     ...repo,
@@ -98,6 +102,7 @@ export function CustomActionModal(props: Props) {
 
   function handleSave(event: React.FormEvent) {
     event.preventDefault();
+    if (confirmDelete || saved.current) return;
     const cleanLabel = label.trim();
     const cleanPrompt = normalizeCustomActionPrompt(prompt);
     if (!cleanLabel) {
@@ -122,13 +127,14 @@ export function CustomActionModal(props: Props) {
       label: cleanLabel,
       prompt: cleanPrompt,
     });
+    saved.current = true;
     setError(null);
     props.onSave(built, selectAfterSave, effectiveSelectedSyncIds);
   }
 
   const title = isEditing ? t.actions.editModalTitle : t.actions.newModalTitle;
   const handleBackOrClose = () => {
-    cancelGenerateRef.current();
+    cancelGenerateRef.current?.();
     if (props.onBack) props.onBack();
     else props.onClose();
   };
@@ -141,7 +147,8 @@ export function CustomActionModal(props: Props) {
       variant={props.onBack ? 'drill' : 'sheet'}
       onBack={props.onBack ? handleBackOrClose : undefined}
       backLabel={props.backLabel}
-      onClose={() => { cancelGenerateRef.current(); props.onClose(); }}
+      onEscape={generating ? () => cancelGenerateRef.current?.() : undefined}
+      onClose={() => { cancelGenerateRef.current?.(); props.onClose(); }}
     >
       <Tabs className="custom-action-modal" value={mode} onValueChange={(next) => {
         if (generating || (next !== 'manual' && next !== 'create')) return;
@@ -151,7 +158,7 @@ export function CustomActionModal(props: Props) {
         <div className="custom-action-shell-head">
           <div className="custom-action-repo-meta">
             <Icon name="folder" />
-            <span className="mono truncate">{props.repositoryName}</span>
+            <span className="mono truncate" title={props.repositoryName}>{props.repositoryName}</span>
           </div>
 
           {!isEditing && (
@@ -191,7 +198,7 @@ export function CustomActionModal(props: Props) {
               onCancelGenerate={props.onCancelGenerate}
             />
           ) : (
-            <form className="custom-action-form" onSubmit={handleSave}>
+            <form className="custom-action-form" onChange={() => setError(null)} onSubmit={handleSave}>
               <div className="custom-action-shell-body scroll-area">
                 {draftSummary && (
                   <div className="draft-summary-banner">
@@ -246,12 +253,25 @@ export function CustomActionModal(props: Props) {
 
               <div className="overlay-footer">
                 {error && <Alert className="form-result danger">{error}</Alert>}
+                {confirmDelete && props.initialAction && (
+                  <CustomActionDeleteConfirmation
+                    label={props.initialAction.label}
+                    returnFocus={deleteTrigger}
+                    onCancel={() => setConfirmDelete(false)}
+                    onConfirm={() => {
+                      setConfirmDelete(false);
+                      if (props.initialAction) props.onDelete?.(props.initialAction.id);
+                    }}
+                  />
+                )}
                 <div className="form-actions">
                   <div>
                     {isEditing && props.onDelete && props.initialAction && (
                       <Button
+                        ref={deleteTrigger}
                         className="secondary danger-action"
-                        onClick={() => props.onDelete!(props.initialAction!.id)}
+                        aria-haspopup="dialog"
+                        onClick={() => setConfirmDelete(true)}
                       >
                         <Icon name="trash" />
                         {t.actions.deleteButton}
@@ -262,7 +282,7 @@ export function CustomActionModal(props: Props) {
                     <Button className="secondary" onClick={handleBackOrClose}>
                       {t.common.cancel}
                     </Button>
-                    <Button type="submit" className="primary">
+                    <Button type="submit" className="primary" disabled={confirmDelete}>
                       {effectiveSelectedSyncIds.length > 0
                         ? t.actions.saveAndSyncButton(effectiveSelectedSyncIds.length)
                         : t.actions.saveButton}

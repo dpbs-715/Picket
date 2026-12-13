@@ -172,10 +172,15 @@ export function hydrateWorkbench(state: WorkbenchState, restored: WorkbenchResto
     ? state.activeModelId
     : state.activeModelId ?? restored.activeModelId ?? hydratedModels[0]?.id ?? null;
   const installedEditors = restored.installedEditors ?? state.installedEditors;
-  const resolveEditor = (desired: EditorId): EditorId =>
-    installedEditors && installedEditors.length > 0 && !installedEditors.includes(desired)
-      ? installedEditors[0]
-      : desired;
+  const unavailableEditors = new Map<string | null, EditorId>();
+  function resolveEditor(desired: EditorId, repositoryId: string | null): EditorId {
+    if (installedEditors?.length && !installedEditors.includes(desired)) {
+      unavailableEditors.set(repositoryId, desired);
+      return installedEditors[0];
+    }
+    unavailableEditors.delete(repositoryId);
+    return desired;
+  }
   const restoredLocale = restored.locale ?? DEFAULT_APP_LOCALE;
   const restoredTheme = restored.theme ?? DEFAULT_APP_THEME;
   const restoredApprovalMode = restored.actionApprovalMode ?? DEFAULT_ACTION_APPROVAL_MODE;
@@ -185,7 +190,7 @@ export function hydrateWorkbench(state: WorkbenchState, restored: WorkbenchResto
   const actionApprovalMode = state.settingsModified ? state.actionApprovalMode : restoredApprovalMode;
   const defaultCommitLanguage = state.settingsModified ? state.defaultCommitLanguage : restoredDefaultCommitLang;
   const desiredEditor = state.settingsModified ? state.editor : restored.editor;
-  const effectiveEditor = resolveEditor(desiredEditor);
+  const effectiveEditor = resolveEditor(desiredEditor, null);
   const repositorySettings: Record<string, RepositorySettings> = {};
   for (const entry of restored.repositorySettings ?? []) {
     const keepPaths = entry.localKeepPaths?.filter(isValidRepoRelativePath) ?? [];
@@ -196,7 +201,7 @@ export function hydrateWorkbench(state: WorkbenchState, restored: WorkbenchResto
       ? entry.activeActionId
       : undefined;
     repositorySettings[entry.repositoryId] = {
-      editor: resolveEditor(entry.editor),
+      editor: resolveEditor(entry.editor, entry.repositoryId),
       commitLanguage: entry.commitLanguage,
       ...(keepPaths.length ? { localKeepPaths: [...new Set(keepPaths)].sort() } : {}),
       ...(customActions ? { customActions } : {}),
@@ -212,7 +217,7 @@ export function hydrateWorkbench(state: WorkbenchState, restored: WorkbenchResto
       ? [...new Set(snapKeep)].sort()
       : existing?.localKeepPaths;
     repositorySettings[snapshot.repository.id] = {
-      editor: existing?.editor ?? resolveEditor(restored.editor),
+      editor: existing?.editor ?? resolveEditor(restored.editor, snapshot.repository.id),
       commitLanguage: existing?.commitLanguage ?? restoredDefaultCommitLang,
       ...(mergedKeep?.length ? { localKeepPaths: mergedKeep } : {}),
       ...(existing?.customActions?.length ? { customActions: existing.customActions } : {}),
@@ -230,7 +235,7 @@ export function hydrateWorkbench(state: WorkbenchState, restored: WorkbenchResto
       const runSharedEnv = cfg.runSharedEnv ?? existing?.runSharedEnv;
       const activeActionId = cfg.activeActionId !== undefined ? cfg.activeActionId : existing?.activeActionId;
       repositorySettings[repositoryId] = {
-        editor: resolveEditor(cfg.editor),
+        editor: resolveEditor(cfg.editor, repositoryId),
         commitLanguage: cfg.commitLanguage,
         ...(keepPaths?.length ? { localKeepPaths: keepPaths } : {}),
         ...(customActions?.length ? { customActions } : {}),
@@ -259,6 +264,7 @@ export function hydrateWorkbench(state: WorkbenchState, restored: WorkbenchResto
     liquidGlass: state.liquidGlass ?? restored.liquidGlass,
     actionApprovalMode,
     editor: effectiveEditor,
+    unavailableEditors: unavailableEditors.size ? unavailableEditors : undefined,
     defaultCommitLanguage,
     repositorySettings,
     navigationUsage: restored.navigationUsage ?? state.navigationUsage,

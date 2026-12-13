@@ -11,6 +11,11 @@
 
 .d2-form-content > * { flex-shrink: 0; }
 
+.d2-form-content .form-result { display: flex; align-items: flex-start; gap: 6px; white-space: pre-wrap; }
+.d2-form-content .form-result > .icon { margin-block-start: 2px; }
+.d2-form-content .form-result.danger { border-color: var(--red-callout-border); background: var(--red-callout-bg); }
+.d2-form-content .form-result.warning { border-color: var(--amber-callout-border); background: var(--amber-callout-bg); }
+
 .d2-sheet .d2-form-content[data-after-message] {
   flex: 0 1 auto;
   max-block-size: 55%;

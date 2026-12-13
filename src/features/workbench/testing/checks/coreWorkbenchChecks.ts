@@ -4,6 +4,7 @@ import { DesktopCommandError } from '../../../../desktop/errors';
 import type { ModelConfiguration, ProviderConnection } from '../../../settings/modelProviders';
 import { disconnectedBackend } from '../backend';
 import type { WorkbenchCommand } from '../../commands';
+import { DOCK_MIN_HEIGHT_PX } from '../../components/dockResize';
 import { targetOf } from '../../state/workbench';
 import type { WorkbenchEvent } from '../../state/workbench';
 import { fixture, releaseQuestion } from '../fixtures';
@@ -97,8 +98,12 @@ export async function runCoreWorkbenchChecks(harness: BrowserCheckHarness) {
     'Default commit message language and app language must both be English',
   );
   await openSettingsTab('models');
-  await click('Add First Provider');
+  const addFirst = button('Add First Provider');
+  await act(async () => { addFirst.focus(); });
+  await clickElement(addFirst);
+  await harness.waitUntil(() => !!document.activeElement?.closest('[data-form-mode="create-provider"]'), 'Initial focus enters the form instead of the close button');
   await clickElement(document.querySelector<HTMLButtonElement>('[data-overlay-back]')!);
+  await harness.waitUntil(() => document.activeElement === addFirst, 'Back restores focus to the control that opened Add Provider');
   assert(document.querySelector('[aria-label="Close Settings"]') && !!document.querySelector('#settings-models-section'), 'Back button on Add Provider should return to Settings Models tab');
   await click('Add First Provider');
   await click('Cancel');
@@ -184,6 +189,11 @@ export async function runCoreWorkbenchChecks(harness: BrowserCheckHarness) {
   const grabHandle = document.querySelector<HTMLElement>('.d2-grab-zone')!;
   assert(grabHandle.getAttribute('role') === 'separator', 'Top grab handle must be an accessible horizontal separator');
   const changesBeforeDrag = document.querySelector<HTMLElement>('.changes-panel')!.getBoundingClientRect().height;
+  const dockHeight = () => document.querySelector('.lower-workspace')!.getBoundingClientRect().height;
+  assert(Number(grabHandle.getAttribute('aria-valuemin')) === DOCK_MIN_HEIGHT_PX
+    && Number(grabHandle.getAttribute('aria-valuenow')) === Math.round(dockHeight())
+    && Number(grabHandle.getAttribute('aria-valuemax')) === Math.round(changesBeforeDrag + dockHeight()),
+  'The separator describes the actual default height and available workspace even before dragging');
   const grabRect = grabHandle.getBoundingClientRect();
   const dragStartY = grabRect.top + 6;
   // Drag handle downward by 110px -> shrinks dock and reveals more of ChangesPanel:
@@ -209,7 +219,8 @@ export async function runCoreWorkbenchChecks(harness: BrowserCheckHarness) {
   assert(
     document.querySelector('.d2-wrap')?.classList.contains('is-full-height')
       && document.querySelector('.changes-panel')?.getAttribute('data-layout-mode') === 'hidden'
-      && window.localStorage.getItem('picket.dockHeight') === 'full',
+      && window.localStorage.getItem('picket.dockHeight') === 'full'
+      && grabHandle.getAttribute('aria-valuenow') === grabHandle.getAttribute('aria-valuemax'),
     'Dragging grab handle to top edge must snap to full-height reading mode and hide ChangesPanel',
   );
   // Double-click handle -> resets back to default peek height and clears saved preference:
@@ -262,7 +273,8 @@ export async function runCoreWorkbenchChecks(harness: BrowserCheckHarness) {
     checkboxState(rootDirCheckbox) === 'true' && rootDirCheckbox.getAttribute('aria-label') === 'Deselect directory (root)'
       && checkboxState(document.querySelector('[aria-label="Select pnpm-lock.yaml"]')) === 'true'
       && checkboxState(document.querySelector('[aria-label="Select src/api/pay.ts"]')) === 'true'
-      && !document.querySelector('[role="alert"]'),
+      && document.querySelector('.footer-notice-announcement [role="alert"]')?.textContent === ''
+      && document.querySelectorAll('[role="alert"]').length === 1,
     'Clicking indeterminate directory checkbox must select all files in that directory without triggering IDE launch',
   );
   await act(async () => { rootDirCheckbox.click(); });
@@ -276,6 +288,8 @@ export async function runCoreWorkbenchChecks(harness: BrowserCheckHarness) {
   await click('Switch to list view');
   assert(checkboxState(document.querySelector('[aria-label="Select src/service/Order.ts"]')) === 'false' && document.querySelector('.file-stats')?.textContent?.includes('+28'), 'Partial staged stats mismatch');
   await click('C-Push Session History');
+  assert(document.querySelectorAll('.history-entry[aria-current="true"]').length === 1
+    && document.querySelector('.history-entry[aria-current="true"] .picker-check'), 'History must identify the active worktree');
   const historyEntry = [...document.querySelectorAll<HTMLButtonElement>('.history-entry')].find((entry) => entry.textContent?.includes('fix/npe'))!;
   await act(async () => { historyEntry.click(); });
   assert(document.querySelector<HTMLTextAreaElement>('.prompt-textarea')?.value === 'write concise bullets', 'Switching worktrees leaked prompt');
@@ -340,6 +354,11 @@ export async function runCoreWorkbenchChecks(harness: BrowserCheckHarness) {
     && !document.querySelector('.footer-notice-details'), 'Quota/auth errors must offer direct Model Settings without opening any details');
   await clickElement(noticeModelBtn!);
   assert(!!document.querySelector('#settings-models-section'), 'Clicking Model Settings from notice must open Settings at Models section');
+  assert(document.querySelector('.settings-global-error .form-result.danger')?.textContent?.includes('402/429'),
+    'Model errors must keep their danger tone inside Settings');
+  await clickElement(document.querySelector<HTMLButtonElement>('.settings-global-error [aria-label="Dismiss notice"]')!);
+  assert(!document.querySelector('.settings-global-error, .footer-notice-summary') && !!document.querySelector('#settings-models-section'),
+    'Dismissing a Settings error must also clear the matching footer notice without closing Settings');
   await click('Close Settings');
   checks.push('Zero-model block, detached HEAD interception, and 1-step Model Settings jump on model errors');
 
@@ -378,7 +397,7 @@ export async function runCoreWorkbenchChecks(harness: BrowserCheckHarness) {
   assert(siblings[0] === release && main.title === 'origin/main', 'Sibling folders should sort before branch names');
   const localMain = document.querySelector<HTMLButtonElement>('[data-branch-group="local"] .branch-item[title="main"]')!;
   const localNeighbor = document.querySelector<HTMLButtonElement>('[data-branch-group="local"] .branch-item[title="topic/neighbor"]')!;
-  assert(localMain.getAttribute('aria-pressed') === 'true'
+  assert(localMain.getAttribute('aria-current') === 'true' && localMain.getAttribute('aria-pressed') === 'true'
     && localNeighbor.getBoundingClientRect().top - localMain.getBoundingClientRect().bottom >= 1.5,
   'A branch row must not touch the selected row when its hover background appears');
   const leftOf = (row: HTMLButtonElement, selector: string) => row.querySelector(selector)!.getBoundingClientRect().left;
@@ -429,13 +448,16 @@ export async function runCoreWorkbenchChecks(harness: BrowserCheckHarness) {
   await click('Settings'); await openSettingsTab('models'); await click('Add First Provider');
   const keyHelpTip = document.querySelector<HTMLElement>('[aria-label="API Key storage info"]')!;
   assert(
-    !!keyHelpTip && !document.querySelector('[data-slot="tooltip-content"][data-open]'),
+    !!keyHelpTip && !keyHelpTip.closest('label') && !document.querySelector('[data-slot="tooltip-content"][data-open]'),
     'An unfocused API Key HelpTip must not cover the form',
   );
   assert(
     document.querySelector('[data-slot="field-set"] > [data-slot="field-legend"]')?.textContent === 'Provider',
     'The provider choices must keep a labelled form fieldset',
   );
+  assert(keyHelpTip instanceof HTMLButtonElement && keyHelpTip.type === 'button' && !keyHelpTip.closest('label')
+    && !keyHelpTip.hasAttribute('aria-describedby') && keyHelpTip.getBoundingClientRect().width >= 24,
+    'HelpTip must be a separate button with a reachable target and no dangling description');
   const closeProvider = button('Close Add Provider');
   await act(async () => {
     document.querySelector<HTMLInputElement>('[data-field="connection-name"]')!.focus();
@@ -454,6 +476,8 @@ export async function runCoreWorkbenchChecks(harness: BrowserCheckHarness) {
     keyHelpTip.focus();
   });
   await harness.waitUntil(() => !!document.querySelector('.overlay [data-slot="tooltip-content"][data-open]'), 'focused API Key HelpTip');
+  assert(document.getElementById(keyHelpTip.getAttribute('aria-describedby') ?? '')?.matches('[role="tooltip"][data-open]'),
+    'The open HelpTip should describe its focused button');
   await pressKey(keyHelpTip, 'Escape');
   assert(
     !document.querySelector('[data-slot="tooltip-content"][data-open]')
@@ -583,6 +607,7 @@ export async function runCoreWorkbenchChecks(harness: BrowserCheckHarness) {
   await click('Edit model GPT-4.1');
   assert(text().includes('Edit Model') && !document.querySelector('input[type="password"]'), 'Edit Model must not show API Key input');
   const editModelIdInput = document.querySelector<HTMLInputElement>('.model-form [data-field="model-id"]')!;
+  await harness.waitUntil(() => document.activeElement === editModelIdInput, 'Edit Model focuses Model ID');
   type(editModelIdInput, 'gpt-4.1-mini'); await tick();
   await clickElement(document.querySelector<HTMLButtonElement>('.advanced-toggle')!);
   const editCtxInput = document.querySelector<HTMLInputElement>('input[aria-label="Context Window"]')!;
@@ -604,7 +629,20 @@ export async function runCoreWorkbenchChecks(harness: BrowserCheckHarness) {
       && text().includes('256K/24K'),
     'Editing child model should keep connection intact, return to Settings, and preserve custom token limits',
   );
-  await click('Delete model Claude Sonnet 4');
+  const modelDeleteTrigger = button('Delete model Claude Sonnet 4');
+  await clickElement(modelDeleteTrigger);
+  const modelConfirm = document.querySelector('.model-delete-confirm[role="alertdialog"]');
+  assert(modelConfirm?.textContent?.includes('active model "Claude Sonnet 4"') && !modelCalls.length,
+    'Deleting a child model must identify the active model and wait for confirmation');
+  const modelCancel = button('Cancel');
+  await harness.waitUntil(() => document.activeElement === modelCancel && isPointerTarget(modelCancel), 'Child delete Cancel is focused and reachable');
+  await pressKey(modelCancel, 'Escape');
+  await harness.waitUntil(() => document.activeElement === modelDeleteTrigger && !document.querySelector('.model-delete-confirm'), 'Child delete Escape restores focus');
+  assert(!modelCalls.length, 'Cancelling child model deletion must not make any changes');
+  await clickElement(modelDeleteTrigger);
+  const confirmModelDelete = button('Delete Model');
+  await harness.waitUntil(() => isPointerTarget(confirmModelDelete), 'Child Delete Model is reachable');
+  await act(async () => { confirmModelDelete.click(); confirmModelDelete.click(); });
   assert(
     text().includes('GPT-4.1')
       && !text().includes('Claude Sonnet 4')
@@ -613,7 +651,8 @@ export async function runCoreWorkbenchChecks(harness: BrowserCheckHarness) {
       && document.querySelectorAll('.provider-card').length === 2,
     'Deleting the last model under Anthropic must keep the empty Anthropic connection card and fall back to GPT-4.1',
   );
-  assert(modelCalls.length === 1 && modelCalls[0].kind === 'deleteModel', 'Deleting or editing model triggered unexpected selectModel');
+  assert(Number(modelCalls.length) === 1 && modelCalls[0].kind === 'deleteModel' && modelCalls[0].modelId === 'test-claude',
+    'Confirming must delete the selected child exactly once without an unexpected selectModel');
   await click('Close Settings');
   assert(button('GPT-4.1'), 'Settings and ActionFooter did not share active model');
   await click('Settings');
@@ -640,17 +679,35 @@ export async function runCoreWorkbenchChecks(harness: BrowserCheckHarness) {
   assert(!document.querySelector('.model-button') && button('Add Model'), 'Deleting last connection left stale model dropdown');
   checks.push('Grouped provider cards, child model editing, empty connection preservation, connection delete confirmation, and zero-model fallback');
 
+  let rejectFirstSave!: () => void;
+  let providerSaves = 0;
+  const pendingSave = new Promise<void>((resolve) => { rejectFirstSave = resolve; });
   await mount(fixture('no-model'), {
     ...disconnectedBackend,
     async createProviderConnection(input): Promise<ProviderSaveReply> {
       assert(input.apiKey === '' && input.provider === 'ollama' && input.locale === 'en', 'Hidden key must not enter createProviderConnection request');
+      if (++providerSaves === 1) {
+        await pendingSave;
+        throw new Error('Could not save this connection');
+      }
       const connection: ProviderConnection = { id: 'conn-ollama-saved', name: input.connectionName, provider: input.provider, baseUrl: input.baseUrl };
       const model: ModelConfiguration = { id: 'fixture-saved', connectionId: connection.id, name: input.modelName, provider: input.provider, modelId: input.modelId, baseUrl: input.baseUrl };
       return { protocolVersion: 2, connection, model, connections: [connection], models: [model], activeModelId: model.id };
     },
   });
-  await click('Settings'); await openSettingsTab('models'); await click('Add First Provider'); await click('Ollama (Local)'); await click('Save & Use');
-  assert(!document.querySelector('.overlay') && button('Qwen 2.5 Coder'), 'Saving first provider should close both overlays and activate model');
+  await click('Settings'); await openSettingsTab('models'); await click('Add First Provider'); await click('Ollama (Local)');
+  const saveProvider = button('Save & Use');
+  await act(async () => { saveProvider.click(); saveProvider.click(); });
+  assert(providerSaves === 1 && saveProvider.getAttribute('aria-busy') === 'true' && button('Cancel').matches('.secondary:disabled')
+    && button('Test Connection').disabled && button('Close Add Provider').disabled,
+    'A pending provider save must lock competing controls and submit only once');
+  await act(async () => { rejectFirstSave(); });
+  assert(document.querySelector('.model-form .form-result[role="alert"]')?.textContent === 'Could not save this connection'
+    && document.querySelector<HTMLInputElement>('[data-field="model-id"]')?.value === 'qwen2.5-coder:14b'
+    && !button('Cancel').disabled && !button('Save & Use').disabled,
+    'A failed save should preserve the form, announce the error and allow a retry');
+  await click('Save & Use');
+  assert(Number(providerSaves) === 2 && !document.querySelector('.overlay') && button('Qwen 2.5 Coder'), 'Saving first provider should close both overlays and activate model');
   checks.push('Add Provider save receipt, auto-activation, and return to workbench');
 
   const pendingTests: { resolve: (description: string) => void }[] = [];
@@ -661,7 +718,8 @@ export async function runCoreWorkbenchChecks(harness: BrowserCheckHarness) {
   await act(async () => { pendingTests[0].resolve('Stale connection test result'); });
   assert(!text().includes('Stale connection test result') && text().includes('Testing…'), 'Stale test result polluted updated form fields');
   await act(async () => { pendingTests[1].resolve('Fresh connection test result (fixture)'); });
-  assert(text().includes('Fresh connection test result (fixture)'), 'Fresh connection result did not render');
+  assert(document.querySelector('.model-form .form-result[role="status"]')?.textContent === 'Fresh connection test result (fixture)',
+    'Fresh connection result must render as a non-interrupting status');
   type(modelInput, 'changed-again'); await tick();
   assert(!text().includes('Fresh connection test result (fixture)'), 'Changing connection field did not clear previous test status');
   checks.push('Connection field mutation invalidates stale test results');
@@ -777,6 +835,7 @@ export async function runCoreWorkbenchChecks(harness: BrowserCheckHarness) {
   assert(document.querySelector('.branch-anchor > button')?.textContent?.includes(longBranch),
     'Selecting the current repository should stay on the branch shown in the menu');
   await click('Settings');
+  assert(document.querySelector('.overlay-heading')!.getBoundingClientRect().height === 38, 'Overlay controls align to the native titlebar');
   assert(document.querySelector('.overlay-heading h1')!.getBoundingClientRect().left >= 84, 'Settings title overlapped native window controls');
   const projectBadge = document.querySelector<HTMLElement>('.project-badge')!;
   assert(projectBadge && projectBadge.getBoundingClientRect().right <= innerWidth - 14, 'Long repository badge in Settings overflowed narrow window');

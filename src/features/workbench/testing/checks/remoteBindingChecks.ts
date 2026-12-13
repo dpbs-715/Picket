@@ -106,7 +106,7 @@ export async function runRemoteBindingChecks({ mount, checks, waitUntil, nextRea
       const { remoteBinding: copy } = getMessages(locale);
       await mount(state, backend, createControlledWindow().controller);
       const trigger = button(copy.open);
-      assert(isPointerTarget(trigger) && trigger.querySelector('.icon') && trigger.getAttribute('aria-expanded') === 'false',
+      assert(isPointerTarget(trigger) && trigger.title === copy.open && trigger.querySelector('.icon') && trigger.getAttribute('aria-expanded') === 'false',
         'Bind Remote is a labeled header control before opening the sheet');
       await clickElement(trigger);
       await waitUntil(() => !!sheet() && document.activeElement === field(), 'short binding sheet lays out and focuses the address');
@@ -150,8 +150,13 @@ export async function runRemoteBindingChecks({ mount, checks, waitUntil, nextRea
     'Manual binding must use the existing lower sheet, not a separate dialog');
   type(field()!, 'not a remote');
   await click(t.remoteBinding.bind);
-  assert(form()?.textContent?.includes('Enter an HTTPS or SSH address.') && field()?.value === 'not a remote',
-    'Address rejection must stay in the lower sheet without clearing the input');
+  assert(form()?.textContent?.includes('Enter an HTTPS or SSH address.') && field()?.value === 'not a remote'
+    && form()?.querySelector('.form-result.danger[role="alert"] .icon'),
+  'Address rejection must stay in the lower sheet without clearing the input');
+  await pressKey(field()!, 'Escape');
+  await waitUntil(() => !form(), 'Escape collapses manual binding');
+  await click(t.remoteBinding.open);
+  assert(field()?.value === 'not a remote' && form()?.textContent?.includes(invalidAddress), 'Escape keeps both the rejected input and its error');
   const formBody = form()!;
   const pinnedBottom = actionSlot()!.getBoundingClientRect().bottom;
   formBody.scrollTop = formBody.scrollHeight;
@@ -192,12 +197,24 @@ export async function runRemoteBindingChecks({ mount, checks, waitUntil, nextRea
   await click(t.remoteBinding.open);
   assert(field()?.value === address && field()?.readOnly && form()?.getAttribute('aria-busy') === 'true',
     'Reopening an in-flight form shows the original request, locked against duplicate writes');
-  assert(finishSave, 'Expected one pending binding');
+  await pressKey(field()!, 'Escape');
+  assert(field()?.readOnly && finishSave, 'Escape must not dismiss a pending binding');
   await act(async () => { finishSave!(); });
   delayRemoteSave = false;
   assert(form()?.textContent?.includes(t.remoteBinding.savedRefresh) && !field(), 'A saved address without a snapshot must offer only a refresh');
-  await clickElement(document.querySelector<HTMLButtonElement>('[data-bind-remote]')!);
+  const fullRefresh = document.querySelector<HTMLButtonElement>('[data-bind-remote]')!;
+  assert(fullRefresh.title === t.remoteBinding.refreshStatus, 'The full trigger must retain the complete refresh title');
+  await clickElement(fullRefresh);
   await click(t.remoteBinding.refreshStatus);
+  assert(form()?.textContent?.includes(t.remoteBinding.savedRefresh) && !field(), 'Full refresh must reopen only the saved-status form');
+  await clickElement(fullRefresh);
+  await click(t.header.collapseWindow);
+  const compactRefresh = button(t.remoteBinding.refreshStatus);
+  assert(compactRefresh.matches('.compact-remote-button') && compactRefresh.title === t.remoteBinding.refreshStatus
+    && compactRefresh.textContent === t.remoteBinding.refreshShort && isPointerTarget(compactRefresh),
+  'A saved remote has a short Compact refresh label and retains its full action name');
+  await click(t.remoteBinding.refreshStatus);
+  await waitUntil(() => !!form() && !field(), 'Compact refresh reopens only the saved-status form');
   readback = 'failed';
   const refreshButton = () => actionSlot()!.querySelector<HTMLButtonElement>('[type="submit"]')!;
   await clickElement(refreshButton());
@@ -225,6 +242,10 @@ export async function runRemoteBindingChecks({ mount, checks, waitUntil, nextRea
   assert(!requests.some((request) => request.kind === 'runRecovery'), 'Collapsing the sheet must not resume or abandon the pending push');
   await clickElement(document.querySelector<HTMLButtonElement>('.message-collapsed')!);
   assert(field()?.value === address, 'Reopening the same task must preserve the address draft');
+  await pressKey(field()!, 'Escape');
+  await waitUntil(() => !form(), 'Escape collapses the pending push without deciding it');
+  await clickElement(document.querySelector<HTMLButtonElement>('.message-collapsed')!);
+  assert(field()?.value === address && !requests.some((request) => request.kind === 'runRecovery'), 'Escape keeps the push draft and does not submit');
   await click(t.remoteBinding.bindAndPush);
   const resume = requests.find((request) => request.kind === 'runRecovery');
   assert(resume?.kind === 'runRecovery' && resume.action.kind === 'bindRemoteAndPush'

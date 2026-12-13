@@ -84,6 +84,19 @@ export async function verifyBranchMenuFocus({ send, evaluate, navigate, capture 
     await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
     await navigate(`scenario=${mode === 'compact' ? 'compact' : 'typing'}&liquid-glass`);
     await waitForOpen(false);
+    if (mode !== 'wide') {
+      await evaluate(`document.querySelector('.action-split-toggle').focus()`);
+      for (const [selector, modifiers] of [['.action-split-main', 8], ['.action-split-toggle', 0]]) {
+        await press('Tab', 9, modifiers);
+        await waitFor(active(`${selector}:focus-visible`), `${mode}: keyboard access to ${selector}`);
+        assert(await evaluate(`(() => {
+          const button = document.activeElement;
+          const style = getComputedStyle(button);
+          return style.outlineStyle === 'solid' && parseFloat(style.outlineWidth) >= 2
+            && getComputedStyle(button.closest('.primary-button-group')).overflow === 'visible';
+        })()`), `${mode}: the split button must not clip the keyboard focus ring`);
+      }
+    }
     await click(trigger);
     await waitForOpen(true);
     await assertPointerFocus('mouse opening must not show a keyboard focus ring');

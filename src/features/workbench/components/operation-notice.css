@@ -72,6 +72,15 @@
   color: var(--text-strong);
 }
 
+:root[data-theme='dark'] .action-footer [data-notice-tone='error'] .footer-notice-trigger {
+  border-color: var(--red-border);
+  background-color: var(--red-bg-subtle);
+}
+:root[data-theme='dark'] [data-notice-tone='error'] .footer-notice-trigger .operation-notice-icon { color: var(--red); }
+:root[data-theme='dark'] .action-footer [data-notice-tone='error'] .footer-notice-trigger:is(:hover, [aria-expanded='true']) {
+  background-color: var(--red-bg-hover);
+}
+
 .footer-notice-chevron { width: 10px; height: 10px; flex: none; }
 .footer-notice-short, .footer-notice-cta > .icon { display: none; }
 .footer-notice-cta > .icon { width: 14px; height: 14px; }

@@ -1,5 +1,5 @@
 import { AnimatePresence, useIsPresent } from 'motion/react';
-import { useMemo, useRef, useState, type RefObject } from 'react';
+import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import type { GitHistoryContext, GitHistoryDetail, GitHistoryFile } from '../../../shared/git-history-protocol';
 import { openDesktopGitHistoryDiff } from '../../desktop/gitHistory';
 import { useI18n } from '../../i18n';
@@ -28,7 +28,13 @@ export function GitHistoryDetails({ context, oid, detail, error, animated, readi
   const { t: { gitHistory: t } } = useI18n();
   const pendingDetail = Boolean(oid && !detail && !error);
   return (
-    <section className="git-history-details" aria-label={t.commitDetails} aria-busy={readingCommits || pendingDetail || undefined}>
+    <section className="git-history-details" aria-label={t.commitDetails} aria-busy={readingCommits || pendingDetail || undefined}
+      onKeyDown={(event) => {
+        if (event.key !== 'Escape' || event.defaultPrevented || !backRef.current?.getClientRects().length) return;
+        event.preventDefault();
+        event.stopPropagation();
+        onBack();
+      }}>
       <header className="git-history-heading git-history-details-heading">
         <Button className="icon-button git-history-back" aria-label={t.commits} ref={backRef} onClick={onBack}>
           <Icon name="left" />
@@ -53,6 +59,46 @@ export function GitHistoryDetails({ context, oid, detail, error, animated, readi
   );
 }
 
+const COPY_FEEDBACK_MS = 1_500;
+
+function CommitHash({ oid }: { oid: string }) {
+  const { t: { gitHistory: t } } = useI18n();
+  const present = useIsPresent();
+  const copying = useRef(false);
+  const [status, setStatus] = useState<'pending' | 'copied' | 'failed'>();
+  useEffect(() => {
+    if (status !== 'copied') return;
+    const timer = window.setTimeout(() => setStatus(undefined), COPY_FEEDBACK_MS);
+    return () => window.clearTimeout(timer);
+  }, [status]);
+
+  async function copyHash() {
+    if (!present || copying.current) return;
+    copying.current = true;
+    setStatus('pending');
+    try {
+      await navigator.clipboard.writeText(oid);
+      setStatus('copied');
+    } catch {
+      setStatus('failed');
+    } finally {
+      copying.current = false;
+    }
+  }
+
+  return (
+    <>
+      {status === 'failed' && <Alert render={<p />} className="git-history-notice is-error">{t.copyFailed}</Alert>}
+      <div className="git-history-details-meta">
+        <code title={oid}>{status === 'failed' ? oid : shortHistoryOid(oid)}</code>
+        <IconButton icon={status === 'copied' ? 'check' : status === 'pending' ? 'loader' : 'copy'} label={t.copyHash}
+          busy={status === 'pending'} aria-disabled={status === 'pending' || undefined} onClick={() => void copyHash()} />
+        <span className="git-history-copy-status" role="status" aria-live="polite">{status === 'copied' ? t.copied : ''}</span>
+      </div>
+    </>
+  );
+}
+
 function CommitDetails({ context, detail, animated }: { context: GitHistoryContext; detail: GitHistoryDetail; animated: boolean }) {
   const { locale, t: { gitHistory: t } } = useI18n();
   const { commit } = detail;
@@ -60,38 +106,26 @@ function CommitDetails({ context, detail, animated }: { context: GitHistoryConte
   const dateFormat = useMemo(() => new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }), [locale]);
   const opening = useRef(false);
   const [pendingPath, setPendingPath] = useState<string>();
-  const [notice, setNotice] = useState<{ text: string; error?: boolean }>();
-  const [showFullHash, setShowFullHash] = useState(false);
+  const [diffError, setDiffError] = useState<string>();
 
   async function openDiff(file: GitHistoryFile) {
     if (!present || opening.current) return;
     opening.current = true;
     setPendingPath(file.path);
-    setNotice(undefined);
+    setDiffError(undefined);
     try {
       await openDesktopGitHistoryDiff({ requestId: crypto.randomUUID(), target: context.target, oid: commit.oid, path: file.path, editor: context.editor, locale });
     } catch (error) {
-      setNotice({ text: error instanceof Error ? error.message : t.diffFailed, error: true });
+      setDiffError(error instanceof Error ? error.message : t.diffFailed);
     } finally {
       opening.current = false;
       setPendingPath(undefined);
     }
   }
 
-  async function copyHash() {
-    if (!present) return;
-    try {
-      await navigator.clipboard.writeText(commit.oid);
-      setShowFullHash(false);
-      setNotice({ text: t.copied });
-    } catch {
-      setShowFullHash(true);
-      setNotice({ text: t.copyFailed, error: true });
-    }
-  }
-
   return (
-    <m.div className="git-history-detail-content" inert={!present} {...historySwapMotion(animated)}>
+    <m.div className="git-history-detail-content" data-short-list={detail.files.length <= 2 || undefined}
+      inert={!present} {...historySwapMotion(animated)}>
       {detail.comparisonParent && commit.parents.length > 1 && (
         <p className="git-history-parent-note" title={detail.comparisonParent}>{t.firstParent(shortHistoryOid(detail.comparisonParent))}</p>
       )}
@@ -117,15 +151,9 @@ function CommitDetails({ context, detail, animated }: { context: GitHistoryConte
           </ul>
         )}
       </div>
-      {notice && (
-        <Alert render={<p />} className={`git-history-notice${notice.error ? ' is-error' : ''}`}
-          role={notice.error ? 'alert' : 'status'}>{notice.text}</Alert>
-      )}
+      {diffError && <Alert render={<p />} className="git-history-notice is-error">{diffError}</Alert>}
       <div className="git-history-scroll git-history-details-copy">
-        <div className="git-history-details-meta">
-          <code title={commit.oid}>{showFullHash ? commit.oid : shortHistoryOid(commit.oid)}</code>
-          <IconButton icon="copy" label={t.copyHash} onClick={() => void copyHash()} />
-        </div>
+        <CommitHash oid={commit.oid} />
         <p className="git-history-details-author">{commit.author} · {formatHistoryDate(commit.authoredAt, dateFormat)}</p>
         <p className="git-history-message">{detail.message.trim() || commit.subject || t.noSubject}</p>
       </div>

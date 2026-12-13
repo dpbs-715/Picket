@@ -61,6 +61,6 @@
   white-space: nowrap;
 }
 
-.clone-dock-path, .clone-dock-error { margin: 0; overflow-wrap: anywhere; }
+.clone-dock-path { margin: 0; overflow-wrap: anywhere; }
 .clone-dock-form .clone-dock-path { line-height: 1.4; }
 .clone-dock-status { color: var(--text-strong); font-size: 12px; }

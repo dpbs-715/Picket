@@ -220,6 +220,13 @@ describe('Workbench cross-restart v2 persistence projection and hydration', () =
     expect(hydrated.editor).toBe('idea');
     expect(effectiveEditorFor(hydrated, 'orders')).toBe('idea');
     expect(effectiveCommitLanguageFor(hydrated, 'orders')).toBe('zh');
+    expect(hydrated.unavailableEditors?.get(null)).toBe('cursor');
+    expect(hydrated.unavailableEditors?.get('orders')).toBe('vscode');
+    expect(serializeWorkbenchPersistence(hydrated, 1)).not.toHaveProperty('unavailableEditors');
+    const changed = workbenchReducer(hydrated, { type: 'editor', editor: 'webstorm', repositoryId: 'orders' });
+    expect(changed.unavailableEditors?.has('orders')).toBe(false);
+    expect(changed.unavailableEditors?.has(null)).toBe(false);
+    expect(effectiveEditorFor(changed, 'orders')).toBe('webstorm');
   });
 
   it('hydrates repository-wide localKeepPaths across worktrees on cold restart and re-applies when clean kept files reappear', () => {

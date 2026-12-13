@@ -14,7 +14,7 @@
 }
 
 .run-logs-shell[data-liquid-glass] :is(.run-logs-titlebar, .run-logs-toolbar, .run-logs-footer, .git-history-toolbar) {
-  --logs-muted: var(--logs-text);
+  --logs-muted: var(--text-secondary);
 }
 
 .run-logs-shell[data-liquid-glass] .run-logs-titlebar {
@@ -31,4 +31,8 @@
 
 .run-logs-shell[data-liquid-glass] :is(.run-logs-footer, .git-history-branches, .git-history-details) {
   background-color: var(--tools-glass-rail);
+}
+
+.run-logs-shell[data-liquid-glass] .git-history-details-copy {
+  background-color: transparent;
 }

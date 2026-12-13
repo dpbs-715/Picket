@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type RefObject } from 'react';
+import { useId, useMemo, useRef, useState, type RefObject } from 'react';
 import { useI18n } from '../../../i18n';
 import { RotatingChevron } from '../../../ui/controls';
 import { MOTION_DURATION, MOTION_EASE, m, useInstantMotion } from '../../../ui/motion';
@@ -25,6 +25,7 @@ function CompactFiles({ files, selectedIdSet, drawerRef, onSelect }: {
 }) {
   const { t } = useI18n();
   const groupRef = useRef<HTMLDivElement>(null);
+  const groupId = useId();
   const virtualized = files.length > VIRTUALIZE_ROW_THRESHOLD;
   const { scrollTop, viewportHeight } = useVirtualScroll(drawerRef, virtualized, groupRef);
   const [focused, setFocused] = useState<{ id: string; index: number } | null>(null);
@@ -42,11 +43,13 @@ function CompactFiles({ files, selectedIdSet, drawerRef, onSelect }: {
     }
     nextIndex = index + 1;
     const file = files[index];
+    const conflicted = file.status === 'U';
+    const statusId = `${groupId}-status-${index}`;
     const { directory, name } = splitPath(file.path);
     rows.push(
       <FieldLabel
         key={`file:${file.id}`}
-        className={file.localKeep ? 'compact-file-row compact-keep-row' : 'compact-file-row'}
+        className={`compact-file-row${file.localKeep ? ' compact-keep-row' : ''}${conflicted ? ' conflicted' : ''}`}
         data-file-path={file.path}
         title={file.path}
         style={{ height: ROW_HEIGHT_COMPACT_FILE_PX }}
@@ -56,15 +59,18 @@ function CompactFiles({ files, selectedIdSet, drawerRef, onSelect }: {
           className="file-checkbox"
           checked={selectedIdSet.has(file.id)}
           aria-label={t.changes.selectFile(file.path)}
+          aria-describedby={statusId}
           onCheckedChange={() => onSelect(file.id)}
         />
-        <span className={`git-status git-${file.status}`} aria-hidden="true">{file.status}</span>
+        <span id={statusId} className={`git-status git-${file.status}`} role="img" aria-label={t.changes.gitStatus(file.status)}>
+          {conflicted ? '!' : file.status}
+        </span>
         <FileName name={name} />
         {directory && <span className="file-directory mono truncate">{directory}</span>}
         {file.submodule && <Badge className="file-badge muted">{t.changes.submoduleBadge}</Badge>}
-        {!file.localKeep && file.range.kind === 'partial' && (
-          <Badge className="accent file-badge">{t.changes.partialStagedBadge}</Badge>
-        )}
+        {conflicted
+          ? <Badge className="file-badge danger">{t.changes.conflictBadge}</Badge>
+          : file.range.kind === 'partial' && <Badge className="file-badge warning">{t.changes.partialStagedBadge}</Badge>}
       </FieldLabel>,
     );
   }
@@ -79,7 +85,8 @@ function CompactFiles({ files, selectedIdSet, drawerRef, onSelect }: {
   );
 }
 
-export function CompactFilesDrawer({ worktree, localKeepOpen, onToggleLocalKeep, onSelect }: {
+export function CompactFilesDrawer({ id, worktree, localKeepOpen, onToggleLocalKeep, onSelect }: {
+  id: string;
   worktree: Worktree;
   localKeepOpen: boolean;
   onToggleLocalKeep(): void;
@@ -88,12 +95,13 @@ export function CompactFilesDrawer({ worktree, localKeepOpen, onToggleLocalKeep,
   const { t } = useI18n();
   const instantMotion = useInstantMotion();
   const drawerRef = useRef<HTMLDivElement>(null);
-  const { normal, kept, selectedIdSet } = changeSelection(worktree);
+  const { normal, kept, selectedIdSet, keptConflicts } = changeSelection(worktree);
 
   return (
     <m.div
       ref={drawerRef}
       key="drawer-files"
+      id={id}
       className="compact-drawer compact-files-drawer scroll-area"
       role="region"
       aria-label={t.compact.filesDrawerLabel}
@@ -113,6 +121,9 @@ export function CompactFilesDrawer({ worktree, localKeepOpen, onToggleLocalKeep,
               <span className="row min-width-zero">
                 <RotatingChevron open={localKeepOpen} />
                 <span className="truncate">{t.changes.localKeepTitle}</span>
+                {keptConflicts > 0 && (
+                  <Badge className="local-keep-conflict-badge danger">{t.changes.localKeepConflicts(keptConflicts)}</Badge>
+                )}
               </span>
               <Badge className="muted small mono">{kept.length}</Badge>
             </CollapsibleTrigger>

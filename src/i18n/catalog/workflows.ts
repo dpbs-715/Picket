@@ -14,8 +14,8 @@ export interface WorkflowMessages {
     customActionBadge: string;
     previewEditAction: string;
     switchBackCPush: string;
-    expandActionPreview: string;
-    collapseActionPreview: string;
+    expandActionPreview(label: string): string;
+    collapseActionPreview(label: string): string;
     previewContextHint: string;
     newModalTitle: string;
     editModalTitle: string;
@@ -31,7 +31,10 @@ export interface WorkflowMessages {
     createContextHint: string;
     createInspectingStatus: string;
     createFailedFallback: string;
+    createReplyFailed: string;
     createPromptRequired: string;
+    createQuestionsLabel: string;
+    answeredQuestionLabel(header: string): string;
     generateButton: string;
     cancelGenerateButton: string;
     labelField: string;
@@ -51,10 +54,13 @@ export interface WorkflowMessages {
     syncStatusSameName: string;
     syncStatusWillOverwrite: string;
     syncStatusFull: string;
+    syncLimitHint(limit: number): string;
     syncToAllButton: string;
     syncResultSummary(added: number, updated: number, skipped: number): string;
     syncOverwriteSkippedButton(skipped: number): string;
     deleteButton: string;
+    confirmDeleteAction: string;
+    deleteActionConfirm(label: string): string;
     saveButton: string;
     saveAndSyncButton(count: number): string;
     activeBadge: string;
@@ -89,8 +95,8 @@ export const workflowsEn: WorkflowMessages = {
     customActionBadge: 'Custom Action',
     previewEditAction: 'Edit',
     switchBackCPush: 'C-Push',
-    expandActionPreview: 'Show action prompt',
-    collapseActionPreview: 'Hide action prompt',
+    expandActionPreview: (label) => `Show action prompt: ${label}`,
+    collapseActionPreview: (label) => `Hide action prompt: ${label}`,
     previewContextHint: 'Runs with current branch, checked files, and optional + Prompt instructions.',
     newModalTitle: 'New Custom Action',
     editModalTitle: 'Edit Custom Action',
@@ -106,9 +112,12 @@ export const workflowsEn: WorkflowMessages = {
     createContextHint: 'Picket inspects your remotes, branches, tags, and built-in Git skills read-only before drafting an editable button.',
     createInspectingStatus: 'Inspecting repository context…',
     createFailedFallback: 'Could not generate button draft. Check your model connection or switch to Manual.',
+    createReplyFailed: 'Could not send your answer. Try again.',
     createPromptRequired: 'Describe the workflow you want Picket to generate.',
+    createQuestionsLabel: 'Questions about this action',
+    answeredQuestionLabel: (header) => `${header}, answered`,
     generateButton: 'Generate Draft',
-    cancelGenerateButton: 'Stop',
+    cancelGenerateButton: 'Stop Generating',
     labelField: 'Button Label',
     labelPlaceholder: 'e.g. Release Tag, Review PR, Open PR',
     promptField: 'Prompt or Skill Command',
@@ -126,6 +135,7 @@ export const workflowsEn: WorkflowMessages = {
     syncStatusSameName: 'Same name',
     syncStatusWillOverwrite: 'Will overwrite',
     syncStatusFull: 'Full',
+    syncLimitHint: (limit) => `This repository already has ${limit} custom actions. Delete one before adding another.`,
     syncToAllButton: 'Sync to All Repos',
     syncResultSummary: (added, updated, skipped) => {
       const parts: string[] = [];
@@ -136,6 +146,8 @@ export const workflowsEn: WorkflowMessages = {
     },
     syncOverwriteSkippedButton: (skipped) => `Overwrite ${skipped}`,
     deleteButton: 'Delete',
+    confirmDeleteAction: 'Delete Action',
+    deleteActionConfirm: (label) => `Delete “${label}” from this repository? Copies in other repositories will stay.`,
     saveButton: 'Save Action',
     saveAndSyncButton: (count) => `Save & Sync (${count})`,
     activeBadge: 'Active',
@@ -178,8 +190,8 @@ export const workflowsZh: WorkflowMessages = {
     customActionBadge: '自定义按钮',
     previewEditAction: '编辑',
     switchBackCPush: '切回 C-Push',
-    expandActionPreview: '展开按钮指令',
-    collapseActionPreview: '收起按钮指令',
+    expandActionPreview: (label) => `展开按钮指令：${label}`,
+    collapseActionPreview: (label) => `收起按钮指令：${label}`,
     previewContextHint: '点击主按钮将自动附带当前分支、已选文件范围以及可选的 + 提示词。',
     newModalTitle: '新建自定义按钮',
     editModalTitle: '编辑自定义按钮',
@@ -195,7 +207,10 @@ export const workflowsZh: WorkflowMessages = {
     createContextHint: 'Picket 将只读探测当前仓库远端、分支、Tag 习惯和内置 Git 技能，生成后可自由微调再保存。',
     createInspectingStatus: '正在探测仓库上下文…',
     createFailedFallback: '生成按钮草稿失败，请检查模型连接或切到手动填写。',
+    createReplyFailed: '回答发送失败，请重试。',
     createPromptRequired: '请先描述你希望这个按钮执行的流程。',
+    createQuestionsLabel: '自定义按钮相关问题',
+    answeredQuestionLabel: (header) => `${header}，已回答`,
     generateButton: '生成草稿',
     cancelGenerateButton: '停止生成',
     labelField: '按钮名称',
@@ -215,6 +230,7 @@ export const workflowsZh: WorkflowMessages = {
     syncStatusSameName: '已有同名',
     syncStatusWillOverwrite: '将覆盖',
     syncStatusFull: '已达上限',
+    syncLimitHint: (limit) => `此仓库已达到 ${limit} 个自定义按钮的上限。请先删除一个，再添加新按钮。`,
     syncToAllButton: '同步到所有仓库',
     syncResultSummary: (added, updated, skipped) => {
       const parts: string[] = [];
@@ -225,6 +241,8 @@ export const workflowsZh: WorkflowMessages = {
     },
     syncOverwriteSkippedButton: (skipped) => `覆盖 ${skipped} 个`,
     deleteButton: '删除',
+    confirmDeleteAction: '删除按钮',
+    deleteActionConfirm: (label) => `从当前仓库删除「${label}」？其他仓库中的副本会保留。`,
     saveButton: '保存按钮',
     saveAndSyncButton: (count) => `保存并同步 (${count})`,
     activeBadge: '当前选中',

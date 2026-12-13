@@ -1,5 +1,4 @@
-import { useId } from 'react';
-import type { ComponentPropsWithRef, MouseEvent as ReactMouseEvent } from 'react';
+import { useId, type ComponentPropsWithRef, type MouseEvent as ReactMouseEvent } from 'react';
 import { Icon, type IconName } from './icon';
 import { Button } from './shadcn/button';
 import { Spinner } from './shadcn/spinner';
@@ -48,12 +47,11 @@ export function HelpTip({
   return (
     <Tooltip>
       <TooltipTrigger
-        render={<span tabIndex={0} />}
+        render={(props, state) => <button {...props} type="button" aria-describedby={state.open ? tipId : undefined} />}
         className="help-tip"
         delay={100}
         data-help-tip
         aria-label={label ?? text}
-        aria-describedby={tipId}
         onClick={(event) => {
           event.preventDefault();
           event.stopPropagation();

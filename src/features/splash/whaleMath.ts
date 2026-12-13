@@ -7,7 +7,7 @@
 
 import type { ResolvedTheme } from '../../../shared/theme-protocol';
 
-export type SplashPhase = 'entering' | 'bouncing' | 'aiming' | 'leaping' | 'landing' | 'done';
+export type SplashPhase = 'waiting' | 'entering' | 'bouncing' | 'aiming' | 'leaping' | 'landing' | 'done';
 
 export interface SplashLaunchPlan {
   dx: number;

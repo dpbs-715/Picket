@@ -17,6 +17,7 @@ export interface SettingsMessages {
     editorIntegrationTipLabel: string;
     editorIntegrationTip(cli: string, hasRepository: boolean): string;
     noEditorsDetected: string;
+    unavailableEditor(name: string): string;
     noEditorsHelp: string;
     preferredEditor: string;
     commitLanguage: string;
@@ -54,6 +55,8 @@ export interface SettingsMessages {
     confirmDeleteConnection: string;
     editModelLabel(name: string): string;
     deleteModelLabel(name: string): string;
+    confirmDeleteModel: string;
+    deleteModelConfirm(name: string, active: boolean): string;
     modelDetailTitle(params: {
       connectionName: string;
       providerLabel: string;
@@ -70,6 +73,7 @@ export interface SettingsMessages {
       syncButton: string;
       syncingButton: string;
       restoreBundledButton: string;
+      restoreBundledConfirm: string;
       restoringButton: string;
       sourceRepoLabel: string;
       editSourceButton: string;
@@ -85,6 +89,8 @@ export interface SettingsMessages {
       badgeBuiltIn: string;
       badgeCustom: string;
       refsCount(count: number): string;
+      references(count: number): string;
+      bundledTipLabel: string;
       bundledReadonlyHint: string;
       nextRunHint: string;
       syncSuccessNotice(count: number, shortSha: string): string;
@@ -99,6 +105,7 @@ export interface SettingsMessages {
       checkButton: string;
       checking: string;
       upToDate: string;
+      availableLabel: string;
       availableTitle(version: string): string;
       updateAndRestart: string;
       preparingDownload: string;
@@ -135,6 +142,7 @@ export interface SettingsMessages {
     apiFormatLabel: string;
     displayNameLabel: string;
     displayNamePlaceholder: string;
+    customModelNamePlaceholder: string;
     modelIdLabel: string;
     fetchModels: string;
     refreshModels: string;
@@ -154,6 +162,8 @@ export interface SettingsMessages {
     hideApiKeyLabel: string;
     revealingApiKeyLabel: string;
     revealedKeyReadonlyLabel: string;
+    revealAutoHide(seconds: number): string;
+    apiKeyHidden: string;
     revealKeyErrorFallback: string;
     contextWindowLabel: string;
     contextWindowTipLabel: string;
@@ -200,6 +210,7 @@ export const settingsEn: SettingsMessages = {
     editorIntegrationTip: (cli, hasRepository) =>
       `Uses ${cli} for ${hasRepository ? 'this project' : 'new projects'}.`,
     noEditorsDetected: 'No supported editors detected',
+    unavailableEditor: (name) => `${name} unavailable`,
     noEditorsHelp: 'Install IDEA, RustRover, WebStorm, VS Code, or Cursor.',
     preferredEditor: 'Preferred Editor',
     commitLanguage: 'Commit Language',
@@ -242,6 +253,8 @@ export const settingsEn: SettingsMessages = {
     confirmDeleteConnection: 'Delete Connection',
     editModelLabel: (name) => `Edit model ${name}`,
     deleteModelLabel: (name) => `Delete model ${name}`,
+    confirmDeleteModel: 'Delete Model',
+    deleteModelConfirm: (name, active) => `Delete ${active ? 'active ' : ''}model "${name}"? The connection will be kept.`,
     modelDetailTitle: ({ connectionName, providerLabel, formatShort, modelId, contextWindow, maxOutputTokens, baseUrl }) =>
       `${connectionName} · ${providerLabel} (${formatShort}) · ${modelId} · Context ${contextWindow} / Max output ${maxOutputTokens}${baseUrl ? ` · ${baseUrl}` : ''}`,
     skills: {
@@ -251,6 +264,7 @@ export const settingsEn: SettingsMessages = {
       syncButton: 'Sync',
       syncingButton: 'Syncing…',
       restoreBundledButton: 'Restore Built-in',
+      restoreBundledConfirm: 'Replace synced skills and your selections with the built-in skills?',
       restoringButton: 'Restoring…',
       sourceRepoLabel: 'Skill source repository',
       editSourceButton: 'Edit',
@@ -266,7 +280,9 @@ export const settingsEn: SettingsMessages = {
       badgeBuiltIn: 'Built-in',
       badgeCustom: 'Custom',
       refsCount: (count) => `+${count}`,
-      bundledReadonlyHint: '',
+      references: (count) => `${count} reference file${count === 1 ? '' : 's'}`,
+      bundledTipLabel: 'About built-in skills',
+      bundledReadonlyHint: 'Sync to turn individual skills on or off.',
       nextRunHint: '',
       syncSuccessNotice: (_count, shortSha) => `Synced (${shortSha}).`,
       resetSuccessNotice: 'Restored built-in skills.',
@@ -280,6 +296,7 @@ export const settingsEn: SettingsMessages = {
       checkButton: 'Check for Updates',
       checking: 'Checking…',
       upToDate: 'Up to date',
+      availableLabel: 'Update available',
       availableTitle: (version) => `v${version} available`,
       updateAndRestart: 'Update & Restart',
       preparingDownload: 'Preparing download…',
@@ -316,6 +333,7 @@ export const settingsEn: SettingsMessages = {
     apiFormatLabel: 'API Format',
     displayNameLabel: 'Display Name',
     displayNamePlaceholder: 'Optional',
+    customModelNamePlaceholder: 'Custom Model',
     modelIdLabel: 'Model ID',
     fetchModels: 'Fetch Models',
     refreshModels: 'Refresh',
@@ -335,6 +353,8 @@ export const settingsEn: SettingsMessages = {
     hideApiKeyLabel: 'Hide API key',
     revealingApiKeyLabel: 'Authenticating…',
     revealedKeyReadonlyLabel: 'Saved API key (read-only)',
+    revealAutoHide: (seconds) => `API key visible. Hides automatically after ${seconds} seconds.`,
+    apiKeyHidden: 'API key hidden.',
     revealKeyErrorFallback: 'Unable to reveal API key.',
     contextWindowLabel: 'Context Window',
     contextWindowTipLabel: 'Context window info',
@@ -391,6 +411,7 @@ export const settingsZh: SettingsMessages = {
     editorIntegrationTip: (cli, hasRepository) =>
       `${hasRepository ? '当前项目' : '新项目'}使用 ${cli}。`,
     noEditorsDetected: '未检测到受支持编辑器',
+    unavailableEditor: (name) => `${name} 不可用`,
     noEditorsHelp: '请安装 IDEA、RustRover、WebStorm、VS Code 或 Cursor。',
     preferredEditor: '首选编辑器',
     commitLanguage: '提交语言',
@@ -433,6 +454,8 @@ export const settingsZh: SettingsMessages = {
     confirmDeleteConnection: '确认删除连接',
     editModelLabel: (name) => `编辑模型 ${name}`,
     deleteModelLabel: (name) => `删除模型 ${name}`,
+    confirmDeleteModel: '确认删除模型',
+    deleteModelConfirm: (name, active) => `确认删除${active ? '当前使用的' : ''}模型“${name}”？供应商连接将保留。`,
     modelDetailTitle: ({ connectionName, providerLabel, formatShort, modelId, contextWindow, maxOutputTokens, baseUrl }) =>
       `${connectionName} · ${providerLabel}（${formatShort}）· ${modelId} · 上下文 ${contextWindow} / 最大输出 ${maxOutputTokens}${baseUrl ? ` · ${baseUrl}` : ''}`,
     skills: {
@@ -442,6 +465,7 @@ export const settingsZh: SettingsMessages = {
       syncButton: '同步',
       syncingButton: '同步中…',
       restoreBundledButton: '恢复内置',
+      restoreBundledConfirm: '确认恢复内置技能？已同步的技能和启用设置将被替换。',
       restoringButton: '恢复中…',
       sourceRepoLabel: '技能源仓库',
       editSourceButton: '修改',
@@ -457,7 +481,9 @@ export const settingsZh: SettingsMessages = {
       badgeBuiltIn: '内置',
       badgeCustom: '自定义',
       refsCount: (count) => `+${count}`,
-      bundledReadonlyHint: '',
+      references: (count) => `${count} 个参考文件`,
+      bundledTipLabel: '内置技能说明',
+      bundledReadonlyHint: '同步后可单独启用或停用各项技能。',
       nextRunHint: '',
       syncSuccessNotice: (_count, shortSha) => `已同步（${shortSha}）。`,
       resetSuccessNotice: '已恢复内置技能。',
@@ -471,6 +497,7 @@ export const settingsZh: SettingsMessages = {
       checkButton: '检查更新',
       checking: '检查中…',
       upToDate: '已是最新',
+      availableLabel: '有可用更新',
       availableTitle: (version) => `发现新版本 v${version}`,
       updateAndRestart: '更新并重启',
       preparingDownload: '正在准备下载…',
@@ -507,6 +534,7 @@ export const settingsZh: SettingsMessages = {
     apiFormatLabel: '接口格式',
     displayNameLabel: '显示名称',
     displayNamePlaceholder: '选填',
+    customModelNamePlaceholder: '自定义模型',
     modelIdLabel: '模型 ID',
     fetchModels: '拉取列表',
     refreshModels: '刷新',
@@ -526,6 +554,8 @@ export const settingsZh: SettingsMessages = {
     hideApiKeyLabel: '隐藏完整密钥',
     revealingApiKeyLabel: '正在验证身份…',
     revealedKeyReadonlyLabel: '当前已保存密钥（只读）',
+    revealAutoHide: (seconds) => `密钥已显示，${seconds} 秒后自动隐藏。`,
+    apiKeyHidden: '密钥已隐藏。',
     revealKeyErrorFallback: '无法显示完整密钥。',
     contextWindowLabel: '上下文长度',
     contextWindowTipLabel: '上下文长度说明',

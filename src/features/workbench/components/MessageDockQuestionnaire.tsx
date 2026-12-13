@@ -173,94 +173,138 @@ export function MessageDockQuestionnaire({
   const isCustomLoading = pendingAction?.kind === 'custom';
 
   return (
-    <Tabs className="questionnaire-content" value={activeQuestionIdx} onValueChange={(index) => {
-      if (!locked && typeof index === 'number') setActiveQuestionIdx(index);
-    }}>
-      {questions.length > 1 && (
-        <TabsList className="questionnaire-tabs">
-          {questions.map((item, idx) => {
-            const answered = (selectedByQuestion[idx]?.length ?? 0) > 0
-              || Boolean((customByQuestion[idx] ?? '').trim());
-            return (
-              <TabsTrigger
-                key={item.id}
-                value={idx}
-                className={`questionnaire-tab ${idx === activeQuestionIdx ? 'is-active' : ''} ${answered ? 'is-answered' : ''}`}
-                disabled={locked}
-              >
-                <span className="questionnaire-tab-dot" aria-hidden="true" />
-                <span className="truncate">{item.header}</span>
-              </TabsTrigger>
-            );
-          })}
-        </TabsList>
-      )}
+    <>
+      <Tabs className="questionnaire-content scroll-area" value={activeQuestionIdx} onValueChange={(index) => {
+        if (!locked && typeof index === 'number') setActiveQuestionIdx(index);
+      }}>
+        {questions.length > 1 && (
+          <TabsList className="questionnaire-tabs">
+            {questions.map((item, idx) => {
+              const answered = (selectedByQuestion[idx]?.length ?? 0) > 0
+                || Boolean((customByQuestion[idx] ?? '').trim());
+              return (
+                <TabsTrigger
+                  key={item.id}
+                  value={idx}
+                  title={item.header}
+                  className={`questionnaire-tab ${idx === activeQuestionIdx ? 'is-active' : ''} ${answered ? 'is-answered' : ''}`}
+                  disabled={locked}
+                >
+                  <span className="questionnaire-tab-dot" aria-hidden="true" />
+                  <span className="truncate">{item.header}</span>
+                </TabsTrigger>
+              );
+            })}
+          </TabsList>
+        )}
 
-      <TabsContent className="questionnaire-content" value={activeQuestionIdx} tabIndex={-1}
-        role={questions.length > 1 ? 'tabpanel' : undefined}>
-        <div className="d2-question-head">
-          <div className="d2-question-prompt">{currentQuestion.question}</div>
-          {currentQuestion.multiSelect && (
-            <span className="muted small">{t.dock.multiSelectHint}</span>
-          )}
-        </div>
+        <TabsContent className="questionnaire-content" value={activeQuestionIdx} tabIndex={-1}
+          role={questions.length > 1 ? 'tabpanel' : undefined}>
+          <div className="d2-question-head">
+            <div className="d2-question-prompt">{currentQuestion.question}</div>
+            {currentQuestion.multiSelect && (
+              <span className="muted small">{t.dock.multiSelectHint}</span>
+            )}
+          </div>
 
-        <QuestionnaireChoices className="d2-option-list" mode={choiceMode} label={currentQuestion.question}
-          selectedId={currentSelectedIds[0]} disabled={locked} onChoose={chooseOption}>
-          {currentQuestion.options.map((option) => {
-            const isSelected = currentSelectedIds.includes(option.id);
-            const isPrimaryStyle = Boolean(option.recommended && isSingleQuickSelect);
-            const isOptionLoading = pendingAction?.kind === 'option' && pendingAction.optionId === option.id;
-            const previewKey = `${currentQuestion.id}:${option.id}`;
-            const previewOpen = expandedPreviewKey === previewKey;
-            return (
-              <Collapsible
-                key={option.id}
-                open={previewOpen}
-                onOpenChange={(open) => setExpandedPreviewKey(open ? previewKey : null)}
-                className={`d2-opt-shell ${isPrimaryStyle ? 'is-primary' : ''} ${isSelected ? 'is-selected' : ''} ${locked ? 'is-disabled' : ''} ${isOptionLoading ? 'is-loading' : ''}`}
-              >
-                <div className="d2-opt-row">
-                  <QuestionnaireChoice
-                    id={option.id}
-                    mode={choiceMode}
-                    selected={isSelected}
-                    pending={isOptionLoading}
-                    className={`d2-opt-btn ${option.recommended ? 'is-recommended' : ''} ${isSelected ? 'is-selected' : ''}`}
-                    disabled={locked}
-                    onChoose={chooseOption}
-                  >
-                    <span className="d2-opt-copy">
-                      <span className="d2-opt-label-row">
-                        <span className="d2-opt-label">{option.label}</span>
-                        {option.recommended && (
-                          <Badge className="option-recommended-badge">{t.dock.recommendedBadge}</Badge>
-                        )}
+          <QuestionnaireChoices className="d2-option-list scroll-area" mode={choiceMode} label={currentQuestion.question}
+            selectedId={currentSelectedIds[0]} disabled={locked} onChoose={chooseOption}>
+            {currentQuestion.options.map((option) => {
+              const isSelected = currentSelectedIds.includes(option.id);
+              const isPrimaryStyle = Boolean(option.recommended && isSingleQuickSelect);
+              const isOptionLoading = pendingAction?.kind === 'option' && pendingAction.optionId === option.id;
+              const previewKey = `${currentQuestion.id}:${option.id}`;
+              const previewOpen = expandedPreviewKey === previewKey;
+              return (
+                <Collapsible
+                  key={option.id}
+                  open={previewOpen}
+                  onOpenChange={(open) => setExpandedPreviewKey(open ? previewKey : null)}
+                  className={`d2-opt-shell ${isPrimaryStyle ? 'is-primary' : ''} ${isSelected ? 'is-selected' : ''} ${locked ? 'is-disabled' : ''} ${isOptionLoading ? 'is-loading' : ''}`}
+                >
+                  <div className="d2-opt-row">
+                    <QuestionnaireChoice
+                      id={option.id}
+                      mode={choiceMode}
+                      selected={isSelected}
+                      pending={isOptionLoading}
+                      className={`d2-opt-btn ${option.recommended ? 'is-recommended' : ''} ${isSelected ? 'is-selected' : ''}`}
+                      disabled={locked}
+                      onChoose={chooseOption}
+                    >
+                      <span className="d2-opt-copy">
+                        <span className="d2-opt-label-row">
+                          <span className="d2-opt-label">{option.label}</span>
+                          {option.recommended && (
+                            <Badge className="option-recommended-badge">{t.dock.recommendedBadge}</Badge>
+                          )}
+                        </span>
+                        {option.description && <span className="d2-opt-desc">{option.description}</span>}
                       </span>
-                      {option.description && <span className="d2-opt-desc">{option.description}</span>}
-                    </span>
-                    {isOptionLoading && (
-                      <span className="d2-opt-spinner" aria-hidden="true">
-                        <Spinner />
-                      </span>
+                      {isOptionLoading && (
+                        <span className="d2-opt-spinner" aria-hidden="true">
+                          <Spinner />
+                        </span>
+                      )}
+                    </QuestionnaireChoice>
+                    {option.preview && (
+                      <CollapsibleTrigger render={<Button className="d2-preview-btn" />}>
+                        {previewOpen ? t.dock.hidePreview : t.dock.showPreview}
+                      </CollapsibleTrigger>
                     )}
-                  </QuestionnaireChoice>
+                  </div>
                   {option.preview && (
-                    <CollapsibleTrigger render={<Button className="d2-preview-btn" />}>
-                      {previewOpen ? t.dock.hidePreview : t.dock.showPreview}
-                    </CollapsibleTrigger>
+                    <CollapsibleContent render={<pre />} className="d2-pre d2-preview-pre mono scroll-area">
+                      {option.preview}
+                    </CollapsibleContent>
                   )}
-                </div>
-                {option.preview && (
-                  <CollapsibleContent render={<pre />} className="d2-pre d2-preview-pre mono scroll-area">
-                    {option.preview}
-                  </CollapsibleContent>
-                )}
-              </Collapsible>
-            );
-          })}
-        </QuestionnaireChoices>
+                </Collapsible>
+              );
+            })}
+          </QuestionnaireChoices>
 
+          <form
+            className="d2-composer"
+            data-field-focus="frame"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (locked) return;
+              if (isSingleQuickSelect) {
+                if (currentCustomText.trim()) {
+                  submit({ kind: 'custom' }, {}, { [activeQuestionIdx]: currentCustomText.trim() });
+                }
+              } else if (hasAnyQuestionnaireInput) {
+                submit({ kind: 'submit' });
+              }
+            }}
+          >
+            <Input
+              data-field-focus="inner"
+              aria-label={t.dock.replyLabel}
+              value={currentCustomText}
+              disabled={locked}
+              onChange={(event) => setCustomByQuestion((previous) => ({
+                ...previous,
+                [activeQuestionIdx]: event.target.value,
+              }))}
+              placeholder={t.dock.customOptionPlaceholder}
+            />
+            {isSingleQuickSelect && (
+              <Button
+                type="submit"
+                className="d2-send-btn"
+                aria-label={t.dock.sendReply}
+                aria-busy={isCustomLoading || undefined}
+                tooltip={t.dock.sendReply}
+                disabled={!currentCustomText.trim() || locked}
+              >
+                {isCustomLoading ? <Spinner /> : <Icon name="sendUp" />}
+              </Button>
+            )}
+          </form>
+        </TabsContent>
+      </Tabs>
+      <div className="questionnaire-footer">
         {questionnaire.context?.allowDontAskAgain && (
           <FieldLabel className="dont-ask-toggle">
             <Checkbox
@@ -272,70 +316,27 @@ export function MessageDockQuestionnaire({
             <span>{questionnaire.context.dontAskAgainLabel ?? t.dock.dontAskAgainDefault}</span>
           </FieldLabel>
         )}
-
-        <form
-          className="d2-composer"
-          data-field-focus="frame"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (locked) return;
-            if (isSingleQuickSelect) {
-              if (currentCustomText.trim()) {
-                submit({ kind: 'custom' }, {}, { [activeQuestionIdx]: currentCustomText.trim() });
-              }
-            } else if (hasAnyQuestionnaireInput) {
-              submit({ kind: 'submit' });
-            }
-          }}
+        <Button
+          className={`secondary compact ${isCancelLoading ? 'd2-btn-loading' : ''}`}
+          aria-busy={isCancelLoading || undefined}
+          disabled={locked}
+          onClick={cancel}
         >
-          <Input
-            data-field-focus="inner"
-            aria-label={t.dock.replyLabel}
-            value={currentCustomText}
-            disabled={locked}
-            onChange={(event) => setCustomByQuestion((previous) => ({
-              ...previous,
-              [activeQuestionIdx]: event.target.value,
-            }))}
-            placeholder={t.dock.customOptionPlaceholder}
-          />
-          {isSingleQuickSelect && (
-            <Button
-              type="submit"
-              className="d2-send-btn"
-              aria-label={t.dock.sendReply}
-              aria-busy={isCustomLoading || undefined}
-              tooltip={t.dock.sendReply}
-              disabled={!currentCustomText.trim() || locked}
-            >
-              {isCustomLoading ? <Spinner /> : <Icon name="sendUp" />}
-            </Button>
-          )}
-        </form>
-
-        <div className="questionnaire-footer">
+          {isCancelLoading && <Spinner className="d2-btn-spinner" />}
+          <span>{t.dock.cancelQuestion}</span>
+        </Button>
+        {!isSingleQuickSelect && (
           <Button
-            className={`secondary compact ${isCancelLoading ? 'd2-btn-loading' : ''}`}
-            aria-busy={isCancelLoading || undefined}
-            disabled={locked}
-            onClick={cancel}
+            className={`primary compact ${isSubmitLoading ? 'd2-btn-loading' : ''}`}
+            aria-busy={isSubmitLoading || undefined}
+            disabled={!hasAnyQuestionnaireInput || locked}
+            onClick={() => submit({ kind: 'submit' })}
           >
-            {isCancelLoading && <Spinner className="d2-btn-spinner" />}
-            <span>{t.dock.cancelQuestion}</span>
+            {isSubmitLoading && <Spinner className="d2-btn-spinner" />}
+            <span>{t.dock.submitAnswers}</span>
           </Button>
-          {!isSingleQuickSelect && (
-            <Button
-              className={`primary compact ${isSubmitLoading ? 'd2-btn-loading' : ''}`}
-              aria-busy={isSubmitLoading || undefined}
-              disabled={!hasAnyQuestionnaireInput || locked}
-              onClick={() => submit({ kind: 'submit' })}
-            >
-              {isSubmitLoading && <Spinner className="d2-btn-spinner" />}
-              <span>{t.dock.submitAnswers}</span>
-            </Button>
-          )}
-        </div>
-      </TabsContent>
-    </Tabs>
+        )}
+      </div>
+    </>
   );
 }
