@@ -224,9 +224,9 @@ pnpm desktop dev
 
 `pnpm protocol:check` 和 `pnpm protocol:sync` 会在生成前检查导出类型的 Serde 属性。引入新属性时，请在 `src-tauri/src/protocol_export/serde_compat.rs` 中核对其用途，并测试实际传输的数据。`pnpm ui:verify` 会统计每个窗口初始加载的 JavaScript 字节数（含共享依赖），并检查分包大小和窗口依赖。
 
-提交 PR 或向 `main` 推送时，CI 会在三台独立的 macOS arm64 运行器上并行检查：一台跑 TypeScript、Vitest 和 Chrome，一台跑 Rust 测试、Clippy 和协议核对，一台构建应用并验证原生包。三组全部成功，汇总检查才会通过。同一份检出目录中不能并行准备侧车。只有向 `main` 推送时才会写入 Rust 依赖缓存，正式构建与冒烟测试仍使用不同的构建目录。这个流程不会为更新签名、上传构建产物或发布版本。
+提交 PR 或向 `main` 推送时，CI 会在三台独立的 macOS arm64 运行器上并行检查。一台跑 TypeScript、Vitest 和 Chrome，一台跑 Rust 测试、Clippy 和协议核对，一台构建应用并验证原生包。三组全部成功，汇总检查才会通过。同一份检出目录中不能并行准备侧车。正式构建与冒烟测试使用不同的构建目录。只有向 `main` 推送时才会写入 Rust 依赖缓存，并上传已验证的正式应用包，保留一天。
 
-发布流程先核对版本，再并行执行相同的前端和 Rust 检查。两组都通过后，发布任务才会构建并验证应用、打包 DMG，并在配置了签名密钥时为更新签名。
+同时推送 `main` 和 `v*` 标签仍会触发两个工作流。标签发布流程先核对版本，再等待本仓库 `main` 上同一提交的 CI 结果。CI 成功后，发布流程会复用检查结果和该次运行验证过的应用包。应用包过期或下载失败时，会重新构建并验证应用。手动运行或无法确认同一提交已通过 CI 时，发布流程会独立完成全部检查和构建。发布流程仍会验证 DMG，在配置密钥时为更新签名，并为版本标签创建发布草稿。
 
 ```bash
 pnpm architecture:check     # 单独检查 TypeScript 和 Rust 模块依赖

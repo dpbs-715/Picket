@@ -35,6 +35,21 @@ jobs:
         run: pnpm package:verify --ui
       - name: Reject dependency lockfile drift
         run: git diff --exit-code -- pnpm-lock.yaml src-tauri/Cargo.lock
+      # Preserve executable bits and symlinks. Never export the smoke build or PR artifacts.
+      - name: Archive the verified production app
+        id: archive
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        continue-on-error: true
+        run: COPYFILE_DISABLE=1 tar -cf "$RUNNER_TEMP/Picket.tar" -C src-tauri/target/release/bundle/macos Picket.app
+      - name: Keep the verified app for a same-commit release
+        if: steps.archive.outcome == 'success'
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: picket-app-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/Picket.tar
+          retention-days: 1
+          if-no-files-found: error
 
   # Retain the original check name and make failures or skipped jobs fail it.
   macos:

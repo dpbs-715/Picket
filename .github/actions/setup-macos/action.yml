@@ -2,7 +2,7 @@ name: Set up Picket on macOS
 description: Install the pinned tools and restore only the dependencies used by this job.
 inputs:
   lane:
-    description: 'web (Chrome and Vitest), rust (tests and Clippy), or desktop (app and isolated smoke build)'
+    description: 'web (Chrome and Vitest), rust (tests and Clippy), desktop (app and smoke build), or package (verified app)'
     required: true
 runs:
   using: composite
@@ -21,7 +21,7 @@ runs:
       run: test -x '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 
     - name: Install pinned Rust toolchain
-      if: inputs.lane != 'web'
+      if: inputs.lane == 'rust' || inputs.lane == 'desktop'
       shell: bash
       run: rustup show active-toolchain
 

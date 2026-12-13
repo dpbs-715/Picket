@@ -224,9 +224,9 @@ For development guidance, see [AGENTS.md](AGENTS.md). `pnpm check` includes the 
 
 `pnpm protocol:check` and `pnpm protocol:sync` check Serde attributes on exported types before generation. Review new attributes in `src-tauri/src/protocol_export/serde_compat.rs` and test their wire behavior. `pnpm ui:verify` reports the initial JavaScript bytes per window, including shared imports, and checks chunk sizes and window dependencies.
 
-Pull requests and pushes to `main` run three macOS arm64 jobs in parallel, each in its own checkout: TypeScript, Vitest and Chrome; Rust, Clippy and protocol checks; and the app build with native package verification. The combined check requires all three. Never run sidecar preparation concurrently in one checkout. Only `main` pushes populate the Rust dependency caches; production and smoke builds keep separate target directories. This workflow does not sign updates, upload artifacts or publish releases.
+Pull requests and pushes to `main` run three macOS arm64 jobs in parallel, each in its own checkout. One runs TypeScript, Vitest and Chrome. Another runs Rust tests, Clippy and protocol checks. The third builds the app and verifies the native package. The combined check requires all three. Never run sidecar preparation concurrently in one checkout. Production and smoke builds use separate target directories. Only pushes to `main` populate the Rust dependency caches and upload the verified production app for one day.
 
-The release workflow verifies versions first, then runs the same web and Rust checks in parallel. Both must pass before the release job builds and verifies the app, packages the DMG and signs the update when a signing key is configured.
+Pushing `main` and a `v*` tag together starts two workflows. After verifying versions, the tag workflow waits for the same repository's `main` checks on the exact tagged commit. A successful run lets it reuse the checks and the verified app from that attempt. If the app is unavailable, the release job rebuilds and verifies it. Manual runs and tags without a confirmed successful run perform all checks and builds independently. The release workflow still verifies the DMG, signs the update when a key is configured and creates a draft release for version tags.
 
 ```bash
 pnpm architecture:check     # Run just the TypeScript and Rust dependency checks

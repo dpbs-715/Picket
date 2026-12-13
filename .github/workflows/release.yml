@@ -15,9 +15,15 @@ concurrency:
 
 jobs:
   version:
-    name: Verify release version before starting macOS runners
+    name: Verify version and look for matching main checks
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 55
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      run_id: ${{ steps.checks.outputs.run_id }}
+      attempt: ${{ steps.checks.outputs.attempt }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -36,14 +42,29 @@ jobs:
           else
             node scripts/package-dmg.mjs --check-version-only
           fi
+      - name: Wait for checks on the exact tagged commit
+        id: checks
+        if: github.event_name == 'push' && github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/release-checks.ts
 
   code:
     needs: version
+    if: needs.version.outputs.run_id == ''
     uses: ./.github/workflows/code-checks.yml
 
   build-macos-arm64:
     name: Build & Verify macOS arm64 DMG
-    needs: code
+    needs: [version, code]
+    # A skipped code job is valid only when the exact main run passed.
+    if: >-
+      !cancelled() && needs.version.result == 'success' &&
+      (needs.code.result == 'success' ||
+       (needs.code.result == 'skipped' && needs.version.outputs.run_id != ''))
+    permissions:
+      contents: read
+      actions: read
     runs-on: macos-15
     timeout-minutes: 45
     env:
@@ -52,15 +73,35 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+      - name: Download the verified app from the successful main attempt
+        id: app
+        if: needs.version.outputs.run_id != ''
+        continue-on-error: true
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ needs.version.outputs.run_id }}
+          name: picket-app-${{ github.sha }}-${{ needs.version.outputs.attempt }}
+          path: ${{ runner.temp }}/verified
+          digest-mismatch: error
       - uses: ./.github/actions/setup-macos
         with:
-          lane: desktop
+          lane: ${{ steps.app.outcome == 'success' && 'package' || 'desktop' }}
 
-      # Only this checkout builds, verifies and signs the actual release app.
+      - name: Restore the verified production app
+        if: steps.app.outcome == 'success'
+        run: |
+          bundle=src-tauri/target/release/bundle/macos
+          mkdir -p "$bundle"
+          tar -xf "$RUNNER_TEMP/verified/Picket.tar" -C "$bundle"
+          test "$(plutil -extract CFBundleShortVersionString raw "$bundle/Picket.app/Contents/Info.plist")" = "$(node -p "require('./package.json').version")"
+
       - name: Build macOS .app bundle
+        if: steps.app.outcome != 'success'
         run: pnpm desktop build
 
       - name: Verify packaged .app bundle
+        if: steps.app.outcome != 'success'
         run: pnpm package:verify --ui
 
       - name: Reject dependency lockfile drift
@@ -99,7 +140,7 @@ jobs:
   draft-release:
     name: Create Draft GitHub Release
     needs: build-macos-arm64
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: "!cancelled() && needs.build-macos-arm64.result == 'success' && startsWith(github.ref, 'refs/tags/v')"
     runs-on: ubuntu-latest
     permissions:
       contents: write
