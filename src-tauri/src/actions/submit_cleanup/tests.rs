@@ -88,6 +88,10 @@ async fn cleanup_reconciles_recorded_formatting_only_when_merged_into_the_origin
         preflight_snapshots: created.preflight_snapshots,
     };
     let groups = [group];
+    let evidence = CleanupEvidence {
+        action_edits: action_edit_hashes,
+        ..Default::default()
+    };
     let clean_with_edits = || {
         cleanup_verified_submit_duplicates(
             &repo,
@@ -95,7 +99,7 @@ async fn cleanup_reconciles_recorded_formatting_only_when_merged_into_the_origin
             &created.original_head,
             &groups,
             Some("main"),
-            &action_edit_hashes,
+            &evidence,
         )
     };
     // The branch exists remotely and even the recorded MR says merged, but the live target does not.

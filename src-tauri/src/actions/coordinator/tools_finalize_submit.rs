@@ -1,6 +1,9 @@
 //! One host-owned decision card for cleanup after a verified two-stage submission.
 
-use super::{context::ActionToolContext, tools_cli::execute_action_git, tools_submit};
+use super::{
+    context::ActionToolContext, submit_sync::ApprovedUpstream, tools_cli::execute_action_git,
+    tools_submit,
+};
 use crate::{
     actions::{
         executor::exec_controlled_git,
@@ -233,6 +236,30 @@ fn unavailable(reason: impl Into<String>) -> PiToolExecutionResult {
     PiToolExecutionResult::success(json!({"available": false, "reason": reason.into()}).to_string())
 }
 
+pub(super) async fn confirm_local_cleanup(
+    ctx: &ActionToolContext,
+    call_id: &str,
+) -> Result<bool, PiToolExecutionResult> {
+    let copy = submit_cleanup_copy(ctx.locale);
+    let question = MessageUserRequest {
+        title: Some(copy.local.into()),
+        subtitle: None,
+        tone: Some(MessageTone::Warning),
+        blocks: None,
+        links: None,
+        questions: Some(vec![cleanup_question(
+            LOCAL,
+            copy.local,
+            copy.local_question,
+            copy.clean,
+            copy.keep,
+        )]),
+        context: None,
+    };
+    let response = ctx.request_host_confirmation(call_id, question).await?;
+    Ok(approved(&response, LOCAL))
+}
+
 pub(super) async fn finalize_submit_cleanup(
     ctx: &ActionToolContext,
     call_id: &str,
@@ -288,6 +315,7 @@ pub(super) async fn finalize_submit_cleanup(
 
     let copy = submit_cleanup_copy(ctx.locale);
     let offer_local = ledger.cleanup.is_none();
+    let upstream = ApprovedUpstream::capture(ctx, &ledger).await;
     let require_approval = ctx.approval_mode != ActionApprovalMode::AllowAll;
     let mut questions = Vec::new();
     if offer_local && require_approval {
@@ -382,12 +410,9 @@ pub(super) async fn finalize_submit_cleanup(
             );
         }
         let label = action_tool_status_label(ctx.locale, "cleanup_submit_duplicates", "");
-        let result = tools_submit::handle_cleanup_submit_duplicates(
-            ctx,
-            &json!({"userConfirmed": true}),
-            label,
-        )
-        .await;
+        let result =
+            tools_submit::clean_approved_groups(ctx, &ledger, Default::default(), upstream, label)
+                .await;
         if result.is_checkpoint_failure() {
             return result;
         }
@@ -412,6 +437,9 @@ pub(super) async fn finalize_submit_cleanup(
     if delete_remote {
         for (remote, before) in &destinations {
             if push_destination(ctx, remote).await.as_ref() != Some(before) {
+                if let Ok(mut state) = ctx.run_state.lock() {
+                    state.pending_upstream = None;
+                }
                 return PiToolExecutionResult::success(
                     json!({
                         "available": true, "local": local, "remote": "kept",
@@ -436,6 +464,11 @@ pub(super) async fn finalize_submit_cleanup(
             let result = execute_action_git(ctx, &ctx.root, &deletion.args, false, label).await;
             if result.is_checkpoint_failure() {
                 return result;
+            }
+            if (!result.ok || result.is_error)
+                && let Ok(mut state) = ctx.run_state.lock()
+            {
+                state.pending_upstream = None;
             }
             remote_results.push(json!({
                 "remote": deletion.remote, "branch": deletion.branch,

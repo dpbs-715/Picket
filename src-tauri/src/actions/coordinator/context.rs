@@ -109,6 +109,8 @@ pub(super) struct ActionRunState {
     pub(super) wrote_repo: bool,
     pub(super) submit_ledger: SubmitSessionLedger,
     pub(super) submit_cleanup_started: bool,
+    // One run only. A persisted cleanup or a model checkpoint cannot authorize a branch write.
+    pub(super) pending_upstream: Option<super::submit_sync::ApprovedUpstream>,
     pub(super) tool_policy_rejections: HashSet<String>,
     pub(super) prompt_counts: Option<PromptCounts>,
     pub(super) branch: String,

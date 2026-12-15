@@ -1,5 +1,8 @@
 //! Convert a stopped Pi task into one host result. A tool-settled reply takes
 //! precedence over cancellation or any later model output.
+#[cfg(test)]
+mod submit_tests;
+
 use super::action_error;
 use crate::{
     actions::{
@@ -10,9 +13,11 @@ use crate::{
                 append_unique_links,
             },
             session_helpers::{enter_conflict_state, enter_push_failed_state, summarize_commits},
-            submit_recovery,
+            submit_recovery, submit_sync,
         },
+        message_user::{MessageBlock, MessageCalloutTone},
         profile::RecoveryHandoffPolicy,
+        session_store::SubmitBranchSync,
         types::*,
     },
     error::{AppError, AppErrorCode},
@@ -49,6 +54,9 @@ impl ActionToolContext {
         };
         if self.profile.kind == ActionProfileKind::Cpush {
             return self.settle_cpush(outcome, cancelled).await;
+        }
+        if !cancelled && matches!(outcome, Ok(PiTaskOutcome::CustomActionCompleted { .. })) {
+            self.finish_upstream_update().await;
         }
         let refreshed = self
             .store
@@ -294,8 +302,56 @@ impl ActionToolContext {
     }
 }
 
-fn complete_custom_action(session: &mut StoredActionSession, summary: String) {
+fn complete_custom_action(session: &mut StoredActionSession, mut summary: String) {
     session.finish(ActionOutcome::Completed);
+    if let Some(cleanup) = &session.submit_ledger.cleanup
+        && let Some(mut note) = submit_sync::cleanup_note(session.locale, cleanup)
+    {
+        if !cleanup.retained_paths.is_empty() {
+            // A model's card can incorrectly promise that pulling will resolve retained drafts.
+            if let Some(path) = &cleanup.backup_dir {
+                note.push('\n');
+                note.push_str(&i18n::actions::submit_cleanup_backup(
+                    session.locale,
+                    cleanup.cleaned_paths.len(),
+                    path,
+                ));
+            }
+            session.card = Some(MessageUserCard {
+                title: i18n::actions::submit::retained_title(session.locale).into(),
+                subtitle: None,
+                tone: Some(MessageTone::Warning),
+                blocks: None,
+                links: session.card.take().and_then(|card| card.links),
+            });
+            summary = note;
+        } else {
+            if let Some(card) = &mut session.card {
+                let skipped = matches!(cleanup.sync, Some(SubmitBranchSync::Skipped { .. }));
+                if skipped && card.tone != Some(MessageTone::Error) {
+                    card.tone = Some(MessageTone::Warning);
+                }
+                if let Some(blocks) = card.blocks.as_mut().filter(|blocks| !blocks.is_empty()) {
+                    blocks.insert(
+                        0,
+                        MessageBlock::Callout {
+                            title: None,
+                            tone: Some(if skipped {
+                                MessageCalloutTone::Warning
+                            } else {
+                                MessageCalloutTone::Success
+                            }),
+                            content: note.clone(),
+                        },
+                    );
+                } else {
+                    let original = card.subtitle.take().unwrap_or_default();
+                    card.subtitle = Some(format!("{note}\n{original}"));
+                }
+            }
+            summary = format!("{note}\n{summary}");
+        }
+    }
     for step in &mut session.timeline {
         if step.state == "active" {
             step.state = "done".into();

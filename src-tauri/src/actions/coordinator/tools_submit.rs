@@ -1,5 +1,8 @@
 //! Isolated submit-worktree management, duplicate cleanup, and checkpoint recording tool handlers.
 
+mod cleanup;
+pub(super) use cleanup::{clean_approved_groups, handle_cleanup_submit_duplicates};
+
 use super::{
     context::{ActionToolContext, append_unique_links, push_timeline_step},
     session_helpers::resolve_frozen_file_alias,
@@ -9,12 +12,11 @@ use crate::{
         session_store::{
             self, SubmitGroupCheckpoint, SubmitPromotionCheckpoint, SubmitSessionLedger,
         },
-        submit_cleanup::cleanup_verified_submit_duplicates,
         submit_worktree::{
             IsolatedCommitError, commit_in_isolated_worktree, create_isolated_submit_worktree,
             parse_worktree_list, remove_verified_submit_worktree,
         },
-        types::{ActionApprovalMode, ActionSessionStatus, CPushLandedCommit, CustomActionLink},
+        types::{ActionSessionStatus, CPushLandedCommit, CustomActionLink},
     },
     pi_runtime::PiToolExecutionResult,
 };
@@ -22,7 +24,6 @@ use serde_json::{Value, json};
 use std::{
     collections::HashSet,
     path::{Path, PathBuf},
-    time::Instant,
 };
 
 fn find_group_for_worktree_or_id(
@@ -426,90 +427,6 @@ async fn handle_worktree_remove(
             PiToolExecutionResult::success(body)
         }
         Err(err) => PiToolExecutionResult::error(err),
-    }
-}
-
-pub(super) async fn handle_cleanup_submit_duplicates(
-    ctx: &ActionToolContext,
-    args: &Value,
-    status_label: String,
-) -> PiToolExecutionResult {
-    let user_confirmed = args
-        .get("userConfirmed")
-        .map_or(ctx.approval_mode == ActionApprovalMode::AllowAll, |value| {
-            value.as_bool() == Some(true)
-        });
-    if !user_confirmed {
-        return PiToolExecutionResult::error(
-            "Step 5 duplicate cleanup is opt-in: ask the user via `message_user` (with `questions`) first, then invoke `cleanup_submit_duplicates` with `userConfirmed: true`.",
-        );
-    }
-    let filter_ids: HashSet<String> = args
-        .get("groupIds")
-        .and_then(Value::as_array)
-        .map(|arr| {
-            arr.iter()
-                .filter_map(Value::as_str)
-                .map(str::to_owned)
-                .collect()
-        })
-        .unwrap_or_default();
-    let (ledger, action_edit_hashes) = ctx
-        .run_state
-        .lock()
-        .map(|st| (st.submit_ledger.clone(), st.action_edited_hashes.clone()))
-        .unwrap_or_default();
-    let Some(orig_branch) = ledger.original_branch.as_deref() else {
-        return PiToolExecutionResult::error(
-            "No recorded original branch for Step 5 cleanup; create isolated submit worktrees first.",
-        );
-    };
-    let Some(orig_head) = ledger.original_head.as_deref() else {
-        return PiToolExecutionResult::error(
-            "No recorded original HEAD for Step 5 cleanup; create isolated submit worktrees first.",
-        );
-    };
-    let groups: Vec<SubmitGroupCheckpoint> = ledger
-        .groups
-        .iter()
-        .filter(|g| filter_ids.is_empty() || filter_ids.contains(&g.group_id))
-        .cloned()
-        .collect();
-    let started = Instant::now();
-    let result = cleanup_verified_submit_duplicates(
-        &ctx.root,
-        orig_branch,
-        orig_head,
-        &groups,
-        ledger.first_target.as_deref(),
-        &action_edit_hashes,
-    )
-    .await;
-    let status_label = format!("{status_label} · {} ms", started.elapsed().as_millis());
-    match result {
-        Ok(outcome) => {
-            if let Ok(mut st) = ctx.run_state.lock() {
-                if !outcome.cleaned_paths.is_empty() {
-                    st.wrote_repo = true;
-                }
-                st.submit_ledger.cleanup = Some(outcome.to_record());
-                push_timeline_step(&mut st.timeline, "done", status_label);
-            }
-            if let Err(error) = ctx.checkpoint().await {
-                return error;
-            }
-            if let Ok(snap) = ctx.store.refresh_with_locale(&ctx.target, ctx.locale).await {
-                (ctx.emit)(ActionSessionStatus::Running, None, None, Some(snap));
-            }
-            let body = serde_json::to_string_pretty(&outcome).unwrap_or_else(|_| "{}".into());
-            PiToolExecutionResult::success(body)
-        }
-        Err(err) => {
-            if let Ok(mut st) = ctx.run_state.lock() {
-                push_timeline_step(&mut st.timeline, "failed", status_label);
-            }
-            PiToolExecutionResult::error(err)
-        }
     }
 }
 

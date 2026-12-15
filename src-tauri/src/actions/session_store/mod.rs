@@ -19,7 +19,7 @@ pub(crate) use reconcile::{
 #[cfg(test)]
 pub use schema::ACTION_SESSIONS_FILE;
 pub use schema::{
-    RetainedDuplicateEntry, SubmitCleanupRecord, SubmitGroupCheckpoint,
+    RetainedDuplicateEntry, SubmitBranchSync, SubmitCleanupRecord, SubmitGroupCheckpoint,
     SubmitPathPreflightSnapshot, SubmitPromotionCheckpoint, SubmitSessionLedger,
     SubmitWorktreeEntryState, now_millis, utc_timestamp_compact,
 };

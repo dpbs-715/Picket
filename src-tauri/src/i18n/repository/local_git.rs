@@ -24,6 +24,10 @@ pub(crate) enum Text {
     FetchScope,
     FetchFailed,
     FetchRemoteUnavailable,
+    UnsubmittedChanges,
+    UpstreamChanged,
+    MissingCommits,
+    NotFastForward,
     GitFailed,
     ReadBackFailed,
 }
@@ -122,6 +126,22 @@ pub(crate) fn message(locale: LanguageKind, text: Text) -> &'static str {
         FetchRemoteUnavailable => (
             "This remote is no longer available. Refresh the repository and choose a configured remote.",
             "此远程仓库已不可用。请刷新后选择已配置的远程仓库。",
+        ),
+        UnsubmittedChanges => (
+            "There are still changes outside Local Keep or local submodule changes.",
+            "仍有本地保留以外的改动，或子模块有本地变更。",
+        ),
+        UpstreamChanged => (
+            "The original branch has no matching upstream on the recorded remote.",
+            "原分支没有跟踪本次提交所在远端的同名分支。",
+        ),
+        MissingCommits => (
+            "Could not verify every submission commit in the upstream history.",
+            "无法在上游分支中确认本次提交的全部记录。",
+        ),
+        NotFastForward => (
+            "The local branch has commits not on the upstream. No commits were rebased.",
+            "本地分支有上游尚未包含的提交，无法快进，未执行变基。",
         ),
         GitFailed => (
             "Git did not complete the operation. Refresh before retrying.",

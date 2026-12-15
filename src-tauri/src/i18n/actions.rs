@@ -1,5 +1,7 @@
 //! Custom Actions execution, generation, and approval prompt localization.
 
+pub(crate) mod submit;
+
 use super::{LanguageKind, tr};
 
 pub const fn checkpoint_save_failed(locale: LanguageKind) -> &'static str {
@@ -270,7 +272,7 @@ pub(crate) fn submit_cleanup_copy(locale: LanguageKind) -> SubmitCleanupCopy {
             title: "Merged",
             confirmation: "Waiting for cleanup confirmation",
             local: "Local changes",
-            local_question: "Back up and clean verified duplicate changes in the original checkout?",
+            local_question: "Back up and clean verified duplicates? After merging back, Picket will fast-forward the original branch if safe, without rebasing or touching Local Keep edits.",
             remote: "Remote branches",
             remote_question: "Delete these merged development branches?",
             clean: "Back up and clean",
@@ -281,7 +283,7 @@ pub(crate) fn submit_cleanup_copy(locale: LanguageKind) -> SubmitCleanupCopy {
             title: "已合并",
             confirmation: "等待清理确认",
             local: "本地改动",
-            local_question: "是否备份并清理原工作区中已验证的重复改动？",
+            local_question: "是否备份并清理已核实的重复改动？合并回原分支后，Picket 会在安全时自动快进，不变基，也不改动本地保留文件。",
             remote: "远端分支",
             remote_question: "要删除这些已合并的开发分支吗？",
             clean: "备份并清理",

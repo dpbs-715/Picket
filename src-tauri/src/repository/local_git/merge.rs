@@ -107,25 +107,14 @@ impl RepositoryStore {
 }
 
 impl Operation<'_> {
-    pub(super) async fn merge_branch(
+    pub(super) async fn prepare_merge(
         &self,
         source: &BranchTip,
         source_kind: BranchRef,
-    ) -> Result<LocalGitOutcome> {
+        fast_forward: bool,
+    ) -> Result<(super::GitReader, Vec<u8>)> {
         let locale = self.locale();
         let head = self.head()?;
-        if self.before.branch == "(detached)"
-            || !self.before.working.is_empty()
-            || !self.before.working_gitlinks.is_empty()
-        {
-            return Err(message(locale, Text::MergeNeedsCleanBranch).into());
-        }
-        self.verify_ref_tip(source, source_kind).await?;
-        if self.is_ancestor(&source.head, head).await? {
-            self.recheck().await?;
-            return Ok(LocalGitOutcome::AlreadyMerged);
-        }
-        let fast_forward = self.is_ancestor(head, &source.head).await?;
         self.ensure_merge_config().await?;
         self.store
             .ensure_branch_target_write_allowed(
@@ -150,11 +139,6 @@ impl Operation<'_> {
         let ignored_before = self
             .protect_ignored_files(&writer, &source.head, fast_forward)
             .await?;
-        let meta = self.store.checkout_metadata(&self.root, locale).await?;
-        let title = format!(
-            "Merge branch '{}' into '{}'",
-            source.name, self.before.branch
-        );
         self.store
             .ensure_branch_base_write_allowed(&self.root, locale)
             .await?;
@@ -163,6 +147,36 @@ impl Operation<'_> {
         if ignored_paths(&self.reader, &self.root).await? != ignored_before {
             return Err(message(locale, Text::IgnoredPathsChanged).into());
         }
+        Ok((writer, ignored_before))
+    }
+
+    pub(super) async fn merge_branch(
+        &self,
+        source: &BranchTip,
+        source_kind: BranchRef,
+    ) -> Result<LocalGitOutcome> {
+        let locale = self.locale();
+        let head = self.head()?;
+        if self.before.branch == "(detached)"
+            || !self.before.working.is_empty()
+            || !self.before.working_gitlinks.is_empty()
+        {
+            return Err(message(locale, Text::MergeNeedsCleanBranch).into());
+        }
+        self.verify_ref_tip(source, source_kind).await?;
+        if self.is_ancestor(&source.head, head).await? {
+            self.recheck().await?;
+            return Ok(LocalGitOutcome::AlreadyMerged);
+        }
+        let fast_forward = self.is_ancestor(head, &source.head).await?;
+        let meta = self.store.checkout_metadata(&self.root, locale).await?;
+        let title = format!(
+            "Merge branch '{}' into '{}'",
+            source.name, self.before.branch
+        );
+        let (writer, ignored_before) = self
+            .prepare_merge(source, source_kind, fast_forward)
+            .await?;
         let output = writer
             .write(
                 &self.root,
@@ -216,7 +230,7 @@ impl Operation<'_> {
                         .is_ok_and(|out| out.success)
                     && !status.entries.iter().any(|entry| entry.xy == "??");
                 let record = MergeRecord {
-                    id: self.request.request_id.clone(),
+                    id: self.request_id.to_owned(),
                     metadata_id: meta.id,
                     source: source.clone(),
                     destination: self.before.branch.clone(),
@@ -240,7 +254,7 @@ impl Operation<'_> {
                     .merges
                     .lock()
                     .map_err(|_| storage_error())?
-                    .insert(self.request.target.worktree_id.clone(), record);
+                    .insert(self.target.worktree_id.clone(), record);
                 return Ok(LocalGitOutcome::MergePending);
             }
         }
@@ -269,7 +283,7 @@ impl Operation<'_> {
             .merges
             .lock()
             .map_err(|_| storage_error())?
-            .get(&self.request.target.worktree_id)
+            .get(&self.target.worktree_id)
             .cloned()
             .filter(|record| record.id == merge_id && record.matches(&meta, &self.before))
             .ok_or_else(changed)?;
@@ -389,7 +403,11 @@ impl Operation<'_> {
         Ok(())
     }
 
-    async fn verify_completed_merge(&self, source: &str, fast_forward: bool) -> Result<()> {
+    pub(super) async fn verify_completed_merge(
+        &self,
+        source: &str,
+        fast_forward: bool,
+    ) -> Result<()> {
         let bad = || message(self.locale(), Text::ReadBackFailed);
         let linked = self
             .reader

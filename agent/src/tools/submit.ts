@@ -123,14 +123,14 @@ export function createCleanupSubmitDuplicatesTool(bridge: ToolBridge): AgentTool
   return {
     name: 'cleanup_submit_duplicates',
     label: 'Backup & Clean Submitted Duplicates',
-    description: 'Back up and clean verified local duplicates from `submit` in the original checkout. In Always Allow mode omit userConfirmed. In other modes call only after the user explicitly approves via message_user. Verifies each path against a live source tip or the recorded first target containing the merged commit. Keeps unverifiable, partially staged or edited files and backs up verified paths before writing.',
+    description: 'Back up and clean verified local duplicates from `submit` in the original checkout. Omit userConfirmed for full cleanup: Picket handles confirmation and may fast-forward the original branch at completion after a verified merge back. A shared file requires all contributing groups and exact coverage at the live first merge target. Keeps unverifiable, partially staged or edited files and backs up verified paths before writing.',
     parameters: {
       type: 'object',
       additionalProperties: false,
       properties: {
         userConfirmed: {
           type: 'boolean',
-          description: 'Set true only after the user explicitly approves via message_user. Omit in Always Allow mode.',
+          description: 'Only for a groupIds subset outside Always Allow: set true after explicit approval via message_user. This never authorizes a branch update.',
         },
         groupIds: {
           type: 'array',

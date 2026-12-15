@@ -22,6 +22,14 @@ pub(super) struct MergedTargetProof {
 }
 
 impl VerifiedGroupProof {
+    pub(super) fn covers_submission(&self, merged: &MergedTargetProof) -> bool {
+        if self.proof_branch == self.branch {
+            self.remote_tip_sha == merged.submitted_sha
+        } else {
+            self.remote_tip_sha == merged.tip_sha
+        }
+    }
+
     pub(super) async fn merged_target(
         &self,
         root: &Path,

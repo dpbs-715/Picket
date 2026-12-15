@@ -125,6 +125,10 @@ describe('Phase 3 submit full-chain sidecar tools and resume checkpoint', () => 
     expect(systemPrompt).toContain('Before removing a submitted branch or its isolated worktree');
     expect(systemPrompt).toContain('cleanup_submit_duplicates({ userConfirmed: true })');
     expect(systemPrompt).toContain('Never recreate a deleted branch');
+    expect(systemPrompt).toContain('wait for both merges before local cleanup');
+    expect(systemPrompt).toContain('never by editing or staging the original checkout');
+    expect(systemPrompt).toContain('Never promise that a pull will clear it');
+    expect(systemPrompt).toContain('Do not pull, rebase or stash as a cleanup step');
     expect(systemPrompt).toContain('Write Git commit subjects & `- ` bullets in Chinese');
     expect(systemPrompt).toContain('record_action_checkpoint');
     expect(userPrompt).toContain('<previous_session_checkpoint>');

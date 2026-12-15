@@ -119,7 +119,7 @@ async fn invoke(
             tools_submit::handle_manage_submit_worktree(ctx, &args, label).await
         }
         PiToolName::CleanupSubmitDuplicates => {
-            tools_submit::handle_cleanup_submit_duplicates(ctx, &args, label).await
+            tools_submit::handle_cleanup_submit_duplicates(ctx, call_id, &args, label).await
         }
         PiToolName::FinalizeSubmitCleanup => {
             tools_finalize_submit::finalize_submit_cleanup(ctx, call_id, label).await

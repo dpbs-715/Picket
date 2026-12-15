@@ -117,10 +117,20 @@ pub struct RetainedDuplicateEntry {
 pub struct SubmitCleanupRecord {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub backup_dir: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sync: Option<SubmitBranchSync>,
     #[serde(default)]
     pub cleaned_paths: Vec<String>,
     #[serde(default)]
     pub retained_paths: Vec<RetainedDuplicateEntry>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "status", rename_all = "camelCase")]
+pub enum SubmitBranchSync {
+    FastForwarded { branch: String, head: String },
+    AlreadyUpToDate { branch: String, head: String },
+    Skipped { reason: String },
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

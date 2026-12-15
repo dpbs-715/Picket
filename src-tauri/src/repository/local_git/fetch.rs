@@ -5,7 +5,11 @@ use crate::{
 };
 
 impl Operation<'_> {
-    pub(super) async fn fetch_remote(&self, remote: &str) -> Result<LocalGitOutcome> {
+    pub(super) async fn fetch_remote(
+        &self,
+        remote: &str,
+        only_branch: Option<&str>,
+    ) -> Result<LocalGitOutcome> {
         let locale = self.locale();
         let unavailable = || message(locale, Text::FetchRemoteUnavailable);
         let unsafe_scope = || message(locale, Text::FetchScope);
@@ -100,18 +104,42 @@ impl Operation<'_> {
             remote,
         ];
         let mut args = args.to_vec();
-        args.extend(specs);
-        // Never update the tracking symbol for the remote's default branch.
-        args.push("^refs/heads/HEAD");
+        let refspec;
+        if let Some(branch) = only_branch {
+            // An automatic update must fetch exactly the configured upstream. A deleted
+            // branch must fail the fetch rather than leave a stale tip eligible to merge.
+            self.store.validate_branch_name(&self.root, branch).await?;
+            if branch == "HEAD"
+                || self
+                    .reader
+                    .run(
+                        &self.root,
+                        &["symbolic-ref", "-q", &format!("{namespace}{branch}")],
+                    )
+                    .await?
+                    .code
+                    != Some(1)
+            {
+                return Err(unsafe_scope().into());
+            }
+            refspec = format!("refs/heads/{branch}:{namespace}{branch}");
+            args.push(&refspec);
+        } else {
+            args.extend(specs);
+            // Never update the tracking symbol for the remote's default branch.
+            args.push("^refs/heads/HEAD");
+        }
         // Network errors may print a configured URL. Do not copy raw stderr into the UI.
         let output = self.reader.remote(&self.root, &args).await;
         if !output.is_ok_and(|output| output.success) {
             self.store
-                .clear_remote_verified(&self.request.target.repository_id, remote);
+                .clear_remote_verified(&self.target.repository_id, remote);
             return Err(failed().into());
         }
-        self.store
-            .mark_remote_verified(&self.request.target.repository_id, remote);
+        if only_branch.is_none() {
+            self.store
+                .mark_remote_verified(&self.target.repository_id, remote);
+        }
         Ok(LocalGitOutcome::Completed)
     }
 }

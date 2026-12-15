@@ -58,6 +58,7 @@ fn saved_submit(dir: &Path, status: ActionSessionStatus) -> StoredActionSession 
             .unwrap()],
             cleanup: finished.then(|| SubmitCleanupRecord {
                 backup_dir: Some("/backup/old".into()),
+                sync: None,
                 cleaned_paths: vec!["old.ts".into()],
                 retained_paths: vec![],
             }),

@@ -83,7 +83,7 @@ impl Operation<'_> {
         folder: &str,
     ) -> Result<(PathBuf, LocalGitOutcome)> {
         let locale = self.locale();
-        let target = &self.request.target;
+        let target = self.target;
         let parent = self
             .store
             .inner
@@ -255,7 +255,7 @@ impl Operation<'_> {
         }
         let target = ReadTarget {
             worktree_id: id.into(),
-            ..self.request.target.clone()
+            ..self.target.clone()
         };
         self.store.registered_worktree_root(&target, locale).await?;
         let entries = self.worktrees().await?;
@@ -296,7 +296,7 @@ impl Operation<'_> {
         };
         let fallback_target = ReadTarget {
             worktree_id: identity("wt", &fallback),
-            ..self.request.target.clone()
+            ..self.target.clone()
         };
         self.store
             .registered_worktree_root(&fallback_target, locale)

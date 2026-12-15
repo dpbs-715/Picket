@@ -41,6 +41,20 @@ pub(crate) struct FirstPushApproval {
 }
 
 impl RepositoryStore {
+    /// Bind an in-flight operation to a single configured fetch/push destination, never its raw URL.
+    pub(crate) async fn remote_address_hash(
+        &self,
+        target: &ReadTarget,
+        remote: &str,
+        locale: LanguageKind,
+    ) -> Option<String> {
+        let (_, root) = self.registered_worktree_root(target, locale).await.ok()?;
+        current_remote_address(&self.inner.reader, &root, remote)
+            .await
+            .filter(|url| !url.is_empty())
+            .map(hash)
+    }
+
     pub(crate) async fn bind_repository_remote(
         &self,
         target: &ReadTarget,

@@ -1,5 +1,6 @@
-//! Branch and worktree management. Only an explicit fetch contacts a configured remote.
+//! Branch and worktree management, including guarded updates after an authorized submission.
 
+mod fast_forward;
 mod fetch;
 mod merge;
 mod merge_safety;
@@ -23,6 +24,7 @@ use crate::{
     },
     repo_lock::RepoWriteKind,
 };
+pub(crate) use fast_forward::UpstreamUpdate;
 use std::{
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
@@ -60,7 +62,9 @@ enum BranchRef {
 
 struct Operation<'a> {
     store: &'a RepositoryStore,
-    request: &'a LocalGitRequest,
+    request_id: &'a str,
+    target: &'a super::types::ReadTarget,
+    locale: LanguageKind,
     reader: GitReader,
     registered: Arc<Registration>,
     root: PathBuf,
@@ -124,13 +128,18 @@ impl RepositoryStore {
         }
         let operation = Operation {
             store: self,
-            request: &request,
+            request_id: &request.request_id,
+            target: &request.target,
+            locale,
             reader: self.inner.reader.with_locale(locale),
             registered,
             root,
             before,
         };
-        let (read_root, outcome) = operation.execute().await.map_err(git_error)?;
+        let (read_root, outcome) = operation
+            .execute(&request.operation)
+            .await
+            .map_err(git_error)?;
         let snapshot = self
             .read_repository_locked(&read_root, locale)
             .await
@@ -152,7 +161,7 @@ impl RepositoryStore {
 
 impl Operation<'_> {
     fn locale(&self) -> LanguageKind {
-        self.request.locale
+        self.locale
     }
 
     fn head(&self) -> Result<&str> {
@@ -162,17 +171,14 @@ impl Operation<'_> {
             .ok_or_else(|| i18n::repository::branch_unborn_head_error(self.locale()).into())
     }
 
-    async fn execute(&self) -> Result<(PathBuf, LocalGitOutcome)> {
+    async fn execute(&self, operation: &LocalGitOperation) -> Result<(PathBuf, LocalGitOutcome)> {
         use LocalGitOperation::*;
-        if !matches!(
-            self.request.operation,
-            ContinueMerge { .. } | AbortMerge { .. }
-        ) {
+        if !matches!(operation, ContinueMerge { .. } | AbortMerge { .. }) {
             self.store
                 .ensure_branch_base_write_allowed(&self.root, self.locale())
                 .await?;
         }
-        let outcome = match &self.request.operation {
+        let outcome = match operation {
             CreateBranch {
                 name,
                 start,
@@ -195,7 +201,7 @@ impl Operation<'_> {
             }
             MergeBranch { source } => self.merge_branch(source, BranchRef::Local).await?,
             MergeRemoteBranch { source } => self.merge_branch(source, BranchRef::Remote).await?,
-            FetchRemote { remote } => self.fetch_remote(remote).await?,
+            FetchRemote { remote } => self.fetch_remote(remote, None).await?,
             ContinueMerge { merge_id } => self.finish_merge(merge_id, false).await?,
             AbortMerge { merge_id } => self.finish_merge(merge_id, true).await?,
         };
@@ -203,16 +209,23 @@ impl Operation<'_> {
     }
 
     async fn recheck(&self) -> Result<()> {
-        self.store
-            .registered_worktree_root(&self.request.target, self.locale())
+        let (live, root) = self
+            .store
+            .registered_worktree_root(self.target, self.locale())
             .await?;
+        if root != self.root
+            || live.metadata_id_for(&self.target.worktree_id)
+                != self.registered.metadata_id_for(&self.target.worktree_id)
+        {
+            return Err(i18n::repository::repo_identity_changed_error(self.locale()).into());
+        }
         if self
             .store
             .branch_state(&self.root, self.locale())
             .await
             .map_err(|err| err.to_string())?
             .token()?
-            != self.request.branch_token
+            != self.before.token()?
         {
             return Err(i18n::repository::branch_token_stale_error(self.locale()).into());
         }

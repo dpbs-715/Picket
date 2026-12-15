@@ -14,6 +14,7 @@
 //! - Never deletes the backup directory and never executes a repository-wide `git reset` or `git clean`.
 
 mod coverage;
+mod shared;
 #[cfg(test)]
 mod tests;
 mod verification;
@@ -37,6 +38,14 @@ use verification::{
     can_recheck_action_edit, snapshot_for_cleanup, verify_path_in_remote_tip,
     verify_snapshot_unchanged,
 };
+
+#[derive(Default)]
+pub(crate) struct CleanupEvidence {
+    pub locale: crate::i18n::LanguageKind,
+    pub action_edits: HashMap<String, String>,
+    /// Still matches the authorized version frozen before any group was split.
+    pub unchanged_unstaged: HashSet<String>,
+}
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -83,6 +92,7 @@ impl CleanupDuplicatesOutcome {
     pub fn to_record(&self) -> SubmitCleanupRecord {
         SubmitCleanupRecord {
             backup_dir: self.backup_dir.clone(),
+            sync: None,
             cleaned_paths: self.cleaned_paths.clone(),
             retained_paths: self.retained_paths.clone(),
         }
@@ -163,7 +173,7 @@ pub async fn cleanup_verified_submit_duplicates(
     recorded_original_head: &str,
     groups: &[SubmitGroupCheckpoint],
     first_target: Option<&str>,
-    action_edit_hashes: &HashMap<String, String>,
+    evidence: &CleanupEvidence,
 ) -> Result<CleanupDuplicatesOutcome, String> {
     if groups.is_empty() {
         return Err("No isolated submit groups recorded for Step 5 cleanup.".into());
@@ -189,19 +199,26 @@ pub async fn cleanup_verified_submit_duplicates(
     let mut retained: Vec<RetainedDuplicateEntry> = Vec::new();
     let mut seen_paths = HashSet::new();
 
+    let shared = shared::SharedPaths::collect(groups);
+    let mut targets = Vec::with_capacity(groups.len());
     for (group, proof) in groups.iter().zip(&verified_groups) {
+        let needs_target = group.preflight_snapshots.iter().any(|snap| {
+            shared.contains(&snap.path)
+                || (evidence.action_edits.contains_key(&snap.path) && can_recheck_action_edit(snap))
+        });
+        targets.push(
+            if first_target == Some(recorded_original_branch) && needs_target {
+                proof
+                    .merged_target(original_root, group, recorded_original_branch)
+                    .await
+                    .ok()
+            } else {
+                None
+            },
+        );
+    }
+    for ((group, proof), merged_target) in groups.iter().zip(&verified_groups).zip(&targets) {
         let tip = &proof.remote_tip_sha;
-        let merged_target = if first_target == Some(recorded_original_branch)
-            && group.preflight_snapshots.iter().any(|snap| {
-                action_edit_hashes.contains_key(&snap.path) && can_recheck_action_edit(snap)
-            }) {
-            proof
-                .merged_target(original_root, group, recorded_original_branch)
-                .await
-                .ok()
-        } else {
-            None
-        };
         // Index companion rename paths by path so we can validate both sides atomically.
         let by_path: HashMap<&str, &SubmitPathPreflightSnapshot> = group
             .preflight_snapshots
@@ -240,6 +257,23 @@ pub async fn cleanup_verified_submit_duplicates(
                 }
             };
 
+            if shared.contains(&snap.path) || companion.is_some_and(|s| shared.contains(&s.path)) {
+                match shared
+                    .verify(
+                        original_root,
+                        &snap.path,
+                        &targets,
+                        &verified_groups,
+                        evidence,
+                    )
+                    .await
+                {
+                    Ok(verified) => verified_snaps.push(verified),
+                    Err(reason) => retain_unit(&mut retained, reason),
+                }
+                continue;
+            }
+
             // Partial staging carries unsubmitted unstaged draft edits in the working tree -> NEVER discard!
             if snap.range_kind == "partial" {
                 retain_unit(
@@ -252,7 +286,7 @@ pub async fn cleanup_verified_submit_duplicates(
             let verified_snap = match snapshot_for_cleanup(
                 original_root,
                 snap,
-                action_edit_hashes.get(&snap.path),
+                evidence.action_edits.get(&snap.path),
                 merged_target.as_ref(),
             )
             .await

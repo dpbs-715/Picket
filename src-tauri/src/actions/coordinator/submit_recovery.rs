@@ -3,6 +3,7 @@
 use super::{
     CustomActionCoordinator,
     context::{ActionRunState, ActionToolContext, ProgressEmitFn, push_timeline_step},
+    submit_sync::cleanup_note,
     tools_finalize_submit::finalize_submit_cleanup,
     tools_submit::handle_manage_submit_worktree,
 };
@@ -283,6 +284,9 @@ impl CustomActionCoordinator {
             }
         };
 
+        if result.is_ok() {
+            ctx.finish_upstream_update().await;
+        }
         let mut stored = {
             let mut state = state
                 .lock()
@@ -293,7 +297,17 @@ impl CustomActionCoordinator {
             state.to_stored_session(&ctx.persist_meta())
         };
         match result {
-            Ok(description) => finish_submit_cleanup(&mut stored, description),
+            Ok(mut description) => {
+                if let Some(note) = stored
+                    .submit_ledger
+                    .cleanup
+                    .as_ref()
+                    .and_then(|cleanup| cleanup_note(locale, cleanup))
+                {
+                    description = format!("{note}\n{description}");
+                }
+                finish_submit_cleanup(&mut stored, description);
+            }
             Err(reason) => {
                 let reason = redact_sensitive_cli_output(&reason);
                 let reason: String = reason.chars().take(750).collect();

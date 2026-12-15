@@ -19,6 +19,7 @@ mod runner;
 pub(super) mod session_helpers;
 mod sessions;
 pub(super) mod submit_recovery;
+mod submit_sync;
 mod tools_cli;
 mod tools_command;
 mod tools_commit;
@@ -58,7 +59,7 @@ pub(super) struct CoordinatorInner {
     pub(super) user_env: UserEnvCache,
     pub(super) active_operations: AtomicUsize,
     pending_questions: Mutex<HashMap<(String, String), PendingQuestion>>,
-    active_pi_requests: Mutex<HashMap<String, String>>,
+    active_pi_requests: Mutex<HashMap<String, ActivePiRequest>>,
     override_cli_dirs: Mutex<Option<Vec<PathBuf>>>,
     worktree_gates: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     session_bootstrap: tokio::sync::Mutex<bool>,
@@ -105,6 +106,11 @@ impl Drop for ActiveOperationGuard {
     }
 }
 
+struct ActivePiRequest {
+    id: String,
+    cancelled: bool,
+}
+
 pub(super) struct ActivePiRequestGuard<'a> {
     inner: Arc<CoordinatorInner>,
     supervisor: &'a PiSupervisor,
@@ -115,7 +121,9 @@ pub(super) struct ActivePiRequestGuard<'a> {
 impl Drop for ActivePiRequestGuard<'_> {
     fn drop(&mut self) {
         if let Ok(mut map) = self.inner.active_pi_requests.lock()
-            && map.get(&self.run_id).map(String::as_str) == Some(self.pi_request_id.as_str())
+            && map
+                .get(&self.run_id)
+                .is_some_and(|request| request.id == self.pi_request_id)
         {
             map.remove(&self.run_id);
         }
@@ -157,7 +165,13 @@ impl CustomActionCoordinator {
         pi_request_id: &str,
     ) -> ActivePiRequestGuard<'a> {
         if let Ok(mut map) = self.inner.active_pi_requests.lock() {
-            map.insert(run_id.to_owned(), pi_request_id.to_owned());
+            map.insert(
+                run_id.to_owned(),
+                ActivePiRequest {
+                    id: pi_request_id.to_owned(),
+                    cancelled: false,
+                },
+            );
         }
         ActivePiRequestGuard {
             inner: Arc::clone(&self.inner),
@@ -168,11 +182,12 @@ impl CustomActionCoordinator {
     }
 
     pub fn cancel_pi_request(&self, supervisor: &PiSupervisor, run_id: &str) -> Result<(), String> {
-        if let Ok(map) = self.inner.active_pi_requests.lock()
-            && let Some(request_id) = map.get(run_id)
+        if let Ok(mut map) = self.inner.active_pi_requests.lock()
+            && let Some(request) = map.get_mut(run_id)
         {
-            // A resumed action may still be checking its remote state before Pi starts.
-            supervisor.cancel_or_pre_cancel(request_id);
+            // The action may be checking remote state before Pi starts or finishing after Pi exits.
+            request.cancelled = true;
+            supervisor.cancel_or_pre_cancel(&request.id);
             return Ok(());
         }
         supervisor.cancel(run_id)
