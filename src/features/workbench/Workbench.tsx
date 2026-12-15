@@ -531,8 +531,8 @@ export function Workbench({
                   onCollapse={() => void windowMode.collapseToCompact()}
                   onPin={() => void windowMode.togglePin()}
                   onSettings={() => windowMode.openSettingsFromWorkbench(false)}
-                  onSwitch={(worktreeId, expand) => {
-                    commands.switchWorktree(worktreeId, expand);
+                  onSwitch={(worktreeId) => {
+                    commands.switchWorktree(worktreeId);
                   }}
                   onBranch={async (kind, branch) => worktree ? commands.execute({ kind, branch, branchToken: worktree.branchToken ?? '', target: targetOf(worktree), requestId: crypto.randomUUID(), locale: state.locale }) : false}
                   onPull={() => { if (worktree) void commands.execute({ kind: 'runRecovery', target: targetOf(worktree), requestId: crypto.randomUUID(), action: { kind: 'pullRebase' }, locale: state.locale, ...(model ? { modelId: model.id } : {}) }); }}

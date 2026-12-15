@@ -4,12 +4,11 @@ import { useI18n } from '../../../i18n';
 import { Icon, IconButton, RotatingChevron, handleDragRegionDoubleClick } from '../../../ui/controls';
 import { Badge } from '../../../ui/shadcn/badge';
 import { Button } from '../../../ui/shadcn/button';
-import { EmptyDescription } from '../../../ui/shadcn/empty';
 import { Popover } from '../../../ui/shadcn/popover';
 import { ToggleGroup, ToggleGroupItem } from '../../../ui/shadcn/toggle-group';
 import type { RepositoryMenuActions } from '../hooks/useRepositoryMenuActions';
 import { describeRemoteStatus } from '../state/remoteStatus';
-import { isActiveSession, orderedMessages } from '../state/workbench';
+import { isActiveSession } from '../state/workbench';
 import type { Repository, WorkbenchState, Worktree } from '../state/workbench';
 import type { RepositoryPickerControls } from '../types';
 import type { BranchManagementIntent } from '../state/branchManagement';
@@ -23,7 +22,7 @@ import { WindowPinButton } from './WindowPinButton';
 
 export type WorkbenchMainView = 'git' | 'run';
 
-type Menu = 'repository' | 'history' | 'branch' | 'remote' | null;
+type Menu = 'repository' | 'branch' | 'remote' | null;
 
 interface Props {
   state: WorkbenchState;
@@ -45,7 +44,7 @@ interface Props {
   onCollapse(): void;
   onPin(): void;
   onSettings(): void;
-  onSwitch(worktreeId: string, expand?: boolean): void;
+  onSwitch(worktreeId: string): void;
   onBranch(kind: GitBranchAction, branch: string): Promise<boolean>;
   onPull(): void;
   onBindRemote?(): void;
@@ -72,7 +71,6 @@ export function ContextHeader(props: Props) {
   const remoteStatus = worktree ? describeRemoteStatus(worktree, locale) : undefined;
   const trackedRemote = remoteStatus?.tracked;
   const repoWorktrees = state.worktrees.filter((tree) => tree.repositoryId === repository?.id);
-  const pending = state.worktrees.some((tree) => tree.mergeInProgress || isActiveSession(tree));
   const branchDisabled = props.branchBusy || !!worktree?.readError || repoWorktrees.some(isActiveSession);
   const activeView: WorkbenchMainView = props.activeMainView ?? 'git';
   const activeRunCount = props.activeRunCount ?? 0;
@@ -91,7 +89,7 @@ export function ContextHeader(props: Props) {
   function setSectionOpen(section: BranchSection, open: boolean) {
     setExpandedSections((previous) => ({ ...previous, [section]: open }));
   }
-  function switchTree(id: string, expand = false) { props.onSwitch(id, expand); setMenu(null); }
+  function switchTree(id: string) { props.onSwitch(id); setMenu(null); }
   const close = () => { branchLayerActive.current = false; setMenu(null); };
 
   return <header className="context-header">
@@ -121,33 +119,6 @@ export function ContextHeader(props: Props) {
         </Popover>
       </div>
       <div className="row header-tools">
-        <div className="menu-anchor">
-          <Popover open={menu === 'history'} onOpenChange={(open) => changeMenu('history', open)}
-            title={t.header.sessionHistory} className="history-menu" align="end"
-            trigger={<IconButton icon="history" label={t.header.sessionHistory} className={pending ? 'has-pending' : ''} />}>
-              <div className="menu-title">{t.header.sessionHistory} <span className="muted small">{t.header.byWorktree}</span></div>
-              <div className="history-list scroll-area">
-                {!state.worktrees.length && <EmptyDescription className="muted menu-note">{t.header.noSessionHistory}</EmptyDescription>}
-                {state.worktrees.map((tree) => {
-                  const message = orderedMessages(tree.messages)[0];
-                  const current = tree.worktreeId === worktree?.worktreeId;
-                  const status = tree.mergeInProgress ? t.localGit.mergePaused : message ? t.messageLabels[message.kind] : t.header.idle;
-                  const summary = message?.title ?? (tree.mergeInProgress ? tree.path : t.header.noActiveSession);
-                  return <Button className="history-entry" key={tree.worktreeId} aria-current={current || undefined}
-                    onClick={() => switchTree(tree.worktreeId, !!message && isActiveSession(tree))}>
-                    <span className="row">
-                      {current && <Icon name="check" className="picker-check" />}
-                      <span className={`status-dot status-${tree.mergeInProgress ? 'conflict' : tree.sessionStatus}`} />
-                      <span className="mono truncate" title={tree.label}>{tree.label}</span>
-                      <span className="mono muted small truncate" title={tree.branch}>{tree.branch}</span>
-                      <span className="small muted">{status}</span>
-                    </span>
-                    <span className="muted small truncate" title={summary}>{summary}</span>
-                  </Button>;
-                })}
-              </div>
-          </Popover>
-        </div>
         <IconButton
           icon="collapse"
           label={t.header.collapseWindow}

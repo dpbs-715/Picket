@@ -582,8 +582,12 @@ export async function runRunCommandsChecks(harness: BrowserCheckHarness) {
 
   await clickElement(document.querySelector<HTMLButtonElement>('[data-run-group-toggle="Spring Boot"]')!);
   type(filterInput, 'Business');
-  await clickElement(button('C-Push Session History'));
-  const otherTree = [...document.querySelectorAll<HTMLButtonElement>('.history-entry')].find((item) => item.textContent?.includes('fix/npe'));
+  await clickElement(document.querySelector<HTMLButtonElement>('.branch-anchor > button')!);
+  const worktreesToggle = [...document.querySelectorAll<HTMLButtonElement>('.branch-menu .branch-group-toggle')]
+    .find((item) => item.textContent?.includes('Worktrees'));
+  assert(worktreesToggle, 'Worktrees group must be available to switch worktrees');
+  if (worktreesToggle.getAttribute('aria-expanded') === 'false') await clickElement(worktreesToggle);
+  const otherTree = [...document.querySelectorAll<HTMLButtonElement>('.branch-worktree-button')].find((item) => item.textContent?.includes('fix/npe'));
   assert(otherTree, 'A second worktree must be available to test Run view reset');
   await clickElement(otherTree);
   await waitUntil(() => !!document.querySelector('.context-bottom')?.textContent?.includes('fix/npe'), 'switch to the other worktree');

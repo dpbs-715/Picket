@@ -54,7 +54,7 @@ async function assertNativeHeaderAlignment(compact: boolean, options?: { checkHo
   const nativeCenters = await invoke<number[]>('read_smoke_titlebar_button_centers', options);
   const repository = document.querySelector(compact ? '.compact-repo-button' : '.repository-button');
   const tools = document.querySelectorAll(compact ? '.compact-tools .icon-button' : '.header-tools .icon-button');
-  if (!repository || nativeCenters.length !== 3 || tools.length !== (compact ? 3 : 4)) {
+  if (!repository || nativeCenters.length !== 3 || tools.length !== 3) {
     throw new Error('Native window buttons, repository selector, or header tools are missing');
   }
   const center = (element: Element) => {
@@ -973,8 +973,10 @@ export function registerUiSmoke() {
       findButton('Close Settings')!.click();
       await waitForUi(() => !document.querySelector('.overlay'), 'restart-settings-closed');
 
-      findButton('C-Push Session History')!.click();
-      await waitForUi(() => (document.querySelector('.history-menu')?.textContent ?? '').includes('origin/feat/branch-proof'), 'restart-cpush-history-hydrated');
+      await waitForUi(
+        () => (document.querySelector('.message-collapsed.message-done, .message-done')?.textContent ?? '').includes('origin/feat/branch-proof'),
+        'restart-cpush-history-hydrated',
+      );
 
       await invoke('verify_restart_smoke');
       await invoke('close_smoke_window');

@@ -177,8 +177,8 @@ export async function runCompactModeChecks(harness: BrowserCheckHarness) {
     (item) => item.getAttribute('aria-label'),
   );
   assert(
-    JSON.stringify(fullToolLabels) === JSON.stringify(['C-Push Session History', 'Collapse to Compact Mode', 'Pin Window', 'Settings']),
-    `Full mode header must always show History, Collapse, Pin, and Settings in order (got ${JSON.stringify(fullToolLabels)})`,
+    JSON.stringify(fullToolLabels) === JSON.stringify(['Collapse to Compact Mode', 'Pin Window', 'Settings']),
+    `Full mode header must always show Collapse, Pin, and Settings in order (got ${JSON.stringify(fullToolLabels)})`,
   );
 
   // Clicking Pin only toggles always-on-top while staying in Full Mode (height & position unchanged):

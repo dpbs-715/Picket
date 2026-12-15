@@ -18,11 +18,6 @@ export interface WorkbenchMessages {
     repositoryHasChanges: string;
     noRepositoriesOpened: string;
     openLocalRepository: string;
-    sessionHistory: string;
-    byWorktree: string;
-    noSessionHistory: string;
-    idle: string;
-    noActiveSession: string;
     collapseWindow: string;
     pinWindow: string;
     unpinWindow: string;
@@ -263,11 +258,6 @@ export const workbenchEn: WorkbenchMessages = {
     repositoryHasChanges: 'Uncommitted changes (excluding Local Keep)',
     noRepositoriesOpened: 'No repository opened yet',
     openLocalRepository: 'Open Local Repository…',
-    sessionHistory: 'C-Push Session History',
-    byWorktree: 'By worktree',
-    noSessionHistory: 'No session history',
-    idle: 'Idle',
-    noActiveSession: 'No active session',
     collapseWindow: 'Collapse to Compact Mode',
     pinWindow: 'Pin Window',
     unpinWindow: 'Unpin Window',
@@ -521,11 +511,6 @@ export const workbenchZh: WorkbenchMessages = {
     repositoryHasChanges: '有未提交的变更（不含本地保留）',
     noRepositoriesOpened: '尚未打开仓库',
     openLocalRepository: '打开本机仓库…',
-    sessionHistory: 'C-Push 会话记录',
-    byWorktree: '按工作树',
-    noSessionHistory: '暂无会话记录',
-    idle: '空闲',
-    noActiveSession: '暂无进行中的会话',
     collapseWindow: '收起为紧凑模式',
     pinWindow: '窗口置顶',
     unpinWindow: '取消置顶',

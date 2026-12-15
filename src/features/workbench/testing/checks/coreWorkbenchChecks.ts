@@ -45,10 +45,8 @@ export async function runCoreWorkbenchChecks(harness: BrowserCheckHarness) {
     'Idle default state must place prompt icon inside footer with zero extra strip height until opened',
   );
   assert(!text().includes('Or click C-Push below') && !text().includes('Configure a model first'), 'Minimalist context strip must not render verbose filler descriptions');
-  await click('C-Push Session History');
-  assert(document.querySelector('.history-menu [data-slot="empty-description"]')?.textContent === 'No session history',
-    'The session menu must show its inline empty description');
-  await click('C-Push Session History');
+  assert(!document.querySelector('[aria-label="C-Push Session History"]') && !document.querySelector('.history-menu'),
+    'Main window header must not render the removed session history trigger');
   await click('Open Repository');
   assert(
     document.querySelector('.repository-menu-list [data-slot="empty-description"]')?.textContent === 'No repository opened yet',
@@ -287,14 +285,22 @@ export async function runCoreWorkbenchChecks(harness: BrowserCheckHarness) {
   );
   await click('Switch to list view');
   assert(checkboxState(document.querySelector('[aria-label="Select src/service/Order.ts"]')) === 'false' && document.querySelector('.file-stats')?.textContent?.includes('+28'), 'Partial staged stats mismatch');
-  await click('C-Push Session History');
-  assert(document.querySelectorAll('.history-entry[aria-current="true"]').length === 1
-    && document.querySelector('.history-entry[aria-current="true"] .picker-check'), 'History must identify the active worktree');
-  const historyEntry = [...document.querySelectorAll<HTMLButtonElement>('.history-entry')].find((entry) => entry.textContent?.includes('fix/npe'))!;
-  await act(async () => { historyEntry.click(); });
+  const openWorktreeList = async () => {
+    await act(async () => { document.querySelector<HTMLButtonElement>('.branch-anchor > button')!.click(); });
+    const worktreesToggle = [...document.querySelectorAll<HTMLButtonElement>('.branch-menu .branch-group-toggle')]
+      .find((item) => item.textContent?.includes('Worktrees'))!;
+    if (worktreesToggle.getAttribute('aria-expanded') === 'false') {
+      await act(async () => { worktreesToggle.click(); });
+    }
+  };
+  await openWorktreeList();
+  assert(document.querySelectorAll('.branch-worktree-button[aria-current="true"]').length === 1, 'Worktrees group must identify the active worktree');
+  const fixWorktreeEntry = [...document.querySelectorAll<HTMLButtonElement>('.branch-worktree-button')].find((entry) => entry.textContent?.includes('fix/npe'))!;
+  await act(async () => { fixWorktreeEntry.click(); });
   assert(document.querySelector<HTMLTextAreaElement>('.prompt-textarea')?.value === 'write concise bullets', 'Switching worktrees leaked prompt');
-  await click('C-Push Session History');
-  await act(async () => { document.querySelectorAll<HTMLButtonElement>('.history-entry')[0].click(); });
+  await openWorktreeList();
+  const payWorktreeEntry = [...document.querySelectorAll<HTMLButtonElement>('.branch-worktree-button')].find((entry) => entry.textContent?.includes('feat/pay'))!;
+  await act(async () => { payWorktreeEntry.click(); });
   assert(checkboxState(document.querySelector('[aria-label="Select src/service/Order.ts"]')) === 'false', 'Worktree selection did not persist across switch');
   checks.push('Selection decoupled from file open, partial staged stats, directory grouping, and worktree isolation');
 

@@ -18,7 +18,6 @@ describe('Workbench static rendering', () => {
       expect(html).not.toContain('prompt-textarea');
       expect(html).not.toContain('aria-label="Changed Files"');
       expect(html).not.toContain('role="tablist"');
-      expect(html).not.toContain('aria-label="C-Push Session History"');
     } else {
       expect(html).toContain('aria-label="Changed Files"');
       expect(html).toContain('aria-label="Collapse to Compact Mode"');
@@ -26,6 +25,7 @@ describe('Workbench static rendering', () => {
       expect(html).toContain('action-context-strip');
       expect(html).not.toContain('role="tablist"');
     }
+    expect(html).not.toContain('aria-label="C-Push Session History"');
     expect(html).not.toContain('action-dropdown');
     expect(html).not.toMatch(/\u6a21\u62df\u4fee\u590d|\u6a21\u62df\u8fd4\u56de|\u6f14\u7ec3\u63a7\u5236\u53f0|\u63a8\u8fdb\u81f3\u63d0\u95ee|Simulate Fix|Simulation Console|sk-demo/);
   });
