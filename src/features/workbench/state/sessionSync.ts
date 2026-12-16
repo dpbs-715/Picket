@@ -1,5 +1,6 @@
 import {
   computeCustomActionPromptHash,
+  isMatchingActionTarget,
   type ActionCommandReply,
   type ActionProgressEvent,
   type ActionSessionSnapshot,
@@ -119,14 +120,20 @@ export function applyActionSnapshot(
   if (expectedRunId && previousRun?.runId !== expectedRunId) {
     return state;
   }
-  if (
-    previousRun
-    && previousRun.runId !== session.runId
-    && previousTree.sessionStatus !== 'idle'
-    && previousTree.sessionStatus !== 'done'
-  ) {
+  // Streaming events can update an existing run, never start one or reopen a
+  // closed one. Standalone Pull has no actionStarted; its reply owns admission.
+  const sameRun = previousRun?.runId === session.runId;
+  const closed = previousTree.sessionStatus === 'idle' || previousTree.sessionStatus === 'done';
+  if (!isSettledReply && (!sameRun || closed)) return state;
+  if (previousRun && sameRun) {
+    if (!isMatchingActionTarget(session, previousRun.frozenTarget) || session.profile !== previousRun.profile
+      || session.actionId !== previousRun.actionId) return state;
+    if (closed && (session.status !== 'done' || previousTree.sessionStatus !== 'done'
+      || session.message?.id !== previousTree.messages[0]?.id)) return state;
+  } else if (previousRun && (!closed || session.profile !== 'pullRebase')) {
     return state;
   }
+  if (previousTree.closedRunId === session.runId) return state;
 
   const promptRevAtStart = previousRun?.runId === session.runId ? previousRun.promptRevisionAtStart : undefined;
   const clearPrompt = session.profile === 'cpush' && session.status === 'done'
@@ -172,6 +179,7 @@ export function applyActionSnapshot(
       return {
         ...tree,
         sessionStatus: nextSessionStatus,
+        closedRunId: keepActiveRun ? undefined : session.runId,
         dockExpanded: nextDockExpanded,
         messages: nextMessages,
         prompt: nextPrompt,

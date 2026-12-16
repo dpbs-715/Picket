@@ -106,8 +106,14 @@ impl CustomActionCoordinator {
             .resolve_runtime_spec_with_locale(storage_dir, &session.model_id, locale)
             .await?;
         let read_target = session.read_target();
+        let conflict = session.conflict().cloned().ok_or_else(|| {
+            AppError::action(
+                AppErrorCode::ActionInvalidInput,
+                i18n::repository::remote_conflict_changed(locale),
+            )
+        })?;
         let batch = repo_store
-            .extract_conflict_batch(&read_target, locale)
+            .extract_conflict_batch(&read_target, &conflict, locale)
             .await
             .map_err(|msg| AppError::git(AppErrorCode::GitFailed, msg))?;
 
@@ -117,7 +123,14 @@ impl CustomActionCoordinator {
             instruction.to_owned()
         };
         let prev_timeline = session.timeline.clone();
-        let prev_msg = previous_msg.clone();
+        let mut prev_msg = previous_msg.clone();
+        // Retire the answered card before starting Pi. A process exit loses the
+        // one-time permission even when the index still has the same stages.
+        prev_msg.id = format!("conflict-retry-{request_id}");
+        session.message = Some(prev_msg.clone());
+        self.persist_session(storage_dir, session)
+            .await
+            .map_err(AppError::storage)?;
 
         session.qa_log.push(CPushQaItem {
             question_id: previous_msg.id.clone(),
@@ -125,7 +138,9 @@ impl CustomActionCoordinator {
             answer: answer_text.clone(),
             option_id: instruction.is_empty().then(|| "agent-merge".into()),
         });
-        session.begin_phase(ActionPhase::ResolvingConflict);
+        session
+            .begin_phase(ActionPhase::ResolvingConflict)
+            .map_err(map_action)?;
         session.timeline = vec![
             WorkflowTimelineItem {
                 state: "done".into(),
@@ -177,7 +192,7 @@ impl CustomActionCoordinator {
             Ok(res) => res,
             Err(err) => {
                 session.qa_log.pop();
-                session.transition(ActionSessionStatus::Conflict);
+                session.await_conflict(conflict);
                 session.timeline = prev_timeline;
                 let mut restored_msg = prev_msg;
                 restored_msg.description =
@@ -206,6 +221,7 @@ impl CustomActionCoordinator {
         let continue_outcome = repo_store
             .apply_conflict_resolution_and_continue(
                 &read_target,
+                &conflict,
                 &batch.files,
                 &resolved_files,
                 locale,
@@ -218,7 +234,7 @@ impl CustomActionCoordinator {
                     .refresh_with_locale(&read_target, locale)
                     .await
                     .ok();
-                session.transition(ActionSessionStatus::Conflict);
+                session.await_conflict(conflict);
                 session.timeline = prev_timeline;
                 let mut restored_msg = prev_msg;
                 restored_msg.description = i18n::cpush::cpush_merge_apply_failed_desc(locale, &err);
@@ -244,15 +260,16 @@ impl CustomActionCoordinator {
                 })
             }
             Ok(RebaseContinueOutcome::NextConflict {
+                conflict,
                 upstream,
                 conflicted_files,
                 snapshot,
             }) => {
                 enter_conflict_state(
                     session,
+                    conflict,
                     &upstream,
                     &conflicted_files,
-                    true,
                     Some(i18n::cpush::cpush_next_commit_conflict_reason(locale)),
                 );
                 self.save_session_in_memory(session).map_err(map_action)?;
@@ -282,7 +299,7 @@ impl CustomActionCoordinator {
                 ..
             }) => {
                 apply_rebased_commits(session, &rebased_commits);
-                if session.push_authorized {
+                if session.can_push() {
                     self.sync_and_push_session(
                         storage_dir,
                         repo_store,
@@ -428,7 +445,7 @@ impl CustomActionCoordinator {
         let outcome = supervisor
             .run_task_with_tools(
                 paths,
-                pi_request_id,
+                pi_request_id.clone(),
                 context,
                 &command,
                 CPUSH_AI_IDLE_TIMEOUT,
@@ -605,6 +622,12 @@ impl CustomActionCoordinator {
             )
             .await?;
 
+        if self.request_cancelled(&session.run_id, &pi_request_id) {
+            return Err(AppError::action(
+                AppErrorCode::ActionCancelled,
+                i18n::cpush::cpush_conflict_cancelled_error(session.locale),
+            ));
+        }
         match outcome {
             PiTaskOutcome::CustomActionCompleted { summary, .. } => {
                 let st = merge_state

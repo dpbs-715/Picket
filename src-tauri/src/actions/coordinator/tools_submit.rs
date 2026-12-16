@@ -5,6 +5,7 @@ pub(super) use cleanup::{clean_approved_groups, handle_cleanup_submit_duplicates
 
 use super::{
     context::{ActionToolContext, append_unique_links, push_timeline_step},
+    durability::StepError,
     session_helpers::resolve_frozen_file_alias,
 };
 use crate::{
@@ -13,8 +14,8 @@ use crate::{
             self, SubmitGroupCheckpoint, SubmitPromotionCheckpoint, SubmitSessionLedger,
         },
         submit_worktree::{
-            IsolatedCommitError, commit_in_isolated_worktree, create_isolated_submit_worktree,
-            parse_worktree_list, remove_verified_submit_worktree,
+            IsolatedCommitError, RemoveSubmitWorktreeResult, commit_in_isolated_worktree,
+            create_isolated_submit_worktree, parse_worktree_list, remove_verified_submit_worktree,
         },
         types::{ActionSessionStatus, CPushLandedCommit, CustomActionLink},
     },
@@ -369,65 +370,100 @@ async fn handle_worktree_list(
     }
 }
 
+fn cleanup_tool_reply<T: serde::Serialize>(result: Result<T, StepError>) -> PiToolExecutionResult {
+    match result {
+        Ok(outcome) => match serde_json::to_string_pretty(&outcome) {
+            Ok(body) => PiToolExecutionResult::success(body),
+            Err(err) => PiToolExecutionResult::error(err.to_string()),
+        },
+        Err(err) => err.into(),
+    }
+}
+
+async fn checkpoint_cleanup(ctx: &ActionToolContext) -> Result<(), StepError> {
+    ctx.save_checkpoint().await?;
+    if let Ok(snap) = ctx.store.refresh_with_locale(&ctx.target, ctx.locale).await {
+        (ctx.emit)(ActionSessionStatus::Running, None, None, Some(snap));
+    }
+    Ok(())
+}
+
+pub(super) struct WorktreeRemoval<'a> {
+    pub group_id: Option<&'a str>,
+    pub worktree_path: Option<&'a str>,
+    pub expected_head_sha: Option<&'a str>,
+    pub delete_local_branch: bool,
+}
+
 async fn handle_worktree_remove(
     ctx: &ActionToolContext,
     args: &Value,
     status_label: String,
 ) -> PiToolExecutionResult {
-    let group_id = args.get("groupId").and_then(Value::as_str);
-    let worktree_path = args.get("worktreePath").and_then(Value::as_str);
-    let expected_head_sha = args
-        .get("expectedHeadSha")
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|s| !s.is_empty());
-    let delete_local_branch = args
-        .get("deleteLocalBranch")
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
+    let request = WorktreeRemoval {
+        group_id: args.get("groupId").and_then(Value::as_str),
+        worktree_path: args.get("worktreePath").and_then(Value::as_str),
+        expected_head_sha: args
+            .get("expectedHeadSha")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty()),
+        delete_local_branch: args
+            .get("deleteLocalBranch")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
+    };
+    cleanup_tool_reply(remove_submit_worktree(ctx, request, status_label).await)
+}
+
+pub(super) async fn remove_submit_worktree(
+    ctx: &ActionToolContext,
+    request: WorktreeRemoval<'_>,
+    status_label: String,
+) -> Result<RemoveSubmitWorktreeResult, StepError> {
     let ledger = ctx
         .run_state
         .lock()
-        .map(|st| st.submit_ledger.clone())
-        .unwrap_or_default();
-    let Some(group) = find_group_for_worktree_or_id(
+        .map_err(|_| StepError::Failed("Action run state lock is unavailable.".into()))?
+        .submit_ledger
+        .clone();
+    let group = find_group_for_worktree_or_id(
         &ctx.storage_dir,
         &ctx.target.repository_id,
         &ledger,
-        group_id,
-        worktree_path,
-    ) else {
-        return PiToolExecutionResult::error(
-            "Refused to remove worktree: not owned by any Picket submit session.",
-        );
-    };
-    match remove_verified_submit_worktree(&ctx.root, &group, expected_head_sha, delete_local_branch)
-        .await
+        request.group_id,
+        request.worktree_path,
+    )
+    .ok_or_else(|| {
+        StepError::Failed(
+            "Refused to remove worktree: not owned by any Picket submit session.".into(),
+        )
+    })?;
+    let removed = remove_verified_submit_worktree(
+        &ctx.root,
+        &group,
+        request.expected_head_sha,
+        request.delete_local_branch,
+    )
+    .await?;
     {
-        Ok(res) => {
-            if let Ok(mut st) = ctx.run_state.lock() {
-                st.wrote_repo = true;
-                if let Some(existing) = st
-                    .submit_ledger
-                    .groups
-                    .iter_mut()
-                    .find(|g| g.group_id == group.group_id)
-                {
-                    existing.worktree_removed = true;
-                }
-                push_timeline_step(&mut st.timeline, "done", status_label);
-            }
-            if let Err(error) = ctx.checkpoint().await {
-                return error;
-            }
-            if let Ok(snap) = ctx.store.refresh_with_locale(&ctx.target, ctx.locale).await {
-                (ctx.emit)(ActionSessionStatus::Running, None, None, Some(snap));
-            }
-            let body = serde_json::to_string_pretty(&res).unwrap_or_else(|_| "{}".into());
-            PiToolExecutionResult::success(body)
+        let mut st = ctx
+            .run_state
+            .lock()
+            .map_err(|_| StepError::Checkpoint("Action state is unavailable".into()))?;
+        st.wrote_repo = true;
+        if let Some(existing) = st
+            .submit_ledger
+            .groups
+            .iter_mut()
+            .find(|g| g.group_id == group.group_id)
+        {
+            existing.worktree_removed = true;
         }
-        Err(err) => PiToolExecutionResult::error(err),
+        push_timeline_step(&mut st.timeline, "done", status_label);
     }
+    checkpoint_cleanup(ctx).await?;
+    Ok(removed)
 }
 
 pub(super) async fn handle_record_action_checkpoint(

@@ -49,6 +49,66 @@ describe('Cross-language TS <-> Rust protocol golden contracts', () => {
     expect(() => decodeActionSessionSnapshot({ ...session, pendingCallId: 'live-agent-question' })).toThrow();
   });
 
+  it('decodes the offered upstream choices and rejects missing, duplicate or unbound targets', () => {
+    const pending = decodeActionSessionSnapshot(readFixture('upstream-choice.json'));
+    expect(pending.activity).toEqual({ kind: 'needsDecision', decision: 'chooseUpstream' });
+    const message = pending.message!;
+    const [corp, other, keep] = message.options!;
+    expect(other.recoveryAction).toEqual({ kind: 'retryPush', setUpstreamRemote: 'corp-other' });
+    expect(keep.recoveryAction).toEqual({ kind: 'dismissSession' });
+    for (const options of [
+      [corp, other], [keep], [corp, { ...other, recoveryAction: corp.recoveryAction }, keep],
+      [keep, { ...corp, recoveryAction: { kind: 'retryPush' } }],
+      [keep, { ...corp, recoveryAction: { kind: 'retryPush', setUpstreamRemote: ' ' } }],
+      [keep, { ...corp, recoveryAction: { ...corp.recoveryAction, url: 'untrusted' } }],
+      [keep, { ...corp, recoveryAction: { kind: 'continueSubmitCleanup' } }],
+    ]) expect(() => decodeActionSessionSnapshot({ ...pending, message: { ...message, options } })).toThrow();
+    expect(() => decodeActionSessionSnapshot({ ...pending, pendingCallId: 'live' })).toThrow();
+    expect(() => decodeActionSessionSnapshot({ ...pending, status: 'done' })).toThrow();
+  });
+
+  it('binds retries, manual handoff and Agent resolution to their host decisions, not button IDs', () => {
+    const base = decodeActionSessionSnapshot(readFixture('upstream-choice.json'));
+    const cases = readFixture('recovery-decisions.json') as Array<{
+      status: string; kind: string; canRetryRemaining: boolean; activity?: unknown; actions: SessionRecoveryRequest['action'][];
+    }>;
+    for (const { status, kind, canRetryRemaining, activity, actions } of cases) {
+      const options = actions.map((recoveryAction, index) => ({ id: `choice-${index}`, label: 'Option', recoveryAction }));
+      const message = { id: 'opaque-card', kind, title: 'Recovery', description: '', options };
+      const input = { ...base, status, canRetryRemaining, activity, message };
+      expect(decodeActionSessionSnapshot(input).message?.options?.map((o) => o.recoveryAction)).toEqual(actions);
+      for (const patch of [
+        { pendingCallId: 'live' }, { canRetryRemaining: !canRetryRemaining }, { status: 'done' },
+        { message: { ...message, options: [...options, options[0]] } },
+        { message: { ...message, options: [{ ...options[0], recoveryAction: { kind: 'pullRebase' } }] } },
+        { message: { ...message, options: [{ ...options[0], recoveryAction: { kind: 'agentConflictMerge', instruction: 'unexpected' } }] } },
+        { message: { ...message, options: [{ ...options[0], recoveryAction: { kind: 'retryPush', setUpstreamRemote: 'changed' } }, ...options.slice(1)] } },
+      ]) expect(() => decodeActionSessionSnapshot({ ...input, ...patch })).toThrow();
+      if (actions.some((a) => a.kind === 'retryPush' || a.kind === 'retryRemainingCommits')) {
+        expect(() => decodeActionSessionSnapshot({ ...input, profile: 'pullRebase' })).toThrow();
+      }
+    }
+  });
+
+  it('decodes the two host cleanup choices without relying on presentation IDs', () => {
+    const pending = decodeActionSessionSnapshot(readFixture('submit-cleanup.json'));
+    expect(pending.activity).toEqual({ kind: 'needsDecision', decision: 'submitCleanup' });
+    const message = pending.message!;
+    const [resume, keep] = message.options!;
+    expect(resume.recoveryAction).toEqual({ kind: 'continueSubmitCleanup' });
+    expect(keep.recoveryAction).toEqual({ kind: 'dismissSession' });
+    for (const invalid of [
+      { profile: 'cpush' }, { status: 'done' }, { activity: undefined }, { pendingCallId: 'live' },
+      { canRetryRemaining: true }, { activity: { kind: 'needsDecision', decision: 'unknown' } },
+      { message: null }, { message: { ...message, questionnaire: { questions: [] } } },
+    ]) expect(() => decodeActionSessionSnapshot({ ...pending, ...invalid })).toThrow();
+    for (const options of [
+      [resume], [resume, { ...keep, id: resume.id }], [resume, { ...keep, recoveryAction: resume.recoveryAction }],
+      [keep, { ...resume, recoveryAction: { kind: 'retryPush' } }],
+      [keep, { ...resume, recoveryAction: { kind: 'continueSubmitCleanup', target: 'other' } }],
+    ]) expect(() => decodeActionSessionSnapshot({ ...pending, message: { ...message, options } })).toThrow();
+  });
+
   it('decodes golden Custom Action session fixture with commits and links', () => {
     const raw = readFixture('action-session.json');
     const decoded = decodeActionSessionSnapshot(raw);

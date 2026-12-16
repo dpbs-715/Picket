@@ -24,7 +24,7 @@ pub(super) async fn commit(
         let Ok(st) = ctx.run_state.lock() else {
             return PiToolExecutionResult::error("Action run state lock is unavailable.");
         };
-        if st.settled_reply.is_some() {
+        if !st.running() {
             return PiToolExecutionResult::error("Commits were already settled in this run.");
         }
         (st.frozen_files.clone(), st.qa_confirmed)
@@ -181,11 +181,13 @@ pub(super) async fn commit(
                 };
                 let q_id = format!("q-{}-{}", ctx.run_id, st.qa_log.len() + 1);
                 let card = q_req.to_card(&q_title);
-                st.apply_progress(
+                if !st.apply_progress(
                     ActionSessionStatus::NeedsDecision,
                     Some(sensitive_call_id.clone()),
                     None,
-                );
+                ) {
+                    return PiToolExecutionResult::error("Action is not running.");
+                }
                 st.timeline = vec![
                     WorkflowTimelineItem {
                         state: "done".into(),
@@ -241,8 +243,7 @@ pub(super) async fn commit(
                 Ok(resp) => {
                     if resp.cancelled {
                         if let Ok(mut st) = ctx.run_state.lock() {
-                            st.user_cancelled = true;
-                            st.pending_call_id = None;
+                            st.cancel();
                         }
                         return PiToolExecutionResult {
                             ok: true,
@@ -282,7 +283,7 @@ pub(super) async fn commit(
                     }
                     if let Ok(mut st) = ctx.run_state.lock() {
                         st.qa_confirmed = true;
-                        st.pending_call_id = None;
+                        st.answer_call(&sensitive_call_id);
                         st.qa_log.push(CPushQaItem {
                             question_id,
                             question: q_title,
@@ -312,7 +313,9 @@ pub(super) async fn commit(
         if requested_push == Some(false) {
             st.push_authorized = false;
         }
-        st.pending_call_id = None;
+        if !st.running() {
+            return PiToolExecutionResult::error("Action is not running.");
+        }
         st.planned_groups = groups;
         st.skipped_file_ids = skipped_file_ids;
         st.next_step_index = 0;
@@ -340,9 +343,8 @@ pub(super) async fn commit(
             let final_summary = summary_hint
                 .or_else(|| reply.session.message.as_ref().map(|m| m.title.clone()))
                 .unwrap_or_else(|| "C-Push settled.".into());
-            if let Ok(mut st) = ctx.run_state.lock() {
-                st.sync_from_stored(&session);
-                st.settled_reply = Some(reply);
+            if let Err(reason) = ctx.accept_tool_reply(reply) {
+                return PiToolExecutionResult::checkpoint_failure(&reason);
             }
             if session.status == ActionSessionStatus::Failed {
                 return PiToolExecutionResult::checkpoint_failure(&session.summary);

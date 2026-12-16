@@ -10,7 +10,7 @@ use crate::{
     i18n::{self, LanguageKind},
     repository::{
         Registration, RepositoryStore, Result, hash,
-        runner::GitReader,
+        runner::{GitReader, PinnedAddress},
         types::{ReadTarget, RepositorySnapshot},
     },
 };
@@ -22,6 +22,44 @@ struct TrackingRef {
 }
 
 impl RepositoryStore {
+    /// A named upstream choice must not resolve the mutable alias or HEAD again
+    /// after the final check. Reuse first-push hook handling and tracking repair.
+    pub(super) async fn push_selected_upstream_locked(
+        &self,
+        root: &Path,
+        target: &ReadTarget,
+        choice: &BoundRemotePush,
+        locale: LanguageKind,
+    ) -> Result<PushOutcome> {
+        let reader = self.inner.reader.with_locale(locale);
+        let tracking = self.first_push_tracking(root, choice).await;
+        let address = self.resolve_upstream_choice(target, choice, locale).await?;
+        let output = reader
+            .push_at(
+                root,
+                PinnedAddress::Configured(&address),
+                &choice.remote_name,
+                &choice.branch_ref(),
+                &choice.head,
+            )
+            .await?;
+        if !output.success {
+            self.clear_remote_verified(&target.repository_id, &choice.remote_name);
+            return Ok(PushOutcome::Failed {
+                remote_branch: choice.display(),
+                non_fast_forward: is_non_fast_forward(&output),
+                reason: format_git_error_without_address(&output, Some(&address)),
+                snapshot: self.read_repository_locked(root, locale).await?,
+            });
+        }
+        self.record_first_push(target, root, choice, tracking, &choice.head, locale)
+            .await;
+        Ok(PushOutcome::Pushed {
+            remote_branch: choice.display(),
+            snapshot: self.read_repository_locked(root, locale).await.ok(),
+        })
+    }
+
     pub(super) async fn push_first_destination_locked(
         &self,
         registered: &Registration,
@@ -73,7 +111,7 @@ impl RepositoryStore {
             let output = reader
                 .push_at(
                     root,
-                    &address,
+                    PinnedAddress::Confirmed(&address),
                     &approval.remote_name,
                     &approval.branch_ref(),
                     &approval.head,
@@ -210,7 +248,7 @@ impl RepositoryStore {
         let reader = self.inner.reader.with_locale(locale);
         self.clear_remote_verified(&target.repository_id, &approval.remote_name);
         if self.registered_worktree_root(target, locale).await.is_err()
-            || approval.address(&reader, root, locale).await.is_none()
+            || approval.configured_address(&reader, root).await.is_none()
         {
             return;
         }

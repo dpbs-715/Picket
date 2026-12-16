@@ -51,6 +51,31 @@ function makeM5Session(overrides: Partial<ActionSessionSnapshot> = {}): ActionSe
 }
 
 describe('M5 remote sync, push-failure preservation, manual merge reconciliation, and unified recovery', () => {
+  it('drops progress and replies after completion or cancellation, but accepts a new run', () => {
+    const base = openedWorkbench();
+    const tree = base.worktrees[0];
+    const target = targetOf(tree);
+    const start = { type: 'actionStarted', worktreeId: tree.worktreeId, profile: 'cpush', runId: 'push-run-1',
+      actionId: BUILTIN_CPUSH_ACTION_ID, actionLabel: 'C-Push', frozenTarget: target, frozenFileIds: ['order'],
+      modelId: 'model-1', expandDock: false } as const;
+    const running = workbenchReducer(base, { ...start, frozenFileIds: ['order'] });
+    const session = makeM5Session({ sessionId: target.sessionId, frozenScopeVersion: target.scopeVersion,
+      status: 'done', activity: { kind: 'done', outcome: 'pushed', clearPrompt: true },
+      message: { id: 'receipt', kind: 'done', title: 'Done', description: '' } });
+    const reply = { protocolVersion: 2, kind: 'action', requestId: session.runId, session } as const;
+    for (const status of ['cancelled', 'done', 'failed'] as const) {
+      const closed = workbenchReducer(running, { type: 'actionSettled', reply: { ...reply,
+        session: status === 'done' ? session : { ...session, status, activity: undefined, message: null } } });
+      const stale = { ...session, status: 'running' as const, activity: undefined, message: null };
+      expect(workbenchReducer(closed, { type: 'event', event: { type: 'actionProgress', progress: { protocolVersion: 2, session: stale } } })).toBe(closed);
+      expect(workbenchReducer(closed, { type: 'actionSettled', reply: { ...reply, session: stale } })).toBe(closed);
+      if (status !== 'done') expect(workbenchReducer(closed, { type: 'actionSettled', reply })).toBe(closed);
+      const next = workbenchReducer(closed, { ...start, runId: 'new-run', frozenFileIds: ['order'] });
+      expect(next.worktrees[0].activeRun?.runId).toBe('new-run');
+      expect(workbenchReducer(next, { type: 'actionSettled', reply })).toBe(next);
+    }
+  });
+
   it('preserves user prompt during pushFailed retry state and clears prompt only after Retry Push succeeds (R02)', () => {
     let state = openedWorkbench();
     state = workbenchReducer(state, { type: 'prompt', worktreeId: 'pay-tree', text: 'split lockfile separately' });

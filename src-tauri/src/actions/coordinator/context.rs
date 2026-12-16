@@ -1,6 +1,7 @@
 //! Unified runtime state, host-verified recovery handles, tool execution context,
 //! Tier-2 confirmation helper, and timeline formatters shared across all action profiles.
 
+mod live;
 use super::{CustomActionCoordinator, SessionAuthGrants};
 use crate::{
     actions::{
@@ -17,6 +18,7 @@ use crate::{
     },
     skills::RuntimeSkillSnapshot,
 };
+use live::LiveRun;
 use serde_json::{Value, json};
 use std::{
     collections::{HashMap, HashSet},
@@ -78,6 +80,7 @@ pub(super) enum RecoveryHandlePayload {
         remotes: Vec<String>,
     },
     Conflict {
+        conflict: crate::repository::remote::RebaseConflict,
         upstream: String,
         conflicted_files: Vec<ConflictedFileSummary>,
     },
@@ -87,9 +90,8 @@ pub(super) enum RecoveryHandlePayload {
 pub(super) struct ActionRunState {
     pub(super) git_metadata_id: Option<String>,
     pub(super) cli_env: Option<CliEnvSnapshot>,
-    pub(super) status: ActionSessionStatus,
+    pub(super) live: LiveRun,
     pub(super) running_phase: Option<ActionPhase>,
-    pub(super) pending_call_id: Option<String>,
     pub(super) message: Option<WorkflowUiMessage>,
     pub(super) summary: String,
     pub(super) timeline: Vec<WorkflowTimelineItem>,
@@ -120,35 +122,17 @@ pub(super) struct ActionRunState {
     pub(super) unselected_paths: Vec<String>,
     pub(super) model_id: String,
     pub(super) push_authorized: bool,
-    pub(super) first_remote_push: Option<FirstRemotePush>,
-    pub(super) can_retry_remaining: bool,
-    pub(super) auto_collapse: bool,
     pub(super) qa_confirmed: bool,
-    pub(super) user_cancelled: bool,
-    pub(super) settled_reply: Option<ActionCommandReply>,
     pub(super) recovery_handles: HashMap<String, RecoveryHandlePayload>,
     pub(super) next_recovery_seq: u32,
 }
 
 impl ActionRunState {
-    pub(super) fn apply_progress(
-        &mut self,
-        status: ActionSessionStatus,
-        call: Option<String>,
-        message: Option<WorkflowUiMessage>,
-    ) {
-        self.status = status;
-        self.pending_call_id = call.filter(|_| status == ActionSessionStatus::NeedsDecision);
-        self.can_retry_remaining = false;
-        if message.is_some() {
-            self.message = message;
-        }
-    }
-
     pub(super) fn to_stored_session(
         &self,
         meta: &SessionPersistMeta<impl AsRef<str>>,
     ) -> StoredActionSession {
+        let (status, step) = self.project_run(meta.profile);
         StoredActionSession {
             run_id: meta.run_id.as_ref().to_owned(),
             repository_id: meta.repository_id.as_ref().to_owned(),
@@ -171,9 +155,9 @@ impl ActionRunState {
             skipped_file_ids: self.skipped_file_ids.clone(),
             next_step_index: self.next_step_index,
             committed_file_ids: self.committed_file_order.clone(),
-            status: self.status,
-            step: SessionStep::agent(meta.profile, self.status, self.running_phase),
-            pending_call_id: self.pending_call_id.clone(),
+            status,
+            step,
+            pending_call_id: self.pending_call().map(str::to_owned),
             updated_at_ms: crate::actions::session_store::now_millis(),
             summary: self.summary.clone(),
             card: self.published_card.clone(),
@@ -182,10 +166,11 @@ impl ActionRunState {
             qa_log: self.qa_log.clone(),
             commits: self.commits.clone(),
             links: self.links.clone(),
-            can_retry_remaining: self.can_retry_remaining,
+            // Retry choices, first-push bindings and collapse hints belong to the
+            // host session after handoff, never to the live tool loop.
             push_authorized: self.push_authorized,
-            first_remote_push: self.first_remote_push.clone(),
-            auto_collapse: self.auto_collapse,
+            first_remote_push: None,
+            auto_collapse: false,
             notice_dismissed: false,
             dismissed_message_id: None,
             edited_file_hashes: self
@@ -201,30 +186,53 @@ impl ActionRunState {
         }
     }
 
-    pub(super) fn sync_from_stored(&mut self, session: &StoredActionSession) {
-        self.git_metadata_id = session.git_metadata_id.clone();
-        self.status = session.status;
-        self.running_phase = match session.step {
-            Some(SessionStep::Running(phase)) => Some(phase),
-            _ => None,
-        };
-        self.pending_call_id = session.pending_call_id.clone();
-        self.message = session.message.clone();
-        self.summary = session.summary.clone();
-        self.timeline = session.timeline.clone();
-        self.qa_log = session.qa_log.clone();
-        self.prompt_counts = session.prompt_counts;
-        self.commits = session.commits.clone();
-        self.links = session.links.clone();
-        self.planned_groups = session.planned_groups.clone();
-        self.skipped_file_ids = session.skipped_file_ids.clone();
-        self.next_step_index = session.next_step_index;
-        self.committed_file_order = session.committed_file_ids.clone();
-        self.committed_file_ids = session.committed_file_ids.iter().cloned().collect();
-        self.can_retry_remaining = session.can_retry_remaining;
-        self.push_authorized = session.push_authorized;
-        self.first_remote_push = session.first_remote_push.clone();
-        self.auto_collapse = session.auto_collapse;
+    /// Resume the same verified submission, not a new Agent run. History and
+    /// evidence survive; live questions, approvals and recovery handles do not.
+    pub(super) fn resume_submit_cleanup(session: &StoredActionSession) -> Self {
+        Self {
+            live: LiveRun::Running,
+            running_phase: Some(ActionPhase::SubmitCleanup),
+            git_metadata_id: session.git_metadata_id.clone(),
+            branch: session.branch.clone(),
+            initial_head: session.initial_head.clone(),
+            model_id: session.model_id.clone(),
+            prompt: session.prompt.clone(),
+            recent_commits: session.recent_commits.clone(),
+            unselected_paths: session.unselected_paths.clone(),
+            frozen_files: session.frozen_files.clone(),
+            planned_groups: session.planned_groups.clone(),
+            skipped_file_ids: session.skipped_file_ids.clone(),
+            next_step_index: session.next_step_index,
+            committed_file_order: session.committed_file_ids.clone(),
+            committed_file_ids: session.committed_file_ids.iter().cloned().collect(),
+            action_edited_hashes: session
+                .edited_file_hashes
+                .iter()
+                .map(|(path, hash)| (path.clone(), hash.clone()))
+                .collect(),
+            submit_ledger: session.submit_ledger.clone(),
+            commits: session.commits.clone(),
+            links: session.links.clone(),
+            summary: session.summary.clone(),
+            timeline: session.timeline.clone(),
+            qa_log: session.qa_log.clone(),
+            prompt_counts: session.prompt_counts,
+
+            // Exhaustive by design: new run fields must choose a restore policy.
+            cli_env: None,
+            message: None,
+            published_card: None,
+            qa_confirmed: false,
+            push_authorized: false,
+            pending_upstream: None,
+            trusted_action_update: None,
+            recovery_handles: HashMap::new(),
+            next_recovery_seq: 0,
+            tool_policy_rejections: HashSet::new(),
+            committed_edited_paths: HashSet::new(),
+            wrote_repo: false,
+            submit_cleanup_started: false,
+        }
     }
 
     pub(super) fn record_committed_file_id(&mut self, file_id: String) {
@@ -277,6 +285,24 @@ pub(super) struct SessionPersistMeta<S> {
     pub(super) commit_language: LanguageKind,
 }
 
+impl From<&StoredActionSession> for SessionPersistMeta<String> {
+    fn from(session: &StoredActionSession) -> Self {
+        Self {
+            run_id: session.run_id.clone(),
+            repository_id: session.repository_id.clone(),
+            worktree_id: session.worktree_id.clone(),
+            session_id: session.session_id.clone(),
+            action_id: session.action_id.clone(),
+            action_label: session.action_label.clone(),
+            profile: session.profile,
+            action_prompt_hash: session.action_prompt_hash.clone(),
+            frozen_scope_version: session.frozen_scope_version.clone(),
+            locale: session.locale,
+            commit_language: session.commit_language,
+        }
+    }
+}
+
 impl ActionToolContext {
     pub(super) fn persist_meta(&self) -> SessionPersistMeta<&str> {
         SessionPersistMeta {
@@ -301,14 +327,22 @@ impl ActionToolContext {
             let Ok(mut st) = self.run_state.lock() else {
                 return;
             };
+            if !st.accepts_progress() {
+                return;
+            }
             if !summary.is_empty() {
                 st.summary = summary;
             }
-            st.to_stored_session(&meta)
+            let record = st.to_stored_session(&meta);
+            let _ = self.coordinator.save_session_in_memory(&record);
+            record
         };
-        let _ = self.coordinator.save_session_in_memory(&record);
+        let state = self.run_state.clone();
         let _ =
-            crate::actions::session_store::upsert_session_async(&self.storage_dir, record).await;
+            crate::actions::session_store::save_if_current(&self.storage_dir, record, move || {
+                state.lock().is_ok_and(|st| st.accepts_progress())
+            })
+            .await;
     }
 
     pub(super) fn register_recovery_handle(&self, payload: RecoveryHandlePayload) -> Value {
@@ -378,7 +412,10 @@ impl ActionToolContext {
         declined_error: &'static str,
     ) -> Result<(), PiToolExecutionResult> {
         let q = build_write_questionnaire(self.locale, &self.root, &self.action_label, operation);
-        let resp = self.request_host_confirmation(call_id, q).await?;
+        let resp = self
+            .request_host_confirmation(call_id, q)
+            .await
+            .map_err(PiToolExecutionResult::error)?;
         let approved = !resp.cancelled
             && resp.answers.iter().any(|ans| {
                 ans.selected_option_ids
@@ -395,7 +432,7 @@ impl ActionToolContext {
         &self,
         call_id: &str,
         question: MessageUserRequest,
-    ) -> Result<MessageUserResponse, PiToolExecutionResult> {
+    ) -> Result<MessageUserResponse, String> {
         let confirm_call_id = format!("confirm-{call_id}");
         let first_q = &question.questions_slice()[0];
         let title = question
@@ -404,15 +441,12 @@ impl ActionToolContext {
             .unwrap_or_else(|| first_q.header.clone());
         let description = first_q.question.clone();
         let card = question.to_card(&title);
-        let waiter = self
-            .coordinator
-            .register_pending_question(
-                &self.run_id,
-                &confirm_call_id,
-                &question,
-                Arc::clone(&self.grants),
-            )
-            .map_err(PiToolExecutionResult::error)?;
+        let waiter = self.coordinator.register_pending_question(
+            &self.run_id,
+            &confirm_call_id,
+            &question,
+            Arc::clone(&self.grants),
+        )?;
         let counts = self.run_state.lock().ok().and_then(|mut state| {
             let counts = state.prompt_counts.as_mut()?;
             counts.host_execution_confirmations =
@@ -447,7 +481,11 @@ impl ActionToolContext {
             )
             .await;
         }
-        waiter.wait().await.map_err(PiToolExecutionResult::error)
+        let result = waiter.wait().await;
+        if let Ok(mut state) = self.run_state.lock() {
+            state.answer_call(&confirm_call_id);
+        }
+        result
     }
 }
 

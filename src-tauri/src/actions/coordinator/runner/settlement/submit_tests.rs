@@ -1,3 +1,5 @@
+mod cleanup;
+
 use super::*;
 use crate::{
     actions::{
@@ -5,7 +7,7 @@ use crate::{
             tools_finalize_submit::finalize_submit_cleanup,
             tools_submit::{handle_cleanup_submit_duplicates, handle_manage_submit_worktree},
         },
-        session_store::SubmitPromotionCheckpoint,
+        session_store::{self, SubmitBranchSync, SubmitPromotionCheckpoint},
         submit_cleanup::{CleanupEvidence, cleanup_verified_submit_duplicates},
         submit_tests::{git, setup_repo_with_bare_remote},
     },
@@ -201,6 +203,20 @@ async fn submit_cleanup_reconciles_both_slices_once_then_fast_forwards_with_loca
         matches!(ctx.stored().unwrap().submit_ledger.cleanup.unwrap().sync, Some(SubmitBranchSync::FastForwarded { head, .. }) if head == merged)
     );
     assert!(ctx.run_state.lock().unwrap().pending_upstream.is_none());
+    let saved = fs::read(ctx.storage_dir.join("action-sessions.json")).unwrap();
+    ctx.persist_progress("Late progress".into()).await;
+    assert!(ctx.checkpoint().await.is_err());
+    assert_eq!(
+        ctx.settle(Ok(PiTaskOutcome::Cancelled))
+            .await
+            .unwrap()
+            .session,
+        done.session
+    );
+    assert_eq!(
+        fs::read(ctx.storage_dir.join("action-sessions.json")).unwrap(),
+        saved
+    );
 }
 
 #[tokio::test]
@@ -291,6 +307,35 @@ async fn submit_cleanup_cancelled_before_settlement_never_advances_the_branch() 
     let done = ctx.settle(Ok(PiTaskOutcome::Cancelled)).await.unwrap();
     assert_eq!(done.session.status, ActionSessionStatus::Cancelled);
     assert_eq!(git(&ctx.root, &["rev-parse", "HEAD"]), old);
+    let late = ctx.settle(completed()).await.unwrap();
+    assert_eq!(
+        late.session, done.session,
+        "a late success must not reopen a cancelled run"
+    );
+    assert_eq!(git(&ctx.root, &["rev-parse", "HEAD"]), old);
+    assert_eq!(
+        session_store::load_all_sessions(&ctx.storage_dir)[0].status,
+        ActionSessionStatus::Cancelled
+    );
+}
+
+#[tokio::test]
+async fn a_cancel_requested_before_a_late_model_success_wins_without_a_branch_update() {
+    let (_dir, ctx, _) = split_submission().await;
+    let old = git(&ctx.root, &["rev-parse", "HEAD"]);
+    let reply = handle_cleanup_submit_duplicates(&ctx, "clean", &json!({}), "cleanup".into()).await;
+    assert!(reply.ok && ctx.run_state.lock().unwrap().pending_upstream.is_some());
+    let supervisor = crate::pi_runtime::PiSupervisor::default();
+    let _active =
+        ctx.coordinator
+            .register_active_pi_request(&supervisor, &ctx.run_id, &ctx.request_id);
+    ctx.coordinator
+        .cancel_pi_request(&supervisor, &ctx.run_id)
+        .unwrap();
+    let stopped = ctx.settle(completed()).await.unwrap();
+    assert_eq!(stopped.session.status, ActionSessionStatus::Cancelled);
+    assert_eq!(git(&ctx.root, &["rev-parse", "HEAD"]), old);
+    assert!(ctx.run_state.lock().unwrap().pending_upstream.is_none());
 }
 
 #[tokio::test]
@@ -375,6 +420,152 @@ async fn submit_cleanup_cannot_grant_itself_approval_or_retry_after_refusal() {
     assert!(ctx.run_state.lock().unwrap().pending_upstream.is_none());
     assert!(ctx.stored().unwrap().submit_ledger.cleanup.is_none());
     assert_eq!(fs::read_to_string(ctx.root.join(PATH)).unwrap(), COMBINED);
+}
+
+#[tokio::test]
+async fn fast_forward_readback_failure_is_not_a_skip() {
+    let (_dir, ctx, merged) = split_submission().await;
+    let old = git(&ctx.root, &["rev-parse", "HEAD"]);
+    let reply = handle_cleanup_submit_duplicates(&ctx, "clean", &json!({}), "cleanup".into()).await;
+    assert!(reply.ok);
+    let done = crate::repository::local_git::AFTER_FAST_FORWARD
+        .scope(
+            Box::new(|| Err("simulated readback failure".into())),
+            ctx.settle(completed()),
+        )
+        .await
+        .unwrap();
+    assert_ne!(old, merged);
+    assert_eq!(git(&ctx.root, &["rev-parse", "HEAD"]), merged);
+    let stored = session_store::load_all_sessions(&ctx.storage_dir).remove(0);
+    let sync = stored
+        .submit_ledger
+        .cleanup
+        .as_ref()
+        .unwrap()
+        .sync
+        .as_ref()
+        .unwrap();
+    assert!(
+        matches!(sync, SubmitBranchSync::Unverified { request_id, target_head, reason: Some(reason) }
+        if request_id == &ctx.request_id && target_head == &merged && reason == "simulated readback failure")
+    );
+    assert!(done.session.summary.contains("could not be verified"));
+    assert_eq!(done.session.timeline.last().unwrap().state, "failed");
+    assert_eq!(
+        done.session.message.unwrap().card.unwrap().tone,
+        Some(MessageTone::Warning)
+    );
+    assert_eq!(git(&ctx.root, &["show", ":keep.env"]), "staged");
+    assert_eq!(
+        fs::read_to_string(ctx.root.join("keep.env")).unwrap(),
+        "local draft\n"
+    );
+    let live = ctx.store.refresh(&ctx.target).await.unwrap();
+    let (restored, warning) = CustomActionCoordinator::default()
+        .restore_cpush(&ctx.storage_dir, &ctx.store, &[live])
+        .await
+        .unwrap();
+    assert!(warning.is_none());
+    assert!(
+        restored[0]
+            .summary
+            .contains(&format!("main on restore: {:.10}", merged))
+    );
+    assert!(restored[0].summary.contains("could not be verified"));
+    assert!(!restored[0].summary.contains("Fast-forwarded"));
+    let mut manual = stored.clone();
+    super::submit_recovery::finish_submit_cleanup(&mut manual, "Cleanup finished".into());
+    assert!(manual.summary.contains("could not be verified"));
+    assert_eq!(
+        manual.message.unwrap().card.unwrap().tone,
+        Some(MessageTone::Warning)
+    );
+}
+
+#[tokio::test]
+async fn fast_forward_after_failed_final_save_is_observed_but_never_replayed() {
+    let (dir, ctx, merged) = split_submission().await;
+    let old = git(&ctx.root, &["rev-parse", "HEAD"]);
+    let reply = handle_cleanup_submit_duplicates(&ctx, "clean", &json!({}), "cleanup".into()).await;
+    assert!(reply.ok);
+    // Preserve the last durable file, then make the final session save fail.
+    let before_save = dir.path().join("before-final-save");
+    let storage = ctx.storage_dir.clone();
+    let saved = before_save.clone();
+    let done = crate::repository::local_git::AFTER_FAST_FORWARD
+        .scope(
+            Box::new(move || {
+                fs::rename(&storage, &saved).unwrap();
+                fs::write(&storage, "blocked").unwrap();
+                Ok(())
+            }),
+            ctx.settle(completed()),
+        )
+        .await
+        .unwrap();
+    assert!(done.session.summary.contains("Fast-forwarded main"));
+    assert!(
+        done.session
+            .summary
+            .contains("could not save the recovery record")
+    );
+    assert_eq!(git(&ctx.root, &["rev-parse", "HEAD"]), merged);
+    let reflog = git(&ctx.root, &["reflog", "show", "--format=%H", "main"]);
+    let checkpoint = session_store::load_all_sessions(&before_save).remove(0);
+    assert_eq!(checkpoint.initial_head.as_ref(), Some(&old));
+    assert_eq!(checkpoint.branch, "main");
+    let cleanup = checkpoint.submit_ledger.cleanup.as_ref().unwrap();
+    assert_eq!(cleanup.cleaned_paths, [PATH]);
+    assert!(
+        matches!(&cleanup.sync, Some(SubmitBranchSync::Unverified { request_id, target_head, reason: None })
+        if request_id == &ctx.request_id && target_head == &merged)
+    );
+    assert!(
+        session_store::repositories_needing_recovery(&before_save)
+            .await
+            .unwrap()
+            .contains(&ctx.target.repository_id)
+    );
+    ctx.finish_upstream_update().await;
+    for _ in 0..2 {
+        let live = ctx.store.refresh(&ctx.target).await.unwrap();
+        let (sessions, warning) = CustomActionCoordinator::default()
+            .restore_cpush(&before_save, &ctx.store, &[live])
+            .await
+            .unwrap();
+        assert!(warning.is_none());
+        let observed = &sessions[0];
+        assert!(observed.summary.contains("could not be verified"));
+        assert!(
+            observed
+                .summary
+                .contains(&format!("main on restore: {:.10}", merged))
+        );
+        assert_eq!(observed.summary.matches("on restore").count(), 1);
+        assert!(!observed.summary.contains("Fast-forwarded"));
+        assert!(
+            observed
+                .summary
+                .contains(cleanup.backup_dir.as_deref().unwrap())
+        );
+        let restored = session_store::load_all_sessions(&before_save).remove(0);
+        assert_eq!(restored.submit_ledger.cleanup.as_ref(), Some(cleanup));
+        assert!(
+            super::submit_sync::ApprovedUpstream::capture(&ctx, &restored.submit_ledger)
+                .await
+                .is_none()
+        );
+    }
+    assert_eq!(
+        git(&ctx.root, &["reflog", "show", "--format=%H", "main"]),
+        reflog
+    );
+    assert_eq!(git(&ctx.root, &["show", ":keep.env"]), "staged");
+    assert_eq!(
+        fs::read_to_string(ctx.root.join("keep.env")).unwrap(),
+        "local draft\n"
+    );
 }
 
 #[tokio::test]

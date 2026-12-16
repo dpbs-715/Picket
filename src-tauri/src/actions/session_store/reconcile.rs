@@ -1,16 +1,22 @@
 //! Cold-startup reconciliation for unified persisted Action Sessions against live Git state.
 
 use super::{
-    commit_steps::VerifiedSteps,
+    commit_steps::{VerifiedSteps, legacy_upstream},
     schema::now_millis,
     storage_io::{load_store_unlocked, save_store_unlocked, sessions_file_path},
 };
 use crate::{
     actions::{
         coordinator::{
-            session_helpers::{enter_conflict_state, summarize_commits},
-            submit_recovery::offer_submit_cleanup,
+            recovery_options::{commit_options, conflict_options, push_options},
+            session_helpers::{
+                conflict_chips, enter_conflict_state, enter_first_push_confirmation,
+                offer_upstream_choices, push_destination_options, show_upstream_question,
+                summarize_commits,
+            },
+            submit_recovery::{cleanup_question, offer_submit_cleanup},
         },
+        lifecycle::HostDecision,
         profile::ActionProfileKind,
         types::*,
     },
@@ -82,11 +88,43 @@ fn reconcile_verified(
                 continue;
             }
             session.auto_collapse = false;
-            session.pending_call_id = None;
+            let legacy_cleanup = legacy_cleanup_question(&session);
+            let old_upstream = legacy_upstream(&session);
+            if old_upstream && let Some(tree) = live_trees.get(session.worktree_id.as_str()) {
+                if let Some(choices) = verified.upstream_choices(&session, tree) {
+                    // A fresh question invalidates responses to the old, unbound card.
+                    offer_upstream_choices(&mut session, choices);
+                } else {
+                    session.interrupt();
+                    session.message = None;
+                    session.summary = i18n::repository::remote_push_scope_changed(locale).into();
+                }
+                dirty = true;
+            }
+            session.forget_dead_call();
+            if session.upstream_choices().is_some() || session.awaiting_first_push_tip().is_some() {
+                dirty |= restore_destination_options(&mut session);
+            }
 
+            let tree = live_trees.get(session.worktree_id.as_str()).copied();
+            let conflict = tree.and_then(|tree| verified.conflict(&session, tree));
+            dirty |= restore_git_decision(&mut session, tree, conflict.as_ref());
             if session.profile == ActionProfileKind::CustomAction {
-                if reconcile_custom_action_session(&mut session, &live_trees, locale) {
+                let dead_call = session.status == ActionSessionStatus::NeedsDecision
+                    && session.decision().is_none()
+                    && !legacy_cleanup
+                    && !old_upstream;
+                if reconcile_custom_action_session(
+                    &mut session,
+                    &live_trees,
+                    locale,
+                    conflict,
+                    dead_call,
+                ) {
                     dirty = true;
+                }
+                if session.awaits_submit_cleanup() || legacy_cleanup {
+                    dirty |= restore_cleanup_question(&mut session, legacy_cleanup, locale);
                 }
                 let key = (session.repository_id.clone(), session.worktree_id.clone());
                 if newest
@@ -136,7 +174,8 @@ fn reconcile_verified(
             if !seen.insert(key) {
                 continue;
             }
-            if let Some(snapshot) = project_visible_restored_snapshot(session, locale) {
+            let tree = live_trees.get(session.worktree_id.as_str()).copied();
+            if let Some(snapshot) = project_visible_restored_snapshot(session, tree, locale) {
                 public_sessions.push(snapshot);
             }
         }
@@ -156,15 +195,7 @@ fn live_conflicts_for(
     let Some(live_tree) = live_trees.get(worktree_id) else {
         return (Vec::new(), None);
     };
-    let conflicts: Vec<ConflictedFileSummary> = live_tree
-        .files
-        .iter()
-        .filter(|f| f.status == "U")
-        .map(|f| ConflictedFileSummary {
-            file_id: f.id.clone(),
-            path: f.path.clone(),
-        })
-        .collect();
+    let conflicts = unmerged_files(live_tree);
     let upstream = match &live_tree.remote {
         repository::types::Remote::Tracked { branch, .. } => Some(branch.clone()),
         _ => None,
@@ -172,36 +203,264 @@ fn live_conflicts_for(
     (conflicts, upstream)
 }
 
+fn unmerged_files(tree: &repository::types::WorktreeSnapshot) -> Vec<ConflictedFileSummary> {
+    tree.files
+        .iter()
+        .filter(|f| f.status == "U")
+        .map(|f| ConflictedFileSummary {
+            file_id: f.id.clone(),
+            path: f.path.clone(),
+        })
+        .collect()
+}
+
+fn restore_destination_options(session: &mut StoredActionSession) -> bool {
+    if session
+        .message
+        .as_ref()
+        .is_none_or(|m| m.id.is_empty() || m.kind != "question" || m.questionnaire.is_some())
+    {
+        if session.awaiting_first_push_tip().is_some() {
+            let run = session.run_id.clone();
+            enter_first_push_confirmation(session, &run, None);
+        } else {
+            show_upstream_question(session);
+        }
+        return true;
+    }
+    let options = push_destination_options(session);
+    if let Some(message) = &mut session.message
+        && message.options.as_ref() != Some(&options)
+    {
+        message.options = Some(options);
+        return true;
+    }
+    false
+}
+
+// Only v4 records written before host decisions need this display-to-state translation.
+fn legacy_cleanup_question(session: &StoredActionSession) -> bool {
+    session.profile == ActionProfileKind::CustomAction
+        && session.status == ActionSessionStatus::NeedsDecision
+        && session.step.is_none()
+        && session.pending_call_id.is_none()
+        && session.message.as_ref().is_some_and(|message| {
+            message.id == format!("submit-cleanup-{}", session.run_id)
+                && message.kind == "question"
+                && message.questionnaire.is_none()
+                && message.options.as_ref().is_some_and(|options| {
+                    options
+                        .iter()
+                        .any(|option| option.id == "continue-submit-cleanup")
+                })
+        })
+}
+
+fn restore_cleanup_question(
+    session: &mut StoredActionSession,
+    legacy: bool,
+    locale: LanguageKind,
+) -> bool {
+    if !session.has_pending_cleanup() {
+        // Missing evidence must not leave a stale card or enable unrelated recovery actions.
+        session.interrupt();
+        session.message = None;
+        session.card = None;
+        session.summary = i18n::actions::submit_cleanup_unavailable(locale).into();
+        return true;
+    }
+    if legacy {
+        session.interrupt();
+        session.await_submit_cleanup();
+    }
+    let mut question = cleanup_question(session);
+    if let Some(previous) = &session.message
+        && !previous.id.is_empty()
+    {
+        question.id.clone_from(&previous.id);
+    }
+    if !legacy && session.message.as_ref() == Some(&question) {
+        return false;
+    }
+    session.message = Some(question);
+    true
+}
+
+/// Rebuild controls from the stored operation, never from a saved option ID.
+fn restore_git_decision(
+    session: &mut StoredActionSession,
+    tree: Option<&repository::types::WorktreeSnapshot>,
+    conflict: Option<&repository::remote::RebaseConflict>,
+) -> bool {
+    use ActionSessionStatus::*;
+    let mut changed = false;
+    let locale = session.locale;
+    let (kind, title, description, options) = match session.status {
+        Conflict | WaitingManual => {
+            let manual = session.status == WaitingManual;
+            if session.step.is_none()
+                && let Some(live) = conflict
+            {
+                session.await_conflict(live.clone());
+                if manual {
+                    session.wait_for_manual_merge();
+                }
+                session.message = None; // A legacy card never authorizes the current rebase.
+                changed = true;
+            }
+            let (kind, title, desc) = if manual {
+                (
+                    "waitingManual",
+                    i18n::cpush::cpush_waiting_manual_title(locale),
+                    i18n::cpush::cpush_waiting_manual_desc(locale),
+                )
+            } else {
+                (
+                    "conflict",
+                    i18n::cpush::cpush_conflict_title(locale),
+                    i18n::cpush::cpush_restart_conflict_reason(locale),
+                )
+            };
+            (
+                kind,
+                title.to_owned(),
+                desc.to_owned(),
+                conflict_options(session),
+            )
+        }
+        PushFailed => (
+            "pushFailed",
+            i18n::cpush::cpush_interrupted_push_title(locale).into(),
+            i18n::cpush::cpush_interrupted_push_desc(locale).into(),
+            push_options(session),
+        ),
+        NeedsDecision if session.first_remote_push.is_none() => {
+            // Old v4 resolved cards had no decision. Require the recorded, authorized
+            // branch tip as well as a matching live checkout before migrating one.
+            if session.step.is_none()
+                && session
+                    .message
+                    .as_ref()
+                    .is_some_and(|m| m.kind == "resolved" && m.questionnaire.is_none())
+                && session.can_retry_push()
+                && tree.is_some_and(|t| {
+                    session.matches_recovery_tree(t) && t.head.as_deref() == session.expected_tip()
+                })
+            {
+                session.await_continue_push();
+                changed = true;
+            } else if matches!(
+                session.step,
+                Some(SessionStep::Awaiting(PendingDecision::RemainingCommits))
+            ) && !tree.is_some_and(|t| session.plan_matches_tree(t))
+            {
+                session.pause_commits(false);
+                session.message = None;
+                changed = true;
+            } else if session.profile == ActionProfileKind::Cpush
+                && session.step.is_none()
+                && session
+                    .message
+                    .as_ref()
+                    .is_some_and(|m| m.kind == "error" && m.questionnaire.is_none())
+            {
+                session.pause_commits(false);
+                changed = true;
+            }
+            match session.decision() {
+                Some(HostDecision::ContinuePush) => (
+                    "resolved",
+                    i18n::cpush::cpush_resolved_continue_push_title(locale).into(),
+                    i18n::cpush::cpush_resolved_continue_push_desc(locale, &session.branch),
+                    push_options(session),
+                ),
+                Some(HostDecision::RemainingCommits | HostDecision::KeepLocal) => {
+                    let (title, desc) = if session.can_retry_remaining()
+                        || session.next_step_index == session.planned_groups.len()
+                    {
+                        (
+                            i18n::cpush::cpush_interrupted_commits_title(
+                                locale,
+                                session.commits.len(),
+                            ),
+                            i18n::cpush::cpush_interrupted_commits_desc(locale),
+                        )
+                    } else {
+                        (
+                            i18n::cpush::unverified_commit_title(locale).into(),
+                            i18n::cpush::unverified_commit_description(locale),
+                        )
+                    };
+                    ("error", title, desc.into(), commit_options(session, true))
+                }
+                _ => return changed,
+            }
+        }
+        _ => return false,
+    };
+    if let Some(message) = &mut session.message
+        && !message.id.is_empty()
+        && message.kind == kind
+        && message.questionnaire.is_none()
+    {
+        if message.options.as_ref() != Some(&options) {
+            message.options = Some(options);
+            changed = true;
+        }
+        return changed;
+    }
+    let commits = summarize_commits(&session.commits);
+    let files = if matches!(session.status, Conflict | WaitingManual) {
+        tree.map(|tree| conflict_chips(locale, &unmerged_files(tree)))
+            .filter(|chips| !chips.is_empty())
+    } else {
+        None
+    };
+    session.message = Some(WorkflowUiMessage {
+        id: format!("restored-{}-{}", session.run_id, session.updated_at_ms),
+        kind: kind.into(),
+        title,
+        description,
+        scope: Some(session.branch.clone()),
+        files,
+        commits: (!commits.is_empty()).then_some(commits),
+        options: Some(options),
+        links: (!session.links.is_empty()).then(|| session.links.clone()),
+        card: None,
+        questionnaire: None,
+        progress: None,
+    });
+    true
+}
+
 fn reconcile_custom_action_session(
     session: &mut StoredActionSession,
     live_trees: &HashMap<&str, &repository::types::WorktreeSnapshot>,
     locale: LanguageKind,
+    conflict: Option<repository::remote::RebaseConflict>,
+    dead_call: bool,
 ) -> bool {
     let mut dirty = false;
-    let is_live_process_wait = session.status == ActionSessionStatus::Running
-        || (session.status == ActionSessionStatus::NeedsDecision
-            && session
-                .message
-                .as_ref()
-                .is_none_or(|m| m.questionnaire.is_some()));
-    if is_live_process_wait {
+    if session.status == ActionSessionStatus::Running || dead_call {
         let (live_conflicts, upstream_opt) = live_conflicts_for(live_trees, &session.worktree_id);
-        if !live_conflicts.is_empty() {
+        if let Some(conflict) = conflict
+            && !live_conflicts.is_empty()
+        {
             session.locale = locale;
             let upstream = upstream_opt
                 .as_deref()
                 .unwrap_or_else(|| i18n::repository::remote_branch_fallback(locale));
             enter_conflict_state(
                 session,
+                conflict,
                 upstream,
                 &live_conflicts,
-                !session.model_id.is_empty(),
                 Some(i18n::cpush::cpush_restart_conflict_reason(locale)),
             );
             session.updated_at_ms = now_millis();
             dirty = true;
         } else {
-            session.transition(ActionSessionStatus::Interrupted);
+            session.interrupt();
             session.message = None;
             session.updated_at_ms = now_millis();
             for step in &mut session.timeline {
@@ -244,10 +503,8 @@ fn reconcile_builtin_session(
     if session.status == ActionSessionStatus::NeedsDecision
         && session.commits.is_empty()
         && session.planned_groups.is_empty()
-        && session
-            .message
-            .as_ref()
-            .is_some_and(|m| m.questionnaire.is_some())
+        && session.decision().is_none()
+        && !legacy_upstream(session)
     {
         return BuiltinReconcileAction::Discard;
     }
@@ -255,6 +512,7 @@ fn reconcile_builtin_session(
     // Translate the old display-only binding decision once; runtime authorization
     // uses the typed step, not the message ID or the client-supplied action alone.
     if session.status == ActionSessionStatus::NeedsDecision
+        && session.step.is_none()
         && session.first_remote_push.is_none()
         && session.first_push_tip().is_some()
         && session.message.as_ref().is_some_and(|message| {
@@ -268,7 +526,20 @@ fn reconcile_builtin_session(
         if session.git_metadata_id.is_none() {
             return BuiltinReconcileAction::Discard;
         }
-        session.first_remote_push = Some(FirstRemotePush::AwaitingDestination);
+        session.await_first_push();
+        restore_destination_options(session);
+        return BuiltinReconcileAction::Keep { modified: true };
+    }
+    if session.status == ActionSessionStatus::NeedsDecision
+        && session.decision().is_none()
+        && session.awaiting_first_push_tip().is_none()
+        && !legacy_upstream(session)
+    {
+        // Missing or inconsistent evidence must not leave a dead question or
+        // turn a previous answer into a push or commit grant.
+        session.interrupt();
+        session.message = None;
+        session.summary = i18n::cpush::unverified_commit_description(locale).into();
         return BuiltinReconcileAction::Keep { modified: true };
     }
     if session.status != ActionSessionStatus::Running {
@@ -292,119 +563,42 @@ fn reconcile_builtin_session(
         // Neither first-push approval nor an unfinished local commit plan owns
         // conflicts created by another Git operation.
         if session.first_remote_push.is_none()
-            && session.next_step_index >= session.planned_groups.len()
+            && session.next_step_index == session.planned_groups.len()
             && !live_conflicts.is_empty()
+            && let Some(conflict) = verified.conflict(session, live_tree)
         {
             let upstream = upstream_opt
                 .as_deref()
                 .unwrap_or_else(|| i18n::repository::remote_branch_fallback(locale));
             enter_conflict_state(
                 session,
+                conflict,
                 upstream,
                 &live_conflicts,
-                !session.model_id.is_empty(),
                 Some(i18n::cpush::cpush_restart_conflict_reason(locale)),
             );
             return BuiltinReconcileAction::Keep { modified: true };
         }
     }
 
-    let has_remaining_commits = session.next_step_index < session.planned_groups.len();
-    let commit_summaries = summarize_commits(&session.commits);
-
-    if !has_remaining_commits && !session.commits.is_empty() && session.push_authorized {
-        session.transition(ActionSessionStatus::PushFailed);
-        session.message = Some(WorkflowUiMessage {
-            id: format!("interrupted-push-{}", session.run_id),
-            kind: "pushFailed".into(),
-            title: i18n::cpush::cpush_interrupted_push_title(locale).into(),
-            description: i18n::cpush::cpush_interrupted_push_desc(locale).into(),
-            scope: Some(session.branch.clone()),
-            files: None,
-            commits: (!commit_summaries.is_empty()).then_some(commit_summaries),
-            options: Some(vec![
-                WorkflowMessageOption {
-                    id: "retry-push".into(),
-                    label: i18n::cpush::cpush_option_retry_push(locale).into(),
-                    recommended: Some(true),
-                },
-                WorkflowMessageOption {
-                    id: "dismiss-session".into(),
-                    label: i18n::cpush::cpush_option_keep_local_end(locale).into(),
-                    recommended: None,
-                },
-            ]),
-            links: None,
-            card: None,
-            questionnaire: None,
-            progress: None,
-        });
+    let tree = live_trees.get(session.worktree_id.as_str()).copied();
+    if !session.commits.is_empty()
+        && session.can_push()
+        && !matches!(session.step, Some(SessionStep::Done(_)))
+    {
+        session.push_failed();
     } else {
-        session.transition(ActionSessionStatus::NeedsDecision);
-        let expected = session
-            .commits
-            .last()
-            .map(|c| c.oid.as_str())
-            .or(session.initial_head.as_deref());
-        session.can_retry_remaining = has_remaining_commits
-            && session.commits.len() == session.next_step_index
-            && live_trees
-                .get(session.worktree_id.as_str())
-                .is_some_and(|tree| {
-                    tree.read_error.is_none()
-                        && !tree.detached
-                        && tree.branch == session.branch
-                        && !tree.files.iter().any(|file| file.status == "U")
-                        && tree.head.as_deref() == expected
-                });
-        let unverified = has_remaining_commits && !session.can_retry_remaining;
-        let mut options = Vec::new();
-        if session.can_retry_remaining {
-            options.push(WorkflowMessageOption {
-                id: "retry-remaining".into(),
-                label: i18n::cpush::cpush_option_confirm_continue_remaining(locale).into(),
-                recommended: Some(true),
-            });
-        }
-        options.push(WorkflowMessageOption {
-            id: "dismiss-session".into(),
-            label: i18n::cpush::cpush_option_dismiss_interrupted(
-                locale,
-                !session.commits.is_empty(),
-            )
-            .into(),
-            recommended: (!session.can_retry_remaining).then_some(true),
-        });
-        session.message = Some(WorkflowUiMessage {
-            id: format!("interrupted-{}", session.run_id),
-            kind: "error".into(),
-            title: if unverified {
-                i18n::cpush::unverified_commit_title(locale).into()
-            } else {
-                i18n::cpush::cpush_interrupted_commits_title(locale, session.commits.len())
-            },
-            description: if unverified {
-                i18n::cpush::unverified_commit_description(locale)
-            } else {
-                i18n::cpush::cpush_interrupted_commits_desc(locale)
-            }
-            .into(),
-            scope: Some(session.branch.clone()),
-            files: None,
-            commits: (!commit_summaries.is_empty()).then_some(commit_summaries),
-            options: Some(options),
-            links: None,
-            card: None,
-            questionnaire: None,
-            progress: None,
-        });
+        session.pause_commits(tree.is_some_and(|tree| session.plan_matches_tree(tree)));
     }
+    session.message = None;
+    restore_git_decision(session, tree, None);
 
     BuiltinReconcileAction::Keep { modified: true }
 }
 
 pub(crate) fn project_visible_restored_snapshot(
     session: &StoredActionSession,
+    tree: Option<&repository::types::WorktreeSnapshot>,
     locale: LanguageKind,
 ) -> Option<ActionSessionSnapshot> {
     if session.status == ActionSessionStatus::Idle
@@ -414,21 +608,45 @@ pub(crate) fn project_visible_restored_snapshot(
         return None;
     }
 
-    if session.message.is_some() {
-        let msg_id = session.message.as_ref().map(|m| m.id.as_str());
-        if msg_id.is_some() && session.dismissed_message_id.as_deref() == msg_id {
-            return None;
-        }
-        return Some(session.to_public());
-    }
-
-    // Custom Actions persisted without a pre-rendered `message` (e.g. upgraded from v2/v3 or
-    // freshly marked `Interrupted`) synthesize their restored UI message from card + summary.
-    let msg = build_restored_ui_message(session, locale)?;
-    if session.dismissed_message_id.as_deref() == Some(msg.id.as_str()) {
+    let mut snapshot = session.to_public();
+    let mut msg = snapshot
+        .message
+        .take()
+        .or_else(|| build_restored_ui_message(session, locale))?;
+    if session.dismissed_message_id.as_deref() == Some(&msg.id) {
         return None;
     }
-    let mut snapshot = session.to_public();
+
+    // A matching tip alone cannot prove who moved it or that drafts survived.
+    // Report the live observation without changing the saved outcome or granting a retry.
+    if let Some(target) = session.submit_ledger.unverified_target()
+        && let Some(old) = session.initial_head.as_deref()
+        && let Some(tree) = tree
+        && tree.worktree_id == session.worktree_id
+        && tree.read_error.is_none()
+        && !tree.detached
+        && tree.branch == session.branch
+        && session.git_metadata_id.is_some()
+        && session.matches_checkout(&tree.repository_id, tree.git_metadata_id.as_deref())
+        && let Some(current) = tree.head.as_deref()
+    {
+        let observation =
+            i18n::actions::submit::observed_heads(locale, &tree.branch, old, target, current);
+        snapshot.summary.push_str(&format!("\n{observation}"));
+        msg.description.push_str(&format!("\n{observation}"));
+        if let Some(card) = &mut msg.card
+            && card
+                .blocks
+                .as_ref()
+                .is_some_and(|blocks| !blocks.is_empty())
+        {
+            let subtitle = card.subtitle.get_or_insert_with(String::new);
+            if !subtitle.is_empty() {
+                subtitle.push('\n');
+            }
+            subtitle.push_str(&observation);
+        }
+    }
     snapshot.message = Some(msg);
     Some(snapshot)
 }

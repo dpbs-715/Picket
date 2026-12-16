@@ -212,23 +212,41 @@ pub(super) async fn add_origin(
     Ok(())
 }
 
-async fn current_remote_address(reader: &GitReader, root: &Path, name: &str) -> Option<String> {
+/// Resolve each direction exactly once. A choice of one remote must not upload
+/// to multiple push URLs, even when the fetch address is unambiguous.
+pub(super) async fn remote_addresses(
+    reader: &GitReader,
+    root: &Path,
+    name: &str,
+) -> Option<(String, String)> {
     validate_remote_name(name).ok()?;
     let push_url = reader
         .text(root, &["remote", "get-url", "--push", "--all", name])
         .await
         .ok()?;
-    if push_url.contains('\n') {
-        return None;
-    }
     let fetch_url = reader
         .text(root, &["remote", "get-url", "--all", name])
         .await
         .ok()?;
+    if [&fetch_url, &push_url]
+        .iter()
+        .any(|url| url.is_empty() || url.contains(['\n', '\r']))
+    {
+        return None;
+    }
+    Some((fetch_url, push_url))
+}
+
+async fn current_remote_address(reader: &GitReader, root: &Path, name: &str) -> Option<String> {
+    let (fetch_url, push_url) = remote_addresses(reader, root, name).await?;
     (push_url == fetch_url).then_some(push_url)
 }
 
 impl BoundRemotePush {
+    pub(crate) fn matches_tip(&self, branch: &str, head: &str) -> bool {
+        self.branch == branch && self.head == head
+    }
+
     pub(super) async fn address(
         &self,
         reader: &GitReader,

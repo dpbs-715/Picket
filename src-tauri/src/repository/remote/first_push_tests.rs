@@ -73,7 +73,13 @@ async fn pinned_git_invocation_keeps_the_approved_url_and_runs_the_pre_push_hook
     let reader = GitReader::default();
     let branch = "refs/heads/main";
     let rejected = reader
-        .push_at(&root, address, "origin", branch, oid)
+        .push_at(
+            &root,
+            PinnedAddress::Confirmed(address),
+            "origin",
+            branch,
+            oid,
+        )
         .await
         .unwrap();
     assert!(!rejected.success);
@@ -110,7 +116,13 @@ async fn pinned_git_invocation_keeps_the_approved_url_and_runs_the_pre_push_hook
         "#!/bin/sh\n[ \"$(/usr/bin/git config --get core.hooksPath)\" = hooks ] || exit 3\n/usr/bin/git update-ref refs/heads/main {next}\n",
     )).unwrap();
     let pushed = reader
-        .push_at(&root, address, "origin", branch, oid)
+        .push_at(
+            &root,
+            PinnedAddress::Confirmed(address),
+            "origin",
+            branch,
+            oid,
+        )
         .await
         .unwrap();
     assert!(
@@ -125,7 +137,13 @@ async fn pinned_git_invocation_keeps_the_approved_url_and_runs_the_pre_push_hook
     assert_ne!(git(&root, &["rev-parse", "HEAD"]).unwrap(), head);
     fs::remove_file(hook).unwrap();
     let already_pushed = reader
-        .push_at(&root, address, "origin", branch, oid)
+        .push_at(
+            &root,
+            PinnedAddress::Confirmed(address),
+            "origin",
+            branch,
+            oid,
+        )
         .await
         .unwrap();
     assert!(

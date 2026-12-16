@@ -15,6 +15,7 @@ use crate::{
     repository::{RepositoryStore, types::ReadTarget},
     skills::RuntimeSkillSnapshot,
 };
+use serde_json::{Value, json};
 use std::{
     path::Path,
     process::Command,
@@ -251,8 +252,22 @@ async fn cleanup_follows_approval_mode_and_protects_local_drafts_and_advancing_b
             approval_mode,
         };
         let result = finalize_submit_cleanup(&ctx, "finish", "Cleanup".into()).await;
+        assert!(result.ok && !result.is_error, "{}", result.content);
         let outcome: Value = serde_json::from_str(&result.content).unwrap();
         assert_eq!(outcome["available"], true, "{outcome}");
+        assert_eq!(outcome["cancelled"], cancelled);
+        if cancelled {
+            assert_eq!(outcome["remote"], "kept");
+            assert_eq!(outcome["remoteResults"], json!([]));
+        } else {
+            assert_eq!(outcome["remote"], "attempted");
+            assert_eq!(outcome["remoteResults"].as_array().unwrap().len(), 1);
+            let branch = &outcome["remoteResults"][0];
+            assert_eq!(branch["remote"], "origin");
+            assert_eq!(branch["branch"], "topic");
+            assert_eq!(branch["deleted"], !advance_topic);
+            assert_eq!(branch["error"].is_string(), advance_topic);
+        }
         if allow_all {
             assert_eq!(
                 outcome["local"]["cleanedPaths"],
@@ -336,6 +351,20 @@ async fn cleanup_follows_approval_mode_and_protects_local_drafts_and_advancing_b
                     .title
                     .contains("Cleanup pending")
             );
+            // Neither the card naming convention nor the button IDs identify a decision.
+            let mut renamed = crate::actions::session_store::find_session_by_run_id(
+                &ctx.storage_dir,
+                &pending.repository_id,
+                &pending.worktree_id,
+                &pending.run_id,
+            )
+            .unwrap();
+            let card = renamed.message.as_mut().unwrap();
+            card.id = "another-current-card".into();
+            for (index, option) in card.options.as_mut().unwrap().iter_mut().enumerate() {
+                option.id = format!("button-{index}");
+            }
+            restored.save_session_in_memory(&renamed).unwrap();
             let paths = PiPaths {
                 node: root.join("unused-node"),
                 script: root.join("unused-sidecar"),
@@ -346,31 +375,46 @@ async fn cleanup_follows_approval_mode_and_protects_local_drafts_and_advancing_b
                 request_id: "resume-promoted-cleanup".into(),
                 target: interrupted.read_target(),
                 run_id: Some(pending.run_id.clone()),
-                message_id: pending.message.as_ref().map(|message| message.id.clone()),
+                message_id: Some("another-current-card".into()),
                 action: SessionRecoveryAction::ContinueSubmitCleanup,
                 model_id: None,
                 locale: None,
             };
-            let mut stale = request.clone();
-            stale.request_id = "stale-promoted-cleanup".into();
-            stale.target.scope_version = "old-scope".into();
-            assert_eq!(
-                restored
-                    .run_session_recovery(
-                        &ctx.storage_dir,
-                        &paths,
-                        &supervisor,
-                        &models,
-                        &store,
-                        &stale,
-                        |_| Ok(())
-                    )
-                    .await
-                    .unwrap_err()
-                    .code,
-                crate::error::AppErrorCode::ActionInvalidInput
-            );
-            assert!(worktree.exists());
+            let mut stale_scope = request.clone();
+            stale_scope.target.scope_version = "old-scope".into();
+            let mut stale_card = request.clone();
+            stale_card.message_id = pending.message.as_ref().map(|message| message.id.clone());
+            let mut stale_dismiss = request.clone();
+            stale_dismiss.target.session_id = "old-session".into();
+            stale_dismiss.action = SessionRecoveryAction::DismissSession;
+            let mut unrelated = request.clone();
+            unrelated.action = SessionRecoveryAction::RetryPush {
+                set_upstream_remote: None,
+            };
+            let saved = std::fs::read(ctx.storage_dir.join("action-sessions.json")).unwrap();
+            for stale in [stale_scope, stale_card, stale_dismiss, unrelated] {
+                assert_eq!(
+                    restored
+                        .run_session_recovery(
+                            &ctx.storage_dir,
+                            &paths,
+                            &supervisor,
+                            &models,
+                            &store,
+                            &stale,
+                            |_| panic!("a stale decision must not run"),
+                        )
+                        .await
+                        .unwrap_err()
+                        .code,
+                    crate::error::AppErrorCode::ActionInvalidInput
+                );
+                assert!(worktree.exists());
+                assert_eq!(git(root, &["rev-parse", "HEAD"]), original_head);
+                assert!(
+                    std::fs::read(ctx.storage_dir.join("action-sessions.json")).unwrap() == saved
+                );
+            }
             let done = restored
                 .run_session_recovery(
                     &ctx.storage_dir,
@@ -390,6 +434,13 @@ async fn cleanup_follows_approval_mode_and_protects_local_drafts_and_advancing_b
                 done.session.summary
             );
             assert!(!worktree.exists());
+            assert!(
+                done.session
+                    .timeline
+                    .iter()
+                    .any(|entry| entry.label.contains("Kept local branch `topic`"))
+            );
+            assert_eq!(git(root, &["rev-parse", "refs/heads/topic"]), sha);
             assert!(git(root, &["ls-remote", "origin", "refs/heads/topic"]).is_empty());
             assert_eq!(git(root, &["rev-parse", "HEAD"]), original_head);
             assert_eq!(

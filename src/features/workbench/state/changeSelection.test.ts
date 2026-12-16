@@ -17,7 +17,7 @@ describe('worktree file selection', () => {
     expect(before.selectedKept).toEqual([tree.files[3]]);
     expect(before.unselectedIds).toEqual(['retry', 'lock']);
     expect(before).toMatchObject({
-      allNormalSelected: false, partiallySelectedNormal: true, hasPartial: true,
+      selectAll: { checked: false, indeterminate: true, action: 'select' }, hasPartial: true,
       totalSelectable: 5, conflicts: 1, keptConflicts: 1,
     });
     const edited = { ...tree, prompt: { revision: 1, text: 'still typing' } };
@@ -33,6 +33,22 @@ describe('worktree file selection', () => {
     expect(changeSelection(updated).kept).toEqual([]);
     expect(selectedFiles(updated)[0]).toBe(updated.files[0]);
     expect(selectedFiles(updated)[0].commitToken).toBe('fresh');
+  });
+
+  it.each([
+    { normal: false, selected: [], checked: false, indeterminate: false, action: 'disabled', next: [] },
+    { normal: false, selected: ['pay'], checked: false, indeterminate: true, action: 'clear', next: [] },
+    { normal: true, selected: ['pay'], checked: false, indeterminate: false, action: 'select', next: ['pay', 'order'] },
+    { normal: true, selected: ['order'], checked: true, indeterminate: false, action: 'clear', next: [] },
+  ])('keeps Select All state and behavior aligned with Local Keep: $action, normal=$normal', ({ normal, selected, checked, indeterminate, action, next }) => {
+    const tree = sampleWorktree();
+    const [order, pay] = tree.files;
+    tree.files = [...(normal ? [order] : []), { ...pay, localKeep: true }];
+    tree.selectedIds = selected;
+    const state = { ...emptyWorkbench(), worktrees: [tree] };
+    expect(changeSelection(tree).selectAll).toEqual({ checked, indeterminate, action });
+    const toggled = workbenchReducer(state, { type: 'selectAll', worktreeId: tree.worktreeId });
+    expect(toggled.worktrees[0].selectedIds).toEqual(next);
   });
 
   it('bounds ID reads for large scopes, summaries and bulk toggles without timing assumptions', () => {

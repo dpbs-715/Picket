@@ -37,16 +37,14 @@ export async function startDesktopAction(
   onProgress?: (event: ActionProgressEvent) => void,
 ): Promise<ActionCommandReply> {
   const onEvent = new Channel<unknown>();
-  const strictScope = request.profile === 'cpush';
+  const matchesRun = (session: ActionSessionSnapshot) => session.runId === request.requestId
+    && session.profile === request.profile && isMatchingActionTarget(session, request.target);
   let settled = false;
   if (onProgress) {
     onEvent.onmessage = (raw) => {
       if (settled) return;
       const decoded = decodeActionProgressEvent(raw);
-      const matches = strictScope
-        ? isMatchingActionTarget(decoded.session, request.target)
-        : isMatchingWorktree(decoded.session, request.target);
-      if (matches) {
+      if (matchesRun(decoded.session)) {
         onProgress(decoded);
       }
     };
@@ -57,10 +55,7 @@ export async function startDesktopAction(
   } finally {
     settled = true;
   }
-  const matches = strictScope
-    ? reply.session.modelId === request.modelId && isMatchingActionTarget(reply.session, request.target)
-    : isMatchingWorktree(reply.session, request.target);
-  if (reply.requestId !== request.requestId || !matches) {
+  if (reply.requestId !== request.requestId || !matchesRun(reply.session) || reply.session.modelId !== request.modelId) {
     throw new Error(getMessages(request.locale).desktop.cPushStartMismatch);
   }
   return reply;
@@ -78,16 +73,14 @@ export async function runDesktopSessionRecovery(
   onProgress?: (event: ActionProgressEvent) => void,
 ): Promise<ActionCommandReply> {
   const onEvent = new Channel<unknown>();
-  const matchesTarget = (session: ActionSessionSnapshot) => request.action.kind === 'bindRemoteAndPush'
-    ? isMatchingActionTarget(session, request.target)
-    : isMatchingWorktree(session, request.target);
+  const runId = request.action.kind === 'pullRebase' ? request.requestId : request.runId;
+  const matchesTarget = (session: ActionSessionSnapshot) => session.runId === runId && isMatchingActionTarget(session, request.target);
   let settled = false;
   if (onProgress) {
     onEvent.onmessage = (raw) => {
       if (settled) return;
       const decoded = decodeActionProgressEvent(raw);
-      const matchesRun = !request.runId || decoded.session.runId === request.runId;
-      if (matchesRun && matchesTarget(decoded.session)) {
+      if (matchesTarget(decoded.session)) {
         onProgress(decoded);
       }
     };
@@ -98,8 +91,7 @@ export async function runDesktopSessionRecovery(
   } finally {
     settled = true;
   }
-  const matchesRun = !request.runId || reply.session.runId === request.runId;
-  if (reply.requestId !== request.requestId || !matchesRun || !matchesTarget(reply.session)) {
+  if (reply.requestId !== request.requestId || !matchesTarget(reply.session)) {
     throw new Error(
       request.action.kind === 'pullRebase'
         ? getMessages(request.locale).desktop.pullRebaseMismatch

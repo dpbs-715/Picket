@@ -14,6 +14,7 @@ mod output_review;
 mod questions;
 mod reconcile;
 mod recovery;
+pub(super) mod recovery_options;
 mod remote_binding;
 mod runner;
 pub(super) mod session_helpers;
@@ -64,7 +65,7 @@ pub(super) struct CoordinatorInner {
     worktree_gates: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     session_bootstrap: tokio::sync::Mutex<bool>,
     pub(super) active_sessions: Mutex<HashMap<String, StoredActionSession>>,
-    pub(super) processed_requests: Mutex<BoundedMap<String, ActionCommandReply>>,
+    processed_requests: Mutex<BoundedMap<String, sessions::ProcessedRequest>>,
 }
 
 impl Default for CoordinatorInner {
@@ -179,6 +180,14 @@ impl CustomActionCoordinator {
             run_id: run_id.to_owned(),
             pi_request_id: pi_request_id.to_owned(),
         }
+    }
+
+    fn request_cancelled(&self, run_id: &str, request_id: &str) -> bool {
+        !self.inner.active_pi_requests.lock().is_ok_and(|requests| {
+            requests
+                .get(run_id)
+                .is_none_or(|active| active.id == request_id && !active.cancelled)
+        })
     }
 
     pub fn cancel_pi_request(&self, supervisor: &PiSupervisor, run_id: &str) -> Result<(), String> {

@@ -8,9 +8,8 @@ import { Popover } from '../../../ui/shadcn/popover';
 import { ToggleGroup, ToggleGroupItem } from '../../../ui/shadcn/toggle-group';
 import type { RepositoryMenuActions } from '../hooks/useRepositoryMenuActions';
 import { describeRemoteStatus } from '../state/remoteStatus';
-import { isActiveSession } from '../state/workbench';
 import type { Repository, WorkbenchState, Worktree } from '../state/workbench';
-import type { RepositoryPickerControls } from '../types';
+import type { RepositoryPickerControls, WorkbenchGitControls } from '../types';
 import type { BranchManagementIntent } from '../state/branchManagement';
 import { branchPickerFocusEvents, restoreBranchTriggerFocus } from './branchPickerFocus';
 import { BranchPickerContent } from './BranchPickerContent';
@@ -24,7 +23,7 @@ export type WorkbenchMainView = 'git' | 'run';
 
 type Menu = 'repository' | 'branch' | 'remote' | null;
 
-interface Props {
+interface Props extends WorkbenchGitControls {
   state: WorkbenchState;
   worktree?: Worktree;
   repository?: Repository;
@@ -34,9 +33,7 @@ interface Props {
   pinned: boolean;
   hasUpdate?: boolean;
   repositoryPicker: RepositoryPickerControls;
-  branchBusy: boolean;
   branchManagement?(intent: BranchManagementIntent): boolean;
-  pullBusy?: boolean;
   bindRemoteDisabled?: boolean;
   bindRemoteOpen?: boolean;
   bindRemoteAwaitingStatus?: boolean;
@@ -44,9 +41,6 @@ interface Props {
   onCollapse(): void;
   onPin(): void;
   onSettings(): void;
-  onSwitch(worktreeId: string): void;
-  onBranch(kind: GitBranchAction, branch: string): Promise<boolean>;
-  onPull(): void;
   onBindRemote?(): void;
   onSelectMainView?(view: WorkbenchMainView): void;
 }
@@ -70,8 +64,7 @@ export function ContextHeader(props: Props) {
   const missingGit = worktree?.readError?.kind === 'notInitialized';
   const remoteStatus = worktree ? describeRemoteStatus(worktree, locale) : undefined;
   const trackedRemote = remoteStatus?.tracked;
-  const repoWorktrees = state.worktrees.filter((tree) => tree.repositoryId === repository?.id);
-  const branchDisabled = props.branchBusy || !!worktree?.readError || repoWorktrees.some(isActiveSession);
+  const { repoWorktrees, branchDisabled } = props;
   const activeView: WorkbenchMainView = props.activeMainView ?? 'git';
   const activeRunCount = props.activeRunCount ?? 0;
 
@@ -89,7 +82,7 @@ export function ContextHeader(props: Props) {
   function setSectionOpen(section: BranchSection, open: boolean) {
     setExpandedSections((previous) => ({ ...previous, [section]: open }));
   }
-  function switchTree(id: string) { props.onSwitch(id); setMenu(null); }
+  function switchTree(id: string) { props.onSwitchWorktree(id); setMenu(null); }
   const close = () => { branchLayerActive.current = false; setMenu(null); };
 
   return <header className="context-header">
@@ -195,7 +188,11 @@ export function ContextHeader(props: Props) {
             </Button>}>
             {remoteStatus && <>
               <RemoteStatusDetails status={remoteStatus} />
-              {!worktree?.readError && <div className="menu-divider"><Button className="secondary" disabled={props.pullBusy || repoWorktrees.some(isActiveSession)} onClick={() => { close(); props.onPull(); }}>{props.pullBusy ? t.header.syncing : t.header.pullAndRebase}</Button></div>}
+              {!worktree?.readError && <div className="menu-divider">
+                <Button className="secondary" disabled={!props.onPull} onClick={() => { close(); props.onPull?.(); }}>
+                  {props.pullBusy ? t.header.syncing : t.header.pullAndRebase}
+                </Button>
+              </div>}
             </>}
           </Popover>}
         </div>}

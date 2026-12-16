@@ -18,13 +18,14 @@ interface Props {
   setActionStack: Dispatch<SetStateAction<ActionOverlayItem[]>>;
   modelOverlayOpen: boolean;
   setModelOverlay: Dispatch<SetStateAction<ModelOverlayState>>;
+  onSelectAction(actionId: string | null): void;
   onSyncActionToAllRepos: (action: CustomActionConfig, overwrite: boolean) => CustomActionSyncResult;
   dispatch: WorkbenchDispatch;
   notify: NotifyFn;
 }
 
 export function ActionOverlays({ state, worktree, repository, actions, actionStack, setActionStack,
-  modelOverlayOpen, setModelOverlay, onSyncActionToAllRepos, dispatch, notify }: Props) {
+  modelOverlayOpen, setModelOverlay, onSelectAction, onSyncActionToAllRepos, dispatch, notify }: Props) {
   const t = getMessages(state.locale);
   const viewKey = worktree?.worktreeId;
   const model = state.models.find((m) => m.id === state.activeModelId);
@@ -64,9 +65,7 @@ export function ActionOverlays({ state, worktree, repository, actions, actionSta
                 activeActionId={activeCustomAction?.id ?? null}
                 otherRepoCount={otherRepositories.length}
                 onClose={() => setActionStack([])}
-                onSelectActive={(actionId) => {
-                  dispatch({ type: 'selectActiveAction', repositoryId: worktree.repositoryId, actionId });
-                }}
+                onSelectActive={onSelectAction}
                 onNewAction={(mode) => setActionStack((prev) => [...prev, { kind: 'create', mode }])}
                 onEditAction={(action) => setActionStack((prev) => [...prev, { kind: 'edit', action }])}
                 onDeleteAction={deleteAction}

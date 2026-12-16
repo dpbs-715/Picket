@@ -306,7 +306,7 @@ export function fixture(scenario: Scenario = 'typing'): WorkbenchState {
         description: 'Unable to reach remote. Local commits are preserved; retrying only pushes existing commits.',
         scope: 'upstream/feat/pay',
         commits,
-        options: [{ id: 'retry-push', label: 'Retry Push', recommended: true }],
+        options: [{ id: 'retry-push', recoveryAction: { kind: 'retryPush' }, label: 'Retry Push', recommended: true }],
       }];
       break;
     case 'conflict':
@@ -321,8 +321,8 @@ export function fixture(scenario: Scenario = 'typing'): WorkbenchState {
         scope: 'Rebase · 1 conflicted file',
         files: conflictFiles,
         options: [
-          { id: 'agent-merge', label: 'Let Agent Merge', recommended: true },
-          { id: 'manual-merge', label: 'Merge Manually' },
+          { id: 'agent-merge', recoveryAction: { kind: 'agentConflictMerge' }, label: 'Let Agent Merge', recommended: true },
+          { id: 'manual-merge', recoveryAction: { kind: 'manualMerge' }, label: 'Merge Manually' },
         ],
       }];
       break;
@@ -346,7 +346,7 @@ export function fixture(scenario: Scenario = 'typing'): WorkbenchState {
         title: 'Conflict resolved. Continue pushing?',
         description: 'Local commits are preserved and not yet pushed to remote.',
         commits,
-        options: [{ id: 'continue-push', label: 'Continue Push', recommended: true }],
+        options: [{ id: 'continue-push', recoveryAction: { kind: 'retryPush' }, label: 'Continue Push', recommended: true }],
       }];
       break;
     case 'no-model':

@@ -39,7 +39,7 @@ impl CustomActionCoordinator {
         snapshot: Option<RepositorySnapshot>,
     ) -> Result<ActionCommandReply, String> {
         let reason = i18n::actions::checkpoint_save_failed(session.locale);
-        session.transition(ActionSessionStatus::Failed);
+        session.fail();
         session.summary = reason.into();
         session.message = Some(WorkflowUiMessage {
             id: format!("checkpoint-failed-{}", session.run_id),
@@ -67,13 +67,44 @@ impl CustomActionCoordinator {
     }
 }
 
+/// A failed checkpoint after a write must stop the workflow, not become a
+/// recoverable per-file or per-branch error.
+#[derive(Debug)]
+pub(super) enum StepError {
+    Failed(String),
+    Checkpoint(String),
+}
+
+impl From<String> for StepError {
+    fn from(reason: String) -> Self {
+        Self::Failed(reason)
+    }
+}
+
+impl From<StepError> for PiToolExecutionResult {
+    fn from(error: StepError) -> Self {
+        match error {
+            StepError::Failed(reason) => Self::error(reason),
+            StepError::Checkpoint(reason) => Self::checkpoint_failure(&reason),
+        }
+    }
+}
+
 impl ActionToolContext {
+    /// Pi tool entry points only. Host operations propagate the typed failure.
     pub(super) async fn checkpoint(&self) -> Result<(), PiToolExecutionResult> {
+        self.save_checkpoint().await.map_err(Into::into)
+    }
+
+    pub(super) async fn save_checkpoint(&self) -> Result<(), StepError> {
         let mut session = {
-            let mut state = self.run_state.lock().map_err(|_| {
-                PiToolExecutionResult::checkpoint_failure("Action state is unavailable")
-            })?;
-            state.apply_progress(ActionSessionStatus::Running, None, None);
+            let state = self
+                .run_state
+                .lock()
+                .map_err(|_| StepError::Checkpoint("Action state is unavailable".into()))?;
+            if !state.running() {
+                return Err(StepError::Checkpoint("Action is not running.".into()));
+            }
             state.to_stored_session(&self.persist_meta())
         };
         if self
@@ -85,7 +116,7 @@ impl ActionToolContext {
             return self
                 .coordinator
                 .save_session_in_memory(&session)
-                .map_err(PiToolExecutionResult::error);
+                .map_err(StepError::Checkpoint);
         }
         let snapshot = self
             .store
@@ -95,19 +126,17 @@ impl ActionToolContext {
         let reply = self
             .coordinator
             .stop_after_checkpoint_failure(&mut session, &self.request_id, snapshot)
-            .map_err(PiToolExecutionResult::error)?;
-        if let Ok(mut state) = self.run_state.lock() {
-            state.sync_from_stored(&session);
-            state.settled_reply = Some(reply.clone());
-        }
+            .map_err(StepError::Checkpoint)?;
+        self.accept_tool_reply(reply.clone())
+            .map_err(StepError::Checkpoint)?;
         (self.raw_emit)(ActionProgressEvent {
             protocol_version: ACTION_PROTOCOL_VERSION,
             session: reply.session,
             repository_snapshot: reply.repository_snapshot,
             trusted_action_update: None,
         });
-        Err(PiToolExecutionResult::checkpoint_failure(
-            i18n::actions::checkpoint_save_failed(self.locale),
+        Err(StepError::Checkpoint(
+            i18n::actions::checkpoint_save_failed(self.locale).into(),
         ))
     }
 }

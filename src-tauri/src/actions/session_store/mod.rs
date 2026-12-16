@@ -51,12 +51,13 @@ pub(crate) async fn repositories_needing_recovery(
         Ok(sessions
             .into_iter()
             .filter(|s| {
+                let unfinished_cleanup = matches!(
+                    s.status,
+                    ActionSessionStatus::Failed | ActionSessionStatus::Interrupted
+                ) && s.submit_ledger.promotion.is_some();
                 s.status.is_active()
-                    || (matches!(
-                        s.status,
-                        ActionSessionStatus::Failed | ActionSessionStatus::Interrupted
-                    ) && !s.notice_dismissed
-                        && s.submit_ledger.promotion.is_some())
+                    || (!s.notice_dismissed
+                        && (unfinished_cleanup || s.submit_ledger.unverified_target().is_some()))
             })
             .map(|s| s.repository_id)
             .collect())
@@ -86,9 +87,22 @@ pub async fn upsert_session_async(
     storage_dir: &Path,
     session: StoredActionSession,
 ) -> Result<(), String> {
+    save_if_current(storage_dir, session, || true).await
+}
+
+/// A display update can be queued behind the final write. Check ownership
+/// under the same file lock, not just before the asynchronous handoff.
+pub(super) async fn save_if_current(
+    storage_dir: &Path,
+    session: StoredActionSession,
+    current: impl FnOnce() -> bool + Send + 'static,
+) -> Result<(), String> {
     let dir = storage_dir.to_path_buf();
     let path = sessions_file_path(&dir);
     storage::run_blocking_locked(path, move || {
+        if !current() {
+            return Ok(());
+        }
         let (mut sessions, _, _) = load_store_unlocked(&dir, LanguageKind::En);
         upsert_in_vec(&mut sessions, session);
         save_store_unlocked(&dir, sessions)

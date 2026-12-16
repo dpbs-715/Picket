@@ -76,7 +76,7 @@ impl CustomActionCoordinator {
         let _admission = self.admit(&request.target, kind, request.locale).await?;
         let id = &request.request_id;
         if let Some(reply) =
-            self.lookup_processed_request(id, &request.target, Some(id), request.locale)?
+            self.lookup_processed_request(id, &request.target, Some(id), None, request.locale)?
         {
             if reply.session.profile != request.profile
                 || reply.session.action_id != definition.id
@@ -92,7 +92,7 @@ impl CustomActionCoordinator {
         let prepared = run.prepare(definition, models).await?;
         let _cancel_guard = self.register_active_pi_request(supervisor, id, id);
         let reply = run.execute(prepared, Arc::new(on_progress)).await?;
-        self.record_processed_request(id, &reply)
+        self.record_processed_request(&reply, None)
             .map_err(action_error)?;
         Ok(reply)
     }

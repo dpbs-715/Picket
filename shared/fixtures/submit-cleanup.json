@@ -1,0 +1,34 @@
+{
+  "runId": "run-cleanup",
+  "repositoryId": "repo-orders",
+  "worktreeId": "wt-orders",
+  "sessionId": "session-orders",
+  "gitMetadataId": "checkout-orders",
+  "actionId": "submit",
+  "actionLabel": "Submit",
+  "profile": "customAction",
+  "frozenScopeVersion": "scope-orders",
+  "modelId": "",
+  "frozenFileIds": [],
+  "committedFileIds": [],
+  "skippedFileIds": [],
+  "status": "needsDecision",
+  "activity": { "kind": "needsDecision", "decision": "submitCleanup" },
+  "summary": "Cleanup pending",
+  "message": {
+    "id": "card-47",
+    "kind": "question",
+    "title": "Merge into test recorded. Cleanup pending.",
+    "description": "Cleanup pending",
+    "scope": "test",
+    "options": [
+      { "id": "choice-x", "label": "Continue Cleanup", "recommended": true, "recoveryAction": { "kind": "continueSubmitCleanup" } },
+      { "id": "choice-y", "label": "Keep Files and Branches", "recoveryAction": { "kind": "dismissSession" } }
+    ]
+  },
+  "timeline": [],
+  "qaLog": [],
+  "commits": [],
+  "links": [],
+  "canRetryRemaining": false
+}

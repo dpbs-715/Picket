@@ -21,6 +21,7 @@ interface Props {
   textareaRef: RefObject<HTMLTextAreaElement | null>;
   onClosePrompt: () => void;
   onEditAction: (action: CustomActionConfig) => void;
+  onSelectAction(actionId: string | null): void;
   dispatch: WorkbenchDispatch;
 }
 
@@ -36,6 +37,7 @@ export function ActionContextStrip({
   textareaRef,
   onClosePrompt,
   onEditAction,
+  onSelectAction,
   dispatch,
 }: Props) {
   const { t } = useI18n();
@@ -90,7 +92,7 @@ export function ActionContextStrip({
                   {worktree && (
                     <Button
                       className="secondary compact"
-                      onClick={() => dispatch({ type: 'selectActiveAction', repositoryId: worktree.repositoryId, actionId: null })}
+                      onClick={() => onSelectAction(null)}
                     >
                       {t.actions.switchBackCPush}
                     </Button>

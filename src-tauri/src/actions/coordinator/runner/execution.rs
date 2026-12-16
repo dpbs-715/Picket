@@ -7,10 +7,9 @@ use super::{
 use crate::{
     actions::{
         coordinator::{
-            CustomActionCoordinator,
             context::{
-                ActionRunState, ActionToolContext, ProgressEmitFn, RawEventEmitFn,
-                SessionPersistMeta, push_timeline_step,
+                ActionRunState, ActionToolContext, RawEventEmitFn, SessionPersistMeta,
+                push_timeline_step,
             },
             output_review::OutputReviewer,
             session_helpers::scope_badge,
@@ -159,7 +158,6 @@ impl Run<'_> {
             self.opening_message(&prepared.scope, &prepared.action.label, checked);
         ActionRunState {
             git_metadata_id: Some(std::mem::take(&mut prepared.metadata_id)),
-            status: ActionSessionStatus::Running,
             timeline,
             message: Some(message),
             frozen_files: std::mem::take(&mut prepared.scope.files),
@@ -267,12 +265,9 @@ impl Run<'_> {
             locale: req.locale,
             commit_language: req.commit_language,
         };
-        let emit = progress_emitter(
-            self.coordinator.clone(),
-            run_state.clone(),
-            meta,
-            raw_emit.clone(),
-        );
+        let emit =
+            self.coordinator
+                .progress_emitter(run_state.clone(), meta, None, raw_emit.clone());
         Arc::new(ActionToolContext {
             coordinator: self.coordinator.clone(),
             store: self.store.clone(),
@@ -301,34 +296,6 @@ impl Run<'_> {
             approval_mode: req.approval_mode,
         })
     }
-}
-
-fn progress_emitter(
-    coordinator: CustomActionCoordinator,
-    state: Arc<Mutex<ActionRunState>>,
-    meta: SessionPersistMeta<String>,
-    send: RawEventEmitFn,
-) -> ProgressEmitFn {
-    Arc::new(move |status, call, message, repository_snapshot| {
-        let (stored, trusted_action_update) = {
-            let Ok(mut state) = state.lock() else { return };
-            if state.settled_reply.is_some() {
-                return;
-            }
-            state.apply_progress(status, call, message);
-            (
-                state.to_stored_session(&meta),
-                state.trusted_action_update.clone(),
-            )
-        };
-        let _ = coordinator.save_session_in_memory(&stored);
-        send(ActionProgressEvent {
-            protocol_version: ACTION_PROTOCOL_VERSION,
-            session: stored.to_public(),
-            trusted_action_update,
-            repository_snapshot,
-        });
-    })
 }
 
 fn plan_file(file: &FrozenCPushFile) -> PiPlanFileEntry {

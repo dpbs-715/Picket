@@ -21,11 +21,7 @@ pub(super) async fn dispatch(
     tool_name: PiToolName,
     args: Value,
 ) -> PiToolExecutionResult {
-    if !ctx
-        .run_state
-        .lock()
-        .is_ok_and(|st| st.settled_reply.is_none() && !st.user_cancelled)
-    {
+    if !ctx.run_state.lock().is_ok_and(|st| st.running()) {
         return PiToolExecutionResult::error("Action already settled or cancelled by user.");
     }
     if !ctx.profile.allows_tool(tool_name) {
@@ -177,6 +173,9 @@ fn record_result(
     let Ok(mut st) = ctx.run_state.lock() else {
         return;
     };
+    if !st.running() {
+        return;
+    }
     if result.ok && !result.is_error {
         if let Some(last) = st.timeline.last_mut().filter(|step| step.state == "active") {
             last.state = "done".into();

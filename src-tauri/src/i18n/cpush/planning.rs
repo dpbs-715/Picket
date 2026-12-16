@@ -41,11 +41,13 @@ pub fn cpush_sensitive_question(
         (LanguageKind::En, true) => vec![
             crate::actions::types::CPushMessageOption {
                 id: "skip".into(),
+                recovery_action: None,
                 label: "Exclude these files and commit the rest".into(),
                 recommended: Some(true),
             },
             crate::actions::types::CPushMessageOption {
                 id: "include".into(),
+                recovery_action: None,
                 label: "Confirmed safe, commit and push together".into(),
                 recommended: None,
             },
@@ -53,11 +55,13 @@ pub fn cpush_sensitive_question(
         (LanguageKind::En, false) => vec![
             crate::actions::types::CPushMessageOption {
                 id: "skip".into(),
+                recovery_action: None,
                 label: "Skip for now and keep locally".into(),
                 recommended: Some(true),
             },
             crate::actions::types::CPushMessageOption {
                 id: "include".into(),
+                recovery_action: None,
                 label: "Confirmed safe, commit and push".into(),
                 recommended: None,
             },
@@ -65,11 +69,13 @@ pub fn cpush_sensitive_question(
         (LanguageKind::Zh, true) => vec![
             crate::actions::types::CPushMessageOption {
                 id: "skip".into(),
+                recovery_action: None,
                 label: "排除这些文件，仅提交其余改动".into(),
                 recommended: Some(true),
             },
             crate::actions::types::CPushMessageOption {
                 id: "include".into(),
+                recovery_action: None,
                 label: "确认安全，一并提交并推送".into(),
                 recommended: None,
             },
@@ -77,11 +83,13 @@ pub fn cpush_sensitive_question(
         (LanguageKind::Zh, false) => vec![
             crate::actions::types::CPushMessageOption {
                 id: "skip".into(),
+                recovery_action: None,
                 label: "暂不提交，保留在本地".into(),
                 recommended: Some(true),
             },
             crate::actions::types::CPushMessageOption {
                 id: "include".into(),
+                recovery_action: None,
                 label: "确认安全，继续提交并推送".into(),
                 recommended: None,
             },

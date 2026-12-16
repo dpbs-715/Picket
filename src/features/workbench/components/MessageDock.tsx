@@ -77,17 +77,17 @@ export function MessageDock(props: Props) {
   const pushForm = incomingForm?.kind === 'push' && primary?.id === incomingForm.messageId ? incomingForm : undefined;
   const remoteForm = manualForm ?? pushForm;
   const bindingFormId = useId();
-  const keepLocal = pushForm && primary?.options?.find((option) => option.id === 'dismiss-session');
+  const keepLocal = pushForm && primary?.options?.find((option) => option.recoveryAction?.kind === 'dismissSession');
   const progress = primary?.progress;
   const text = primary ? (props.worktree.replies[primary.id] ?? '') : '';
   const questionnaire = primary?.questionnaire;
   const questions = questionnaire?.questions ?? [];
   const isQuestionnaire = questions.length > 0;
-  const isSubmitCleanup = primary?.options?.some((option) => option.id === 'continue-submit-cleanup');
-  const canReply = primary
-    ? !isQuestionnaire && !isSubmitCleanup && !pushForm && (primary.kind === 'question' || primary.kind === 'conflict')
-    : false;
   const activeRun = props.worktree.activeRun;
+  const canReply = Boolean(primary && !isQuestionnaire && !pushForm && (
+    (primary.kind === 'question' && (activeRun?.activity?.kind !== 'needsDecision' || activeRun.activity.decision === 'chooseUpstream'))
+    || (props.worktree.sessionStatus === 'conflict' && primary.kind === 'conflict' && primary.options?.length)
+  ));
   const canFollowUpAction = primary
     ? !isQuestionnaire
       && activeRun?.profile === 'customAction'

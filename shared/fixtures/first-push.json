@@ -31,7 +31,7 @@
       "kind": "question",
       "title": "Confirm where to push",
       "description": "Your commit is saved locally.",
-      "options": [{ "id": "dismiss-session", "label": "Keep Local Commits" }]
+      "options": [{ "id": "dismiss-session", "label": "Keep Local Commits", "recoveryAction": { "kind": "dismissSession" } }]
     },
     "timeline": [],
     "qaLog": [],

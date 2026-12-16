@@ -63,6 +63,14 @@ impl From<GitExecError> for AppError {
     }
 }
 
+/// Explicit form addresses are restricted to HTTPS/SSH. Git-configured
+/// destinations retain the same transport policy as an ordinary named push.
+#[derive(Clone, Copy)]
+pub(super) enum PinnedAddress<'a> {
+    Confirmed(&'a str),
+    Configured(&'a str),
+}
+
 enum ExecutionMode<'a> {
     Read,
     StageSnapshot(mpsc::Sender<Vec<u8>>),
@@ -72,7 +80,7 @@ enum ExecutionMode<'a> {
     PinnedRemote {
         name: &'a str,
         marker: &'a str,
-        address: &'a str,
+        address: PinnedAddress<'a>,
         pre_push: Option<PinnedPrePush<'a>>,
     },
 }
@@ -265,10 +273,16 @@ impl GitReader {
     }
     // Repository write coordinators call these runners only after their safety checks.
     // Unlike reads, writes and hooks must not override the user's hooksPath.
-    pub async fn write(&self, root: &Path, args: &[&str]) -> Result<GitOutput, String> {
+    pub(super) async fn write_typed(
+        &self,
+        root: &Path,
+        args: &[&str],
+    ) -> Result<GitOutput, GitExecError> {
         self.execute(root, args, ExecutionMode::Write, None, None)
             .await
-            .map_err(Into::into)
+    }
+    pub async fn write(&self, root: &Path, args: &[&str]) -> Result<GitOutput, String> {
+        self.write_typed(root, args).await.map_err(Into::into)
     }
     pub async fn write_with(
         &self,
@@ -306,13 +320,14 @@ impl GitReader {
         command: &[&str],
         refs: &[&str],
     ) -> Result<GitOutput, String> {
-        self.run_at(root, address, command, refs, None).await
+        self.run_at(root, PinnedAddress::Confirmed(address), command, refs, None)
+            .await
     }
 
     pub(super) async fn push_at(
         &self,
         root: &Path,
-        address: &str,
+        address: PinnedAddress<'_>,
         remote: &str,
         branch_ref: &str,
         oid: &str,
@@ -351,7 +366,7 @@ impl GitReader {
     async fn run_at(
         &self,
         root: &Path,
-        address: &str,
+        address: PinnedAddress<'_>,
         command: &[&str],
         refs: &[&str],
         pre_push: Option<PinnedPrePush<'_>>,
@@ -428,8 +443,15 @@ impl GitReader {
             command.args(["-c", "core.hooksPath=/dev/null"]);
         }
         let allow_protocol = match mode {
-            ExecutionMode::Remote => "file:https:http:ssh:git",
-            ExecutionMode::PinnedRemote { .. } => "https:ssh",
+            ExecutionMode::Remote
+            | ExecutionMode::PinnedRemote {
+                address: PinnedAddress::Configured(_),
+                ..
+            } => "file:https:http:ssh:git",
+            ExecutionMode::PinnedRemote {
+                address: PinnedAddress::Confirmed(_),
+                ..
+            } => "https:ssh",
             _ => "",
         };
         let is_remote = !allow_protocol.is_empty();
@@ -441,7 +463,7 @@ impl GitReader {
             if let ExecutionMode::PinnedRemote {
                 name,
                 marker,
-                address,
+                address: PinnedAddress::Confirmed(address) | PinnedAddress::Configured(address),
                 pre_push,
             } = mode
             {

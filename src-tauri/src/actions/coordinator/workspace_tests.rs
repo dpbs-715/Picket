@@ -871,7 +871,6 @@ echo "formatted"
             qa_log: vec![],
             commits: vec![],
             links: vec![],
-            can_retry_remaining: false,
             push_authorized: false,
             first_remote_push: None,
             auto_collapse: false,
@@ -1442,15 +1441,23 @@ async fn custom_action_agent_first_recovery_handoff_and_zero_token_retry_push() 
     let (settled_status, handoff_msg_id) = {
         let st = run_state.lock().unwrap();
         (
-            st.settled_reply.as_ref().map(|r| r.session.status),
-            st.settled_reply
-                .as_ref()
+            st.settled_reply().map(|r| r.session.status),
+            st.settled_reply()
                 .and_then(|r| r.session.message.as_ref())
                 .map(|m| m.id.clone()),
         )
     };
     assert_eq!(settled_status, Some(ActionSessionStatus::PushFailed));
     assert!(handoff_msg_id.is_some());
+
+    // A late display update cannot overwrite the host's already published handoff.
+    let session_file = storage.join("action-sessions.json");
+    let handoff_bytes = fs::read(&session_file).unwrap();
+    ctx.persist_progress("Late model progress".into()).await;
+    assert!(
+        fs::read(&session_file).unwrap() == handoff_bytes,
+        "handoff changed after late progress"
+    );
 
     // 5. Remove the remote rejection and execute zero-token Host Recovery (`RetryPush`):
     fs::remove_file(&hook).unwrap();
@@ -1509,7 +1516,7 @@ async fn custom_action_agent_first_recovery_handoff_and_zero_token_retry_push() 
     .await;
     assert!(handoff.ok, "{}", handoff.content);
     let state = ctx.run_state.lock().unwrap();
-    let next = &state.settled_reply.as_ref().unwrap().session;
+    let next = &state.settled_reply().unwrap().session;
     assert_eq!(next.status, ActionSessionStatus::NeedsDecision);
     assert!(next.first_push_branch.is_none());
     assert!(

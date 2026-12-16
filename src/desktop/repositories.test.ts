@@ -298,6 +298,18 @@ describe('Desktop Git adapter and shared protocols', () => {
     expect(decodeActionCommandReply(actionReply('ok-plan')).requestId).toBe('ok-plan');
   });
 
+  it('rejects retry replies from a different run, session or frozen scope even on the same worktree', async () => {
+    const reply = actionReply('retry-1');
+    const command = { kind: 'runRecovery', requestId: reply.requestId, target, runId: 'original',
+      messageId: 'choice', action: { kind: 'retryPush' } } as const;
+    for (const change of [{ runId: 'other' }, { sessionId: 'other' }, { frozenScopeVersion: 'other' }]) {
+      mockIPC(() => ({ ...reply, session: { ...reply.session, runId: command.runId, ...change } }));
+      await expect(executeCommand(desktopServices, command)).rejects.toThrow();
+    }
+    mockIPC(() => ({ ...reply, session: { ...reply.session, runId: command.runId } }));
+    await expect(executeCommand(desktopServices, command)).resolves.toMatchObject({ requestId: reply.requestId });
+  });
+
   it('rejects missing commitTokens or recovery runId before invoking desktop IPC', async () => {
     const called = vi.fn(); mockIPC(called);
     await expect(executeCommand(desktopServices, {

@@ -484,6 +484,80 @@ async fn splits_commits_reconfirms_out_of_scope_recovers_from_step2_hook_failure
     let first_commit_oid = paused.session.commits[0].oid.clone();
     let err_msg_id = paused.session.message.as_ref().unwrap().id.clone();
 
+    // A v4 pause without its UI card must rebuild the same choice from the
+    // verified prefix, not by recognizing the wording of a button.
+    let legacy_dir = tempfile::tempdir().unwrap();
+    let mut legacy: serde_json::Value =
+        serde_json::from_slice(&fs::read(temp.path().join("action-sessions.json")).unwrap())
+            .unwrap();
+    let record = legacy["sessions"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|r| r["runId"] == paused.session.run_id)
+        .unwrap()
+        .as_object_mut()
+        .unwrap();
+    assert_eq!(record.remove("hostDecision").unwrap(), "remainingCommits");
+    assert_eq!(record["canRetryRemaining"], true);
+    record.remove("message");
+    fs::write(
+        legacy_dir.path().join("action-sessions.json"),
+        serde_json::to_vec(&legacy).unwrap(),
+    )
+    .unwrap();
+    let cold = CustomActionCoordinator::default();
+    let (active, _) = cold
+        .restore_cpush(
+            legacy_dir.path(),
+            &repo_store,
+            &[repo_store.refresh(&target).await.unwrap()],
+        )
+        .await
+        .unwrap();
+    assert_eq!(active[0].activity, paused.session.activity);
+    assert_eq!(active[0].commits, paused.session.commits);
+    assert_eq!(
+        active[0]
+            .message
+            .as_ref()
+            .unwrap()
+            .options
+            .as_ref()
+            .unwrap()[0]
+            .recovery_action,
+        Some(SessionRecoveryAction::RetryRemainingCommits)
+    );
+
+    // A replay with a different scope must not even attempt the remaining step.
+    let mut retry = SessionRecoveryRequest {
+        request_id: "stale-retry".into(),
+        target: target.clone(),
+        run_id: Some(paused.session.run_id.clone()),
+        message_id: Some(err_msg_id.clone()),
+        action: SessionRecoveryAction::RetryRemainingCommits,
+        model_id: None,
+        locale: None,
+    };
+    retry.target.scope_version = "changed".into();
+    assert!(
+        coordinator
+            .run_session_recovery(
+                temp.path(),
+                &paths,
+                &supervisor,
+                &models,
+                &repo_store,
+                &retry,
+                |_| panic!("no progress on a stale retry")
+            )
+            .await
+            .is_err()
+    );
+    assert_eq!(
+        text_git(&fixture.root, &["rev-parse", "HEAD"]),
+        first_commit_oid
+    );
     // Remove the temporary hook block and retry remaining steps (`C04`):
     fs::remove_file(&hook_path).unwrap();
     let finished = coordinator

@@ -72,6 +72,9 @@ impl CustomActionCoordinator {
         self.validate_session_checkout(repo_store, &request.target, &session)
             .await?;
 
+        if session.status == ActionSessionStatus::PushFailed && !session.can_retry_push() {
+            return Ok(None);
+        }
         if let Some(FirstRemotePush::Approved(approval)) = session.first_remote_push.as_ref() {
             let Some((destination, snapshot)) = repo_store
                 .verify_first_push(&request.target, approval, locale)
@@ -133,6 +136,13 @@ impl CustomActionCoordinator {
             return Ok(None);
         }
 
+        if !local_snapshot
+            .worktrees
+            .iter()
+            .any(|tree| session.matches_recovery_tree(tree))
+        {
+            return Ok(None);
+        }
         // 2. Rebase / conflict is no longer active! Verify live remote reachability:
         let (verified_live, verified_snapshot) = repo_store
             .inspect_checkout_remote_status(
@@ -144,6 +154,16 @@ impl CustomActionCoordinator {
             .await
             .map_err(|msg| AppError::git(AppErrorCode::GitFailed, msg))?;
 
+        if verified_live.rebase_in_progress
+            || verified_live.merge_or_other_in_progress
+            || !verified_live.conflicted_files.is_empty()
+            || !verified_snapshot
+                .worktrees
+                .iter()
+                .any(|tree| session.matches_recovery_tree(tree))
+        {
+            return Ok(None);
+        }
         let remote_verified = verified_snapshot
             .worktrees
             .iter()
@@ -215,7 +235,7 @@ impl CustomActionCoordinator {
                 questionnaire: None,
                 progress: None,
             });
-        } else if !session.push_authorized {
+        } else if !session.can_push() {
             session.finish(ActionOutcome::Rebased);
             session.auto_collapse = false;
             session.timeline.push(WorkflowTimelineItem {
@@ -245,7 +265,7 @@ impl CustomActionCoordinator {
                 .as_ref()
                 .map(|u| u.display.as_str())
                 .unwrap_or_else(|| i18n::repository::remote_branch_fallback(locale));
-            session.transition(ActionSessionStatus::NeedsDecision);
+            session.await_continue_push();
             session.auto_collapse = false;
             session.timeline = vec![
                 WorkflowTimelineItem {
@@ -268,18 +288,7 @@ impl CustomActionCoordinator {
                 scope: Some(i18n::cpush::cpush_push_stage_scope(locale, target_label)),
                 files: None,
                 commits: (!commits.is_empty()).then_some(commits),
-                options: Some(vec![
-                    WorkflowMessageOption {
-                        id: "continue-push".into(),
-                        label: i18n::cpush::cpush_option_continue_push(locale).into(),
-                        recommended: Some(true),
-                    },
-                    WorkflowMessageOption {
-                        id: "dismiss-session".into(),
-                        label: i18n::cpush::cpush_option_skip_push_keep_local(locale).into(),
-                        recommended: None,
-                    },
-                ]),
+                options: Some(super::recovery_options::push_options(&session)),
                 links: (!session.links.is_empty()).then_some(session.links.clone()),
                 card: None,
                 questionnaire: None,
@@ -309,7 +318,6 @@ impl CustomActionCoordinator {
     ) -> Result<ActionProgressEvent, AppError> {
         let locale = session.locale;
         session.finish(ActionOutcome::Pushed);
-        session.first_remote_push = None;
         session.auto_collapse = true;
         session.timeline.push(WorkflowTimelineItem {
             state: "done".into(),

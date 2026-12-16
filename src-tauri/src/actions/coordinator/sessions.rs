@@ -1,6 +1,11 @@
 //! Unified session cache, startup restoration, notice dismissal and checkout-scoped summaries.
 
-use super::CustomActionCoordinator;
+use super::{
+    CustomActionCoordinator,
+    context::{
+        ActionRunState, ActionToolContext, ProgressEmitFn, RawEventEmitFn, SessionPersistMeta,
+    },
+};
 use crate::{
     actions::{session_store, types::*},
     error::{AppError, AppErrorCode},
@@ -14,9 +19,85 @@ use crate::{
 use std::{
     collections::{HashMap, HashSet},
     path::Path,
+    sync::{Arc, Mutex},
 };
 
+pub(super) struct ProcessedRequest {
+    reply: ActionCommandReply,
+    recovery_digest: Option<String>,
+}
+
+impl ActionCommandReply {
+    fn matches_request(&self, request_id: &str, target: &ReadTarget, run_id: Option<&str>) -> bool {
+        let session = &self.session;
+        self.request_id == request_id
+            && Some(session.run_id.as_str()) == run_id
+            && session.repository_id == target.repository_id
+            && session.worktree_id == target.worktree_id
+            && session.session_id == target.session_id
+            && session.frozen_scope_version == target.scope_version
+    }
+}
+
+impl ActionToolContext {
+    /// The host already published the session. Keep its reply without copying a
+    /// potentially older working set back over edits and counters in this run.
+    pub(super) fn accept_tool_reply(&self, reply: ActionCommandReply) -> Result<(), String> {
+        if !reply.matches_request(&self.request_id, &self.target, Some(&self.run_id))
+            || reply.session.action_id != self.action_id
+            || reply.session.profile != self.profile.kind
+        {
+            return Err(i18n::cpush::cpush_mismatched_reply_target_error(self.locale).into());
+        }
+        let mut state = self
+            .run_state
+            .lock()
+            .map_err(|_| "Action run state lock is unavailable.")?;
+        if !state.accepts_progress()
+            || reply.session.status == ActionSessionStatus::Running
+            || reply.session.pending_call_id.is_some()
+        {
+            return Err("Action is already settled or the handoff is incomplete.".into());
+        }
+        state.finish_run(Ok(reply));
+        Ok(())
+    }
+}
+
 impl CustomActionCoordinator {
+    /// Both Pi and native cleanup publish the same projection used for checkpoints.
+    pub(super) fn progress_emitter(
+        &self,
+        state: Arc<Mutex<ActionRunState>>,
+        meta: SessionPersistMeta<String>,
+        running_message: Option<WorkflowUiMessage>,
+        send: RawEventEmitFn,
+    ) -> ProgressEmitFn {
+        let coordinator = self.clone();
+        Arc::new(move |status, call, mut message, repository_snapshot| {
+            let (stored, trusted_action_update) = {
+                let Ok(mut state) = state.lock() else { return };
+                if status == ActionSessionStatus::Running && message.is_none() {
+                    message = running_message.clone();
+                }
+                if !state.apply_progress(status, call, message) {
+                    return;
+                }
+                let stored = state.to_stored_session(&meta);
+                if coordinator.save_session_in_memory(&stored).is_err() {
+                    return;
+                }
+                (stored, state.trusted_action_update.clone())
+            };
+            send(ActionProgressEvent {
+                protocol_version: ACTION_PROTOCOL_VERSION,
+                session: stored.to_public(),
+                trusted_action_update,
+                repository_snapshot,
+            });
+        })
+    }
+
     pub(super) fn save_session_in_memory(
         &self,
         session: &StoredActionSession,
@@ -67,6 +148,7 @@ impl CustomActionCoordinator {
         request_id: &str,
         target: &ReadTarget,
         run_id: Option<&str>,
+        recovery_digest: Option<&str>,
         locale: LanguageKind,
     ) -> Result<Option<ActionCommandReply>, AppError> {
         let cache = self
@@ -74,15 +156,12 @@ impl CustomActionCoordinator {
             .processed_requests
             .lock()
             .map_err(|_| AppError::internal("Action request registry lock is unavailable"))?;
-        let Some(reply) = cache.get(request_id) else {
+        let Some(processed) = cache.get(request_id) else {
             return Ok(None);
         };
-        let session = &reply.session;
-        if Some(session.run_id.as_str()) != run_id
-            || session.repository_id != target.repository_id
-            || session.worktree_id != target.worktree_id
-            || session.session_id != target.session_id
-            || session.frozen_scope_version != target.scope_version
+        let reply = &processed.reply;
+        if processed.recovery_digest.as_deref() != recovery_digest
+            || !reply.matches_request(request_id, target, run_id)
         {
             return Err(AppError::action(
                 AppErrorCode::ActionInvalidInput,
@@ -94,14 +173,20 @@ impl CustomActionCoordinator {
 
     pub(super) fn record_processed_request(
         &self,
-        request_id: &str,
         reply: &ActionCommandReply,
+        recovery_digest: Option<String>,
     ) -> Result<(), String> {
         self.inner
             .processed_requests
             .lock()
             .map_err(|_| "Action request registry lock is unavailable")?
-            .insert(request_id.to_owned(), reply.clone());
+            .insert(
+                reply.request_id.clone(),
+                ProcessedRequest {
+                    reply: reply.clone(),
+                    recovery_digest,
+                },
+            );
         Ok(())
     }
 
@@ -252,7 +337,7 @@ impl CustomActionCoordinator {
                 if session.status.is_active() {
                     Some(session.to_public())
                 } else {
-                    session_store::project_visible_restored_snapshot(session, locale)
+                    session_store::project_visible_restored_snapshot(session, Some(tree), locale)
                 }
             })
             .collect())
@@ -488,7 +573,6 @@ mod tests {
                 qa_log: vec![],
                 commits: vec![],
                 links: card.links.clone().unwrap_or_default(),
-                can_retry_remaining: false,
                 push_authorized: false,
                 first_remote_push: None,
                 auto_collapse: false,

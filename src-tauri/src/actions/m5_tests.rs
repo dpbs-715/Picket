@@ -24,7 +24,9 @@ use std::{
     path::{Path, PathBuf},
 };
 
+mod recovery;
 mod submodule_rebase;
+mod upstream;
 
 struct BareRemotePair {
     _dir: tempfile::TempDir,
@@ -217,28 +219,76 @@ async fn cpush_confirmed_plan_handles_missing_upstream_push_failure_and_retry_wi
     );
     assert!(!opts.iter().any(|o| o.label.contains("origin")));
 
-    let pushed = coordinator
-        .run_session_recovery(
-            temp.path(),
-            &paths,
-            &supervisor,
-            &models,
-            &repo_store,
-            &SessionRecoveryRequest {
-                request_id: "cp-confirm-corp".into(),
-                target: target.clone(),
-                run_id: Some(asked.session.run_id.clone()),
-                message_id: Some(asked.session.message.unwrap().id),
-                action: SessionRecoveryAction::RetryPush {
-                    set_upstream_remote: Some("corp".into()),
-                },
-                model_id: None,
-                locale: None,
-            },
-            |_| Ok(()),
-        )
-        .await
-        .unwrap();
+    let mut choice = SessionRecoveryRequest {
+        request_id: "cp-confirm-corp".into(),
+        target: target.clone(),
+        run_id: Some(asked.session.run_id.clone()),
+        message_id: Some(asked.session.message.unwrap().id),
+        action: SessionRecoveryAction::RetryPush {
+            set_upstream_remote: Some("corp".into()),
+        },
+        model_id: None,
+        locale: None,
+    };
+    let recover = async |request: &SessionRecoveryRequest| {
+        coordinator
+            .run_session_recovery(
+                temp.path(),
+                &paths,
+                &supervisor,
+                &models,
+                &repo_store,
+                request,
+                |_| Ok(()),
+            )
+            .await
+    };
+    // A real but newly added remote was never offered. Neither input path can select it.
+    let other = temp.path().join("other.git");
+    git(temp.path(), &["init", "--bare", other.to_str().unwrap()]).unwrap();
+    git(
+        &pair.clone_a,
+        &["remote", "add", "corp-other", other.to_str().unwrap()],
+    )
+    .unwrap();
+    for action in [
+        SessionRecoveryAction::RetryPush {
+            set_upstream_remote: Some("corp-other".into()),
+        },
+        SessionRecoveryAction::SetUpstreamFreeText {
+            text: "corp-other".into(),
+        },
+        SessionRecoveryAction::RetryPush {
+            set_upstream_remote: None,
+        },
+    ] {
+        let wrong = SessionRecoveryRequest {
+            action,
+            ..choice.clone()
+        };
+        assert!(
+            recover(&wrong).await.is_err(),
+            "must reject unoffered destinations"
+        );
+    }
+    let corp_url = pair.bare.to_str().unwrap();
+    git(
+        &pair.clone_a,
+        &["remote", "set-url", "corp", other.to_str().unwrap()],
+    )
+    .unwrap();
+    assert!(recover(&choice).await.is_err());
+    choice.action = SessionRecoveryAction::SetUpstreamFreeText {
+        text: "corp".into(),
+    };
+    assert!(recover(&choice).await.is_err());
+    assert!(text_git(&other, &["for-each-ref"]).is_empty());
+    assert!(git(&pair.clone_a, &["rev-parse", "@{u}"]).is_err());
+    git(&pair.clone_a, &["remote", "set-url", "corp", corp_url]).unwrap();
+    choice.action = SessionRecoveryAction::RetryPush {
+        set_upstream_remote: Some("corp".into()),
+    };
+    let pushed = recover(&choice).await.unwrap();
     assert_eq!(pushed.session.status, ActionSessionStatus::Done);
     assert_eq!(
         text_git(&pair.bare, &["rev-parse", "refs/heads/feat/no-upstream"]),
@@ -296,6 +346,60 @@ async fn cpush_confirmed_plan_handles_missing_upstream_push_failure_and_retry_wi
     );
 
     fs::remove_file(&pre_receive).unwrap();
+    let mut retry = SessionRecoveryRequest {
+        request_id: "retry-late-switch".into(),
+        target: target2.clone(),
+        run_id: Some(failed.session.run_id.clone()),
+        message_id: Some(failed.session.message.as_ref().unwrap().id.clone()),
+        action: SessionRecoveryAction::RetryPush {
+            set_upstream_remote: None,
+        },
+        model_id: None,
+        locale: None,
+    };
+    let stopped = coordinator
+        .run_session_recovery(
+            temp.path(),
+            &paths,
+            &supervisor,
+            &models,
+            &repo_store,
+            &retry,
+            |event| {
+                if event.session.status == ActionSessionStatus::Running {
+                    git(&pair.clone_a, &["switch", "-c", "not-authorized"]).unwrap();
+                }
+                Ok(())
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(stopped.session.status, ActionSessionStatus::PushFailed);
+    let new_id = stopped.session.message.unwrap().id;
+    assert_ne!(retry.message_id.as_ref().unwrap(), &new_id);
+    assert!(
+        git(
+            &pair.bare,
+            &["rev-parse", "--verify", "refs/heads/not-authorized"]
+        )
+        .is_err()
+    );
+    git(&pair.clone_a, &["switch", "feat/no-upstream"]).unwrap();
+    retry.request_id = "retired-retry".into();
+    assert!(
+        coordinator
+            .run_session_recovery(
+                temp.path(),
+                &paths,
+                &supervisor,
+                &models,
+                &repo_store,
+                &retry,
+                |_| panic!("a retired retry card must not write")
+            )
+            .await
+            .is_err()
+    );
     let retried = coordinator
         .run_session_recovery(
             temp.path(),
@@ -307,7 +411,7 @@ async fn cpush_confirmed_plan_handles_missing_upstream_push_failure_and_retry_wi
                 request_id: "cp-push-retry-1".into(),
                 target: target2.clone(),
                 run_id: Some(failed.session.run_id.clone()),
-                message_id: Some(failed.session.message.unwrap().id),
+                message_id: Some(new_id),
                 action: SessionRecoveryAction::RetryPush {
                     set_upstream_remote: None,
                 },
@@ -606,6 +710,10 @@ async fn conflict_agent_merge_validation_manual_ide_return_and_crash_recovery_wo
     assert_eq!(
         marker_rejected.session.status,
         ActionSessionStatus::Conflict
+    );
+    assert_ne!(
+        marker_rejected.session.message.as_ref().unwrap().id,
+        c_msg.id
     );
     let rej_desc = &marker_rejected
         .session

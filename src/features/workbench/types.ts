@@ -1,12 +1,22 @@
 import type { Dispatch } from 'react';
 import type { CustomActionConfig, CustomActionSyncResult } from '../../../shared/custom-action-protocol';
+import type { GitBranchAction } from '../../../shared/git-branch-protocol';
 import type { RunCommandConfig } from '../../../shared/run-protocol';
 import type { WindowPosition, WindowSize } from '../../../shared/workbench-persistence-protocol';
 import type { ModelConfiguration, ProviderConnection } from '../settings/modelProviders';
 import type { RepositoryPickerKind } from './commands';
-import type { CompactExpandTarget, SettingsReturnTarget, workbenchReducer } from './state/workbench';
+import type { CompactExpandTarget, SettingsReturnTarget, Worktree, workbenchReducer } from './state/workbench';
 
 export type WorkbenchDispatch = Dispatch<Parameters<typeof workbenchReducer>[1]>;
+
+export interface WorkbenchGitControls {
+  repoWorktrees: Worktree[];
+  branchDisabled: boolean;
+  pullBusy: boolean;
+  onPull?(): void;
+  onBranch(kind: GitBranchAction, branch: string): Promise<boolean>;
+  onSwitchWorktree(worktreeId: string): void;
+}
 
 export interface RepositoryPickerControls {
   pending: RepositoryPickerKind | undefined;

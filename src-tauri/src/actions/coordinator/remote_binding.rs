@@ -3,57 +3,14 @@
 use super::CustomActionCoordinator;
 use crate::{
     actions::types::{
-        ActionCommandReply, ActionProgressEvent, ActionSessionStatus, FirstRemotePush,
-        SessionRecoveryAction, SessionRecoveryRequest, StoredActionSession,
+        ActionCommandReply, ActionProgressEvent, FirstRemotePush, SessionRecoveryRequest,
+        StoredActionSession,
     },
     error::{AppError, AppErrorCode},
     i18n,
     repository::{RepositoryStore, remote::PushDestination},
 };
 use std::path::Path;
-
-pub(super) fn validate_first_push_recovery(
-    session: &StoredActionSession,
-    request: &SessionRecoveryRequest,
-) -> Result<(), AppError> {
-    let action = &request.action;
-    let Some(step) = &session.first_remote_push else {
-        return if matches!(action, SessionRecoveryAction::BindRemoteAndPush { .. }) {
-            Err(unsupported(session))
-        } else {
-            Ok(())
-        };
-    };
-    if session.session_id != request.target.session_id
-        || session.frozen_scope_version != request.target.scope_version
-    {
-        return Err(AppError::action(
-            AppErrorCode::ActionInvalidInput,
-            i18n::cpush::cpush_mismatched_reply_target_error(session.locale),
-        ));
-    }
-
-    let allowed = match (step, action) {
-        (_, SessionRecoveryAction::DismissSession) => true,
-        (FirstRemotePush::AwaitingDestination, SessionRecoveryAction::BindRemoteAndPush { .. }) => {
-            session.awaiting_first_push_tip().is_some()
-        }
-        (
-            FirstRemotePush::Approved(_),
-            SessionRecoveryAction::RetryPush {
-                set_upstream_remote: None,
-            },
-        ) => {
-            session.status == ActionSessionStatus::PushFailed && session.first_push_tip().is_some()
-        }
-        _ => false,
-    };
-    if allowed {
-        Ok(())
-    } else {
-        Err(unsupported(session))
-    }
-}
 
 fn unsupported(session: &StoredActionSession) -> AppError {
     AppError::action(

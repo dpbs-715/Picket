@@ -1,5 +1,5 @@
 use super::{
-    RebaseSyncOutcome,
+    RebaseConflict, RebaseSyncOutcome,
     helpers::{format_git_error, validate_remote_name},
     rebase_submodules::{replayed_gitlinks, run_parent_rebase, upstream_changes_gitlinks},
 };
@@ -54,6 +54,7 @@ impl RepositoryStore {
                     .unwrap_or_else(|| i18n::repository::remote_branch_fallback(locale).into());
                 let snapshot = self.read_repository_locked(&root, locale).await?;
                 return Ok(RebaseSyncOutcome::Conflict {
+                    conflict: self.rebase_conflict(&root, locale).await?,
                     upstream,
                     conflicted_files,
                     snapshot,
@@ -328,6 +329,7 @@ impl RepositoryStore {
             if !conflicted_files.is_empty() {
                 let snapshot = self.read_repository_locked(&root, locale).await?;
                 return Ok(RebaseSyncOutcome::Conflict {
+                    conflict: self.rebase_conflict(&root, locale).await?,
                     upstream: spec.display,
                     conflicted_files,
                     snapshot,
@@ -347,6 +349,7 @@ impl RepositoryStore {
     pub async fn abort_active_rebase(
         &self,
         target: &ReadTarget,
+        expected: &RebaseConflict,
         locale: LanguageKind,
     ) -> Result<RepositorySnapshot> {
         self.inner
@@ -360,14 +363,15 @@ impl RepositoryStore {
             .await;
         let _write_guard = self.track_write();
         let reader = self.inner.reader.with_locale(locale);
-        if self.rebase_in_progress(&root).await? {
-            let out = run_parent_rebase(&reader, &root, "--abort").await?;
-            if !out.success {
-                return Err(format!(
-                    "Failed to abort rebase ({})",
-                    format_git_error(&out)
-                ));
-            }
+        if &self.rebase_conflict(&root, locale).await? != expected {
+            return Err(i18n::repository::remote_conflict_changed(locale).into());
+        }
+        let out = run_parent_rebase(&reader, &root, "--abort").await?;
+        if !out.success {
+            return Err(format!(
+                "Failed to abort rebase ({})",
+                format_git_error(&out)
+            ));
         }
         let _ = self.restore_dirty_backup(&root).await?;
         self.read_repository_locked(&root, locale).await

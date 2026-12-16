@@ -14,12 +14,7 @@ import { RunCommandIcon } from '../../runner/RunCommandIcon';
 import { resolveRunCommandIcon } from '../../runner/runIcon';
 import type { RepositoryMenuActions } from '../hooks/useRepositoryMenuActions';
 import type { describeRemoteStatus } from '../state/remoteStatus';
-import {
-  isActiveSession,
-  type CompactExpandTarget,
-  type WorkbenchState,
-  type Worktree,
-} from '../state/workbench';
+import type { CompactExpandTarget, WorkbenchState } from '../state/workbench';
 import type { RepositoryPickerControls } from '../types';
 import { RemoteStatusDetails } from './RemoteStatusDetails';
 import { RepositoryMenuList } from './RepositoryMenuList';
@@ -79,16 +74,14 @@ export function CompactProjectsDrawer({
 
 export function CompactRemoteDrawer({
   status,
-  repoWorktrees,
   pullBusy,
   onCloseDrawer,
   onPull,
 }: {
   status: ReturnType<typeof describeRemoteStatus>;
-  repoWorktrees: Worktree[];
   pullBusy: boolean;
   onCloseDrawer(): void;
-  onPull(): void;
+  onPull?(): void;
 }) {
   const { t } = useI18n();
   const instantMotion = useInstantMotion();
@@ -107,10 +100,10 @@ export function CompactRemoteDrawer({
       <div className="menu-divider">
         <Button
           className="secondary compact-pull-button"
-          disabled={pullBusy || repoWorktrees.some(isActiveSession)}
+          disabled={!onPull}
           onClick={() => {
             onCloseDrawer();
-            onPull();
+            onPull?.();
           }}
         >
           {pullBusy ? t.header.syncing : t.header.pullAndRebase}

@@ -21,4 +21,6 @@ pub(crate) use inspect::{
     inspect_index_stage_entry, inspect_worktree_entry, run_git_bytes, sha256_hex,
     validate_repo_relative_path,
 };
-pub use remove::{parse_worktree_list, remove_verified_submit_worktree};
+pub use remove::{
+    RemoveSubmitWorktreeResult, parse_worktree_list, remove_verified_submit_worktree,
+};

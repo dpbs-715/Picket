@@ -6,7 +6,8 @@ use super::{
     context::{ActionToolContext, RecoveryHandlePayload, push_timeline_step},
     session_helpers::{
         apply_rebased_commits, enter_conflict_state, enter_first_push_confirmation,
-        enter_missing_upstream_state, enter_push_failed_state, mark_pushed_done, summarize_commits,
+        enter_missing_upstream_state, enter_push_failed_state, mark_pushed_done,
+        offer_upstream_choices, summarize_commits, upstream_card_id,
     },
 };
 use crate::{
@@ -15,7 +16,7 @@ use crate::{
     pi_runtime::PiToolExecutionResult,
     repository::{
         RepositoryStore,
-        remote::{PushDestination, PushOutcome, RebaseSyncOutcome},
+        remote::{PushDestination, PushOutcome, RebaseSyncOutcome, UpstreamChoices},
         types::RepositorySnapshot,
     },
 };
@@ -62,6 +63,7 @@ pub(super) async fn handle_sync_and_push(
                 )
             }
             Ok(RebaseSyncOutcome::Conflict {
+                conflict,
                 upstream,
                 conflicted_files,
                 snapshot,
@@ -69,6 +71,7 @@ pub(super) async fn handle_sync_and_push(
                 let conflict_paths: Vec<String> =
                     conflicted_files.iter().map(|f| f.path.clone()).collect();
                 let handle = ctx.register_recovery_handle(RecoveryHandlePayload::Conflict {
+                    conflict,
                     upstream: upstream.clone(),
                     conflicted_files,
                 });
@@ -229,7 +232,7 @@ pub(super) async fn handle_handoff_to_recovery(
         let Ok(st) = ctx.run_state.lock() else {
             return PiToolExecutionResult::error("Action run state lock is unavailable.");
         };
-        if st.settled_reply.is_some() {
+        if !st.running() {
             return PiToolExecutionResult::error("Action is already settled.");
         }
         st.recovery_handles.get(handle_id).cloned()
@@ -257,8 +260,10 @@ pub(super) async fn handle_handoff_to_recovery(
     };
 
     match &payload {
-        RecoveryHandlePayload::Conflict { .. } => {
-            if !live_status.rebase_in_progress && live_status.conflicted_files.is_empty() {
+        RecoveryHandlePayload::Conflict { conflict, .. } => {
+            if live_status.conflict.as_ref() != Some(conflict)
+                || live_status.conflicted_files.is_empty()
+            {
                 return PiToolExecutionResult::error(
                     "Cannot hand off conflict recovery: live Git no longer has an active conflict or rebase.",
                 );
@@ -299,7 +304,6 @@ pub(super) async fn handle_handoff_to_recovery(
         session.branch = live_wt.branch.clone();
     }
 
-    let snapshot = Some(live_snap);
     match payload {
         RecoveryHandlePayload::PushFailed {
             remote_target,
@@ -317,24 +321,16 @@ pub(super) async fn handle_handoff_to_recovery(
         }
         RecoveryHandlePayload::MissingUpstream { remotes, .. } => {
             session.push_authorized = true;
-            enter_missing_upstream_state(&mut session, &remotes);
+            enter_missing_upstream_state(&mut session, &ctx.store, &live_snap, &remotes).await;
         }
         RecoveryHandlePayload::Conflict {
-            upstream,
-            conflicted_files,
-            ..
+            conflict, upstream, ..
         } => {
-            let live_files = if !live_status.conflicted_files.is_empty() {
-                live_status.conflicted_files
-            } else {
-                conflicted_files
-            };
-            let has_model = !session.model_id.is_empty();
             enter_conflict_state(
                 &mut session,
+                conflict,
                 &upstream,
-                &live_files,
-                has_model,
+                &live_status.conflicted_files,
                 summary_hint.as_deref(),
             );
         }
@@ -347,13 +343,14 @@ pub(super) async fn handle_handoff_to_recovery(
     {
         return PiToolExecutionResult::error(err);
     }
+    let snapshot = Some(live_snap);
     let public = session.to_public();
-    (ctx.raw_emit)(ActionProgressEvent {
+    let event = ActionProgressEvent {
         protocol_version: ACTION_PROTOCOL_VERSION,
         session: public.clone(),
         trusted_action_update: trusted_update.clone(),
         repository_snapshot: snapshot.clone(),
-    });
+    };
 
     let final_summary = summary_hint
         .or_else(|| public.message.as_ref().map(|m| m.title.clone()))
@@ -367,10 +364,10 @@ pub(super) async fn handle_handoff_to_recovery(
         repository_snapshot: snapshot,
     };
 
-    if let Ok(mut st) = ctx.run_state.lock() {
-        st.sync_from_stored(&session);
-        st.settled_reply = Some(reply);
+    if let Err(reason) = ctx.accept_tool_reply(reply) {
+        return PiToolExecutionResult::checkpoint_failure(&reason);
     }
+    (ctx.raw_emit)(event);
 
     let wire_links: Vec<Value> = links
         .into_iter()
@@ -385,6 +382,20 @@ pub(super) async fn handle_handoff_to_recovery(
             "links": wire_links,
         })),
         is_error: false,
+    }
+}
+
+fn restore_upstream_choice(
+    session: &mut StoredActionSession,
+    choices: UpstreamChoices,
+    reason: &str,
+) {
+    offer_upstream_choices(session, choices);
+    if let Some(message) = &mut session.message {
+        message.description = format!(
+            "{reason}\n\n{}",
+            i18n::cpush::cpush_missing_upstream_question_desc(session.locale, &session.branch)
+        );
     }
 }
 
@@ -403,13 +414,31 @@ impl CustomActionCoordinator {
         on_progress: &mut (impl FnMut(ActionProgressEvent) -> Result<(), String> + Send),
     ) -> Result<ActionCommandReply, String> {
         let locale = session.locale;
+        if !session.can_push() {
+            return Err(i18n::cpush::cpush_unsupported_reply_state_error(locale).into());
+        }
         let read_target = session.read_target();
         let first_push = matches!(destination, PushDestination::Bound { .. });
         let push_failed_title =
             first_push.then(|| i18n::cpush::cpush_bound_push_failed_title(locale));
+        // If the app exits mid-push, require another explicit choice, never a
+        // generic retry against whichever upstream now happens to be configured.
+        let pending_choice = if matches!(destination, PushDestination::Selected(_)) {
+            let choices = session.upstream_choices().cloned().ok_or_else(|| {
+                i18n::cpush::cpush_unsupported_reply_state_error(locale).to_owned()
+            })?;
+            let next_card = upstream_card_id(session);
+            if let Some(message) = &mut session.message {
+                message.id = next_card;
+            }
+            self.persist_session(storage_dir, session).await?;
+            Some(choices)
+        } else {
+            None
+        };
         let commit_summaries = summarize_commits(&session.commits);
 
-        session.begin_phase(ActionPhase::Pushing);
+        session.begin_phase(ActionPhase::Pushing)?;
         session.auto_collapse = false;
         let mut push_timeline: Vec<WorkflowTimelineItem> = session
             .commits
@@ -446,7 +475,9 @@ impl CustomActionCoordinator {
         });
         // Never start a push without a durable record. A failed binding save leaves the
         // previous decision usable; a newly completed commit must remain visible.
-        if let Err(error) = self.persist_session(storage_dir, session).await {
+        if pending_choice.is_none()
+            && let Err(error) = self.persist_session(storage_dir, session).await
+        {
             if first_push {
                 return Err(error);
             }
@@ -467,7 +498,6 @@ impl CustomActionCoordinator {
                 remote_branch,
                 snapshot,
             }) => {
-                session.first_remote_push = None;
                 mark_pushed_done(session, &remote_branch, false);
                 snapshot
             }
@@ -475,7 +505,7 @@ impl CustomActionCoordinator {
                 if remotes.is_empty() && session.first_push_tip().is_some() {
                     enter_first_push_confirmation(session, request_id, None);
                 } else {
-                    enter_missing_upstream_state(session, &remotes);
+                    enter_missing_upstream_state(session, repo_store, &snapshot, &remotes).await;
                 }
                 Some(snapshot)
             }
@@ -488,7 +518,7 @@ impl CustomActionCoordinator {
                 non_fast_forward: true,
                 snapshot: pre_sync_snapshot,
                 ..
-            }) if !first_push => {
+            }) if !first_push && pending_choice.is_none() => {
                 match repo_store
                     .sync_rebase_onto_upstream_with_locale(&read_target, locale)
                     .await
@@ -548,18 +578,12 @@ impl CustomActionCoordinator {
                         }
                     }
                     Ok(RebaseSyncOutcome::Conflict {
+                        conflict,
                         upstream,
                         conflicted_files,
                         snapshot: conf_snap,
                     }) => {
-                        let has_model = !session.model_id.is_empty();
-                        enter_conflict_state(
-                            session,
-                            &upstream,
-                            &conflicted_files,
-                            has_model,
-                            None,
-                        );
+                        enter_conflict_state(session, conflict, &upstream, &conflicted_files, None);
                         Some(conf_snap)
                     }
                     Ok(RebaseSyncOutcome::UnsafeDirtyOverlap {
@@ -612,7 +636,11 @@ impl CustomActionCoordinator {
                 snapshot,
                 ..
             }) => {
-                enter_push_failed_state(session, &remote_branch, &reason, push_failed_title);
+                if let Some(pending) = pending_choice {
+                    restore_upstream_choice(session, pending, &reason);
+                } else {
+                    enter_push_failed_state(session, &remote_branch, &reason, push_failed_title);
+                }
                 Some(snapshot)
             }
             Err(err) => {
@@ -621,12 +649,24 @@ impl CustomActionCoordinator {
                     Ok(s) => Some(s),
                     Err(_) => initial_snapshot,
                 };
-                let branch_name = session.branch.clone();
-                enter_push_failed_state(session, &branch_name, &err, None);
+                if let Some(pending) = pending_choice {
+                    restore_upstream_choice(session, pending, &err);
+                } else {
+                    let branch_name = session.branch.clone();
+                    enter_push_failed_state(session, &branch_name, &err, None);
+                }
                 fallback_snap
             }
         };
 
+        // Another failed attempt must not accept a reply to the previous prompt.
+        if matches!(
+            session.status,
+            ActionSessionStatus::PushFailed | ActionSessionStatus::Conflict
+        ) && let Some(message) = &mut session.message
+        {
+            message.id = format!("recovery-{request_id}");
+        }
         // Git has already answered. Never obscure that result with a storage error.
         if first_push {
             if self.persist_session(storage_dir, session).await.is_err()

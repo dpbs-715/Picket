@@ -439,6 +439,64 @@ mod tests {
     }
 
     #[test]
+    fn branch_updates_read_legacy_v4_without_sending_new_statuses_to_old_readers() {
+        use crate::actions::session_store::{SubmitBranchSync, SubmitCleanupRecord};
+        let old = json!({"cleanedPaths":["draft"], "sync":{"status":"skipped", "reason":"opaque"}});
+        let mut cleanup: SubmitCleanupRecord = serde_json::from_value(old).unwrap();
+        assert!(matches!(
+            cleanup.sync,
+            Some(SubmitBranchSync::LegacySkipped { .. })
+        ));
+        assert!(cleanup.sync.as_ref().unwrap().needs_verification());
+        let unchanged: SubmitCleanupRecord = serde_json::from_value(json!({
+            "sync":{"status":"alreadyUpToDate", "branch":"main", "head":"abc"}
+        }))
+        .unwrap();
+        assert!(matches!(
+            unchanged.sync,
+            Some(SubmitBranchSync::AlreadyUpToDate { .. })
+        ));
+
+        // 0.5.11 accepts only three tags in `sync`. An unknown tag invalidates every session.
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct OldCleanup {
+            cleaned_paths: Vec<String>,
+            sync: Option<OldSync>,
+        }
+        #[derive(Deserialize)]
+        #[serde(tag = "status", rename_all = "camelCase")]
+        enum OldSync {
+            FastForwarded,
+            AlreadyUpToDate,
+            Skipped,
+        }
+        for outcome in [
+            SubmitBranchSync::Skipped {
+                reason: "draft".into(),
+            },
+            SubmitBranchSync::Failed {
+                reason: "fetch".into(),
+            },
+            SubmitBranchSync::Unverified {
+                request_id: "attempt".into(),
+                target_head: "def".into(),
+                reason: None,
+            },
+        ] {
+            cleanup.sync = Some(outcome);
+            let bytes = serde_json::to_vec(&cleanup).unwrap();
+            let old: OldCleanup = serde_json::from_slice(&bytes).unwrap();
+            assert_eq!(old.cleaned_paths, ["draft"]);
+            assert!(old.sync.is_none());
+            assert_eq!(
+                serde_json::from_slice::<SubmitCleanupRecord>(&bytes).unwrap(),
+                cleanup
+            );
+        }
+    }
+
+    #[test]
     fn corrupt_v4_sessions_file_creates_backup_and_warns() {
         let dir = tempfile::tempdir().unwrap();
         fs::write(
@@ -454,6 +512,62 @@ mod tests {
             .filter_map(Result::ok)
             .any(|entry| entry.file_name().to_string_lossy().contains(".corrupt."));
         assert!(has_backup, "expected corrupt backup file to be preserved");
+    }
+
+    #[test]
+    fn legacy_cleanup_card_is_translated_once_only_with_complete_evidence() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(ACTION_SESSIONS_FILE);
+        let old = json!({
+            "runId":"run-1", "repositoryId":"repo", "worktreeId":"wt", "sessionId":"session",
+            "frozenScopeVersion":"frozen", "actionId":"submit", "actionLabel":"Submit",
+            "profile":"customAction", "status":"needsDecision", "summary":"Interrupted",
+            "message":{"id":"submit-cleanup-run-1", "kind":"question", "title":"Old title", "description":"",
+                "options":[{"id":"continue-submit-cleanup", "label":"Continue"}, {"id":"dismiss-session", "label":"Keep"}]},
+            "submitLedger":{
+                "promotion":{"sourceBranch":"release", "targetBranch":"test", "prState":"merged"},
+                "groups":[{"groupId":"g1", "worktreePath":dir.path(), "branch":"topic", "remote":"origin",
+                    "prState":"merged", "issueClosed":true, "verifiedHeadSha":"b".repeat(40)}]
+            }
+        });
+        let restore = |record: &serde_json::Value| {
+            fs::write(
+                &path,
+                serde_json::to_vec(&json!({"version":4,"sessions":[record]})).unwrap(),
+            )
+            .unwrap();
+            let result = reconcile_all_sessions_on_startup(dir.path(), &[], LanguageKind::En);
+            assert!(result.warning.is_none());
+            result.stored_sessions.into_iter().next().unwrap()
+        };
+        let before: StoredActionSession = serde_json::from_value(old.clone()).unwrap();
+        assert!(!before.awaits_submit_cleanup());
+        let migrated = restore(&old);
+        assert!(migrated.awaits_submit_cleanup());
+        let saved: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        let mut typed = saved["sessions"][0].clone();
+        assert_eq!(typed["hostDecision"], "submitCleanup");
+        assert!(typed.get("step").is_none());
+        typed["message"]["id"] = json!("opaque-id");
+        typed["message"]["options"] = json!([]);
+        let rebuilt = restore(&typed);
+        assert!(rebuilt.awaits_submit_cleanup());
+        let card = rebuilt.message.unwrap();
+        assert_eq!(card.id, "opaque-id");
+        assert_eq!(
+            card.options.unwrap(),
+            migrated.message.unwrap().options.unwrap()
+        );
+        typed.as_object_mut().unwrap().remove("message");
+        assert!(restore(&typed).message.is_some());
+        for mut invalid in [old, typed] {
+            invalid["submitLedger"]["groups"][0]["issueClosed"] = json!(false);
+            let stopped = restore(&invalid);
+            assert_eq!(stopped.status, ActionSessionStatus::Interrupted);
+            assert!(!stopped.awaits_submit_cleanup());
+            assert!(stopped.message.is_none());
+            assert_eq!(stopped.submit_ledger.groups.len(), 1);
+        }
     }
 
     #[test]

@@ -3,6 +3,7 @@ use crate::{
     actions::{
         profile::ActionProfileKind,
         session_store::{SubmitCleanupRecord, SubmitGroupCheckpoint, upsert_session},
+        types::{ActionOutcome, ActionPhase, FirstRemotePush, SessionStep},
     },
     i18n::LanguageKind,
 };
@@ -42,10 +43,9 @@ fn request(file_id: &str) -> StartActionRequest {
 fn saved_submit(dir: &Path, status: ActionSessionStatus) -> StoredActionSession {
     std::fs::write(dir.join("generated.txt"), "draft\n").unwrap();
     let finished = status == ActionSessionStatus::Done;
-    let session = ActionRunState {
+    let mut session = ActionRunState {
         branch: "old-branch".into(),
         initial_head: Some("old-head".into()),
-        status,
         frozen_files: vec![file("old.ts", "old-version")],
         action_edited_hashes: [("generated.txt".into(), sha256_hex(b"draft\n"))].into(),
         submit_ledger: SubmitSessionLedger {
@@ -79,6 +79,8 @@ fn saved_submit(dir: &Path, status: ActionSessionStatus) -> StoredActionSession 
         locale: LanguageKind::En,
         commit_language: LanguageKind::En,
     });
+    session.status = status;
+    session.step = finished.then_some(SessionStep::Done(ActionOutcome::Completed));
     upsert_session(dir, session.clone()).unwrap();
     session
 }
@@ -108,6 +110,61 @@ fn checkpoint(
 }
 
 #[test]
+fn cleanup_round_trip_preserves_evidence_but_not_live_permissions_or_questions() {
+    let mut saved: StoredActionSession = serde_json::from_str(r#"{
+        "runId":"same-run", "repositoryId":"repo", "worktreeId":"tree", "sessionId":"same-session",
+        "gitMetadataId":"checkout", "frozenScopeVersion":"frozen", "profile":"customAction",
+        "actionId":"submit", "actionLabel":"Submit", "actionPromptHash":"action-hash", "modelId":"model",
+        "locale":"zh", "commitLanguage":"en", "branch":"release", "initialHead":"original",
+        "prompt":"keep drafts", "recentCommits":["initial"], "unselectedPaths":["draft"],
+        "plannedGroups":[{"id":"group", "message":"feat: add", "fileIds":["b.ts","a.ts"], "stepRequestId":"attempt"}],
+        "nextStepIndex":1, "committedFileIds":["b.ts","a.ts"], "skippedFileIds":["omitted"],
+        "editedFileHashes":{"generated.txt":"verified"},
+        "commits":[{"oid":"landed", "shortOid":"land", "branch":"topic", "title":"feat: add", "fileIds":["b.ts","a.ts"]}],
+        "links":[{"label":"MR", "url":"https://example.test/mr/1"}],
+        "qaLog":[{"questionId":"prior", "question":"Proceed?", "answer":"Yes", "optionId":"yes"}],
+        "promptCounts":{"approvalMode":"ask", "agentQuestions":1, "hostExecutionConfirmations":2},
+        "status":"needsDecision", "summary":"Cleanup pending", "timeline":[{"state":"done", "label":"Merged"}],
+        "submitLedger":{"originalBranch":"release", "originalHead":"original", "workflowKind":"submitPromote",
+            "groups":[{"groupId":"g1", "branch":"topic", "verifiedHeadSha":"landed", "issueClosed":true,
+                "prState":"merged", "remote":"origin", "worktreePath":"/isolated/topic"}],
+            "promotion":{"sourceBranch":"release", "targetBranch":"main", "prState":"merged"},
+            "cleanup":{"backupDir":"/backup", "cleanedPaths":["a.ts"]}},
+        "message":{"id":"old", "kind":"question", "title":"Old question", "description":"", "questionnaire":{"questions":[]}},
+        "pendingCallId":"dead-call", "pushAuthorized":true, "canRetryRemaining":true, "autoCollapse":true
+    }"#).unwrap();
+    saved.frozen_files = vec![file("b.ts", "v1"), file("a.ts", "v2")];
+    saved.first_remote_push = Some(FirstRemotePush::AwaitingDestination);
+    let mut state = ActionRunState::resume_submit_cleanup(&saved);
+    assert!(state.pending_call().is_none() && state.message.is_none());
+    assert!(!state.qa_confirmed && state.running() && !state.push_authorized);
+    assert!(state.pending_upstream.is_none() && state.recovery_handles.is_empty());
+    assert!(state.settled_reply().is_none() && !state.submit_cleanup_started);
+    state.record_committed_file_id("b.ts".into());
+    let restored = state.to_stored_session(&SessionPersistMeta::from(&saved));
+    assert_eq!(
+        restored.step,
+        Some(SessionStep::Running(ActionPhase::SubmitCleanup))
+    );
+    assert_eq!(restored.committed_file_ids, ["b.ts", "a.ts"]);
+    assert!(restored.first_remote_push.is_none());
+    assert_eq!(restored.to_public().qa_log[0].option_id, None);
+
+    saved.status = ActionSessionStatus::Running;
+    saved.step = Some(SessionStep::Running(ActionPhase::SubmitCleanup));
+    saved.pending_call_id = None;
+    saved.message = None;
+    saved.first_remote_push = None;
+    saved.push_authorized = false;
+    saved.auto_collapse = false;
+    saved.updated_at_ms = restored.updated_at_ms;
+    assert_eq!(
+        serde_json::to_value(restored).unwrap(),
+        serde_json::to_value(saved).unwrap()
+    );
+}
+
+#[test]
 fn new_submit_does_not_inherit_completed_run_even_with_an_edited_file_hash() {
     let dir = tempfile::tempdir().unwrap();
     let previous = saved_submit(dir.path(), ActionSessionStatus::Done);
@@ -132,13 +189,18 @@ fn new_submit_does_not_inherit_completed_run_even_with_an_edited_file_hash() {
     );
     // The prior run stays available as history. Following up on it from the
     // new checkout cannot restore its cleanup record or previous write scope.
-    let mut follow_up = current;
-    follow_up.resume_from_run_id = Some(previous.run_id);
-    follow_up.follow_up_prompt = Some("What was submitted?".into());
-    let next = checkpoint(dir.path(), &follow_up, "main", "current-head", &new_files);
-    assert!(next.summary.unwrap().contains("Historical context only"));
-    assert_eq!(next.ledger, SubmitSessionLedger::default());
-    assert!(next.edited_hashes.is_empty());
+    for (branch, head, files) in [
+        ("main", "current-head", new_files.as_slice()),
+        ("old-branch", "old-head", previous.frozen_files.as_slice()),
+    ] {
+        let mut follow_up = request(&files[0].file_id);
+        follow_up.resume_from_run_id = Some(previous.run_id.clone());
+        follow_up.follow_up_prompt = Some("What was submitted?".into());
+        let next = checkpoint(dir.path(), &follow_up, branch, head, files);
+        assert!(next.summary.unwrap().contains("Historical context only"));
+        assert_eq!(next.ledger, SubmitSessionLedger::default());
+        assert!(next.edited_hashes.is_empty());
+    }
 }
 
 #[test]

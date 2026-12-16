@@ -14,7 +14,6 @@ import { Badge } from '../../../ui/shadcn/badge';
 import { Button } from '../../../ui/shadcn/button';
 import { Spinner } from '../../../ui/shadcn/spinner';
 import { ButtonGroup } from '../../../ui/shadcn/button-group';
-import { Checkbox } from '../../../ui/shadcn/checkbox';
 import { RunCommandIcon } from '../../runner/RunCommandIcon';
 import { resolveRunCommandIcon } from '../../runner/runIcon';
 import type { RepositoryMenuActions } from '../hooks/useRepositoryMenuActions';
@@ -29,8 +28,9 @@ import {
   type WorkbenchState,
   type Worktree,
 } from '../state/workbench';
-import type { NoticeItem, RepositoryPickerControls } from '../types';
+import type { NoticeItem, RepositoryPickerControls, WorkbenchGitControls } from '../types';
 import { branchPickerFocusEvents, restoreBranchTriggerFocus } from './branchPickerFocus';
+import { SelectAllCheckbox } from './ChangeFileRow';
 import { CompactBranchesDrawer } from './CompactBranchesDrawer';
 import { CompactFilesDrawer } from './CompactFilesDrawer';
 import type { BranchManagementIntent } from '../state/branchManagement';
@@ -47,7 +47,7 @@ import { RemoteBindingTrigger } from './RemoteBindingTrigger';
 import { useCompactDrawerFocus } from './useCompactDrawerFocus';
 import { WindowPinButton } from './WindowPinButton';
 
-interface Props {
+interface Props extends WorkbenchGitControls {
   state: WorkbenchState;
   repository?: Repository;
   repositoryMenuActions?: RepositoryMenuActions;
@@ -61,9 +61,7 @@ interface Props {
   runBusyIds?: string[];
   activeRunCount?: number;
   repositoryPicker: RepositoryPickerControls;
-  branchBusy: boolean;
   branchManagement?(intent: BranchManagementIntent): boolean;
-  pullBusy: boolean;
   bindRemoteDisabled?: boolean;
   bindRemoteAwaitingStatus?: boolean;
   busy: boolean;
@@ -72,9 +70,6 @@ interface Props {
   hasUpdate?: boolean;
   repositoryReadsAvailable: boolean;
   notice?: NoticeItem;
-  onSwitchWorktree(worktreeId: string): void;
-  onBranch(kind: GitBranchAction, branch: string): Promise<boolean>;
-  onPull(): void;
   onBindRemote?(): void;
   onSelect(fileId: string): void;
   onSelectAll(): void;
@@ -124,9 +119,8 @@ export function CompactBar(props: Props) {
   const branchLabel = worktree ? (worktree.detached ? t.common.detachedHead : worktree.branch) : '';
   const remoteStatus = worktree && !worktree.readError ? describeRemoteStatus(worktree, locale) : undefined;
   const trackedRemote = remoteStatus?.tracked;
-  const repoWorktrees = state.worktrees.filter((tree) => tree.repositoryId === repository?.id);
+  const { repoWorktrees, branchDisabled } = props;
   const remoteBranches = repository?.remoteBranches ?? [];
-  const branchDisabled = props.branchBusy || !!worktree?.readError || repoWorktrees.some(isActiveSession);
 
   const canShowSelectionTrigger = !!worktree
     && !isActiveSession(worktree)
@@ -152,7 +146,7 @@ export function CompactBar(props: Props) {
 
   const {
     normal: normalFiles, kept: keptFiles, selected: selectedList, selectedKept: selectedKeptFiles,
-    allNormalSelected, partiallySelectedNormal: selectAllIndeterminate, totalSelectable,
+    selectAll, totalSelectable,
   } = changeSelection(worktree);
   const keptNotice = selectedKeptFiles.length > 0 ? t.changes.localKeepSelectedNotice(selectedKeptFiles.length) : undefined;
 
@@ -403,7 +397,6 @@ export function CompactBar(props: Props) {
       {effectiveDrawer === 'remote' && remoteStatus && (
         <CompactRemoteDrawer
           status={remoteStatus}
-          repoWorktrees={repoWorktrees}
           pullBusy={props.pullBusy}
           onCloseDrawer={() => setDrawer('none')}
           onPull={props.onPull}
@@ -493,18 +486,7 @@ export function CompactBar(props: Props) {
         ) : canShowSelectionTrigger ? (
           <div className="compact-selection-group min-width-zero">
             {worktree.files.length > 0 && (
-              <Checkbox
-                className="file-checkbox"
-                checked={allNormalSelected}
-                indeterminate={normalFiles.length > 0 ? selectAllIndeterminate : selectedKeptFiles.length > 0}
-                disabled={normalFiles.length === 0 && selectedList.length === 0}
-                aria-label={
-                  allNormalSelected || (normalFiles.length === 0 && selectedList.length > 0)
-                    ? t.changes.deselectAll
-                    : t.changes.selectAll
-                }
-                onCheckedChange={props.onSelectAll}
-              />
+              <SelectAllCheckbox selection={selectAll} onChange={props.onSelectAll} />
             )}
             <Button
               className={`compact-files-trigger ${selectedList.length === 0 ? 'is-muted' : props.hasModel ? 'is-ready' : 'is-warning'}`}

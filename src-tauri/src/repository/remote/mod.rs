@@ -11,12 +11,15 @@ mod push;
 mod rebase;
 mod rebase_submodules;
 mod status;
+mod upstream;
 
 use super::types::RepositorySnapshot;
 pub(crate) use binding::BoundRemotePush;
 pub(super) use binding::validated_url as validated_remote_url;
+pub(crate) use conflict::RebaseConflict;
 pub(crate) use helpers::line_has_conflict_markers;
 pub(crate) use push::PushDestination;
+pub(crate) use upstream::UpstreamChoices;
 
 #[derive(Clone, Debug)]
 pub struct UpstreamSpec {
@@ -45,6 +48,7 @@ pub struct LiveRemoteStatus {
     pub upstream: Option<UpstreamSpec>,
     pub ahead: u64,
     pub rebase_in_progress: bool,
+    pub(crate) conflict: Option<RebaseConflict>,
     pub merge_or_other_in_progress: bool,
     pub conflicted_files: Vec<ConflictedFileSummary>,
     pub unpushed_commits: Vec<RebasedCommitSummary>,
@@ -60,6 +64,7 @@ pub enum RebaseSyncOutcome {
         snapshot: RepositorySnapshot,
     },
     Conflict {
+        conflict: RebaseConflict,
         upstream: String,
         conflicted_files: Vec<ConflictedFileSummary>,
         snapshot: RepositorySnapshot,
@@ -112,6 +117,7 @@ pub enum RebaseContinueOutcome {
         snapshot: RepositorySnapshot,
     },
     NextConflict {
+        conflict: RebaseConflict,
         upstream: String,
         conflicted_files: Vec<ConflictedFileSummary>,
         snapshot: RepositorySnapshot,

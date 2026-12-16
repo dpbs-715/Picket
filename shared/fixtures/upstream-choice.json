@@ -1,0 +1,35 @@
+{
+  "runId": "run-upstream",
+  "repositoryId": "repo-orders",
+  "worktreeId": "wt-orders",
+  "sessionId": "session-orders",
+  "gitMetadataId": "checkout-orders",
+  "actionId": "builtin:cpush",
+  "actionLabel": "C-Push",
+  "profile": "cpush",
+  "frozenScopeVersion": "scope-orders",
+  "modelId": "",
+  "frozenFileIds": [],
+  "committedFileIds": [],
+  "skippedFileIds": [],
+  "status": "needsDecision",
+  "activity": { "kind": "needsDecision", "decision": "chooseUpstream" },
+  "summary": "No upstream tracking branch configured — confirm push target?",
+  "message": {
+    "id": "question-17",
+    "kind": "question",
+    "title": "No upstream tracking branch configured — confirm push target?",
+    "description": "Local commits were written to topic, which has no upstream yet. Confirm the remote target to track and push to:",
+    "scope": "Branch: topic",
+    "options": [
+      { "id": "choice-a", "label": "Push and track corp/topic", "recoveryAction": { "kind": "retryPush", "setUpstreamRemote": "corp" } },
+      { "id": "choice-b", "label": "Push and track corp-other/topic", "recoveryAction": { "kind": "retryPush", "setUpstreamRemote": "corp-other" } },
+      { "id": "choice-c", "label": "Keep local commits only (do not push)", "recoveryAction": { "kind": "dismissSession" } }
+    ]
+  },
+  "timeline": [{ "state": "active", "label": "Waiting to confirm upstream remote target" }],
+  "qaLog": [],
+  "commits": [],
+  "links": [],
+  "canRetryRemaining": false
+}

@@ -203,6 +203,14 @@ pub fn remote_rebase_local_submodule_error(locale: LanguageKind, path: &str) -> 
     }
 }
 
+pub const fn remote_conflict_changed(locale: LanguageKind) -> &'static str {
+    tr(
+        locale,
+        "This rebase or its conflicts have changed. Check Git and refresh before continuing.",
+        "变基任务或冲突已变化。请先核对 Git 状态，刷新后再继续。",
+    )
+}
+
 pub const fn remote_rebase_scope_changed_error(locale: LanguageKind) -> &'static str {
     tr(
         locale,

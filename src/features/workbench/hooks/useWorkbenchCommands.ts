@@ -4,6 +4,7 @@ import {
   type CustomActionConfig,
   type SessionRecoveryAction,
 } from '../../../../shared/custom-action-protocol';
+import type { GitBranchAction } from '../../../../shared/git-branch-protocol';
 import type { CommitLanguage } from '../../../../shared/language-protocol';
 import type { MessageUserResponse } from '../../../../shared/message-user-protocol';
 import { getMessages } from '../../../i18n';
@@ -125,6 +126,23 @@ export function useWorkbenchCommands({
     }
   }
 
+  async function checkoutBranch(kind: GitBranchAction, branch: string): Promise<boolean> {
+    if (!worktree) return false;
+    return execute({
+      kind, branch, branchToken: worktree.branchToken ?? '',
+      target: targetOf(worktree), requestId: crypto.randomUUID(), locale: state.locale,
+    });
+  }
+
+  function pullRebase() {
+    if (!worktree) return;
+    void execute({
+      kind: 'runRecovery', action: { kind: 'pullRebase' },
+      target: targetOf(worktree), requestId: crypto.randomUUID(), locale: state.locale,
+      ...(model ? { modelId: model.id } : {}),
+    });
+  }
+
   function setLocalKeep(paths: string[], keep: boolean) {
     if (!worktree || !paths.length) return;
     const target = targetOf(worktree);
@@ -174,41 +192,23 @@ export function useWorkbenchCommands({
     });
   }
 
-function resolveSessionRecoveryAction(
-  message: Message,
-  answer: { optionId?: string; text?: string },
-): SessionRecoveryAction {
-  const optionId = answer.optionId;
-  if (optionId === 'retry-push' || optionId === 'continue-push') {
-    return { kind: 'retryPush' };
+  function resolveSessionRecoveryAction(
+    message: Message,
+    answer: { optionId?: string; text?: string },
+  ): SessionRecoveryAction | undefined {
+    const run = worktree?.activeRun;
+    if (!run || run.pendingCallId) return undefined;
+    if (answer.optionId) return message.options?.find((option) => option.id === answer.optionId)?.recoveryAction;
+    const text = answer.text?.trim();
+    if (!text) return undefined;
+    if (run.activity?.kind === 'needsDecision' && run.activity.decision === 'chooseUpstream') {
+      return { kind: 'setUpstreamFreeText', text };
+    }
+    if (worktree?.sessionStatus === 'conflict' && message.kind === 'conflict' && message.options?.length) {
+      return { kind: 'agentConflictMerge', instruction: text };
+    }
+    return undefined;
   }
-  if (optionId?.startsWith('push-set-upstream:')) {
-    return { kind: 'retryPush', setUpstreamRemote: optionId.slice('push-set-upstream:'.length) };
-  }
-  if (optionId === 'retry-remaining') {
-    return { kind: 'retryRemainingCommits' };
-  }
-  if (optionId === 'continue-submit-cleanup') {
-    return { kind: 'continueSubmitCleanup' };
-  }
-  if (optionId === 'abort-rebase') {
-    return { kind: 'abortRebase' };
-  }
-  if (optionId === 'manual-merge') {
-    return { kind: 'manualMerge' };
-  }
-  if (optionId === 'agent-merge') {
-    return { kind: 'agentConflictMerge' };
-  }
-  if (optionId === 'dismiss-session') {
-    return { kind: 'dismissSession' };
-  }
-  const trimmedText = answer.text?.trim();
-  if (message.kind === 'conflict') {
-    return { kind: 'agentConflictMerge', ...(trimmedText ? { instruction: trimmedText } : {}) };
-  }
-  return { kind: 'setUpstreamFreeText', text: trimmedText ?? optionId ?? '' };
-}
 
   function launchCustomAction(
     action: CustomActionConfig,
@@ -385,7 +385,7 @@ function resolveSessionRecoveryAction(
     const target = activeRun?.frozenTarget ?? targetOf(worktree);
     const runId = activeRun?.runId;
     const recoveryAction = resolveSessionRecoveryAction(message, answer);
-    if (worktree.readError?.kind === 'notInitialized' && recoveryAction.kind !== 'dismissSession') return false;
+    if (!recoveryAction || (worktree.readError?.kind === 'notInitialized' && recoveryAction.kind !== 'dismissSession')) return false;
     const accepted = await execute({
       kind: 'runRecovery',
       target,
@@ -454,6 +454,8 @@ function resolveSessionRecoveryAction(
     inFlight,
     execute,
     switchWorktree,
+    checkoutBranch,
+    pullRebase,
     setLocalKeep,
     openFile,
     openRepoPath,

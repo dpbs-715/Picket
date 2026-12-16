@@ -1,5 +1,6 @@
 import { act } from 'react';
-import type { ActionCommandReply } from '../../../../../shared/custom-action-protocol';
+import { decodeActionSessionSnapshot, type ActionCommandReply } from '../../../../../shared/custom-action-protocol';
+import upstreamFixture from '../../../../../shared/fixtures/upstream-choice.json';
 import { getMessages } from '../../../../i18n';
 import { disconnectedBackend, type WorkbenchBackend, type WorkbenchCommand } from '../backend';
 import { DOCK_SIZE_STORAGE_KEY } from '../../components/dockResize';
@@ -58,7 +59,7 @@ export async function runRemoteBindingChecks({ mount, checks, waitUntil, nextRea
           commits: [{ oid: 'test-commit', shortOid: 'test', title: 'feat: local commit', branch: 'feat/pay', fileIds: command.fileIds }],
           message: {
             id: `test-decision-${command.requestId}`, kind: 'question', title: 'Confirm where to push',
-            description: 'Local commits were saved.', options: [{ id: 'dismiss-session', label: 'Keep Local Commits' }],
+            description: 'Local commits were saved.', options: [{ id: 'keep-choice', label: 'Keep Local Commits', recoveryAction: { kind: 'dismissSession' } }],
           },
         };
         const reply: ActionCommandReply = {
@@ -316,4 +317,45 @@ export async function runRemoteBindingChecks({ mount, checks, waitUntil, nextRea
   await waitUntil(() => isPointerTarget(field()), 'explicitly resume Compact C-Push in its existing MessageDock');
   assert(compactPush.getPos().x === 180 && compactPush.getPos().y === 120, 'Resuming a Compact C-Push must preserve its window anchor');
   checks.push('Remote binding in the shared MessageDock: local-only binding, explicit C-Push reconfirmation, draft and focus preservation, and anchored Compact Mode');
+
+  const upstream = decodeActionSessionSnapshot(upstreamFixture);
+  for (const input of ['button', 'text', 'keep']) {
+    const state = fixture('rich-card');
+    const tree = state.worktrees[0];
+    const run = tree.activeRun!;
+    tree.sessionStatus = 'needsDecision';
+    tree.messages = [upstream.message!];
+    run.profile = 'cpush';
+    run.activity = upstream.activity;
+    const choices: WorkbenchCommand[] = [];
+    await mount(state, {
+      ...disconnectedBackend,
+      async execute(command) {
+        if (command.kind !== 'runRecovery') return disconnectedBackend.execute(command);
+        choices.push(command);
+        return { protocolVersion: 2, kind: 'action', requestId: command.requestId, session: {
+          ...upstream, ...command.target, gitMetadataId: tree.gitMetadataId,
+          runId: run.runId, frozenScopeVersion: command.target.scopeVersion,
+          status: 'done', activity: undefined, message: null,
+        } };
+      },
+    });
+    const composer = document.querySelector<HTMLInputElement>('.d2-composer input');
+    assert(composer && !form(), 'Upstream selection accepts a remote name, not a binding URL');
+    if (input === 'text') {
+      type(composer, ' corp-other ');
+      await click(t.dock.sendReply);
+    } else {
+      await click(input === 'button' ? 'Push and track corp-other/topic' : 'Keep local commits only (do not push)');
+    }
+    const command = choices[0];
+    assert(choices.length === 1 && command.kind === 'runRecovery' && command.runId === run.runId
+      && command.messageId === upstream.message?.id && command.target.scopeVersion === run.frozenTarget.scopeVersion,
+      'Each upstream choice must use the original run and current card exactly once');
+    const selected = command.action;
+    assert(input === 'text' ? selected.kind === 'setUpstreamFreeText' && selected.text === 'corp-other'
+      : input === 'button' ? selected.kind === 'retryPush' && selected.setUpstreamRemote === 'corp-other'
+        : selected.kind === 'dismissSession', 'The selected action must not depend on button IDs');
+  }
+  checks.push('Upstream choice uses typed buttons and exact text with opaque card IDs');
 }

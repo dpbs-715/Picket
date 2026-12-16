@@ -31,7 +31,7 @@ impl CustomActionCoordinator {
         let total = session.planned_groups.len();
         if total == 0 {
             let read_target = session.read_target();
-            if session.push_authorized
+            if session.can_push()
                 && let Ok((live_remote, snap)) = repo_store
                     .inspect_live_remote_status(&read_target, false, locale)
                     .await
@@ -94,6 +94,17 @@ impl CustomActionCoordinator {
             .enumerate()
             .map(|(index, file)| (file.file_id.clone(), index))
             .collect();
+        // A missing frozen file must never silently shrink a retried group.
+        if session.commits.len() != session.next_step_index
+            || session.next_step_index >= total
+            || session.planned_groups[session.next_step_index..]
+                .iter()
+                .any(|g| {
+                    g.file_ids.is_empty() || g.file_ids.iter().any(|id| !by_id.contains_key(id))
+                })
+        {
+            return Err(i18n::cpush::cpush_no_retry_remaining_error(locale).into());
+        }
         let read_target = session.read_target();
         let mut latest_snapshot: Option<RepositorySnapshot> = None;
 
@@ -109,7 +120,7 @@ impl CustomActionCoordinator {
                 .unwrap_or_else(|| i18n::cpush::cpush_commit_changes_fallback(locale))
                 .to_owned();
 
-            session.begin_phase(ActionPhase::Committing);
+            session.begin_phase(ActionPhase::Committing)?;
             let mut timeline: Vec<WorkflowTimelineItem> = session
                 .commits
                 .iter()
@@ -177,11 +188,7 @@ impl CustomActionCoordinator {
             let step_frozen_files: Vec<FrozenCPushFile> = group
                 .file_ids
                 .iter()
-                .filter_map(|id| {
-                    by_id
-                        .get(id)
-                        .map(|&index| session.frozen_files[index].clone())
-                })
+                .map(|id| session.frozen_files[by_id[id]].clone())
                 .collect();
 
             let step_outcome = async {
@@ -229,12 +236,18 @@ impl CustomActionCoordinator {
                     self.save_session_in_memory(session)?;
                 }
                 Err(err) => {
-                    if latest_snapshot.is_none()
-                        && let Ok(refreshed) =
-                            repo_store.refresh_with_locale(&read_target, locale).await
-                    {
-                        latest_snapshot = Some(refreshed);
-                    }
+                    let refreshed = repo_store
+                        .refresh_with_locale(&read_target, locale)
+                        .await
+                        .ok();
+                    let retryable = !err.is_unsupported_commit_guard()
+                        && refreshed.as_ref().is_some_and(|snapshot| {
+                            snapshot
+                                .worktrees
+                                .iter()
+                                .any(|tree| session.plan_matches_tree(tree))
+                        });
+                    latest_snapshot = refreshed.or(latest_snapshot);
                     let failed_chips: Vec<WorkflowMessageFileChip> = step_frozen_files
                         .iter()
                         .map(|f| WorkflowMessageFileChip {
@@ -270,49 +283,20 @@ impl CustomActionCoordinator {
                         ),
                     });
 
-                    let can_retry = !err.is_unsupported_commit_guard();
+                    session.pause_commits(retryable);
+                    let options = super::super::recovery_options::commit_options(session, false);
                     let err_message = err.message;
-                    let options = if can_retry {
-                        vec![
-                            WorkflowMessageOption {
-                                id: "retry-remaining".into(),
-                                label: i18n::cpush::cpush_option_retry_remaining(locale).into(),
-                                recommended: Some(true),
-                            },
-                            WorkflowMessageOption {
-                                id: "dismiss-session".into(),
-                                label: i18n::cpush::cpush_option_close_or_keep_completed(
-                                    locale,
-                                    step_idx > 0,
-                                )
-                                .into(),
-                                recommended: None,
-                            },
-                        ]
-                    } else {
-                        vec![WorkflowMessageOption {
-                            id: "dismiss-session".into(),
-                            label: i18n::cpush::cpush_option_close_or_keep_completed(
-                                locale,
-                                step_idx > 0,
-                            )
-                            .into(),
-                            recommended: Some(true),
-                        }]
-                    };
-                    let description = if can_retry {
+                    let description = if session.can_retry_remaining() {
                         i18n::cpush::cpush_step_paused_desc(locale, &err_message, step_idx > 0)
                     } else {
                         i18n::cpush::cpush_step_blocked_desc(locale, &err_message, step_idx > 0)
                     };
                     let title = i18n::cpush::cpush_step_paused_title(locale, step_idx, total);
 
-                    session.transition(ActionSessionStatus::NeedsDecision);
-                    session.can_retry_remaining = can_retry;
                     session.timeline = failed_timeline;
                     session.summary = title.clone();
                     session.message = Some(WorkflowUiMessage {
-                        id: format!("err-{}-step-{}", session.run_id, step_idx + 1),
+                        id: format!("err-{request_id}-step-{}", step_idx + 1),
                         kind: "error".into(),
                         title,
                         description,
@@ -345,7 +329,7 @@ impl CustomActionCoordinator {
             }
         }
 
-        if !session.push_authorized {
+        if !session.can_push() {
             session.finish(ActionOutcome::CommittedOnly);
             let commit_summaries = summarize_commits(&session.commits);
             let mut done_timeline: Vec<WorkflowTimelineItem> = session

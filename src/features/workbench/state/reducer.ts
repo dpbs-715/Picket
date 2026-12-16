@@ -36,11 +36,9 @@ function reduceWorktreeLocal(worktree: Worktree, action: WorkbenchAction): Workt
       return updateWorktreeSelection(worktree, selectedIds);
     }
     case 'selectAll': {
-      if (!worktree.files.length) return worktree;
-      const { normal, selectedIdSet, allNormalSelected } = changeSelection(worktree);
-      if (!normal.length || allNormalSelected) {
-        return worktree.selectedIds.length ? updateWorktreeSelection(worktree, []) : worktree;
-      }
+      const { normal, selectedIdSet, selectAll } = changeSelection(worktree);
+      if (selectAll.action === 'disabled') return worktree;
+      if (selectAll.action === 'clear') return updateWorktreeSelection(worktree, []);
       const selectedIds = new Set(selectedIdSet);
       for (const file of normal) selectedIds.add(file.id);
       return updateWorktreeSelection(worktree, [...selectedIds]);
@@ -75,6 +73,7 @@ function reduceWorktreeLocal(worktree: Worktree, action: WorkbenchAction): Workt
         replies: nextReplies,
         sessionStatus: nextSessionStatus,
         activeRun: nextSessionStatus === 'idle' ? undefined : worktree.activeRun,
+        closedRunId: nextSessionStatus === 'idle' ? worktree.activeRun?.runId ?? worktree.closedRunId : worktree.closedRunId,
         dockExpanded: false,
       };
     }
@@ -168,6 +167,7 @@ export function workbenchReducer(state: WorkbenchState, action: WorkbenchAction)
         if (
           tree.worktreeId !== action.worktreeId
           || tree.activeRun?.runId !== action.runId
+          || tree.sessionStatus !== 'running'
           || (tree.activeRun.profile === 'cpush' && tree.activeRun.commits.length > 0)
         ) {
           return tree;
@@ -183,6 +183,7 @@ export function workbenchReducer(state: WorkbenchState, action: WorkbenchAction)
         return {
           ...tree,
           sessionStatus: 'idle',
+          closedRunId: action.runId,
           dockExpanded: errorMsg ? tree.dockExpanded : false,
           messages: errorMsg ? [errorMsg] : [],
           activeRun: errorMsg

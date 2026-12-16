@@ -2,8 +2,8 @@
 //! structured `message_user` communication cards & Q&A round-trips, zero-token Host Recovery,
 //! and Pi-guided `Create` button generation.
 
-pub(crate) use super::lifecycle::SessionStep;
 pub use super::lifecycle::{ActionActivity, ActionOutcome, ActionPhase};
+pub(crate) use super::lifecycle::{PendingDecision, SessionStep};
 #[cfg(test)]
 pub use super::message_user::MessageUserAnswer;
 pub use super::message_user::{
@@ -50,10 +50,6 @@ where
         Some("allowAll") => ActionApprovalMode::AllowAll,
         _ => ActionApprovalMode::Auto,
     })
-}
-
-fn default_true() -> bool {
-    true
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -144,6 +140,9 @@ pub struct CPushLandedCommit {
 pub struct WorkflowMessageOption {
     pub id: String,
     pub label: String,
+    // A host-projected command, never evidence of permission to execute it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recovery_action: Option<SessionRecoveryAction>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub recommended: Option<bool>,
 }
@@ -522,7 +521,7 @@ pub struct StoredActionSession {
     #[serde(default)]
     pub committed_file_ids: Vec<String>,
     pub status: ActionSessionStatus,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(flatten, with = "super::lifecycle::step_fields")]
     pub(crate) step: Option<SessionStep>,
     #[serde(default, skip_serializing)]
     pub pending_call_id: Option<String>,
@@ -543,8 +542,6 @@ pub struct StoredActionSession {
     #[serde(default)]
     pub links: Vec<WorkflowLink>,
     #[serde(default)]
-    pub can_retry_remaining: bool,
-    #[serde(default = "default_true")]
     pub push_authorized: bool,
     #[serde(
         default,
@@ -608,7 +605,7 @@ impl StoredActionSession {
                 .collect(),
             commits: self.commits.clone(),
             links: self.links.clone(),
-            can_retry_remaining: self.can_retry_remaining,
+            can_retry_remaining: self.can_retry_remaining(),
             first_push_branch: self.awaiting_first_push_tip().map(|tip| tip.branch.clone()),
             auto_collapse: self.auto_collapse.then_some(true),
         }
@@ -623,10 +620,7 @@ impl StoredActionSession {
     }
 
     pub(crate) fn first_push_tip(&self) -> Option<&CPushLandedCommit> {
-        if self.profile != ActionProfileKind::Cpush
-            || !self.push_authorized
-            || self.next_step_index < self.planned_groups.len()
-        {
+        if self.profile != ActionProfileKind::Cpush || !self.can_push() {
             return None;
         }
         self.commits

@@ -5,6 +5,7 @@ import { Icon, IconButton } from '../../../ui/controls';
 import { Badge } from '../../../ui/shadcn/badge';
 import { Button } from '../../../ui/shadcn/button';
 import { Checkbox } from '../../../ui/shadcn/checkbox';
+import type { SelectAllState } from '../state/changeSelection';
 import { splitPath, type Change } from '../state/workbench';
 import { splitFileNameExt, treeGuideOffsets, treeIndentPx } from './changesPanelTree';
 import { ROW_HEIGHT_LIST_FILE_PX } from './changesPanelVirtual';
@@ -34,6 +35,22 @@ export function TriStateCheckbox(props: {
       disabled={props.disabled}
       aria-label={props.label}
       onCheckedChange={props.onChange}
+    />
+  );
+}
+
+export function SelectAllCheckbox({ selection, onChange }: {
+  selection: SelectAllState;
+  onChange(): void;
+}) {
+  const { t } = useI18n();
+  return (
+    <TriStateCheckbox
+      checked={selection.checked}
+      indeterminate={selection.indeterminate}
+      disabled={selection.action === 'disabled'}
+      label={selection.action === 'clear' ? t.changes.deselectAll : t.changes.selectAll}
+      onChange={onChange}
     />
   );
 }

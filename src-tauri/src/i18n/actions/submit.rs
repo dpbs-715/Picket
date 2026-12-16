@@ -16,8 +16,62 @@ pub(crate) fn current(locale: LanguageKind, branch: &str) -> String {
 
 pub(crate) fn skipped(locale: LanguageKind, reason: &str) -> String {
     match locale {
-        LanguageKind::En => format!("Automatic fast-forward did not complete: {reason}"),
-        LanguageKind::Zh => format!("自动快进未完成：{reason}"),
+        LanguageKind::En => format!("Automatic fast-forward skipped: {reason}"),
+        LanguageKind::Zh => format!("已跳过自动快进：{reason}"),
+    }
+}
+
+pub(crate) fn failed(locale: LanguageKind, reason: &str) -> String {
+    match locale {
+        LanguageKind::En => format!("Automatic fast-forward failed: {reason}"),
+        LanguageKind::Zh => format!("自动快进失败：{reason}"),
+    }
+}
+
+pub(crate) fn check_branch(locale: LanguageKind) -> &'static str {
+    match locale {
+        LanguageKind::En => "Check the original branch",
+        LanguageKind::Zh => "请核对原分支状态",
+    }
+}
+
+pub(crate) fn unverified(locale: LanguageKind) -> &'static str {
+    match locale {
+        LanguageKind::En => {
+            "The automatic fast-forward could not be verified. The branch may have changed. Refresh and check Git history before taking further action."
+        }
+        LanguageKind::Zh => {
+            "自动快进结果待核实，原分支可能已经更新。请先刷新并核对 Git 历史，再决定下一步。"
+        }
+    }
+}
+
+pub(crate) fn observed_heads(
+    locale: LanguageKind,
+    branch: &str,
+    old: &str,
+    target: &str,
+    current: &str,
+) -> String {
+    match locale {
+        LanguageKind::En if current == target => format!(
+            "{branch} on restore: {current:.10}, the intended target. No update was retried."
+        ),
+        LanguageKind::Zh if current == target => {
+            format!("恢复时 {branch} 已指向目标提交 {current:.10}。未再次执行快进。")
+        }
+        LanguageKind::En if current == old => format!(
+            "{branch} on restore: {current:.10}, the original commit. No update was retried."
+        ),
+        LanguageKind::Zh if current == old => {
+            format!("恢复时 {branch} 仍指向原提交 {current:.10}。未再次执行快进。")
+        }
+        LanguageKind::En => format!(
+            "{branch} on restore: {current:.10}, neither the original commit nor the intended target. No update was retried."
+        ),
+        LanguageKind::Zh => format!(
+            "恢复时 {branch} 指向其他提交 {current:.10}，与原提交和目标提交均不符。未再次执行快进。"
+        ),
     }
 }
 

@@ -115,6 +115,11 @@ impl RepositoryStore {
                 upstream,
                 ahead,
                 rebase_in_progress,
+                conflict: if rebase_in_progress {
+                    Some(self.rebase_conflict(&root, locale).await?)
+                } else {
+                    None
+                },
                 merge_or_other_in_progress,
                 conflicted_files,
                 unpushed_commits,

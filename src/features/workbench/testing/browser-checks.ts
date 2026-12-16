@@ -10,6 +10,7 @@ import { createBrowserCheckHarness } from './checks/harness';
 import { runLocalKeepChecks } from './checks/localKeepChecks';
 import { runLocalGitManagementChecks } from './checks/localGitManagementChecks';
 import { runMessageDockTransitionChecks } from './checks/messageDockTransitionChecks';
+import { runModeCommandChecks } from './checks/modeCommandChecks';
 import { runRemoteBindingChecks } from './checks/remoteBindingChecks';
 import { runRepositoryAndWorkflowChecks } from './checks/repositoryAndWorkflowChecks';
 import { runRepositoryCloneChecks } from './checks/repositoryCloneChecks';
@@ -32,6 +33,7 @@ const checkGroups = [
   runCoreWorkbenchChecks,
   runChangesEmptyChecks,
   runRepositoryAndWorkflowChecks,
+  runModeCommandChecks,
   runWorktreeReadFeedbackChecks,
   runRepositoryCreationChecks,
   runRepositoryCloneChecks,

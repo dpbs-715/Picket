@@ -15,9 +15,7 @@ use crate::{
             session_helpers::{enter_conflict_state, enter_push_failed_state, summarize_commits},
             submit_recovery, submit_sync,
         },
-        message_user::{MessageBlock, MessageCalloutTone},
         profile::RecoveryHandoffPolicy,
-        session_store::SubmitBranchSync,
         types::*,
     },
     error::{AppError, AppErrorCode},
@@ -42,20 +40,47 @@ impl ActionToolContext {
         &self,
         outcome: Result<PiTaskOutcome, AppError>,
     ) -> Result<ActionCommandReply, AppError> {
-        let (cancelled, trusted) = {
+        let cancelled = {
             let mut state = self
                 .run_state
                 .lock()
                 .map_err(|_| AppError::internal("Action run state lock is unavailable"))?;
-            if let Some(reply) = state.settled_reply.take() {
-                return Ok(reply);
+            match state.begin_settlement() {
+                std::ops::ControlFlow::Continue(cancelled) => cancelled,
+                std::ops::ControlFlow::Break(previous) => return *previous,
             }
-            (state.user_cancelled, state.trusted_action_update.clone())
         };
-        if self.profile.kind == ActionProfileKind::Cpush {
-            return self.settle_cpush(outcome, cancelled).await;
+        let cancelled = cancelled
+            || self
+                .coordinator
+                .request_cancelled(&self.run_id, &self.request_id);
+        let outcome = if cancelled {
+            Ok(PiTaskOutcome::Cancelled)
+        } else {
+            outcome
+        };
+        let result = if self.profile.kind == ActionProfileKind::Cpush {
+            self.settle_cpush(outcome).await
+        } else {
+            self.settle_agent(outcome).await
+        };
+        if let Ok(mut state) = self.run_state.lock() {
+            state.finish_run(result.clone());
         }
-        if !cancelled && matches!(outcome, Ok(PiTaskOutcome::CustomActionCompleted { .. })) {
+        result
+    }
+
+    async fn settle_agent(
+        &self,
+        outcome: Result<PiTaskOutcome, AppError>,
+    ) -> Result<ActionCommandReply, AppError> {
+        let trusted = self
+            .run_state
+            .lock()
+            .map_err(|_| AppError::internal("Action run state lock is unavailable"))?
+            .trusted_action_update
+            .clone();
+        if matches!(outcome, Ok(PiTaskOutcome::CustomActionCompleted { .. })) {
             self.finish_upstream_update().await;
         }
         let refreshed = self
@@ -106,7 +131,7 @@ impl ActionToolContext {
                 complete_custom_action(&mut session, summary);
             }
             Ok(PiTaskOutcome::Cancelled) => {
-                session.transition(ActionSessionStatus::Cancelled);
+                session.cancel();
                 session.summary = i18n::actions::action_cancelled_summary(self.locale).into();
                 session.message = None;
                 self.coordinator
@@ -121,8 +146,8 @@ impl ActionToolContext {
             Err(err)
                 if err.is_model_wait_timeout() || err.code == AppErrorCode::ActionPolicyDenied =>
             {
+                session.fail();
                 if !submit_recovery::offer_submit_cleanup(&mut session, &err.message) {
-                    session.transition(ActionSessionStatus::Failed);
                     session.summary = err.message.clone();
                     session.message = Some(WorkflowUiMessage {
                         id: format!("error-{}", session.run_id),
@@ -153,7 +178,7 @@ impl ActionToolContext {
                         format!("Unexpected Pi outcome for action: {other:?}"),
                     ),
                 };
-                session.transition(ActionSessionStatus::Failed);
+                session.fail();
                 session.summary = error.message.clone();
                 session.message = None;
                 self.coordinator
@@ -192,10 +217,9 @@ impl ActionToolContext {
     async fn settle_cpush(
         &self,
         outcome: Result<PiTaskOutcome, AppError>,
-        user_cancelled: bool,
     ) -> Result<ActionCommandReply, AppError> {
         let mut session = self.stored()?;
-        let cancelled = user_cancelled || matches!(outcome, Ok(PiTaskOutcome::Cancelled));
+        let cancelled = matches!(outcome, Ok(PiTaskOutcome::Cancelled));
         let mut snapshot = None;
         if cancelled {
             let live = self
@@ -205,15 +229,16 @@ impl ActionToolContext {
                 .ok();
             if let Some((status, snap)) = live {
                 let upstream = status.upstream.as_ref().map(|u| u.display.as_str());
-                if status.rebase_in_progress && !status.conflicted_files.is_empty() {
-                    let has_model = !session.model_id.is_empty();
+                if let Some(conflict) = status.conflict
+                    && !status.conflicted_files.is_empty()
+                {
                     enter_conflict_state(
                         &mut session,
+                        conflict,
                         upstream.unwrap_or_else(|| {
                             i18n::repository::remote_branch_fallback(self.locale)
                         }),
                         &status.conflicted_files,
-                        has_model,
                         None,
                     );
                     snapshot = Some(snap);
@@ -237,7 +262,7 @@ impl ActionToolContext {
         } else if !session.commits.is_empty() {
             // A live Git read failure is not a storage failure. Retain the verified
             // local receipts without offering a push against an unknown branch.
-            session.transition(ActionSessionStatus::Failed);
+            session.fail();
             session.summary = i18n::cpush::unverified_commit_title(self.locale).into();
             session.message = Some(WorkflowUiMessage {
                 id: format!("unverified-{}", self.run_id),
@@ -270,8 +295,7 @@ impl ActionToolContext {
                 )
                 .await
                 .map_err(AppError::storage)?;
-            session.transition(ActionSessionStatus::Idle);
-            session.message = None;
+            session.close();
             session.timeline.clear();
         }
         let reply = self.reply(&session, None, snapshot);
@@ -305,52 +329,23 @@ impl ActionToolContext {
 fn complete_custom_action(session: &mut StoredActionSession, mut summary: String) {
     session.finish(ActionOutcome::Completed);
     if let Some(cleanup) = &session.submit_ledger.cleanup
-        && let Some(mut note) = submit_sync::cleanup_note(session.locale, cleanup)
+        && let Some(mut note) = submit_sync::retained_note(session.locale, cleanup)
     {
-        if !cleanup.retained_paths.is_empty() {
-            // A model's card can incorrectly promise that pulling will resolve retained drafts.
-            if let Some(path) = &cleanup.backup_dir {
-                note.push('\n');
-                note.push_str(&i18n::actions::submit_cleanup_backup(
-                    session.locale,
-                    cleanup.cleaned_paths.len(),
-                    path,
-                ));
-            }
-            session.card = Some(MessageUserCard {
-                title: i18n::actions::submit::retained_title(session.locale).into(),
-                subtitle: None,
-                tone: Some(MessageTone::Warning),
-                blocks: None,
-                links: session.card.take().and_then(|card| card.links),
-            });
-            summary = note;
-        } else {
-            if let Some(card) = &mut session.card {
-                let skipped = matches!(cleanup.sync, Some(SubmitBranchSync::Skipped { .. }));
-                if skipped && card.tone != Some(MessageTone::Error) {
-                    card.tone = Some(MessageTone::Warning);
-                }
-                if let Some(blocks) = card.blocks.as_mut().filter(|blocks| !blocks.is_empty()) {
-                    blocks.insert(
-                        0,
-                        MessageBlock::Callout {
-                            title: None,
-                            tone: Some(if skipped {
-                                MessageCalloutTone::Warning
-                            } else {
-                                MessageCalloutTone::Success
-                            }),
-                            content: note.clone(),
-                        },
-                    );
-                } else {
-                    let original = card.subtitle.take().unwrap_or_default();
-                    card.subtitle = Some(format!("{note}\n{original}"));
-                }
-            }
-            summary = format!("{note}\n{summary}");
+        // A model's card can incorrectly promise that pulling will resolve retained drafts.
+        if let Some(backup) = submit_sync::backup_note(session.locale, cleanup) {
+            note.push('\n');
+            note.push_str(&backup);
         }
+        session.card = Some(MessageUserCard {
+            title: i18n::actions::submit::retained_title(session.locale).into(),
+            subtitle: None,
+            tone: Some(MessageTone::Warning),
+            blocks: None,
+            links: session.card.take().and_then(|card| card.links),
+        });
+        summary = note;
+    } else {
+        submit_sync::apply_sync_notice(session, &mut summary);
     }
     for step in &mut session.timeline {
         if step.state == "active" {
@@ -413,7 +408,8 @@ impl CustomActionCoordinator {
             .inspect_live_remote_status(target, false, locale)
             .await
             .ok()?;
-        if !live.rebase_in_progress || live.conflicted_files.is_empty() {
+        let conflict = live.conflict?;
+        if live.conflicted_files.is_empty() {
             return None;
         }
         let upstream = live
@@ -426,12 +422,11 @@ impl CustomActionCoordinator {
             .lock()
             .ok()
             .and_then(|st| st.trusted_action_update.clone());
-        let has_model = !session.model_id.is_empty();
         enter_conflict_state(
             &mut session,
+            conflict,
             upstream,
             &live.conflicted_files,
-            has_model,
             None,
         );
         self.publish_outcome(storage_dir, &mut session).await.ok()?;

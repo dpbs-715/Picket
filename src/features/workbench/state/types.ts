@@ -13,7 +13,7 @@ import type {
 } from '../../../../shared/custom-action-protocol';
 import type { GitBranchReply } from '../../../../shared/git-branch-protocol';
 import type { LocalGitReply, PendingLocalMerge } from '../../../../shared/local-git-protocol';
-import type { Branch } from '../../../../shared/generated';
+import type { Branch, WorkflowMessageOption } from '../../../../shared/generated';
 import type { GitLocalKeepReply, GitReadReply, GitReadTarget, GitRemoteBranch, GitRepositorySnapshot } from '../../../../shared/git-read-protocol';
 import type { AppLocale, CommitLanguage } from '../../../../shared/language-protocol';
 import type { RunCommandConfig, RunEnvEntry } from '../../../../shared/run-protocol';
@@ -55,7 +55,7 @@ export interface Message {
   files?: { id: string; label: string; badge?: string }[];
   commits?: { hash: string; title: string }[];
   links?: { label: string; url: string }[];
-  options?: { id: string; label: string; description?: string; recommended?: boolean; preview?: string }[];
+  options?: (WorkflowMessageOption & { description?: string; preview?: string })[];
   questionnaire?: MessageUserRequest;
   card?: MessageUserCard;
   progress?: { completed: number; total: number; label: string };
@@ -109,6 +109,7 @@ export interface Worktree extends Target {
   sessionStatus: 'idle' | 'running' | 'needsDecision' | 'conflict' | 'waitingManual' | 'pushFailed' | 'done';
   messages: Message[];
   activeRun?: ActiveWorkflowRun;
+  closedRunId?: string;
   dockExpanded: boolean;
   replies: Record<string, string>;
 }

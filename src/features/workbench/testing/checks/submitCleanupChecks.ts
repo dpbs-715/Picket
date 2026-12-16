@@ -1,5 +1,6 @@
 import { act } from 'react';
-import { ACTION_PROTOCOL_VERSION } from '../../../../../shared/custom-action-protocol';
+import { ACTION_PROTOCOL_VERSION, decodeActionSessionSnapshot } from '../../../../../shared/custom-action-protocol';
+import cleanupFixture from '../../../../../shared/fixtures/submit-cleanup.json';
 import { disconnectedBackend, type WorkbenchCommand, type WorkbenchCommandReply } from '../backend';
 import { fixture } from '../fixtures';
 import { assert, button, text, type BrowserCheckHarness } from './harness';
@@ -9,25 +10,18 @@ export async function runSubmitCleanupChecks({ mount, checks }: BrowserCheckHarn
   state.activeModelId = null;
   const tree = state.worktrees[0];
   const run = tree.activeRun!;
-  const messageId = `submit-cleanup-${run.runId}`;
+  const pending = decodeActionSessionSnapshot(cleanupFixture);
+  const messageId = pending.message!.id;
+  run.activity = pending.activity;
   tree.sessionStatus = 'needsDecision';
-  tree.messages = [{
-    id: messageId,
-    kind: 'question',
-    title: 'Merge into test recorded. Cleanup pending.',
-    description: 'This task reached its 600-second model wait limit',
-    options: [
-      { id: 'continue-submit-cleanup', label: 'Continue Cleanup', recommended: true },
-      { id: 'dismiss-session', label: 'Keep Files and Branches' },
-    ],
-  }];
+  tree.messages = [{ ...pending.message!, description: 'This task reached its 600-second model wait limit' }];
   run.timeline = [{
     state: 'failed',
     label: 'Running glab mr list · 2 ms · 2026-12-03T08:36:40Z\nThe requested project does not match a configured remote (cross_repo_mismatch)',
   }];
   const received: WorkbenchCommand[] = [];
   let finish = () => {};
-  await mount(state, {
+  const mountPending = () => mount(state, {
     ...disconnectedBackend,
     execute(command) {
       if (command.kind !== 'runRecovery') return disconnectedBackend.execute(command);
@@ -59,6 +53,8 @@ export async function runSubmitCleanupChecks({ mount, checks }: BrowserCheckHarn
     },
   });
 
+  await mountPending();
+  assert(!document.querySelector('.d2-composer'), 'A cleanup decision must not offer free text');
   assert(text().includes('cross_repo_mismatch'), 'The expanded action trace must show the recorded failure reason');
   const resume = button('Continue Cleanup');
   const keep = button('Keep Files and Branches');
@@ -70,5 +66,12 @@ export async function runSubmitCleanupChecks({ mount, checks }: BrowserCheckHarn
   assert(resume.disabled && keep.disabled && resume.getAttribute('aria-busy') === 'true', 'Cleanup must lock competing actions until recovery settles');
   await act(async () => { finish(); });
   assert(text().includes('Submission cleanup finished'), 'The sheet must render the native cleanup result');
-  checks.push('Submit timeout recovery shows diagnostic details and continues cleanup once without a configured model');
+  await mountPending();
+  await act(async () => { button('Keep Files and Branches').click(); });
+  const dismissed = received.at(-1);
+  assert(dismissed?.kind === 'runRecovery' && dismissed.action.kind === 'dismissSession'
+    && dismissed.messageId === messageId && dismissed.runId === run.runId
+    && dismissed.target.sessionId === run.frozenTarget.sessionId, 'Keeping files must dismiss only the current cleanup decision');
+  await act(async () => { finish(); });
+  checks.push('Submit timeout recovery uses typed continue and keep choices with opaque IDs and no configured model');
 }

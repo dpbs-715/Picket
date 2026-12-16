@@ -1,8 +1,13 @@
-use super::{ActionSessionStatus, ActionToolContext, PiToolExecutionResult, push_timeline_step};
+use super::{
+    ActionToolContext, PiToolExecutionResult, StepError, checkpoint_cleanup, cleanup_tool_reply,
+    push_timeline_step,
+};
 use crate::actions::{
     coordinator::{submit_sync::ApprovedUpstream, tools_finalize_submit::confirm_local_cleanup},
     session_store::SubmitSessionLedger,
-    submit_cleanup::{CleanupEvidence, cleanup_verified_submit_duplicates},
+    submit_cleanup::{
+        CleanupDuplicatesOutcome, CleanupEvidence, cleanup_verified_submit_duplicates,
+    },
     types::ActionApprovalMode,
 };
 use serde_json::Value;
@@ -67,7 +72,7 @@ pub(in crate::actions::coordinator) async fn handle_cleanup_submit_duplicates(
                         "Local cleanup was declined. Keep the local changes and do not retry.",
                     );
                 }
-                Err(error) => return error,
+                Err(error) => return PiToolExecutionResult::error(error),
             }
         } else if args.get("userConfirmed").and_then(Value::as_bool) != Some(true) {
             return PiToolExecutionResult::error(
@@ -75,7 +80,9 @@ pub(in crate::actions::coordinator) async fn handle_cleanup_submit_duplicates(
             );
         }
     }
-    clean_approved_groups(ctx, &ledger, filter_ids, upstream, status_label).await
+    cleanup_tool_reply(
+        clean_approved_groups(ctx, &ledger, filter_ids, upstream, status_label).await,
+    )
 }
 
 pub(in crate::actions::coordinator) async fn clean_approved_groups(
@@ -84,7 +91,7 @@ pub(in crate::actions::coordinator) async fn clean_approved_groups(
     filter_ids: HashSet<String>,
     upstream: Option<ApprovedUpstream>,
     status_label: String,
-) -> PiToolExecutionResult {
+) -> Result<CleanupDuplicatesOutcome, StepError> {
     let started = Instant::now();
     let mut evidence = CleanupEvidence {
         locale: ctx.locale,
@@ -94,9 +101,9 @@ pub(in crate::actions::coordinator) async fn clean_approved_groups(
         ledger.original_branch.as_deref(),
         ledger.original_head.as_deref(),
     ) else {
-        return PiToolExecutionResult::error(
-            "No recorded original checkout for duplicate cleanup.",
-        );
+        return Err(StepError::Failed(
+            "No recorded original checkout for duplicate cleanup.".into(),
+        ));
     };
     let groups: Vec<_> = ledger
         .groups
@@ -121,20 +128,23 @@ pub(in crate::actions::coordinator) async fn clean_approved_groups(
                     .is_some_and(|path| selected.contains(path))
         })
     {
-        return PiToolExecutionResult::error(
-            "Shared files must be verified with all contributing groups.",
-        );
+        return Err(StepError::Failed(
+            "Shared files must be verified with all contributing groups.".into(),
+        ));
     }
-    let snapshot = match ctx.store.refresh_with_locale(&ctx.target, ctx.locale).await {
-        Ok(snapshot) => snapshot,
-        Err(err) => return PiToolExecutionResult::error(err.message),
-    };
+    let snapshot = ctx
+        .store
+        .refresh_with_locale(&ctx.target, ctx.locale)
+        .await
+        .map_err(|err| err.message)?;
     let Some(tree) = snapshot
         .worktrees
         .iter()
         .find(|tree| tree.worktree_id == ctx.target.worktree_id && tree.read_error.is_none())
     else {
-        return PiToolExecutionResult::error("Original checkout is unavailable.");
+        return Err(StepError::Failed(
+            "Original checkout is unavailable.".into(),
+        ));
     };
     if selected.iter().any(|path| {
         ctx.local_keep_paths.contains(*path)
@@ -144,14 +154,15 @@ pub(in crate::actions::coordinator) async fn clean_approved_groups(
                 .iter()
                 .any(|kept| kept == *path)
     }) {
-        return PiToolExecutionResult::error(crate::i18n::actions::submit_cleanup_local_keep(
-            ctx.locale,
+        return Err(StepError::Failed(
+            crate::i18n::actions::submit_cleanup_local_keep(ctx.locale).into(),
         ));
     }
     {
-        let Ok(state) = ctx.run_state.lock() else {
-            return PiToolExecutionResult::error("Action run state lock is unavailable.");
-        };
+        let state = ctx
+            .run_state
+            .lock()
+            .map_err(|_| StepError::Failed("Action run state lock is unavailable.".into()))?;
         if state
             .git_metadata_id
             .as_ref()
@@ -160,13 +171,12 @@ pub(in crate::actions::coordinator) async fn clean_approved_groups(
                 .initial_head
                 .as_ref()
                 .is_some_and(|original| original != head || state.branch != branch)
-            || state.user_cancelled
-            || state.settled_reply.is_some()
+            || !state.running()
             || &state.submit_ledger != ledger
         {
-            return PiToolExecutionResult::error(
-                "Checkout or submission changed while checking cleanup.",
-            );
+            return Err(StepError::Failed(
+                "Checkout or submission changed while checking cleanup.".into(),
+            ));
         }
         evidence
             .action_edits
@@ -203,10 +213,14 @@ pub(in crate::actions::coordinator) async fn clean_approved_groups(
             if let Ok(mut state) = ctx.run_state.lock() {
                 push_timeline_step(&mut state.timeline, "failed", status_label);
             }
-            return PiToolExecutionResult::error(err);
+            return Err(StepError::Failed(err));
         }
     };
-    if let Ok(mut state) = ctx.run_state.lock() {
+    {
+        let mut state = ctx
+            .run_state
+            .lock()
+            .map_err(|_| StepError::Checkpoint("Action state is unavailable".into()))?;
         state.wrote_repo |= !outcome.cleaned_paths.is_empty();
         state.pending_upstream =
             if !outcome.cleaned_paths.is_empty() && outcome.retained_paths.is_empty() {
@@ -217,12 +231,6 @@ pub(in crate::actions::coordinator) async fn clean_approved_groups(
         state.submit_ledger.cleanup = Some(outcome.to_record());
         push_timeline_step(&mut state.timeline, "done", status_label);
     }
-    if let Err(error) = ctx.checkpoint().await {
-        return error;
-    }
-    if let Ok(snap) = ctx.store.refresh_with_locale(&ctx.target, ctx.locale).await {
-        (ctx.emit)(ActionSessionStatus::Running, None, None, Some(snap));
-    }
-    let body = serde_json::to_string_pretty(&outcome).unwrap_or_else(|_| "{}".into());
-    PiToolExecutionResult::success(body)
+    checkpoint_cleanup(ctx).await?;
+    Ok(outcome)
 }

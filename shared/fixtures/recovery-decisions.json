@@ -1,0 +1,29 @@
+[
+  {
+    "status": "needsDecision", "kind": "error", "canRetryRemaining": true,
+    "activity": { "kind": "needsDecision", "decision": "remainingCommits" },
+    "actions": [{ "kind": "retryRemainingCommits" }, { "kind": "dismissSession" }]
+  },
+  {
+    "status": "needsDecision", "kind": "error", "canRetryRemaining": false,
+    "activity": { "kind": "needsDecision", "decision": "keepLocal" },
+    "actions": [{ "kind": "dismissSession" }]
+  },
+  {
+    "status": "pushFailed", "kind": "pushFailed", "canRetryRemaining": false,
+    "actions": [{ "kind": "retryPush" }, { "kind": "dismissSession" }]
+  },
+  {
+    "status": "conflict", "kind": "conflict", "canRetryRemaining": false,
+    "actions": [{ "kind": "agentConflictMerge" }, { "kind": "manualMerge" }, { "kind": "abortRebase" }]
+  },
+  {
+    "status": "waitingManual", "kind": "waitingManual", "canRetryRemaining": false,
+    "actions": [{ "kind": "abortRebase" }]
+  },
+  {
+    "status": "needsDecision", "kind": "resolved", "canRetryRemaining": false,
+    "activity": { "kind": "needsDecision", "decision": "continuePush" },
+    "actions": [{ "kind": "retryPush" }, { "kind": "dismissSession" }]
+  }
+]

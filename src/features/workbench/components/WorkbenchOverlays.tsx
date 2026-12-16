@@ -54,6 +54,7 @@ interface Props {
   onSelectModel: (id: string) => Promise<void>;
   onDeleteModel: (id: string) => Promise<void>;
   onDeleteProviderConnection: (connectionId: string) => Promise<void>;
+  onSelectAction(actionId: string | null): void;
   onSyncActionToAllRepos: (action: CustomActionConfig, overwrite: boolean) => CustomActionSyncResult;
   onCloseSettings: () => Promise<void>;
   dispatch: WorkbenchDispatch;
@@ -85,6 +86,7 @@ export function WorkbenchOverlays({
   onSelectModel,
   onDeleteModel,
   onDeleteProviderConnection,
+  onSelectAction,
   onSyncActionToAllRepos,
   onCloseSettings,
   dispatch,
@@ -159,7 +161,7 @@ export function WorkbenchOverlays({
         state={state} worktree={presentation.surface === 'compact' ? undefined : worktree} repository={repository}
         actions={backend.actions} actionStack={actionStack} setActionStack={setActionStack}
         modelOverlayOpen={modelOverlayOpen} setModelOverlay={setModelOverlay}
-        onSyncActionToAllRepos={onSyncActionToAllRepos} dispatch={dispatch} notify={notify}
+        onSelectAction={onSelectAction} onSyncActionToAllRepos={onSyncActionToAllRepos} dispatch={dispatch} notify={notify}
       />
       <RunConfigurationOverlays
         state={state} worktree={presentation.surface === 'compact' ? undefined : worktree} repository={repository}

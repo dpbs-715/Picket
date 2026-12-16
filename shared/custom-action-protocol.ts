@@ -222,6 +222,10 @@ const actionOutcomes: readonly ActionOutcome[] = ['pushed', 'committedOnly', 'sk
 function decodeActivity(raw: unknown, status: unknown): ActionActivity | undefined {
   if (raw === undefined) return undefined;
   if (isRecord(raw) && raw.kind === status) {
+    if (raw.kind === 'needsDecision' && (raw.decision === 'submitCleanup' || raw.decision === 'chooseUpstream'
+      || raw.decision === 'remainingCommits' || raw.decision === 'keepLocal' || raw.decision === 'continuePush')) {
+      return { kind: raw.kind, decision: raw.decision };
+    }
     if (raw.kind === 'running' && actionPhases.includes(raw.phase as ActionPhase) && typeof raw.canCancel === 'boolean') {
       return { kind: raw.kind, phase: raw.phase as ActionPhase, canCancel: raw.canCancel };
     }
@@ -230,6 +234,43 @@ function decodeActivity(raw: unknown, status: unknown): ActionActivity | undefin
     }
   }
   throw new Error('Invalid action activity.');
+}
+
+function validateDecisionOptions(activity: ActionActivity | undefined, message: WorkflowUiMessage | null, session: Record<string, unknown>) {
+  const options = message?.options ?? [];
+  const decision = activity?.kind === 'needsDecision' ? activity.decision : undefined;
+  const actions = options.map((option) => option.recoveryAction);
+  if (session.canRetryRemaining !== (decision === 'remainingCommits')) throw new Error('Inconsistent commit retry decision.');
+  if (!decision && !session.firstPushBranch && !actions.some(Boolean)) return;
+  if (!message || session.pendingCallId || message.questionnaire || actions.includes(undefined)
+    || new Set(options.map((option) => option.id)).size !== options.length) throw new Error('Invalid host decision.');
+  const kinds = new Set(actions.map((action) => action?.kind));
+  const exactly = (...expected: SessionRecoveryAction['kind'][]) => actions.length === expected.length
+    && expected.every((kind) => kinds.has(kind));
+  const pushProfile = session.profile === 'cpush' || session.profile === 'customAction';
+  if (decision === 'chooseUpstream') {
+    const names = actions.filter((a) => a?.kind !== 'dismissSession').map((a) => a?.kind === 'retryPush' ? a.setUpstreamRemote : undefined);
+    if (!session.firstPushBranch && pushProfile && message.kind === 'question' && names.length > 0
+      && names.length === actions.length - 1 && !names.includes(undefined) && new Set(names).size === names.length) return;
+    throw new Error('Invalid upstream decision.');
+  }
+  if (actions.some((a) => a?.kind === 'retryPush' && a.setUpstreamRemote !== undefined)) throw new Error('Unexpected upstream.');
+  if (session.firstPushBranch) {
+    if (!activity && exactly('dismissSession')) return;
+  } else if (decision === 'submitCleanup') {
+    if (session.profile === 'customAction' && message.kind === 'question' && exactly('continueSubmitCleanup', 'dismissSession')) return;
+  } else if (decision === 'remainingCommits') {
+    if (session.profile === 'cpush' && message.kind === 'error' && exactly('retryRemainingCommits', 'dismissSession')) return;
+  } else if (decision === 'keepLocal') {
+    if (message.kind === 'error' && exactly('dismissSession')) return;
+  } else if (decision === 'continuePush') {
+    if (pushProfile && message.kind === 'resolved' && exactly('retryPush', 'dismissSession')) return;
+  } else if (session.status === 'pushFailed' && message.kind === 'pushFailed') {
+    if (exactly('dismissSession') || (pushProfile && exactly('retryPush', 'dismissSession'))) return;
+  } else if (session.status === 'conflict' && message.kind === 'conflict') {
+    if (exactly('manualMerge', 'abortRebase') || exactly('agentConflictMerge', 'manualMerge', 'abortRebase')) return;
+  } else if (session.status === 'waitingManual' && message.kind === 'waitingManual' && exactly('abortRebase')) return;
+  throw new Error('Invalid recovery actions for the current session.');
 }
 
 export function decodeActionSessionSnapshot(value: unknown): ActionSessionSnapshot {
@@ -279,6 +320,8 @@ export function decodeActionSessionSnapshot(value: unknown): ActionSessionSnapsh
     };
   });
   const activity = decodeActivity(value.activity, value.status);
+  const message = decodeOptionalUiMessage(value.message);
+  validateDecisionOptions(activity, message, value);
   const commits = decodeWorkflowCommits(value.commits, 'action');
   if (value.firstPushBranch !== undefined && commits.at(-1)?.branch !== value.firstPushBranch) {
     throw new Error('Invalid branch for the first push decision.');
@@ -301,7 +344,7 @@ export function decodeActionSessionSnapshot(value: unknown): ActionSessionSnapsh
     ...(activity ? { activity } : {}),
     ...(typeof value.pendingCallId === 'string' && value.pendingCallId ? { pendingCallId: value.pendingCallId } : {}),
     summary: value.summary,
-    message: decodeOptionalUiMessage(value.message),
+    message,
     timeline: decodeWorkflowTimeline(value.timeline, 'action'),
     qaLog,
     commits,

@@ -24,7 +24,7 @@ use crate::{
     },
     repo_lock::RepoWriteKind,
 };
-pub(crate) use fast_forward::UpstreamUpdate;
+pub(crate) use fast_forward::{FastForwardError, UpstreamUpdate};
 use std::{
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
@@ -32,6 +32,11 @@ use std::{
 use types::{
     BranchTip, LocalBranchStart, LocalGitOperation, LocalGitOutcome, LocalGitReply, LocalGitRequest,
 };
+
+#[cfg(test)]
+tokio::task_local! {
+    pub(crate) static AFTER_FAST_FORWARD: Box<dyn Fn() -> Result<()> + Send + Sync>;
+}
 
 const CHECKOUT_HOOKS: &[&str] = &[
     "reference-transaction",

@@ -117,7 +117,14 @@ pub struct RetainedDuplicateEntry {
 pub struct SubmitCleanupRecord {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub backup_dir: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    // A v4 reader predating these outcomes rejects the entire file on an unknown
+    // `sync.status`. It can ignore `branchUpdate` and still see the cleanup and summary.
+    #[serde(
+        default,
+        rename = "branchUpdate",
+        alias = "sync",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub sync: Option<SubmitBranchSync>,
     #[serde(default)]
     pub cleaned_paths: Vec<String>,
@@ -126,11 +133,53 @@ pub struct SubmitCleanupRecord {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "status", rename_all = "camelCase")]
+#[serde(
+    tag = "status",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
 pub enum SubmitBranchSync {
-    FastForwarded { branch: String, head: String },
-    AlreadyUpToDate { branch: String, head: String },
-    Skipped { reason: String },
+    FastForwarded {
+        branch: String,
+        head: String,
+    },
+    AlreadyUpToDate {
+        branch: String,
+        head: String,
+    },
+    #[serde(rename = "skippedBeforeMerge")]
+    Skipped {
+        reason: String,
+    },
+    Failed {
+        reason: String,
+    },
+    // The enclosing session already binds the checkout, original branch and HEAD.
+    // No reason yet means the process did not durably confirm the write.
+    Unverified {
+        request_id: String,
+        target_head: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        reason: Option<String>,
+    },
+    // Older versions also recorded post-write errors as skipped.
+    #[serde(rename = "skipped")]
+    LegacySkipped {
+        reason: String,
+    },
+}
+
+impl SubmitBranchSync {
+    pub(crate) fn needs_verification(&self) -> bool {
+        matches!(self, Self::Unverified { .. } | Self::LegacySkipped { .. })
+    }
+
+    pub(crate) fn is_warning(&self) -> bool {
+        !matches!(
+            self,
+            Self::FastForwarded { .. } | Self::AlreadyUpToDate { .. }
+        )
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -153,6 +202,15 @@ pub struct SubmitSessionLedger {
     pub promotion: Option<SubmitPromotionCheckpoint>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cleanup: Option<SubmitCleanupRecord>,
+}
+
+impl SubmitSessionLedger {
+    pub(super) fn unverified_target(&self) -> Option<&str> {
+        match self.cleanup.as_ref()?.sync.as_ref()? {
+            SubmitBranchSync::Unverified { target_head, .. } => Some(target_head),
+            _ => None,
+        }
+    }
 }
 
 /// On-disk v4 schema for `~/.picket/action-sessions.json`: single flat array of unified sessions.
@@ -248,7 +306,6 @@ impl From<LegacyPersistedActionSession> for StoredActionSession {
             qa_log: Vec::new(),
             commits: old.commits,
             links: old.links,
-            can_retry_remaining: false,
             push_authorized: false,
             first_remote_push: None,
             auto_collapse: false,
@@ -363,7 +420,11 @@ impl From<LegacyStoredCPushSession> for StoredActionSession {
             next_step_index: old.next_step_index,
             committed_file_ids: old.committed_file_ids,
             status: old.session_status,
-            step: None,
+            step: old
+                .can_retry_remaining
+                .then_some(crate::actions::types::SessionStep::Awaiting(
+                    crate::actions::types::PendingDecision::RemainingCommits,
+                )),
             pending_call_id: None,
             updated_at_ms: now_millis(),
             summary,
@@ -373,7 +434,6 @@ impl From<LegacyStoredCPushSession> for StoredActionSession {
             qa_log: old.qa_log,
             commits: old.commits,
             links: Vec::new(),
-            can_retry_remaining: old.can_retry_remaining,
             push_authorized: old.push_authorized,
             first_remote_push: None,
             auto_collapse: old.auto_collapse,

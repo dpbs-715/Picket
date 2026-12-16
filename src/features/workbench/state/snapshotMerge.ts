@@ -96,7 +96,7 @@ export function projectWorktree(
     unselectedIds,
     prompt,
     sessionStatus: previous?.sessionStatus ?? 'idle', messages: previous?.messages ?? [],
-    activeRun: previous?.activeRun,
+    activeRun: previous?.activeRun, closedRunId: previous?.closedRunId,
     dockExpanded: previous?.dockExpanded ?? false, replies: previous?.replies ?? {},
   };
   if (incoming.readError && previous) {

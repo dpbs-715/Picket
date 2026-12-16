@@ -5,8 +5,10 @@ use crate::{
     actions::types::*,
     i18n::{self, LanguageKind},
     repository::{
+        RepositoryStore,
         ai_context::FrozenCPushFile,
-        remote::{ConflictedFileSummary, RebasedCommitSummary},
+        remote::{ConflictedFileSummary, RebaseConflict, RebasedCommitSummary, UpstreamChoices},
+        types::RepositorySnapshot,
     },
 };
 use std::path::Path;
@@ -238,41 +240,15 @@ pub(crate) fn apply_rebased_commits(
     }
 }
 
-pub(crate) fn build_conflict_options(
-    locale: LanguageKind,
-    has_model: bool,
-    has_commits: bool,
-) -> Vec<WorkflowMessageOption> {
-    let mut opts = Vec::new();
-    if has_model {
-        opts.push(WorkflowMessageOption {
-            id: "agent-merge".into(),
-            label: i18n::cpush::cpush_option_agent_merge(locale).into(),
-            recommended: Some(true),
-        });
-    }
-    opts.push(WorkflowMessageOption {
-        id: "manual-merge".into(),
-        label: i18n::cpush::cpush_option_manual_merge(locale).into(),
-        recommended: (!has_model).then_some(true),
-    });
-    opts.push(WorkflowMessageOption {
-        id: "abort-rebase".into(),
-        label: i18n::cpush::cpush_option_abort_rebase(locale, has_commits).into(),
-        recommended: None,
-    });
-    opts
-}
-
 pub(crate) fn enter_conflict_state(
     session: &mut StoredActionSession,
+    conflict: RebaseConflict,
     upstream: &str,
     conflicted_files: &[ConflictedFileSummary],
-    has_model: bool,
     extra_reason: Option<&str>,
 ) {
     let locale = session.locale;
-    session.transition(ActionSessionStatus::Conflict);
+    session.await_conflict(conflict);
     session.auto_collapse = false;
 
     let names: Vec<&str> = conflicted_files.iter().map(|f| f.path.as_str()).collect();
@@ -303,11 +279,7 @@ pub(crate) fn enter_conflict_state(
         scope: Some(i18n::cpush::cpush_conflict_scope(locale, upstream)),
         files: Some(conflict_chips(locale, conflicted_files)),
         commits: (!commits.is_empty()).then_some(commits),
-        options: Some(build_conflict_options(
-            locale,
-            has_model,
-            !session.commits.is_empty(),
-        )),
+        options: Some(super::recovery_options::conflict_options(session)),
         links: (!session.links.is_empty()).then_some(session.links.clone()),
         card: None,
         questionnaire: None,
@@ -322,7 +294,7 @@ pub(crate) fn enter_push_failed_state(
     title_override: Option<&str>,
 ) {
     let locale = session.locale;
-    session.transition(ActionSessionStatus::PushFailed);
+    session.push_failed();
     session.auto_collapse = false;
 
     let mut timeline: Vec<WorkflowTimelineItem> = session
@@ -356,18 +328,7 @@ pub(crate) fn enter_push_failed_state(
         scope: Some(i18n::cpush::cpush_push_stage_scope(locale, remote_target)),
         files: None,
         commits: (!commits.is_empty()).then_some(commits),
-        options: Some(vec![
-            WorkflowMessageOption {
-                id: "retry-push".into(),
-                label: i18n::cpush::cpush_option_retry_push(locale).into(),
-                recommended: Some(true),
-            },
-            WorkflowMessageOption {
-                id: "dismiss-session".into(),
-                label: i18n::cpush::cpush_option_keep_local_end(locale).into(),
-                recommended: None,
-            },
-        ]),
+        options: Some(super::recovery_options::push_options(session)),
         links: (!session.links.is_empty()).then_some(session.links.clone()),
         card: None,
         questionnaire: None,
@@ -375,40 +336,82 @@ pub(crate) fn enter_push_failed_state(
     });
 }
 
-pub(super) fn enter_missing_upstream_state(session: &mut StoredActionSession, remotes: &[String]) {
+pub(super) async fn enter_missing_upstream_state(
+    session: &mut StoredActionSession,
+    store: &RepositoryStore,
+    snapshot: &RepositorySnapshot,
+    remotes: &[String],
+) {
     let locale = session.locale;
+    let branch = session.branch.clone();
     if remotes.is_empty() {
-        let branch_name = session.branch.clone();
         enter_push_failed_state(
             session,
-            &branch_name,
+            &branch,
             i18n::cpush::cpush_no_remote_configured_reason(locale),
             Some(i18n::cpush::cpush_no_remote_configured_title(locale)),
         );
         return;
     }
-    let options = remotes
-        .iter()
-        .map(|remote| WorkflowMessageOption {
-            id: format!("push-set-upstream:{remote}"),
-            label: i18n::cpush::cpush_push_track_label(locale, remote, &session.branch),
-            recommended: (remotes.len() == 1).then_some(true),
-        })
-        .collect();
+    let tree = snapshot.worktrees.iter().find(|tree| {
+        tree.worktree_id == session.worktree_id
+            && tree.branch == branch
+            && session.matches_checkout(&tree.repository_id, tree.git_metadata_id.as_deref())
+    });
+    let Some(tree) = tree else {
+        enter_push_failed_state(
+            session,
+            &branch,
+            i18n::repository::remote_push_scope_changed(locale),
+            None,
+        );
+        return;
+    };
+    match store
+        .upstream_choices(&session.read_target(), tree, remotes, locale)
+        .await
+    {
+        Ok(choices) => {
+            session.git_metadata_id.clone_from(&tree.git_metadata_id);
+            offer_upstream_choices(session, choices);
+        }
+        Err(reason) => enter_push_failed_state(session, &branch, &reason, None),
+    }
+}
+
+pub(super) fn upstream_card_id(session: &StoredActionSession) -> String {
+    format!(
+        "upstream-choice-{}-{}",
+        session.run_id,
+        session.qa_log.len() + 1
+    )
+}
+
+pub(in crate::actions) fn offer_upstream_choices(
+    session: &mut StoredActionSession,
+    choices: UpstreamChoices,
+) {
+    let locale = session.locale;
+    if !session.await_upstream(choices) {
+        session.interrupt();
+        session.message = None;
+        session.summary = i18n::repository::remote_push_scope_changed(locale).into();
+        return;
+    }
+    show_upstream_question(session);
+}
+
+pub(in crate::actions) fn show_upstream_question(session: &mut StoredActionSession) {
+    let locale = session.locale;
     enter_push_destination_decision(
         session,
-        format!(
-            "missing-upstream-{}-{}",
-            session.run_id,
-            session.qa_log.len() + 1
-        ),
+        upstream_card_id(session),
         i18n::cpush::cpush_missing_upstream_question_title(locale),
         i18n::cpush::cpush_missing_upstream_question_desc(locale, &session.branch),
-        options,
     );
 }
 
-pub(super) fn enter_first_push_confirmation(
+pub(in crate::actions) fn enter_first_push_confirmation(
     session: &mut StoredActionSession,
     request_id: &str,
     reason: Option<String>,
@@ -418,14 +421,36 @@ pub(super) fn enter_first_push_confirmation(
     if let Some(reason) = reason {
         description = format!("{reason}\n\n{description}");
     }
-    session.first_remote_push = Some(FirstRemotePush::AwaitingDestination);
+    session.await_first_push();
     enter_push_destination_decision(
         session,
         format!("first-push-destination-{request_id}"),
         i18n::cpush::cpush_confirm_destination_title(locale),
         description,
-        Vec::new(),
     );
+}
+
+pub(in crate::actions) fn push_destination_options(
+    session: &StoredActionSession,
+) -> Vec<WorkflowMessageOption> {
+    let mut options = Vec::new();
+    if let Some(choices) = session.upstream_choices() {
+        options.extend(choices.names().map(|remote| WorkflowMessageOption {
+            id: format!("push-set-upstream:{remote}"),
+            recovery_action: Some(SessionRecoveryAction::RetryPush {
+                set_upstream_remote: Some(remote.clone()),
+            }),
+            label: i18n::cpush::cpush_push_track_label(session.locale, remote, &session.branch),
+            recommended: (choices.names().len() == 1).then_some(true),
+        }));
+    }
+    options.push(WorkflowMessageOption {
+        id: "dismiss-session".into(),
+        recovery_action: Some(SessionRecoveryAction::DismissSession),
+        label: i18n::cpush::cpush_option_keep_local_only(session.locale).into(),
+        recommended: None,
+    });
+    options
 }
 
 fn enter_push_destination_decision(
@@ -433,10 +458,8 @@ fn enter_push_destination_decision(
     id: String,
     title: &str,
     description: String,
-    mut options: Vec<WorkflowMessageOption>,
 ) {
     let locale = session.locale;
-    session.transition(ActionSessionStatus::NeedsDecision);
     session.auto_collapse = false;
 
     let commit_summaries = summarize_commits(&session.commits);
@@ -452,11 +475,7 @@ fn enter_push_destination_decision(
         state: "active".into(),
         label: i18n::cpush::cpush_timeline_waiting_upstream_choice(locale).into(),
     });
-    options.push(WorkflowMessageOption {
-        id: "dismiss-session".into(),
-        label: i18n::cpush::cpush_option_keep_local_only(locale).into(),
-        recommended: None,
-    });
+    let options = push_destination_options(session);
     session.summary = title.into();
     session.message = Some(WorkflowUiMessage {
         id,

@@ -608,41 +608,47 @@ export async function runRepositoryAndWorkflowChecks(harness: BrowserCheckHarnes
   const cPushState = fixture('typing');
   cPushState.worktrees[0].files = cPushState.worktrees[0].files.map((file) => ({ ...file, commitToken: `tok-${file.id}` }));
   let resolveInitialCPush: ((reply: Awaited<ReturnType<WorkbenchBackend['execute']>>) => void) | undefined;
-  let step2Paused = true;
+  const liveAnswers: Parameters<NonNullable<WorkbenchBackend['respondActionQuestion']>>[0][] = [];
   await mount(cPushState, {
     ...disconnectedBackend,
     subscribe(receive) { cPushSub.receive = receive; return () => { cPushSub.receive = undefined; }; },
+    async respondActionQuestion(answer) {
+      liveAnswers.push(answer);
+      const command = cPushCmds[0];
+      if (command.kind !== 'startAction') return false;
+      resolveInitialCPush!({
+        protocolVersion: 2, kind: 'action', requestId: command.requestId,
+        session: {
+          runId: answer.runId, repositoryId: command.target.repositoryId, worktreeId: command.target.worktreeId,
+          sessionId: command.target.sessionId, actionId: 'builtin:cpush', actionLabel: 'C-Push', profile: 'cpush',
+          frozenScopeVersion: command.target.scopeVersion, modelId: 'test-claude',
+          frozenFileIds: ['order', 'pay', 'retry', 'release'], committedFileIds: ['order', 'pay', 'retry'], skippedFileIds: [],
+          status: 'needsDecision', activity: { kind: 'needsDecision', decision: 'remainingCommits' }, summary: '', canRetryRemaining: true, links: [],
+          timeline: [
+            { state: 'done', label: 'Commit 1/2: a3f91c2 feat(order): add idempotency lock' },
+            { state: 'failed', label: 'Commit 2/2 paused: docs: update release notes' },
+          ],
+          qaLog: [{ questionId: 'q-m4', question: 'Include release notes in this commit?', answer: 'Commit separately & push together' }],
+          commits: [{ oid: 'a3f91c2000', shortOid: 'a3f91c2', title: 'feat(order): add idempotency lock', branch: 'feat/pay', fileIds: ['order', 'pay', 'retry'] }],
+          message: {
+            id: 'err-step-2', kind: 'error', title: 'Completed 1/2 commits; commit 2 paused', scope: 'Commit 2/2',
+            description: 'Commit hook rejected commit 2. Landed commits are preserved; retry remaining steps after fixing.',
+            commits: [{ hash: 'a3f91c2', title: 'feat(order): add idempotency lock' }],
+            options: [
+              { id: 'option-144', recoveryAction: { kind: 'retryRemainingCommits' }, label: 'Retry Remaining Commits', recommended: true },
+              { id: 'option-145', recoveryAction: { kind: 'dismissSession' }, label: 'Keep Completed Commits' },
+            ],
+          },
+        },
+      });
+      return true;
+    },
     async execute(command) {
       cPushCmds.push(command);
       if (command.kind === 'startAction' && command.profile === 'cpush') {
         return new Promise((resolve) => { resolveInitialCPush = resolve; });
       }
       if (command.kind === 'runRecovery') {
-        if (step2Paused) {
-          step2Paused = false;
-          return {
-            protocolVersion: 2, kind: 'action', requestId: command.requestId,
-            session: {
-              runId: command.runId!, repositoryId: command.target.repositoryId, worktreeId: command.target.worktreeId,
-              sessionId: command.target.sessionId, actionId: 'builtin:cpush', actionLabel: 'C-Push', profile: 'cpush',
-              frozenScopeVersion: command.target.scopeVersion, modelId: 'test-claude',
-              frozenFileIds: ['order', 'pay', 'retry', 'release'], committedFileIds: ['order', 'pay', 'retry'], skippedFileIds: [],
-              status: 'needsDecision', summary: '', canRetryRemaining: true, links: [],
-              timeline: [
-                { state: 'done', label: 'Commit 1/2: a3f91c2 feat(order): add idempotency lock' },
-                { state: 'failed', label: 'Commit 2/2 paused: docs: update release notes' },
-              ],
-              qaLog: [{ questionId: command.messageId ?? 'q-m4', question: 'Include release notes in this commit?', answer: 'Commit separately & push together' }],
-              commits: [{ oid: 'a3f91c2000', shortOid: 'a3f91c2', title: 'feat(order): add idempotency lock', branch: 'feat/pay', fileIds: ['order', 'pay', 'retry'] }],
-              message: {
-                id: 'err-step-2', kind: 'error', title: 'Completed 1/2 commits; commit 2 paused', scope: 'Commit 2/2',
-                description: 'Commit hook rejected commit 2. Landed commits are preserved; retry remaining steps after fixing.',
-                commits: [{ hash: 'a3f91c2', title: 'feat(order): add idempotency lock' }],
-                options: [{ id: 'retry-remaining', label: 'Retry Remaining Commits', recommended: true }],
-              },
-            },
-          };
-        }
         return {
           protocolVersion: 2, kind: 'action', requestId: command.requestId,
           session: {
@@ -680,8 +686,9 @@ export async function runRepositoryAndWorkflowChecks(harness: BrowserCheckHarnes
   type(m4Editor, 'Next C-Push instruction typed mid-run'); await tick();
   await act(async () => { document.querySelector<HTMLInputElement>('[aria-label="Select pnpm-lock.yaml"]')!.click(); });
   await act(async () => {
-    resolveInitialCPush!({
-      protocolVersion: 2, kind: 'action', requestId: startedCmd.requestId,
+    const question = releaseQuestion();
+    cPushSub.receive!({ type: 'actionProgress', progress: {
+      protocolVersion: 2,
       session: {
         runId: startedCmd.requestId, repositoryId: startedCmd.target.repositoryId, worktreeId: startedCmd.target.worktreeId,
         sessionId: startedCmd.target.sessionId, actionId: 'builtin:cpush', actionLabel: 'C-Push', profile: 'cpush',
@@ -690,19 +697,30 @@ export async function runRepositoryAndWorkflowChecks(harness: BrowserCheckHarnes
         status: 'needsDecision', summary: '', canRetryRemaining: false, links: [],
         timeline: [{ state: 'done', label: 'Froze scope for 4 selected files' }, { state: 'active', label: 'Waiting for decision: Include release notes in this commit?' }],
         qaLog: [], commits: [],
-        message: { ...releaseQuestion(), id: 'q-m4' },
+        pendingCallId: 'call-m4',
+        message: { ...question, id: 'q-m4', options: undefined, questionnaire: { questions: [{
+          id: 'q-m4', header: 'Release notes', question: question.title,
+          options: question.options!.map((option) => ({ ...option, description: '' })),
+        }] } },
       },
-    });
+    } });
   });
   assert(document.activeElement === m4Editor && !document.querySelector('.message-expanded') && m4Editor.value === 'Next C-Push instruction typed mid-run', 'C-Push background question stole focus or auto-expanded');
   assert(button('View Request'), 'needsDecision status did not sync to the footer details button');
   await click('View Request');
   assert(cPushCmds.length === 1 && !!document.querySelector('.message-expanded'), 'Clicking resume button must expand dock rather than starting a second C-Push');
-  await click('Commit separately & push together');
-  const firstRespond = cPushCmds[1];
-  assert(firstRespond?.kind === 'runRecovery' && firstRespond.runId === startedCmd.requestId && firstRespond.target.scopeVersion === startedCmd.target.scopeVersion, 'Mid-run checkbox toggle mutated frozen C-Push target');
+  const split = document.querySelector<HTMLButtonElement>('.d2-opt-btn[data-option-id="split"]');
+  assert(split && split.textContent?.includes('Commit separately & push together'), 'The original split option must remain available');
+  await clickElement(split);
+  assert(liveAnswers.length === 1 && liveAnswers[0].runId === startedCmd.requestId && liveAnswers[0].callId === 'call-m4'
+    && liveAnswers[0].response.answers[0].selectedOptionIds[0] === 'split' && cPushCmds.length === 1,
+    'A live answer must resume the original tool call, not select an upstream');
   assert(text().includes('Completed 1/2 commits; commit 2 paused') && !!document.querySelector('[aria-label="Session execution steps"]'), 'Paused step state or timeline did not render');
   await click('Retry Remaining Commits');
+  const firstRespond = cPushCmds[1];
+  assert(firstRespond?.kind === 'runRecovery' && firstRespond.action.kind === 'retryRemainingCommits'
+    && firstRespond.runId === startedCmd.requestId && firstRespond.target.scopeVersion === startedCmd.target.scopeVersion,
+    'Mid-run checkbox toggle mutated frozen C-Push target');
   assert(text().includes('Completed 2 local split commits') && text().includes('b84d120') && !!document.querySelector('[aria-label="Session Q&A log"]'), 'Retrying remaining steps did not finish or omitted Q&A log');
   assert(m4Editor.value === 'Next C-Push instruction typed mid-run', 'C-Push completion wiped prompt edited mid-run');
   checks.push('M4 C-Push scope freeze, non-interrupting question, partial-step retry, and Q&A log');
@@ -763,8 +781,8 @@ export async function runRepositoryAndWorkflowChecks(harness: BrowserCheckHarnes
                 description: 'Choose a merge strategy; Agent never modifies conflicted files without authorization.',
                 files: [{ id: 'order', label: 'src/service/Order.ts', badge: 'Conflict' }],
                 options: [
-                  { id: 'manual-merge', label: 'Merge Manually', recommended: true },
-                  { id: 'abort-rebase', label: 'Abort Rebase' },
+                  { id: 'option-146', recoveryAction: { kind: 'manualMerge' }, label: 'Merge Manually', recommended: true },
+                  { id: 'option-147', recoveryAction: { kind: 'abortRebase' }, label: 'Abort Rebase' },
                 ],
               },
             },
@@ -804,7 +822,10 @@ export async function runRepositoryAndWorkflowChecks(harness: BrowserCheckHarnes
               id: 'push-err-1', kind: 'pushFailed', title: 'Committed locally, push failed', scope: 'mirror/feat/pay',
               description: 'Local commit preserved; Retry Push only pushes existing commits.',
               commits: [{ hash: 'c9012ab', title: 'feat(order): commit and push' }],
-              options: [{ id: 'retry-push', label: 'Retry Push', recommended: true }],
+              options: [
+                { id: 'option-148', recoveryAction: { kind: 'retryPush' }, label: 'Retry Push', recommended: true },
+                { id: 'option-149', recoveryAction: { kind: 'dismissSession' }, label: 'Keep Local' },
+              ],
             },
           },
         };

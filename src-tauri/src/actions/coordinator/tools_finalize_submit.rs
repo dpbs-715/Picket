@@ -1,21 +1,26 @@
 //! One host-owned decision card for cleanup after a verified two-stage submission.
 
+mod pi;
+pub(super) use pi::finalize_submit_cleanup;
+
 use super::{
-    context::ActionToolContext, submit_sync::ApprovedUpstream, tools_cli::execute_action_git,
-    tools_submit,
+    context::{ActionToolContext, push_timeline_step},
+    durability::StepError,
+    submit_sync::ApprovedUpstream,
+    tools_cli::execute_action_git,
+    tools_submit::clean_approved_groups,
 };
 use crate::{
     actions::{
-        executor::exec_controlled_git,
+        executor::{ControlledCliOutput, exec_controlled_git},
         policy::{CommandDecision, classify_git_command, is_40_hex_sha},
         session_store::SubmitSessionLedger,
+        submit_cleanup::CleanupDuplicatesOutcome,
         submit_worktree::parse_worktree_list,
         types::*,
     },
-    i18n::actions::{action_tool_status_label, submit_cleanup_copy, submit_cleanup_local_keep},
-    pi_runtime::PiToolExecutionResult,
+    i18n::actions::{action_tool_status_label, submit_cleanup_copy},
 };
-use serde_json::{Value, json};
 use std::{collections::BTreeMap, time::Instant};
 
 const LOCAL: &str = "clean-local-duplicates";
@@ -24,6 +29,56 @@ const APPROVE: &str = "approve";
 
 #[cfg(test)]
 mod tests;
+
+#[derive(Debug)]
+pub(super) enum CleanupOutcome {
+    Unavailable(String),
+    AlreadyHandled,
+    Cancelled {
+        previously_cleaned: bool,
+    },
+    LocalFailed(String),
+    RemoteBlocked {
+        local: LocalCleanup,
+        reason: String,
+    },
+    KeptRemote(LocalCleanup),
+    RemoteAttempted {
+        local: LocalCleanup,
+        branches: Vec<BranchCleanup>,
+    },
+}
+
+#[derive(Debug)]
+pub(super) enum LocalCleanup {
+    Kept,
+    AlreadyCleaned,
+    Cleaned(CleanupDuplicatesOutcome),
+}
+
+#[derive(Debug)]
+pub(super) struct BranchCleanup {
+    remote: String,
+    branch: String,
+    outcome: BranchOutcome,
+}
+
+#[derive(Debug)]
+enum BranchOutcome {
+    AlreadyAbsent,
+    Deleted,
+    Rejected(ControlledCliOutput),
+    Unconfirmed(String),
+}
+
+impl BranchCleanup {
+    pub(super) fn confirmed(&self) -> bool {
+        matches!(
+            self.outcome,
+            BranchOutcome::AlreadyAbsent | BranchOutcome::Deleted
+        )
+    }
+}
 
 struct BranchDeletion {
     remote: String,
@@ -232,14 +287,10 @@ fn approved(response: &MessageUserResponse, question_id: &str) -> bool {
         })
 }
 
-fn unavailable(reason: impl Into<String>) -> PiToolExecutionResult {
-    PiToolExecutionResult::success(json!({"available": false, "reason": reason.into()}).to_string())
-}
-
 pub(super) async fn confirm_local_cleanup(
     ctx: &ActionToolContext,
     call_id: &str,
-) -> Result<bool, PiToolExecutionResult> {
+) -> Result<bool, String> {
     let copy = submit_cleanup_copy(ctx.locale);
     let question = MessageUserRequest {
         title: Some(copy.local.into()),
@@ -260,26 +311,85 @@ pub(super) async fn confirm_local_cleanup(
     Ok(approved(&response, LOCAL))
 }
 
-pub(super) async fn finalize_submit_cleanup(
+async fn ask_cleanup(
+    ctx: &ActionToolContext,
+    call_id: &str,
+    target: &str,
+    offer_local: bool,
+    deletions: &[BranchDeletion],
+) -> Result<MessageUserResponse, String> {
+    let copy = submit_cleanup_copy(ctx.locale);
+    let mut questions = Vec::new();
+    if offer_local {
+        questions.push(cleanup_question(
+            LOCAL,
+            copy.local,
+            copy.local_question,
+            copy.clean,
+            copy.keep,
+        ));
+    }
+    let targets = deletions
+        .iter()
+        .map(|d| format!("{}/{}", d.remote, d.branch))
+        .collect::<Vec<_>>()
+        .join("\n");
+    questions.push(cleanup_question(
+        REMOTE,
+        copy.remote,
+        &format!("{}\n{targets}", copy.remote_question),
+        copy.delete,
+        copy.keep,
+    ));
+    let question = MessageUserRequest {
+        title: Some(format!("{} · {target}", copy.title)),
+        subtitle: None,
+        tone: Some(MessageTone::Warning),
+        blocks: None,
+        links: None,
+        questions: Some(questions),
+        context: None,
+    };
+    let started = Instant::now();
+    let response = ctx.request_host_confirmation(call_id, question).await?;
+    if let Ok(mut state) = ctx.run_state.lock() {
+        push_timeline_step(
+            &mut state.timeline,
+            "done",
+            format!(
+                "{} · {} ms",
+                copy.confirmation,
+                started.elapsed().as_millis()
+            ),
+        );
+    }
+    Ok(response)
+}
+
+pub(super) async fn finalize_cleanup(
     ctx: &ActionToolContext,
     call_id: &str,
     status_label: String,
-) -> PiToolExecutionResult {
-    let Ok(ledger) = ctx
+) -> Result<CleanupOutcome, StepError> {
+    let lock_error = |_| StepError::Failed("Action run state lock is unavailable.".into());
+    let ledger = ctx
         .run_state
         .lock()
-        .map(|state| state.submit_ledger.clone())
-    else {
-        return PiToolExecutionResult::error("Action run state lock is unavailable.");
-    };
+        .map_err(lock_error)?
+        .submit_ledger
+        .clone();
     let Some(promotion) = ledger.promotion.as_ref().filter(|promotion| {
         promotion.pr_state.as_deref() == Some("merged")
             && promotion.source_branch != promotion.target_branch
     }) else {
-        return unavailable("No verified two-stage promotion is recorded.");
+        return Ok(CleanupOutcome::Unavailable(
+            "No verified two-stage promotion is recorded.".into(),
+        ));
     };
     if ledger.groups.is_empty() {
-        return unavailable("No isolated submit groups are recorded.");
+        return Ok(CleanupOutcome::Unavailable(
+            "No isolated submit groups are recorded.".into(),
+        ));
     }
     let deletions = match verify_promoted_branches(
         ctx,
@@ -290,89 +400,49 @@ pub(super) async fn finalize_submit_cleanup(
     .await
     {
         Ok(deletions) => deletions,
-        Err(err) => return unavailable(err),
+        Err(err) => return Ok(CleanupOutcome::Unavailable(err)),
     };
     let mut destinations = BTreeMap::new();
     for deletion in &deletions {
         if !destinations.contains_key(&deletion.remote) {
             let Some(destination) = push_destination(ctx, &deletion.remote).await else {
-                return unavailable("The development branch push destination is ambiguous.");
+                return Ok(CleanupOutcome::Unavailable(
+                    "The development branch push destination is ambiguous.".into(),
+                ));
             };
             destinations.insert(deletion.remote.clone(), destination);
         }
     }
     {
-        let Ok(mut state) = ctx.run_state.lock() else {
-            return PiToolExecutionResult::error("Action run state lock is unavailable.");
-        };
+        let mut state = ctx.run_state.lock().map_err(lock_error)?;
         if state.submit_cleanup_started {
-            return PiToolExecutionResult::success(
-                json!({"available": true, "alreadyHandled": true}).to_string(),
-            );
+            return Ok(CleanupOutcome::AlreadyHandled);
         }
         state.submit_cleanup_started = true;
     }
 
-    let copy = submit_cleanup_copy(ctx.locale);
     let offer_local = ledger.cleanup.is_none();
     let upstream = ApprovedUpstream::capture(ctx, &ledger).await;
     let require_approval = ctx.approval_mode != ActionApprovalMode::AllowAll;
-    let mut questions = Vec::new();
-    if offer_local && require_approval {
-        questions.push(cleanup_question(
-            LOCAL,
-            copy.local,
-            copy.local_question,
-            copy.clean,
-            copy.keep,
-        ));
-    }
-    if require_approval {
-        let targets = deletions
-            .iter()
-            .map(|deletion| format!("{}/{}", deletion.remote, deletion.branch))
-            .collect::<Vec<_>>()
-            .join("\n");
-        questions.push(cleanup_question(
-            REMOTE,
-            copy.remote,
-            &format!("{}\n{targets}", copy.remote_question),
-            copy.delete,
-            copy.keep,
-        ));
-    }
-    let (clean_local, delete_remote, cancelled) = if questions.is_empty() {
-        (offer_local, true, false)
+    let (clean_local, delete_remote) = if !require_approval {
+        (offer_local, true)
     } else {
-        let question = MessageUserRequest {
-            title: Some(format!("{} · {}", copy.title, promotion.target_branch)),
-            subtitle: None,
-            tone: Some(MessageTone::Warning),
-            blocks: None,
-            links: None,
-            questions: Some(questions),
-            context: None,
-        };
-        let started = Instant::now();
-        let response = match ctx.request_host_confirmation(call_id, question).await {
-            Ok(response) => response,
-            Err(err) => return err,
-        };
-        if let Ok(mut state) = ctx.run_state.lock() {
-            super::context::push_timeline_step(
-                &mut state.timeline,
-                "done",
-                format!(
-                    "{} · {} ms",
-                    copy.confirmation,
-                    started.elapsed().as_millis()
-                ),
-            );
+        let response = ask_cleanup(
+            ctx,
+            call_id,
+            &promotion.target_branch,
+            offer_local,
+            &deletions,
+        )
+        .await?;
+        if response.cancelled {
+            return Ok(CleanupOutcome::Cancelled {
+                previously_cleaned: !offer_local,
+            });
         }
         (
             offer_local && approved(&response, LOCAL),
             approved(&response, REMOTE),
-            response.cancelled,
         )
     };
 
@@ -386,97 +456,49 @@ pub(super) async fn finalize_submit_cleanup(
             )
             .await
             {
-                return unavailable(reason);
+                return Ok(CleanupOutcome::Unavailable(reason));
             }
         }
     }
-    let local: Value = if clean_local {
-        if ledger
-            .groups
-            .iter()
-            .flat_map(|group| &group.preflight_snapshots)
-            .any(|file| {
-                ctx.local_keep_paths.contains(&file.path)
-                    || file
-                        .previous_path
-                        .as_ref()
-                        .is_some_and(|path| ctx.local_keep_paths.contains(path))
-            })
-        {
-            return PiToolExecutionResult::success(
-                json!({"available": true,
-                "localError": submit_cleanup_local_keep(ctx.locale), "remote": "kept"})
-                .to_string(),
-            );
-        }
+    let local = if clean_local {
+        // The shared local operation checks both frozen and current Local Keep paths.
         let label = action_tool_status_label(ctx.locale, "cleanup_submit_duplicates", "");
-        let result =
-            tools_submit::clean_approved_groups(ctx, &ledger, Default::default(), upstream, label)
-                .await;
-        if result.is_checkpoint_failure() {
-            return result;
+        match clean_approved_groups(ctx, &ledger, Default::default(), upstream, label).await {
+            Ok(outcome) => LocalCleanup::Cleaned(outcome),
+            Err(StepError::Failed(reason)) => return Ok(CleanupOutcome::LocalFailed(reason)),
+            Err(error @ StepError::Checkpoint(_)) => return Err(error),
         }
-        if !result.ok || result.is_error {
-            return PiToolExecutionResult::success(
-                json!({
-                    "available": true, "localError": result.content, "remote": "kept"
-                })
-                .to_string(),
-            );
-        }
-        serde_json::from_str(&result.content).unwrap_or(Value::Null)
+    } else if offer_local {
+        LocalCleanup::Kept
     } else {
-        json!(if offer_local {
-            "kept"
-        } else {
-            "alreadyCleaned"
-        })
+        LocalCleanup::AlreadyCleaned
     };
 
-    let mut remote_results = Vec::new();
-    if delete_remote {
+    let outcome = if delete_remote {
         for (remote, before) in &destinations {
             if push_destination(ctx, remote).await.as_ref() != Some(before) {
                 if let Ok(mut state) = ctx.run_state.lock() {
                     state.pending_upstream = None;
                 }
-                return PiToolExecutionResult::success(
-                    json!({
-                        "available": true, "local": local, "remote": "kept",
-                        "remoteError": "The push destination changed during cleanup."
-                    })
-                    .to_string(),
-                );
+                return Ok(CleanupOutcome::RemoteBlocked {
+                    local,
+                    reason: "The push destination changed during cleanup.".into(),
+                });
             }
         }
+        let mut branches = Vec::with_capacity(deletions.len());
         for deletion in deletions {
-            if remote_branch_absent(ctx, &deletion, &destinations[&deletion.remote]).await {
-                remote_results.push(
-                    json!({"remote": deletion.remote, "branch": deletion.branch, "deleted": true}),
-                );
-                continue;
+            let destination = &destinations[&deletion.remote];
+            let branch = clean_remote_branch(ctx, deletion, destination).await?;
+            if !branch.confirmed() {
+                ctx.run_state.lock().map_err(lock_error)?.pending_upstream = None;
             }
-            let label = action_tool_status_label(
-                ctx.locale,
-                "run_git",
-                &format!("push {} :refs/heads/{}", deletion.remote, deletion.branch),
-            );
-            let result = execute_action_git(ctx, &ctx.root, &deletion.args, false, label).await;
-            if result.is_checkpoint_failure() {
-                return result;
-            }
-            if (!result.ok || result.is_error)
-                && let Ok(mut state) = ctx.run_state.lock()
-            {
-                state.pending_upstream = None;
-            }
-            remote_results.push(json!({
-                "remote": deletion.remote, "branch": deletion.branch,
-                "deleted": result.ok && !result.is_error,
-                "error": result.is_error.then_some(result.content),
-            }));
+            branches.push(branch);
         }
-    }
+        CleanupOutcome::RemoteAttempted { local, branches }
+    } else {
+        CleanupOutcome::KeptRemote(local)
+    };
 
     if let Ok(mut state) = ctx.run_state.lock()
         && state
@@ -484,14 +506,34 @@ pub(super) async fn finalize_submit_cleanup(
             .last()
             .is_some_and(|entry| entry.state == "active")
     {
-        super::context::push_timeline_step(&mut state.timeline, "done", status_label);
+        push_timeline_step(&mut state.timeline, "done", status_label);
     }
-    PiToolExecutionResult::success(
-        json!({
-            "available": true, "cancelled": cancelled, "local": local,
-            "remote": if delete_remote { "attempted" } else { "kept" },
-            "remoteResults": remote_results,
-        })
-        .to_string(),
-    )
+    Ok(outcome)
+}
+
+async fn clean_remote_branch(
+    ctx: &ActionToolContext,
+    deletion: BranchDeletion,
+    destination: &str,
+) -> Result<BranchCleanup, StepError> {
+    let outcome = if remote_branch_absent(ctx, &deletion, destination).await {
+        BranchOutcome::AlreadyAbsent
+    } else {
+        let label = action_tool_status_label(
+            ctx.locale,
+            "run_git",
+            &format!("push {} :refs/heads/{}", deletion.remote, deletion.branch),
+        );
+        match execute_action_git(ctx, &ctx.root, &deletion.args, false, label).await {
+            Ok(out) if out.success => BranchOutcome::Deleted,
+            Ok(out) => BranchOutcome::Rejected(out),
+            Err(StepError::Failed(reason)) => BranchOutcome::Unconfirmed(reason),
+            Err(error @ StepError::Checkpoint(_)) => return Err(error),
+        }
+    };
+    Ok(BranchCleanup {
+        remote: deletion.remote,
+        branch: deletion.branch,
+        outcome,
+    })
 }

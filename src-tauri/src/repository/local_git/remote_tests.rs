@@ -332,6 +332,10 @@ async fn create_workspace_and_merge_use_the_exact_remote_tip_offline() {
     );
 }
 
+async fn accept_candidate(_: String) -> Result<()> {
+    Ok(())
+}
+
 #[tokio::test]
 async fn upstream_fast_forward_only_updates_the_exact_verified_branch() {
     let (_folder, root) = fixture();
@@ -356,15 +360,18 @@ async fn upstream_fast_forward_only_updates_the_exact_verified_branch() {
         remote: "origin",
         required_commits: vec![&incoming],
     };
-    let sync = || store.fast_forward_upstream(update(), LanguageKind::En, || true);
-    let unmerged = sync().await.unwrap_err();
+    let sync =
+        || store.fast_forward_upstream(update(), LanguageKind::En, || true, accept_candidate);
     assert!(
-        unmerged.contains("Could not verify every submission commit"),
-        "{unmerged}"
+        matches!(sync().await, Err(FastForwardError::Skipped(reason))
+        if reason.contains("Could not verify every submission commit"))
     );
     git(&publisher, &["push", "origin", "HEAD:test"]).unwrap();
     fs::write(root.join("draft"), "not submitted\n").unwrap();
-    assert!(sync().await.unwrap_err().contains("outside Local Keep"));
+    assert!(
+        matches!(sync().await, Err(FastForwardError::Skipped(reason))
+        if reason.contains("outside Local Keep"))
+    );
     assert_eq!(text(&root, &["rev-parse", "@{u}"]), base);
     fs::write(root.join("draft"), "base\nsecond\n").unwrap();
     fs::write(root.join("incoming"), "a kept draft\n").unwrap();
@@ -372,7 +379,10 @@ async fn upstream_fast_forward_only_updates_the_exact_verified_branch() {
         .set_local_keep(&req.target, &["incoming".into()], true, LanguageKind::En)
         .await
         .unwrap();
-    assert!(sync().await.unwrap_err().contains("also changes incoming"));
+    assert!(
+        matches!(sync().await, Err(FastForwardError::Skipped(reason))
+        if reason.contains("also changes incoming"))
+    );
     assert_eq!(
         fs::read_to_string(root.join("incoming")).unwrap(),
         "a kept draft\n"
@@ -381,26 +391,94 @@ async fn upstream_fast_forward_only_updates_the_exact_verified_branch() {
     let active = std::sync::atomic::AtomicUsize::new(0);
     assert!(
         store
-            .fast_forward_upstream(update(), LanguageKind::En, || active
-                .fetch_add(1, std::sync::atomic::Ordering::SeqCst)
-                < 2)
+            .fast_forward_upstream(
+                update(),
+                LanguageKind::En,
+                || active.fetch_add(1, std::sync::atomic::Ordering::SeqCst) < 2,
+                accept_candidate
+            )
             .await
             .is_err()
     );
+    let blocked = store
+        .fast_forward_upstream(
+            update(),
+            LanguageKind::En,
+            || true,
+            |target| {
+                assert_eq!(target, incoming);
+                std::future::ready(Err("cannot save candidate".into()))
+            },
+        )
+        .await;
+    assert!(
+        matches!(blocked, Err(FastForwardError::Failed(reason)) if reason == "cannot save candidate")
+    );
     assert_eq!(text(&root, &["rev-parse", "HEAD"]), base);
+    let changed = store
+        .fast_forward_upstream(
+            update(),
+            LanguageKind::En,
+            || true,
+            |_| {
+                fs::write(root.join("draft"), "late edit").unwrap();
+                std::future::ready(Ok(()))
+            },
+        )
+        .await;
+    assert!(matches!(changed, Err(FastForwardError::Skipped(_))));
+    assert_eq!(text(&root, &["rev-parse", "HEAD"]), base);
+    assert_eq!(fs::read(root.join("draft")).unwrap(), b"late edit");
+    fs::write(root.join("draft"), "base\nsecond\n").unwrap();
+
+    // Git itself rejects the merge after all preconditions have passed. Only
+    // an unchanged checkout can turn that nonzero exit into a confirmed failure.
+    let saved = std::sync::atomic::AtomicBool::new(false);
+    let lock = root.join(".git/index.lock");
+    let rejected = store
+        .fast_forward_upstream(
+            update(),
+            LanguageKind::En,
+            || {
+                if saved.load(std::sync::atomic::Ordering::SeqCst) {
+                    fs::write(&lock, "busy").unwrap();
+                }
+                true
+            },
+            |_| {
+                saved.store(true, std::sync::atomic::Ordering::SeqCst);
+                std::future::ready(Ok(()))
+            },
+        )
+        .await;
+    assert!(
+        matches!(rejected, Err(FastForwardError::Failed(_))),
+        "{rejected:?}"
+    );
+    assert_eq!(text(&root, &["rev-parse", "HEAD"]), base);
+    assert!(!root.join("incoming").exists());
+    fs::remove_file(lock).unwrap();
     assert_eq!(sync().await.unwrap(), incoming);
     assert_eq!(text(&root, &["rev-parse", "HEAD"]), incoming);
     assert_eq!(text(&root, &["branch", "--show-current"]), "test");
     assert_eq!(text(&root, &["branch", "-r"]), "  origin/test");
     assert!(text(&root, &["tag"]).is_empty());
-    assert!(sync().await.unwrap_err().contains("branch has changed"));
+    assert!(
+        matches!(sync().await, Err(FastForwardError::Skipped(reason))
+        if reason.contains("branch has changed"))
+    );
     let current = UpstreamUpdate {
         head: &incoming,
         ..update()
     };
     assert_eq!(
         store
-            .fast_forward_upstream(current, LanguageKind::En, || true)
+            .fast_forward_upstream(
+                current,
+                LanguageKind::En,
+                || true,
+                |_| async { panic!("a branch already at the target requires no write checkpoint") }
+            )
             .await
             .unwrap(),
         incoming
@@ -435,20 +513,23 @@ async fn upstream_fast_forward_refuses_divergence_and_missing_or_deleted_upstrea
             },
             LanguageKind::En,
             || true,
+            accept_candidate,
         )
     };
-    assert!(sync().await.unwrap_err().contains("no matching upstream"));
+    assert!(
+        matches!(sync().await, Err(FastForwardError::Skipped(reason))
+        if reason.contains("no matching upstream"))
+    );
     git(&root, &["fetch", "origin", "test"]).unwrap();
     git(&root, &["branch", "--set-upstream-to=origin/test"]).unwrap();
     assert!(
-        sync()
-            .await
-            .unwrap_err()
-            .contains("No commits were rebased")
+        matches!(sync().await, Err(FastForwardError::Skipped(reason))
+        if reason.contains("No commits were rebased"))
     );
     let remote = root.parent().unwrap().join("origin.git");
     git(&remote, &["update-ref", "-d", "refs/heads/test"]).unwrap();
-    assert!(sync().await.unwrap_err().contains("Could not fetch"));
+    assert!(matches!(sync().await, Err(FastForwardError::Failed(reason))
+        if reason.contains("Could not fetch")));
     assert_eq!(text(&root, &["rev-parse", "HEAD"]), local);
     assert_eq!(text(&root, &["rev-parse", "@{u}"]), incoming);
     assert!(!root.join("incoming").exists());

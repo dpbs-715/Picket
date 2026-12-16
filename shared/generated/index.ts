@@ -60,6 +60,7 @@ export type { GitHistoryPage } from './GitHistoryPage';
 export type { GitHistoryRef } from './GitHistoryRef';
 export type { GitHistoryRefKind } from './GitHistoryRefKind';
 export type { GitHistoryScope } from './GitHistoryScope';
+export type { HostDecision } from './HostDecision';
 export type { InstallUpdateRequest } from './InstallUpdateRequest';
 export type { LanguageKind } from './LanguageKind';
 export type { ListModelsInput } from './ListModelsInput';

@@ -8,6 +8,7 @@ use super::{
         ActionToolContext, Tier2RiskLevel, WriteConfirmation, append_unique_links,
         push_timeline_step,
     },
+    durability::StepError,
     session_helpers::{file_basename, resolve_frozen_file_token, summarize_user_response},
 };
 use crate::{
@@ -416,7 +417,6 @@ pub(super) async fn handle_message_user(
             })
             .unwrap_or_default();
         let q_id = if is_cpush {
-            st.can_retry_remaining = false;
             st.timeline = vec![
                 WorkflowTimelineItem {
                     state: "done".into(),
@@ -481,8 +481,7 @@ pub(super) async fn handle_message_user(
                 });
                 if response.cancelled || chose_dismiss {
                     if let Ok(mut st) = ctx.run_state.lock() {
-                        st.user_cancelled = true;
-                        st.pending_call_id = None;
+                        st.cancel();
                     }
                     return PiToolExecutionResult {
                         ok: true,
@@ -503,7 +502,7 @@ pub(super) async fn handle_message_user(
                     return PiToolExecutionResult::error("Action run state lock is unavailable.");
                 };
                 st.qa_confirmed = true;
-                st.pending_call_id = None;
+                st.answer_call(call_id);
                 st.qa_log.push(CPushQaItem {
                     question_id: q_id,
                     question: title.clone(),
@@ -678,7 +677,26 @@ pub(super) async fn handle_run_git(
             false
         }
     };
-    execute_action_git(ctx, &effective_cwd, &raw_args, is_read_only, status_label).await
+    match execute_action_git(ctx, &effective_cwd, &raw_args, is_read_only, status_label).await {
+        Ok(output) => cli_tool_result(&output),
+        Err(error) => error.into(),
+    }
+}
+
+pub(super) fn cli_output_text(out: &ControlledCliOutput) -> String {
+    format!(
+        "exitCode: {:?}\nstdout:\n{}\nstderr:\n{}",
+        out.exit_code, out.stdout, out.stderr
+    )
+}
+
+fn cli_tool_result(out: &ControlledCliOutput) -> PiToolExecutionResult {
+    let body = cli_output_text(out);
+    if out.success {
+        PiToolExecutionResult::success(body)
+    } else {
+        PiToolExecutionResult::error(body)
+    }
 }
 
 pub(super) async fn execute_action_git(
@@ -687,7 +705,7 @@ pub(super) async fn execute_action_git(
     raw_args: &[String],
     is_read_only: bool,
     status_label: String,
-) -> PiToolExecutionResult {
+) -> Result<ControlledCliOutput, StepError> {
     let allow_remote = raw_args
         .iter()
         .any(|a| matches!(a.as_str(), "fetch" | "push" | "pull" | "ls-remote"));
@@ -720,24 +738,16 @@ pub(super) async fn execute_action_git(
                     status_label,
                 );
             }
-            if should_persist && let Err(error) = ctx.checkpoint().await {
-                return error;
+            if should_persist {
+                ctx.save_checkpoint().await?;
             }
-            let body = format!(
-                "exitCode: {:?}\nstdout:\n{}\nstderr:\n{}",
-                out.exit_code, out.stdout, out.stderr
-            );
-            if out.success {
-                PiToolExecutionResult::success(body)
-            } else {
-                PiToolExecutionResult::error(body)
-            }
+            Ok(out)
         }
         Err(err) => {
             if let Ok(mut st) = ctx.run_state.lock() {
                 push_timeline_step(&mut st.timeline, "failed", status_label);
             }
-            PiToolExecutionResult::error(err)
+            Err(StepError::Failed(err))
         }
     }
 }
@@ -903,15 +913,7 @@ pub(super) async fn handle_run_platform_cli(
             {
                 return error;
             }
-            let body = format!(
-                "exitCode: {:?}\nstdout:\n{}\nstderr:\n{}",
-                out.exit_code, out.stdout, out.stderr
-            );
-            if out.success {
-                PiToolExecutionResult::success(body)
-            } else {
-                PiToolExecutionResult::error(body)
-            }
+            cli_tool_result(&out)
         }
         Err(err) => {
             if let Ok(mut st) = ctx.run_state.lock() {

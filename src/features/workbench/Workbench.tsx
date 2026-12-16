@@ -304,8 +304,18 @@ export function Workbench({
   const dockBusy = hasLivePendingQuestion
     ? commands.pending.includes(`${worktree!.worktreeId}:respondActionQuestion`)
     : busy;
-  const repoGitBusy = branchBusy || pullBusy || actionBusy
-    || state.worktrees.some((tree) => tree.repositoryId === repository?.id && isActiveSession(tree));
+  const repoWorktrees = state.worktrees.filter((tree) => tree.repositoryId === repository?.id);
+  const repoHasActiveSession = repoWorktrees.some(isActiveSession);
+  const repoGitBusy = branchBusy || pullBusy || actionBusy || repoHasActiveSession;
+  const syncing = pullBusy || !!worktree?.mergeInProgress;
+  const gitControls = {
+    repoWorktrees,
+    branchDisabled: branchBusy || !!worktree?.readError || repoHasActiveSession,
+    pullBusy: syncing,
+    onPull: syncing || repoHasActiveSession ? undefined : commands.pullRebase,
+    onBranch: commands.checkoutBranch,
+    onSwitchWorktree: commands.switchWorktree,
+  };
   const bindRemoteDisabled = repoGitBusy || windowMode.pinBusy;
   const remoteBinding = useRemoteBinding({
     repository,
@@ -350,6 +360,19 @@ export function Workbench({
     if (windowMode.presentation.surface === 'compact') void windowMode.expandFromCompact();
     return true;
   }
+
+  function selectFile(fileId: string) {
+    if (worktree) dispatch({ type: 'select', worktreeId: worktree.worktreeId, fileId });
+  }
+
+  function selectAll() {
+    if (worktree) dispatch({ type: 'selectAll', worktreeId: worktree.worktreeId });
+  }
+
+  function selectAction(actionId: string | null) {
+    if (worktree) dispatch({ type: 'selectActiveAction', repositoryId: worktree.repositoryId, actionId });
+  }
+
   function handlePrimary() {
     repositoryClone.hide();
     remoteBinding.closeManual();
@@ -458,9 +481,8 @@ export function Workbench({
                 runBusyIds={runner.busyIds}
                 activeRunCount={runner.activeCountForWorktree}
                 repositoryPicker={repositoryPicker}
-                branchBusy={branchBusy}
+                {...gitControls}
                 branchManagement={localGit.enabled ? handleBranchManagement : undefined}
-                pullBusy={pullBusy || !!worktree?.mergeInProgress}
                 bindRemoteDisabled={remoteBinding.manualDisabled}
                 bindRemoteAwaitingStatus={remoteBinding.manualAwaitingStatus}
                 onBindRemote={remoteBinding.showManual ? handleBindRemote : undefined}
@@ -470,12 +492,9 @@ export function Workbench({
                 hasUpdate={services.hasUpdate}
                 repositoryReadsAvailable={!!repositories.repositoryReadsAvailable}
                 notice={activeNotice?.text ? activeNotice : undefined}
-                onSwitchWorktree={(worktreeId) => commands.switchWorktree(worktreeId)}
-                onBranch={async (kind, branch) => worktree ? commands.execute({ kind, branch, branchToken: worktree.branchToken ?? '', target: targetOf(worktree), requestId: crypto.randomUUID(), locale: state.locale }) : false}
-                onPull={() => { if (worktree) void commands.execute({ kind: 'runRecovery', target: targetOf(worktree), requestId: crypto.randomUUID(), action: { kind: 'pullRebase' }, locale: state.locale, ...(model ? { modelId: model.id } : {}) }); }}
-                onSelect={(fileId) => { if (worktree) { dispatch({ type: 'select', worktreeId: worktree.worktreeId, fileId }); } }}
-                onSelectAll={() => { if (worktree) { dispatch({ type: 'selectAll', worktreeId: worktree.worktreeId }); } }}
-                onSelectAction={(actionId) => { if (worktree) dispatch({ type: 'selectActiveAction', repositoryId: worktree.repositoryId, actionId }); }}
+                onSelect={selectFile}
+                onSelectAll={selectAll}
+                onSelectAction={selectAction}
                 onNewAction={(mode) => openActionOverlayFromCompact({ kind: 'create', mode })}
                 onManageActions={() => openActionOverlayFromCompact({ kind: 'manage' })}
                 onStartRunCommand={(cmd) => void runner.start(cmd)}
@@ -518,9 +537,8 @@ export function Workbench({
                   activeMainView={effectiveMainView}
                   activeRunCount={runner.activeCountForWorktree}
                   repositoryPicker={repositoryPicker}
-                  branchBusy={branchBusy}
+                  {...gitControls}
                   branchManagement={localGit.enabled ? handleBranchManagement : undefined}
-                  pullBusy={pullBusy || !!worktree?.mergeInProgress}
                   bindRemoteDisabled={remoteBinding.manualDisabled}
                   bindRemoteAwaitingStatus={remoteBinding.manualAwaitingStatus}
                   bindRemoteOpen={manualBindingOpen}
@@ -531,11 +549,6 @@ export function Workbench({
                   onCollapse={() => void windowMode.collapseToCompact()}
                   onPin={() => void windowMode.togglePin()}
                   onSettings={() => windowMode.openSettingsFromWorkbench(false)}
-                  onSwitch={(worktreeId) => {
-                    commands.switchWorktree(worktreeId);
-                  }}
-                  onBranch={async (kind, branch) => worktree ? commands.execute({ kind, branch, branchToken: worktree.branchToken ?? '', target: targetOf(worktree), requestId: crypto.randomUUID(), locale: state.locale }) : false}
-                  onPull={() => { if (worktree) void commands.execute({ kind: 'runRecovery', target: targetOf(worktree), requestId: crypto.randomUUID(), action: { kind: 'pullRebase' }, locale: state.locale, ...(model ? { modelId: model.id } : {}) }); }}
                   onSelectMainView={(view) => {
                     repositoryClone.hide();
                     setActiveMainView(view);
@@ -573,8 +586,8 @@ export function Workbench({
                     layoutMode={changesLayoutMode}
                     peekHeightPx={dockSplit.changesHeightPx}
                     resizingDock={resizingDock}
-                    onSelect={(fileId) => { if (worktree) { dispatch({ type: 'select', worktreeId: worktree.worktreeId, fileId }); } }}
-                    onSelectAll={() => { if (worktree) { dispatch({ type: 'selectAll', worktreeId: worktree.worktreeId }); } }}
+                    onSelect={selectFile}
+                    onSelectAll={selectAll}
                     onSelectFiles={(fileIds) => { if (worktree) { dispatch({ type: 'selectFiles', worktreeId: worktree.worktreeId, fileIds }); } }}
                     onSetLocalKeep={commands.setLocalKeep}
                     onOpenFile={commands.openFile}
@@ -601,6 +614,7 @@ export function Workbench({
                     textareaRef={textareaRef}
                     onClosePrompt={() => setPromptOpen(false)}
                     onEditAction={(action) => setActionStack([{ kind: 'edit', action }])}
+                    onSelectAction={selectAction}
                     dispatch={dispatch}
                   />
                   {(repositoryClone.visible || showCloneSummary) && repositoryPicker.clone && <RepositoryCloneDock
@@ -671,7 +685,7 @@ export function Workbench({
                   onConfigureModel={windowMode.openConfigureModel}
                   onManageModels={() => windowMode.openSettingsFromWorkbench(true)}
                   onSelectModel={(id) => void commands.selectModel(id)}
-                  onSelectAction={(actionId) => { if (worktree) dispatch({ type: 'selectActiveAction', repositoryId: worktree.repositoryId, actionId }); }}
+                  onSelectAction={selectAction}
                   onNewAction={(mode) => setActionStack([{ kind: 'create', mode }])}
                   onManageActions={() => setActionStack([{ kind: 'manage' }])}
                   onPrimary={handlePrimary}
@@ -705,6 +719,7 @@ export function Workbench({
               onSelectModel={commands.selectModel}
               onDeleteModel={commands.deleteModel}
               onDeleteProviderConnection={commands.deleteProviderConnection}
+              onSelectAction={selectAction}
               onSyncActionToAllRepos={commands.syncActionToAllRepos}
               onCloseSettings={windowMode.closeSettings}
               dispatch={dispatch}

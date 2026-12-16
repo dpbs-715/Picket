@@ -5,19 +5,73 @@ use super::{
 };
 use crate::{
     i18n::{self, LanguageKind},
-    repository::{RepositoryStore, Result, parse, types::ReadTarget},
+    repository::{
+        RepositoryStore, Result, hash, metadata::git_directory_id, parse, types::ReadTarget,
+    },
 };
 use std::{
     collections::{BTreeSet, HashMap},
     fs,
+    path::Path,
 };
+
+/// The rebase directory changes even if the same branch is rebased again. The
+/// index stages distinguish successive stops on the same path in one rebase.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RebaseConflict {
+    operation: String,
+    stages: String,
+}
 
 const MAX_CONFLICT_TEXT_BYTES: usize = 128 * 1024;
 
 impl RepositoryStore {
+    pub(super) async fn rebase_conflict(
+        &self,
+        root: &Path,
+        locale: LanguageKind,
+    ) -> Result<RebaseConflict> {
+        let reader = self.inner.reader.with_locale(locale);
+        let dir = reader
+            .text(root, &["rev-parse", "--absolute-git-dir"])
+            .await?;
+        let dir = Path::new(&dir);
+        let operation = ["rebase-merge", "rebase-apply"]
+            .into_iter()
+            .find_map(|name| git_directory_id(&dir.join(name)).ok())
+            .ok_or_else(|| i18n::repository::remote_conflict_changed(locale).to_owned())?;
+        let stages = reader
+            .bytes(root, &["ls-files", "--unmerged", "-z"])
+            .await?;
+        let head = self
+            .ref_oid(root, "HEAD")
+            .await
+            .ok_or_else(|| i18n::repository::remote_conflict_changed(locale).to_owned())?;
+        let replay = self.ref_oid(root, "REBASE_HEAD").await.unwrap_or_default();
+        let branch = self.active_rebase_branch(root).await.unwrap_or_default();
+        Ok(RebaseConflict {
+            operation,
+            stages: hash(format!("{branch}\0{head}\0{replay}\0{}", hash(stages))),
+        })
+    }
+
+    pub(crate) async fn current_rebase_conflict(
+        &self,
+        target: &ReadTarget,
+        locale: LanguageKind,
+    ) -> Result<RebaseConflict> {
+        let _guard = self
+            .lock_open_repository(&target.repository_id, locale)
+            .await?;
+        let (_, root) = self.registered_worktree_root(target, locale).await?;
+        self.rebase_conflict(&root, locale).await
+    }
+
     pub async fn extract_conflict_batch(
         &self,
         target: &ReadTarget,
+        conflict: &RebaseConflict,
         locale: LanguageKind,
     ) -> Result<ExtractedConflictBatch> {
         let (_, root) = self.registered_worktree_root(target, locale).await?;
@@ -27,11 +81,8 @@ impl RepositoryStore {
             .await;
         let reader = self.inner.reader.with_locale(locale);
 
-        if !self.rebase_in_progress(&root).await? {
-            return Err(
-                "No active rebase conflict available for Agent merge; refresh to inspect latest status"
-                    .into(),
-            );
+        if &self.rebase_conflict(&root, locale).await? != conflict {
+            return Err(i18n::repository::remote_conflict_changed(locale).into());
         }
         let unmerged = self.list_unmerged_files(&root).await?;
         if unmerged.is_empty() {
@@ -143,6 +194,7 @@ impl RepositoryStore {
     pub async fn apply_conflict_resolution_and_continue(
         &self,
         target: &ReadTarget,
+        conflict: &RebaseConflict,
         expected: &[ExtractedConflictFile],
         resolved: &[ResolvedConflictFile],
         locale: LanguageKind,
@@ -159,11 +211,8 @@ impl RepositoryStore {
         let _write_guard = self.track_write();
         let reader = self.inner.reader.with_locale(locale);
 
-        if !self.rebase_in_progress(&root).await? {
-            return Err(
-                "Rebase status changed before applying model merge output; refresh to verify live Git status"
-                    .into(),
-            );
+        if &self.rebase_conflict(&root, locale).await? != conflict {
+            return Err(i18n::repository::remote_conflict_changed(locale).into());
         }
         let live_unmerged = self.list_unmerged_files(&root).await?;
         let expected_paths: BTreeSet<&str> = expected.iter().map(|f| f.path.as_str()).collect();
@@ -283,6 +332,7 @@ impl RepositoryStore {
             if !next_conflicts.is_empty() {
                 let snapshot = self.read_repository_locked(&root, locale).await?;
                 return Ok(RebaseContinueOutcome::NextConflict {
+                    conflict: self.rebase_conflict(&root, locale).await?,
                     upstream: upstream_display,
                     conflicted_files: next_conflicts,
                     snapshot,

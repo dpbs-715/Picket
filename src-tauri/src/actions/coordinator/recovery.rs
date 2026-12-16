@@ -5,7 +5,6 @@
 
 use super::{
     CustomActionCoordinator,
-    remote_binding::validate_first_push_recovery,
     session_helpers::{
         conflict_chips, enter_conflict_state, enter_push_failed_state, summarize_commits,
     },
@@ -36,31 +35,72 @@ impl CustomActionCoordinator {
         request: &SessionRecoveryRequest,
         mut on_progress: impl FnMut(ActionProgressEvent) -> Result<(), String> + Send,
     ) -> Result<ActionCommandReply, AppError> {
-        if matches!(request.action, SessionRecoveryAction::PullRebase) {
-            return self
-                .execute_standalone_pull_rebase(storage_dir, repo_store, request, &mut on_progress)
-                .await;
-        }
-
-        let map_action = |msg: String| AppError::action(AppErrorCode::ActionFailed, msg);
-        let req_locale = request.locale.unwrap_or_default();
-        repository::validate_request_id_with_locale(&request.request_id, req_locale)
+        let locale = request.locale.unwrap_or_default();
+        repository::validate_request_id_with_locale(&request.request_id, locale)
             .map_err(|msg| AppError::action(AppErrorCode::ActionInvalidInput, msg))?;
-        let kind = if matches!(request.action, SessionRecoveryAction::ContinueSubmitCleanup) {
-            RepoWriteKind::CustomAction
-        } else {
-            RepoWriteKind::CPush
+        let kind = match request.action {
+            SessionRecoveryAction::PullRebase => {
+                if request.run_id.is_some() || request.message_id.is_some() {
+                    return Err(AppError::action(
+                        AppErrorCode::ActionInvalidInput,
+                        i18n::cpush::cpush_unsupported_reply_state_error(locale),
+                    ));
+                }
+                RepoWriteKind::PullRebase
+            }
+            SessionRecoveryAction::ContinueSubmitCleanup => RepoWriteKind::CustomAction,
+            _ => RepoWriteKind::CPush,
         };
-        let _admission = self.admit(&request.target, kind, req_locale).await?;
-        if let Some(existing_reply) = self.lookup_processed_request(
+        let _admission = self.admit(&request.target, kind, locale).await?;
+        // Never keep a second copy of the user's address or merge instruction in
+        // the replay cache. Reusing an ID for a different answer is not a retry.
+        let encoded =
+            serde_json::to_vec(&(&request.message_id, &request.action, &request.model_id))
+                .map_err(|err| AppError::internal(err.to_string()))?;
+        let digest = super::tools_workspace::sha256_hex(&encoded);
+        let run_id = request.run_id.as_deref().unwrap_or(&request.request_id);
+        if let Some(existing) = self.lookup_processed_request(
             &request.request_id,
             &request.target,
-            request.run_id.as_deref(),
-            req_locale,
+            Some(run_id),
+            Some(&digest),
+            locale,
         )? {
-            return Ok(existing_reply);
+            return Ok(existing);
         }
+        let reply = if matches!(request.action, SessionRecoveryAction::PullRebase) {
+            self.execute_standalone_pull_rebase(storage_dir, repo_store, request, &mut on_progress)
+                .await?
+        } else {
+            self.resume_current_decision(
+                storage_dir,
+                paths,
+                supervisor,
+                models,
+                repo_store,
+                request,
+                on_progress,
+            )
+            .await?
+        };
+        self.record_processed_request(&reply, Some(digest))
+            .map_err(AppError::internal)?;
+        Ok(reply)
+    }
 
+    #[allow(clippy::too_many_arguments)]
+    async fn resume_current_decision(
+        &self,
+        storage_dir: &Path,
+        paths: &PiPaths,
+        supervisor: &PiSupervisor,
+        models: &ModelStore,
+        repo_store: &RepositoryStore,
+        request: &SessionRecoveryRequest,
+        mut on_progress: impl FnMut(ActionProgressEvent) -> Result<(), String> + Send,
+    ) -> Result<ActionCommandReply, AppError> {
+        let map_action = |msg: String| AppError::action(AppErrorCode::ActionFailed, msg);
+        let req_locale = request.locale.unwrap_or_default();
         let mut session = self
             .inner
             .active_sessions
@@ -79,11 +119,10 @@ impl CustomActionCoordinator {
         }
         let locale = session.locale;
 
-        let req_run_id = request.run_id.as_deref().map(str::trim).unwrap_or("");
-        if req_run_id.is_empty()
-            || session.run_id != req_run_id
-            || session.repository_id != request.target.repository_id
-            || session.worktree_id != request.target.worktree_id
+        if request
+            .run_id
+            .as_deref()
+            .is_none_or(|id| id.trim().is_empty())
         {
             return Err(AppError::action(
                 AppErrorCode::ActionInvalidInput,
@@ -109,16 +148,7 @@ impl CustomActionCoordinator {
                 i18n::cpush::cpush_stale_message_id_error(locale),
             ));
         }
-        validate_first_push_recovery(&session, request)?;
-        if session.profile == ActionProfileKind::Cpush
-            && session.status == ActionSessionStatus::NeedsDecision
-            && session.next_step_index < session.planned_groups.len()
-            && !matches!(
-                request.action,
-                SessionRecoveryAction::DismissSession
-                    | SessionRecoveryAction::RetryRemainingCommits
-            )
-        {
+        if !session.permits_recovery(request) {
             return Err(AppError::action(
                 AppErrorCode::ActionInvalidInput,
                 i18n::cpush::cpush_unsupported_reply_state_error(locale),
@@ -138,15 +168,6 @@ impl CustomActionCoordinator {
 
         let reply = match &request.action {
             SessionRecoveryAction::ContinueSubmitCleanup => {
-                if session.session_id != request.target.session_id
-                    || session.frozen_scope_version != request.target.scope_version
-                    || !super::submit_recovery::is_submit_cleanup_message(&session)
-                {
-                    return Err(AppError::action(
-                        AppErrorCode::ActionInvalidInput,
-                        i18n::cpush::cpush_unsupported_reply_state_error(locale),
-                    ));
-                }
                 self.execute_submit_cleanup(
                     storage_dir,
                     repo_store,
@@ -166,8 +187,13 @@ impl CustomActionCoordinator {
                 .await
                 .map_err(map_action)?,
             SessionRecoveryAction::RetryRemainingCommits => {
-                if !session.can_retry_remaining
-                    || session.next_step_index >= session.planned_groups.len()
+                let live = repo_store
+                    .refresh_with_locale(&request.target, locale)
+                    .await?;
+                if !live
+                    .worktrees
+                    .iter()
+                    .any(|tree| session.plan_matches_tree(tree))
                 {
                     return Err(AppError::action(
                         AppErrorCode::ActionInvalidInput,
@@ -196,28 +222,26 @@ impl CustomActionCoordinator {
                 .await?
             }
             SessionRecoveryAction::RetryPush {
-                set_upstream_remote,
+                set_upstream_remote: None,
             } => {
                 let first_push = session.first_remote_push.clone();
+                let branch = session.branch.clone();
+                let head = session
+                    .expected_tip()
+                    .ok_or_else(|| {
+                        map_action(i18n::repository::remote_push_scope_changed(locale).into())
+                    })?
+                    .to_owned();
                 let destination = match first_push.as_ref() {
                     Some(FirstRemotePush::Approved(approval)) => PushDestination::Bound {
                         approval,
                         create_address: None,
                     },
-                    _ => PushDestination::Existing(set_upstream_remote.as_deref()),
+                    _ => PushDestination::Retry {
+                        branch: &branch,
+                        head: &head,
+                    },
                 };
-                if let Some(chosen_remote) = set_upstream_remote.as_deref() {
-                    session.qa_log.push(CPushQaItem {
-                        question_id: current_msg.id.clone(),
-                        question: current_msg.title.clone(),
-                        answer: i18n::cpush::cpush_push_track_label(
-                            session.locale,
-                            chosen_remote,
-                            &session.branch,
-                        ),
-                        option_id: Some(format!("push-set-upstream:{chosen_remote}")),
-                    });
-                }
                 self.sync_and_push_session(
                     storage_dir,
                     repo_store,
@@ -230,20 +254,49 @@ impl CustomActionCoordinator {
                 .await
                 .map_err(map_action)?
             }
-            SessionRecoveryAction::SetUpstreamFreeText { text } => {
-                if !current_msg.id.starts_with("missing-upstream-") {
-                    return Err(AppError::action(
-                        AppErrorCode::ActionInvalidInput,
-                        i18n::cpush::cpush_unsupported_reply_state_error(locale),
+            SessionRecoveryAction::RetryPush {
+                set_upstream_remote: Some(remote),
+            }
+            | SessionRecoveryAction::SetUpstreamFreeText { text: remote } => {
+                let name = remote.trim();
+                let invalid =
+                    |message: String| AppError::action(AppErrorCode::ActionInvalidInput, message);
+                let choices = session.upstream_choices().ok_or_else(|| {
+                    invalid(i18n::cpush::cpush_unsupported_reply_state_error(locale).into())
+                })?;
+                if name.is_empty() {
+                    return Err(invalid(
+                        i18n::cpush::cpush_enter_remote_or_select_error(locale).into(),
                     ));
                 }
-                self.recover_set_upstream_free_text(
+                let metadata = session.git_metadata_id.as_deref().ok_or_else(|| {
+                    invalid(i18n::repository::repo_identity_changed_error(locale).into())
+                })?;
+                let choice = choices
+                    .select(name, &session.branch, metadata)
+                    .ok_or_else(|| {
+                        invalid(i18n::cpush::cpush_ambiguous_remote_input_error(
+                            locale,
+                            &choices.names().cloned().collect::<Vec<_>>(),
+                        ))
+                    })?;
+                repo_store
+                    .verify_upstream_choice(&request.target, &choice, locale)
+                    .await
+                    .map_err(invalid)?;
+                session.qa_log.push(CPushQaItem {
+                    question_id: current_msg.id.clone(),
+                    question: current_msg.title.clone(),
+                    answer: i18n::cpush::cpush_push_track_label(locale, name, &session.branch),
+                    option_id: None,
+                });
+                self.sync_and_push_session(
                     storage_dir,
                     repo_store,
                     &request.request_id,
                     &mut session,
-                    &current_msg,
-                    text,
+                    PushDestination::Selected(&choice),
+                    None,
                     &mut on_progress,
                 )
                 .await
@@ -271,12 +324,6 @@ impl CustomActionCoordinator {
                 .await
                 .map_err(map_action)?,
             SessionRecoveryAction::AgentConflictMerge { instruction } => {
-                if session.status != ActionSessionStatus::Conflict {
-                    return Err(AppError::action(
-                        AppErrorCode::ActionInvalidInput,
-                        i18n::cpush::cpush_unsupported_reply_state_error(locale),
-                    ));
-                }
                 let trimmed = instruction
                     .as_deref()
                     .map(str::trim)
@@ -305,8 +352,6 @@ impl CustomActionCoordinator {
             SessionRecoveryAction::PullRebase => unreachable!(),
         };
 
-        self.record_processed_request(&request.request_id, &reply)
-            .map_err(map_action)?;
         Ok(reply)
     }
 
@@ -319,19 +364,6 @@ impl CustomActionCoordinator {
     ) -> Result<ActionCommandReply, AppError> {
         let map_action = |msg: String| AppError::action(AppErrorCode::ActionFailed, msg);
         let locale = request.locale.unwrap_or_default();
-        repository::validate_request_id_with_locale(&request.request_id, locale)
-            .map_err(|msg| AppError::action(AppErrorCode::ActionInvalidInput, msg))?;
-        let _admission = self
-            .admit(&request.target, RepoWriteKind::PullRebase, locale)
-            .await?;
-        if let Some(existing_reply) = self.lookup_processed_request(
-            &request.request_id,
-            &request.target,
-            Some(&request.request_id),
-            locale,
-        )? {
-            return Ok(existing_reply);
-        }
         let (_, metadata_id) = repo_store
             .worktree_checkout(&request.target, locale)
             .await
@@ -395,11 +427,10 @@ impl CustomActionCoordinator {
                     trusted_action_update: None,
                     repository_snapshot: Some(snapshot),
                 };
-                self.record_processed_request(&request.request_id, &reply)
-                    .map_err(map_action)?;
                 Ok(reply)
             }
             RebaseSyncOutcome::Conflict {
+                conflict,
                 upstream,
                 conflicted_files,
                 snapshot,
@@ -445,7 +476,6 @@ impl CustomActionCoordinator {
                     qa_log: Vec::new(),
                     commits: Vec::new(),
                     links: Vec::new(),
-                    can_retry_remaining: false,
                     push_authorized: false,
                     first_remote_push: None,
                     auto_collapse: false,
@@ -457,13 +487,7 @@ impl CustomActionCoordinator {
                     locale,
                     commit_language: locale,
                 };
-                enter_conflict_state(
-                    &mut session,
-                    &upstream,
-                    &conflicted_files,
-                    !model_id.is_empty(),
-                    None,
-                );
+                enter_conflict_state(&mut session, conflict, &upstream, &conflicted_files, None);
                 self.save_session_in_memory(&session).map_err(map_action)?;
                 self.persist_session(storage_dir, &session)
                     .await
@@ -483,8 +507,6 @@ impl CustomActionCoordinator {
                     trusted_action_update: None,
                     repository_snapshot: Some(snapshot),
                 };
-                self.record_processed_request(&request.request_id, &reply)
-                    .map_err(map_action)?;
                 Ok(reply)
             }
         }
@@ -498,8 +520,7 @@ impl CustomActionCoordinator {
         on_progress: &mut (impl FnMut(ActionProgressEvent) -> Result<(), String> + Send),
     ) -> Result<ActionCommandReply, String> {
         let locale = session.locale;
-        session.first_remote_push = None;
-        if super::submit_recovery::is_submit_cleanup_message(session) {
+        if session.awaits_submit_cleanup() {
             super::submit_recovery::finish_submit_cleanup(
                 session,
                 i18n::actions::submit_cleanup_keeping_work(locale).into(),
@@ -507,8 +528,7 @@ impl CustomActionCoordinator {
             self.save_session_in_memory(session)?;
             self.persist_session(storage_dir, session).await?;
         } else if session.commits.is_empty() {
-            session.transition(ActionSessionStatus::Idle);
-            session.message = None;
+            session.close();
             self.remove_session_in_memory(&session.worktree_id)?;
             self.remove_persisted_session(storage_dir, &session.worktree_id, Some(&session.run_id))
                 .await?;
@@ -551,58 +571,6 @@ impl CustomActionCoordinator {
         })
     }
 
-    #[allow(clippy::too_many_arguments)]
-    async fn recover_set_upstream_free_text(
-        &self,
-        storage_dir: &Path,
-        repo_store: &RepositoryStore,
-        request_id: &str,
-        session: &mut StoredActionSession,
-        current_msg: &WorkflowUiMessage,
-        free_text: &str,
-        on_progress: &mut (impl FnMut(ActionProgressEvent) -> Result<(), String> + Send),
-    ) -> Result<ActionCommandReply, String> {
-        let locale = session.locale;
-        let trimmed = free_text.trim();
-        if trimmed.is_empty() {
-            return Err(i18n::cpush::cpush_enter_remote_or_select_error(locale).into());
-        }
-        let available: Vec<String> = current_msg
-            .options
-            .as_ref()
-            .into_iter()
-            .flatten()
-            .filter_map(|o| o.id.strip_prefix("push-set-upstream:").map(str::to_owned))
-            .collect();
-        let matched: Vec<&String> = available
-            .iter()
-            .filter(|r| trimmed.contains(r.as_str()))
-            .collect();
-        if matched.len() == 1 {
-            let chosen = matched[0].clone();
-            session.qa_log.push(CPushQaItem {
-                question_id: current_msg.id.clone(),
-                question: current_msg.title.clone(),
-                answer: trimmed.to_owned(),
-                option_id: None,
-            });
-            return self
-                .sync_and_push_session(
-                    storage_dir,
-                    repo_store,
-                    request_id,
-                    session,
-                    PushDestination::Existing(Some(&chosen)),
-                    None,
-                    on_progress,
-                )
-                .await;
-        }
-        Err(i18n::cpush::cpush_ambiguous_remote_input_error(
-            locale, &available,
-        ))
-    }
-
     async fn recover_abort_rebase(
         &self,
         storage_dir: &Path,
@@ -613,10 +581,14 @@ impl CustomActionCoordinator {
     ) -> Result<ActionCommandReply, String> {
         let locale = session.locale;
         let read_target = session.read_target();
-        let snapshot = repo_store.abort_active_rebase(&read_target, locale).await?;
-        if session.commits.is_empty() {
-            session.transition(ActionSessionStatus::Idle);
-            session.message = None;
+        let conflict = session
+            .conflict()
+            .ok_or_else(|| i18n::repository::remote_conflict_changed(locale).to_owned())?;
+        let snapshot = repo_store
+            .abort_active_rebase(&read_target, conflict, locale)
+            .await?;
+        if session.commits.is_empty() || !session.can_push() {
+            session.close();
             self.remove_session_in_memory(&session.worktree_id)?;
             self.remove_persisted_session(storage_dir, &session.worktree_id, Some(&session.run_id))
                 .await?;
@@ -662,13 +634,16 @@ impl CustomActionCoordinator {
         let (live, snapshot) = repo_store
             .inspect_live_remote_status(&read_target, false, locale)
             .await?;
+        if live.conflict.as_ref() != session.conflict() || live.conflicted_files.is_empty() {
+            return Err(i18n::repository::remote_conflict_changed(locale).into());
+        }
         session.qa_log.push(CPushQaItem {
             question_id: current_msg.id.clone(),
             question: current_msg.title.clone(),
             answer: i18n::cpush::cpush_option_manual_merge(locale).into(),
             option_id: Some("manual-merge".into()),
         });
-        session.transition(ActionSessionStatus::WaitingManual);
+        session.wait_for_manual_merge();
         session.timeline = vec![
             WorkflowTimelineItem {
                 state: "done".into(),
@@ -679,11 +654,7 @@ impl CustomActionCoordinator {
                 label: i18n::cpush::cpush_timeline_waiting_return_reconcile(locale).into(),
             },
         ];
-        let chips = if !live.conflicted_files.is_empty() {
-            Some(conflict_chips(locale, &live.conflicted_files))
-        } else {
-            current_msg.files.clone()
-        };
+        let chips = Some(conflict_chips(locale, &live.conflicted_files));
         let title: String = i18n::cpush::cpush_waiting_manual_title(locale).into();
         session.summary = title.clone();
         session.message = Some(WorkflowUiMessage {
@@ -694,12 +665,7 @@ impl CustomActionCoordinator {
             scope: Some(i18n::cpush::cpush_waiting_manual_scope(locale).into()),
             files: chips,
             commits: (!session.commits.is_empty()).then(|| summarize_commits(&session.commits)),
-            options: Some(vec![WorkflowMessageOption {
-                id: "abort-rebase".into(),
-                label: i18n::cpush::cpush_option_abort_rebase(locale, !session.commits.is_empty())
-                    .into(),
-                recommended: None,
-            }]),
+            options: Some(super::recovery_options::conflict_options(session)),
             links: (!session.links.is_empty()).then_some(session.links.clone()),
             card: None,
             questionnaire: None,

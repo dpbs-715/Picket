@@ -10,6 +10,11 @@ use crate::{
 #[derive(Clone, Copy)]
 pub(crate) enum PushDestination<'a> {
     Existing(Option<&'a str>),
+    Retry {
+        branch: &'a str,
+        head: &'a str,
+    },
+    Selected(&'a BoundRemotePush),
     Bound {
         approval: &'a BoundRemotePush,
         create_address: Option<&'a str>,
@@ -92,6 +97,20 @@ impl RepositoryStore {
 
         let set_upstream_remote = match destination {
             PushDestination::Existing(remote) => remote,
+            PushDestination::Retry { branch, head } => {
+                if parsed.branch != branch || parsed.head.as_deref() != Some(head) {
+                    return Err(i18n::repository::remote_push_scope_changed(locale).into());
+                }
+                None
+            }
+            PushDestination::Selected(choice) => {
+                if parsed.branch != choice.branch || parsed.head.as_ref() != Some(&choice.head) {
+                    return Err(i18n::repository::remote_push_scope_changed(locale).into());
+                }
+                return self
+                    .push_selected_upstream_locked(&root, target, choice, locale)
+                    .await;
+            }
             PushDestination::Bound {
                 approval,
                 create_address,

@@ -8,14 +8,19 @@ interface FileGroups {
   keptConflicts: number;
 }
 
+export interface SelectAllState {
+  checked: boolean;
+  indeterminate: boolean;
+  action: 'select' | 'clear' | 'disabled';
+}
+
 interface ChangeSelection extends FileGroups {
   selectedIdSet: ReadonlySet<string>;
   selected: Change[];
   selectedKept: readonly Change[];
   unselectedIds: string[];
   hasPartial: boolean;
-  allNormalSelected: boolean;
-  partiallySelectedNormal: boolean;
+  selectAll: SelectAllState;
   totalSelectable: number;
 }
 
@@ -73,11 +78,18 @@ export function changeSelection(
     }
   }
   const selectedNormalCount = selected.length - selectedKept.length;
-  const result = {
-    ...groups, selectedIdSet, selected, selectedKept, unselectedIds, hasPartial,
-    allNormalSelected: groups.normal.length > 0 && selectedNormalCount === groups.normal.length,
-    partiallySelectedNormal: selectedNormalCount > 0 && selectedNormalCount < groups.normal.length,
-    totalSelectable: groups.normal.length + selectedKept.length,
+  const normalCount = groups.normal.length;
+  const totalSelectable = normalCount + selectedKept.length;
+  const checked = normalCount > 0 && selectedNormalCount === normalCount;
+  // With only kept files, the checkbox can clear an explicit selection but cannot select more.
+  const onlyKeptSelected = normalCount === 0 && selectedKept.length > 0;
+  const result: ChangeSelection = {
+    ...groups, selectedIdSet, selected, selectedKept, unselectedIds, hasPartial, totalSelectable,
+    selectAll: {
+      checked,
+      indeterminate: onlyKeptSelected || (selectedNormalCount > 0 && !checked),
+      action: checked || onlyKeptSelected ? 'clear' : normalCount > 0 ? 'select' : 'disabled',
+    },
   };
   selections.set(selectedIds, result);
   return result;

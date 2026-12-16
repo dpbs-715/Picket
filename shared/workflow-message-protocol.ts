@@ -91,6 +91,23 @@ export function decodeWorkflowCommits(raw: unknown, contextLabel = 'workflow'): 
   });
 }
 
+function decodeOptionAction(value: unknown): WorkflowMessageOption['recoveryAction'] {
+  if (value === undefined) return undefined;
+  if (isRecord(value)) {
+    const fields = Object.keys(value).length;
+    if (fields === 1 && (value.kind === 'continueSubmitCleanup' || value.kind === 'dismissSession'
+      || value.kind === 'retryPush' || value.kind === 'retryRemainingCommits' || value.kind === 'manualMerge'
+      || value.kind === 'abortRebase' || value.kind === 'agentConflictMerge')) {
+      return { kind: value.kind };
+    }
+    if (fields === 2 && value.kind === 'retryPush' && typeof value.setUpstreamRemote === 'string'
+      && value.setUpstreamRemote.length > 0 && value.setUpstreamRemote.trim() === value.setUpstreamRemote) {
+      return { kind: value.kind, setUpstreamRemote: value.setUpstreamRemote };
+    }
+  }
+  throw new Error('Invalid recovery option action.');
+}
+
 export function decodeWorkflowUiMessage(value: unknown, contextLabel = 'workflow'): WorkflowUiMessage {
   if (!isRecord(value)
     || typeof value.id !== 'string' || !value.id
@@ -134,9 +151,11 @@ export function decodeWorkflowUiMessage(value: unknown, contextLabel = 'workflow
         || !(opt.recommended === undefined || typeof opt.recommended === 'boolean')) {
         throw new Error(`Invalid ${contextLabel} option item.`);
       }
+      const recoveryAction = decodeOptionAction(opt.recoveryAction);
       return {
         id: opt.id,
         label: opt.label,
+        ...(recoveryAction ? { recoveryAction } : {}),
         ...(typeof opt.recommended === 'boolean' ? { recommended: opt.recommended } : {}),
       };
     });

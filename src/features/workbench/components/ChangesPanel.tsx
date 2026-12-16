@@ -13,7 +13,7 @@ import {
   type Worktree,
 } from '../state/workbench';
 import type { RepositoryPickerControls } from '../types';
-import { ChangeFileRow, TriStateCheckbox } from './ChangeFileRow';
+import { ChangeFileRow, SelectAllCheckbox, TriStateCheckbox } from './ChangeFileRow';
 import { ChangesEmptyState } from './ChangesEmptyState';
 import { ChangesPanelOverlays } from './ChangesPanelOverlays';
 import { SubmoduleChanges } from './SubmoduleChanges';
@@ -98,12 +98,8 @@ export function ChangesPanel(props: Props) {
   const hasChanges = !!worktree && !worktree.readError && worktree.files.length > 0;
   const hasSubmoduleChanges = Boolean(worktree?.submoduleChanges?.length);
   const {
-    normal, kept, selectedKept, selectedIdSet, keptConflicts: keptConflictCount,
-    allNormalSelected: allSelected, partiallySelectedNormal,
+    normal, kept, selectedKept, selectedIdSet, keptConflicts: keptConflictCount, selectAll,
   } = changeSelection(worktree);
-  const partiallySelected = normal.length > 0 ? partiallySelectedNormal : selectedKept.length > 0;
-  const selectAllDisabled = normal.length === 0 && selectedKept.length === 0;
-  const shouldDeselectOnToggle = allSelected || (normal.length === 0 && selectedKept.length > 0);
   const emptyKind = normal.length === 0 && !hasSubmoduleChanges
     ? (kept.length > 0 ? 'local-keep-only' : 'clean') : undefined;
   const summary = emptyKind === 'local-keep-only' && selectedKept.length === 0 && keptConflictCount === 0
@@ -364,15 +360,7 @@ export function ChangesPanel(props: Props) {
         >
           {summary && (
             <div className="changes-summary min-width-zero">
-              {hasChanges && (
-                <TriStateCheckbox
-                  checked={allSelected}
-                  indeterminate={partiallySelected}
-                  disabled={selectAllDisabled}
-                  label={shouldDeselectOnToggle ? t.changes.deselectAll : t.changes.selectAll}
-                  onChange={props.onSelectAll}
-                />
-              )}
+              {hasChanges && <SelectAllCheckbox selection={selectAll} onChange={props.onSelectAll} />}
               <span className="muted truncate">{summary}</span>
             </div>
           )}

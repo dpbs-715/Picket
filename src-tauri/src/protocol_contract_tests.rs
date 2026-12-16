@@ -321,6 +321,7 @@ fn cpush_session_matches_shared_golden_contract() {
             commits: None,
             options: Some(vec![WorkflowMessageOption {
                 id: "dismiss-session".into(),
+                recovery_action: Some(SessionRecoveryAction::DismissSession),
                 label: "Keep Local Commits".into(),
                 recommended: None,
             }]),

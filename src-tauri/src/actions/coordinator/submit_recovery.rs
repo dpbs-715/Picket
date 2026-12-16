@@ -2,10 +2,11 @@
 
 use super::{
     CustomActionCoordinator,
-    context::{ActionRunState, ActionToolContext, ProgressEmitFn, push_timeline_step},
-    submit_sync::cleanup_note,
-    tools_finalize_submit::finalize_submit_cleanup,
-    tools_submit::handle_manage_submit_worktree,
+    context::{ActionRunState, ActionToolContext, push_timeline_step},
+    durability::StepError,
+    submit_sync::{apply_sync_notice, backup_note, retained_note},
+    tools_finalize_submit::{CleanupOutcome, LocalCleanup, finalize_cleanup},
+    tools_submit::{WorktreeRemoval, remove_submit_worktree},
 };
 use crate::{
     actions::{cli_env::redact_sensitive_cli_output, types::*},
@@ -13,81 +14,76 @@ use crate::{
     i18n::actions as copy,
     repository::RepositoryStore,
 };
-use serde::Deserialize;
-use serde_json::json;
 use std::{
     path::Path,
     sync::{Arc, Mutex},
 };
 
-const CONTINUE_CLEANUP: &str = "continue-submit-cleanup";
-
 pub(in crate::actions) fn offer_submit_cleanup(
     session: &mut StoredActionSession,
     reason: &str,
 ) -> bool {
-    let ledger = &session.submit_ledger;
-    let Some(promotion) = &ledger.promotion else {
-        return false;
-    };
-    if session.profile != ActionProfileKind::CustomAction
-        || promotion.pr_state.as_deref() != Some("merged")
-        || promotion.source_branch == promotion.target_branch
-        || !ledger.groups.iter().any(|group| !group.worktree_removed)
-        || !ledger.groups.iter().all(|group| {
-            group.issue_closed
-                && group.pr_state.as_deref() == Some("merged")
-                && group.worktree_path.is_some()
-                && group.verified_head_sha.is_some()
-                && group.remote.is_some()
-                && group.branch.is_some()
-        })
-    {
+    if !session.await_submit_cleanup() {
         return false;
     }
+    session.summary = reason.to_owned();
+    session.card = None;
+    session.message = Some(cleanup_question(session));
+    true
+}
+
+pub(in crate::actions) fn cleanup_question(session: &StoredActionSession) -> WorkflowUiMessage {
     let options = vec![
         WorkflowMessageOption {
-            id: CONTINUE_CLEANUP.into(),
+            id: "continue-submit-cleanup".into(),
+            recovery_action: Some(SessionRecoveryAction::ContinueSubmitCleanup),
             label: copy::submit_cleanup_continue(session.locale).into(),
             recommended: Some(true),
         },
         WorkflowMessageOption {
             id: "dismiss-session".into(),
+            recovery_action: Some(SessionRecoveryAction::DismissSession),
             label: copy::submit_cleanup_skip(session.locale).into(),
             recommended: None,
         },
     ];
-    let title = copy::submit_cleanup_pending(session.locale, &promotion.target_branch);
-    session.transition(ActionSessionStatus::NeedsDecision);
-    session.summary = reason.to_owned();
-    session.card = None;
-    session.message = Some(cleanup_message(
+    let target = session
+        .submit_ledger
+        .promotion
+        .as_ref()
+        .map(|p| p.target_branch.as_str())
+        .unwrap_or_default();
+    cleanup_message(
         session,
         "question",
-        title,
-        reason.into(),
+        copy::submit_cleanup_pending(session.locale, target),
+        session.summary.clone(),
         Some(options),
-    ));
-    true
+    )
 }
 
-pub(super) fn is_submit_cleanup_message(session: &StoredActionSession) -> bool {
-    session.profile == ActionProfileKind::CustomAction
-        && session.status == ActionSessionStatus::NeedsDecision
-        && session.message.as_ref().is_some_and(|message| {
-            message.id == format!("submit-cleanup-{}", session.run_id)
-                && message.options.as_ref().is_some_and(|options| {
-                    options.iter().any(|option| option.id == CONTINUE_CLEANUP)
-                })
-        })
-}
-
-pub(super) fn finish_submit_cleanup(session: &mut StoredActionSession, description: String) {
-    let title = copy::submit_cleanup_finished(session.locale).to_owned();
+pub(super) fn finish_submit_cleanup(session: &mut StoredActionSession, mut description: String) {
     session.finish(ActionOutcome::Completed);
-    session.summary = title.clone();
     session.card = None;
-    session.message = Some(cleanup_message(session, "done", title, description, None));
+    apply_sync_notice(session, &mut description);
+    let title = session
+        .card
+        .as_ref()
+        .map(|card| card.title.clone())
+        .unwrap_or_else(|| copy::submit_cleanup_finished(session.locale).to_owned());
+    session.summary = if session
+        .submit_ledger
+        .cleanup
+        .as_ref()
+        .is_some_and(|c| c.sync.is_some())
+    {
+        description.clone()
+    } else {
+        title.clone()
+    };
+    let mut message = cleanup_message(session, "done", title, description, None);
+    message.card = session.card.clone();
+    session.message = Some(message);
 }
 
 fn cleanup_message(
@@ -122,26 +118,6 @@ fn cleanup_message(
     }
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct CleanupResult {
-    available: bool,
-    reason: Option<String>,
-    #[serde(default)]
-    cancelled: bool,
-    local: Option<serde_json::Value>,
-    local_error: Option<String>,
-    remote: Option<String>,
-    remote_error: Option<String>,
-    #[serde(default)]
-    remote_results: Vec<RemoteCleanupResult>,
-}
-
-#[derive(Deserialize)]
-struct RemoteCleanupResult {
-    deleted: bool,
-}
-
 impl CustomActionCoordinator {
     pub(super) async fn execute_submit_cleanup(
         &self,
@@ -152,6 +128,12 @@ impl CustomActionCoordinator {
         on_progress: &mut (impl FnMut(ActionProgressEvent) -> Result<(), String> + Send),
     ) -> Result<ActionCommandReply, AppError> {
         let locale = session.locale;
+        if !session.awaits_submit_cleanup() || !session.has_pending_cleanup() {
+            return Err(AppError::action(
+                AppErrorCode::ActionInvalidInput,
+                copy::submit_cleanup_unavailable(locale),
+            ));
+        }
         let target = session.read_target();
         let to_error = |message: String| AppError::action(AppErrorCode::ActionFailed, message);
         let root = store
@@ -170,66 +152,18 @@ impl CustomActionCoordinator {
         } else {
             original_mode
         };
-        let mut state = ActionRunState {
-            submit_ledger: session.submit_ledger.clone(),
-            branch: session.branch.clone(),
-            initial_head: session.initial_head.clone(),
-            frozen_files: session.frozen_files.clone(),
-            model_id: session.model_id.clone(),
-            prompt: session.prompt.clone(),
-            recent_commits: session.recent_commits.clone(),
-            unselected_paths: session.unselected_paths.clone(),
-            action_edited_hashes: session.edited_file_hashes.clone().into_iter().collect(),
-            ..Default::default()
-        };
-        state.sync_from_stored(session);
-        state.running_phase = Some(ActionPhase::SubmitCleanup);
-        let state = Arc::new(Mutex::new(state));
+        let state = Arc::new(Mutex::new(ActionRunState::resume_submit_cleanup(session)));
+        let checking = copy::submit_cleanup_running(locale);
+        let progress = cleanup_message(session, "progress", checking.into(), String::new(), None);
         let (progress_tx, mut progress_rx) = tokio::sync::mpsc::unbounded_channel();
-        let emit: ProgressEmitFn = {
-            let source = session.clone();
-            let state = state.clone();
-            let coordinator = self.clone();
-            Arc::new(
-                move |status, pending_call_id, message, repository_snapshot| {
-                    let Ok(mut state) = state.lock() else { return };
-                    let replace_question =
-                        message.is_none() && status == ActionSessionStatus::Running;
-                    state.apply_progress(status, pending_call_id, message);
-                    if replace_question
-                        && state
-                            .message
-                            .as_ref()
-                            .is_some_and(|current| current.questionnaire.is_some())
-                    {
-                        state.message = Some(cleanup_message(
-                            &source,
-                            "progress",
-                            copy::submit_cleanup_running(source.locale).into(),
-                            String::new(),
-                            None,
-                        ));
-                    }
-                    let mut stored = source.clone();
-                    if state.status == ActionSessionStatus::Running {
-                        stored.begin_phase(ActionPhase::SubmitCleanup);
-                    } else {
-                        stored.transition(state.status);
-                    }
-                    stored.pending_call_id = state.pending_call_id.clone();
-                    stored.message = state.message.clone();
-                    stored.timeline = state.timeline.clone();
-                    stored.submit_ledger = state.submit_ledger.clone();
-                    let _ = coordinator.save_session_in_memory(&stored);
-                    let _ = progress_tx.send(ActionProgressEvent {
-                        protocol_version: ACTION_PROTOCOL_VERSION,
-                        session: stored.to_public(),
-                        trusted_action_update: None,
-                        repository_snapshot,
-                    });
-                },
-            )
-        };
+        let emit = self.progress_emitter(
+            state.clone(),
+            session.into(),
+            Some(progress),
+            Arc::new(move |event| {
+                let _ = progress_tx.send(event);
+            }),
+        );
         let ctx = ActionToolContext {
             coordinator: self.clone(),
             store: store.clone(),
@@ -257,20 +191,8 @@ impl CustomActionCoordinator {
             commit_language: session.commit_language,
             approval_mode,
         };
-        let checking = copy::submit_cleanup_running(locale).to_owned();
-        (ctx.emit)(
-            ActionSessionStatus::Running,
-            None,
-            Some(cleanup_message(
-                session,
-                "progress",
-                checking.clone(),
-                String::new(),
-                None,
-            )),
-            None,
-        );
-        let cleanup = clean_promoted_submission(&ctx, request_id, &checking);
+        (ctx.emit)(ActionSessionStatus::Running, None, None, None);
+        let cleanup = clean_promoted_submission(&ctx, request_id, checking);
         tokio::pin!(cleanup);
         let result = loop {
             tokio::select! {
@@ -284,50 +206,68 @@ impl CustomActionCoordinator {
             }
         };
 
-        if result.is_ok() {
-            ctx.finish_upstream_update().await;
-        }
-        let mut stored = {
+        let result = {
             let mut state = state
                 .lock()
                 .map_err(|_| AppError::internal("Session state is unavailable"))?;
-            if let Some(reply) = state.settled_reply.take() {
-                return Ok(reply);
+            match state.begin_settlement() {
+                std::ops::ControlFlow::Break(previous) => return *previous,
+                std::ops::ControlFlow::Continue(true) => Err(StepError::Failed(
+                    copy::submit_cleanup_cancelled(locale).into(),
+                )),
+                std::ops::ControlFlow::Continue(false) => result,
             }
-            state.to_stored_session(&ctx.persist_meta())
         };
+        if result.is_ok() {
+            ctx.finish_upstream_update().await;
+        }
+        let mut stored = state
+            .lock()
+            .map_err(|_| AppError::internal("Session state is unavailable"))?
+            .to_stored_session(&ctx.persist_meta());
         match result {
-            Ok(mut description) => {
-                if let Some(note) = stored
-                    .submit_ledger
-                    .cleanup
-                    .as_ref()
-                    .and_then(|cleanup| cleanup_note(locale, cleanup))
-                {
-                    description = format!("{note}\n{description}");
+            Ok(kept) => {
+                let cleanup = stored.submit_ledger.cleanup.as_ref();
+                let mut notes = Vec::new();
+                if let Some(record) = cleanup {
+                    notes.extend(retained_note(locale, record));
+                    notes.extend(backup_note(locale, record));
                 }
-                finish_submit_cleanup(&mut stored, description);
+                if kept || cleanup.is_some_and(|record| !record.retained_paths.is_empty()) {
+                    notes.push(copy::submit_cleanup_keeping_work(locale).into());
+                }
+                finish_submit_cleanup(&mut stored, notes.join("\n"));
             }
-            Err(reason) => {
+            Err(StepError::Checkpoint(reason)) => return Err(AppError::storage(reason)),
+            Err(StepError::Failed(reason)) => {
                 let reason = redact_sensitive_cli_output(&reason);
                 let reason: String = reason.chars().take(750).collect();
                 push_timeline_step(&mut stored.timeline, "failed", reason.clone());
+                stored.fail();
                 if !offer_submit_cleanup(&mut stored, &reason) {
                     return Err(to_error(reason));
+                }
+                // A reply to the previous prompt must not answer the next attempt.
+                if let Some(message) = &mut stored.message {
+                    message.id = format!("cleanup-retry-{request_id}");
                 }
             }
         }
         self.publish_outcome(storage_dir, &mut stored)
             .await
             .map_err(to_error)?;
-        Ok(ActionCommandReply {
+        let reply = ActionCommandReply {
             protocol_version: ACTION_PROTOCOL_VERSION,
             kind: "action",
             request_id: request_id.into(),
             session: stored.to_public(),
             trusted_action_update: None,
             repository_snapshot: store.refresh_with_locale(&ctx.target, locale).await.ok(),
-        })
+        };
+        if let Ok(mut state) = state.lock() {
+            state.finish_run(Ok(reply.clone()));
+        }
+        Ok(reply)
     }
 }
 
@@ -335,81 +275,55 @@ async fn clean_promoted_submission(
     ctx: &ActionToolContext,
     request_id: &str,
     label: &str,
-) -> Result<String, String> {
-    let result = finalize_submit_cleanup(ctx, request_id, label.to_owned()).await;
-    if result.is_error || !result.ok {
-        return Err(result.content);
-    }
-    let outcome: CleanupResult = serde_json::from_str(&result.content)
-        .map_err(|_| copy::submit_cleanup_unavailable(ctx.locale).to_owned())?;
-    if outcome.cancelled {
-        return Err(copy::submit_cleanup_cancelled(ctx.locale).into());
-    }
-    if !outcome.available {
-        return Err(outcome
-            .reason
-            .unwrap_or_else(|| copy::submit_cleanup_unavailable(ctx.locale).into()));
-    }
-    if let Some(error) = outcome.local_error.or(outcome.remote_error) {
-        return Err(error);
-    }
-    let (backup_note, retained_paths) = {
-        let state = ctx
-            .run_state
-            .lock()
-            .map_err(|_| "Session state is unavailable")?;
-        let cleanup = state.submit_ledger.cleanup.as_ref();
-        let backup_note = cleanup.and_then(|cleanup| {
-            cleanup.backup_dir.as_deref().map(|path| {
-                copy::submit_cleanup_backup(ctx.locale, cleanup.cleaned_paths.len(), path)
-            })
-        });
-        (
-            backup_note,
-            cleanup.is_some_and(|cleanup| !cleanup.retained_paths.is_empty()),
-        )
-    };
-    let describe = |kept: bool| {
-        let mut lines = backup_note.into_iter().collect::<Vec<_>>();
-        if kept || retained_paths {
-            lines.push(copy::submit_cleanup_keeping_work(ctx.locale).into());
+) -> Result<bool, StepError> {
+    match finalize_cleanup(ctx, request_id, label.to_owned()).await? {
+        CleanupOutcome::Unavailable(reason)
+        | CleanupOutcome::LocalFailed(reason)
+        | CleanupOutcome::RemoteBlocked { reason, .. } => Err(StepError::Failed(reason)),
+        CleanupOutcome::Cancelled { .. } => Err(StepError::Failed(
+            copy::submit_cleanup_cancelled(ctx.locale).into(),
+        )),
+        CleanupOutcome::AlreadyHandled | CleanupOutcome::KeptRemote(_) => Ok(true),
+        CleanupOutcome::RemoteAttempted { local, branches } => {
+            if !branches.iter().all(|branch| branch.confirmed()) {
+                return Err(StepError::Failed(
+                    copy::submit_cleanup_unavailable(ctx.locale).into(),
+                ));
+            }
+            let kept_branch = remove_remaining_worktrees(ctx).await?;
+            Ok(kept_branch || matches!(local, LocalCleanup::Kept))
         }
-        lines.join("\n")
-    };
-    if outcome.remote.as_deref() != Some("attempted") {
-        return Ok(describe(true));
     }
-    if outcome.remote_results.iter().any(|item| !item.deleted) {
-        return Err(copy::submit_cleanup_unavailable(ctx.locale).into());
-    }
+}
 
+async fn remove_remaining_worktrees(ctx: &ActionToolContext) -> Result<bool, StepError> {
     let groups = ctx
         .run_state
         .lock()
-        .map_err(|_| "Session state is unavailable")?
+        .map_err(|_| StepError::Failed("Session state is unavailable".into()))?
         .submit_ledger
         .groups
         .clone();
-    let mut kept = outcome.local.as_ref().and_then(|value| value.as_str()) == Some("kept");
-    for group in groups.into_iter().filter(|group| !group.worktree_removed) {
-        let args = json!({ "op": "remove", "groupId": group.group_id, "worktreePath": group.worktree_path,
-            "expectedHeadSha": group.verified_head_sha, "deleteLocalBranch": true });
+    let mut kept_branch = false;
+    for group in groups.iter().filter(|group| !group.worktree_removed) {
+        let request = WorktreeRemoval {
+            group_id: Some(&group.group_id),
+            worktree_path: group.worktree_path.as_deref(),
+            expected_head_sha: group.verified_head_sha.as_deref(),
+            delete_local_branch: true,
+        };
         let label = copy::action_tool_status_label(ctx.locale, "manage_submit_worktree", "remove");
-        let result = handle_manage_submit_worktree(ctx, &args, label).await;
-        if result.is_error || !result.ok {
-            return Err(result.content);
-        }
-        if let Ok(reply) = serde_json::from_str::<serde_json::Value>(&result.content)
-            && let Some(note) = reply.get("branchNote").and_then(serde_json::Value::as_str)
-            && let Ok(mut state) = ctx.run_state.lock()
-        {
-            kept = true;
-            push_timeline_step(
-                &mut state.timeline,
-                "done",
-                redact_sensitive_cli_output(note),
-            );
+        let removed = remove_submit_worktree(ctx, request, label).await?;
+        if let Some(note) = removed.branch_note {
+            kept_branch = true;
+            if let Ok(mut state) = ctx.run_state.lock() {
+                push_timeline_step(
+                    &mut state.timeline,
+                    "done",
+                    redact_sensitive_cli_output(&note),
+                );
+            }
         }
     }
-    Ok(describe(kept))
+    Ok(kept_branch)
 }
