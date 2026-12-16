@@ -197,6 +197,8 @@ Built with **Tauri 2 (Rust)**, **React 19 + TypeScript**, and an isolated **Pi C
 
 For maintainer guidelines, architecture boundaries, and CI/release conventions, see [AGENTS.md](AGENTS.md). Never run commands that invoke sidecar preparation concurrently in the same checkout.
 
+Run **Actions → Check → Run workflow** for the web and Rust suites. Pushing a `v*` tag reruns both suites, verifies the browser UI, builds and tests the macOS app, then packages the DMG and creates a draft release.
+
 ```bash
 pnpm architecture:check                 # TypeScript and Rust dependency boundary checks
 pnpm perf:check                         # Selection, scrolling, logs, scan limits, and local Git timings

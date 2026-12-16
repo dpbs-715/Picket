@@ -2,7 +2,7 @@ name: Set up Picket on macOS
 description: Install the pinned tools and restore only the dependencies used by this job.
 inputs:
   lane:
-    description: 'web (Chrome and Vitest), rust (tests and Clippy), desktop (app and smoke build), or package (verified app)'
+    description: 'web (Vitest), rust (tests and Clippy), or desktop (app and smoke build)'
     required: true
 runs:
   using: composite
@@ -14,11 +14,6 @@ runs:
         node-version-file: package.json
         architecture: arm64
         cache: pnpm
-
-    - name: Check Chrome
-      if: inputs.lane == 'web'
-      shell: bash
-      run: test -x '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 
     - name: Install pinned Rust toolchain
       if: inputs.lane == 'rust' || inputs.lane == 'desktop'
@@ -33,7 +28,7 @@ runs:
         shared-key: picket-tests
         env-vars: MACOSX_DEPLOYMENT_TARGET
         cache-bin: false
-        save-if: ${{ (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (github.event_name == 'push' && github.ref_type == 'tag') }}
+        save-if: ${{ github.ref == 'refs/heads/main' || github.ref_type == 'tag' }}
 
     # These are separate Cargo targets, not interchangeable application bundles.
     # Cache dependency builds for both, never the workspace crate or a prebuilt app.
@@ -47,7 +42,7 @@ runs:
         shared-key: picket-desktop
         env-vars: MACOSX_DEPLOYMENT_TARGET
         cache-bin: false
-        save-if: ${{ (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (github.event_name == 'push' && github.ref_type == 'tag') }}
+        save-if: ${{ github.ref == 'refs/heads/main' || github.ref_type == 'tag' }}
 
     - name: Install workspace dependencies
       shell: bash

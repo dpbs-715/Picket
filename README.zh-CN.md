@@ -197,6 +197,8 @@ pnpm desktop dev
 
 维护约定、模块边界与 CI / 发布说明见 [AGENTS.md](AGENTS.md)。请勿在同一检出目录中并行执行会触发侧车准备的命令。
 
+在 **Actions → Check → Run workflow** 手动运行前端和 Rust 检查。推送 `v*` 标签后，发布流程会重新执行这两组检查，验证浏览器界面，构建并测试 macOS 应用，最后打包 DMG 并创建发布草稿。
+
 ```bash
 pnpm architecture:check                 # 检查 TypeScript 和 Rust 模块依赖边界
 pnpm perf:check                         # 选择、滚动、日志、扫描并发与本地 Git 耗时测试
