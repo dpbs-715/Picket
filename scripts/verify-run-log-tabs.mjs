@@ -33,6 +33,11 @@ function installRunLogsFixture() {
   let finishClear;
   let failNext;
   const failures = [];
+  const logAttempts = { listen: 0, target: 0, history: 0 };
+  const rejectLogs = new Set();
+  let pauseLogStep;
+  let resumeLogStep;
+  let instanceUnavailable = false;
   let logTarget = null;
   let nextListenerId = 0;
   const emit = (name, payload) => {
@@ -47,6 +52,20 @@ function installRunLogsFixture() {
   window.__TAURI_INTERNALS__ = {
     transformCallback: (callback) => callback,
     async invoke(command, args) {
+      // Do not reject unrelated listeners or a preceding target detach.
+      const step = command === 'plugin:event|listen' && args.event === 'picket:run-log-batch' ? 'listen'
+        : command === 'set_run_log_target' && args.target ? 'target'
+        : command === 'get_run_process_logs' ? 'history' : undefined;
+      if (step) {
+        logAttempts[step]++;
+        if (step === pauseLogStep) {
+          pauseLogStep = undefined;
+          await new Promise((resolve, reject) => {
+            resumeLogStep = (fail) => fail ? reject(new Error('Late log failure')) : resolve();
+          });
+        }
+        if (rejectLogs.delete(step)) throw new Error(`Rejected log ${step}`);
+      }
       if (command === failNext) {
         failNext = undefined;
         failures.push([command, args.request]);
@@ -61,10 +80,12 @@ function installRunLogsFixture() {
         case 'list_run_processes': return processes;
         case 'get_tools_window_selection': return { kind: 'runLogs', processId: 'build' };
         case 'set_run_log_target': logTarget = args.target; return;
-        case 'get_run_process_logs': return {
-          process: processes.find((p) => p.processId === args.request.processId && p.generation === args.request.generation),
-          lines: lines.get(args.request.processId),
-        };
+        case 'get_run_process_logs':
+          if (instanceUnavailable) { instanceUnavailable = false; return { lines: [] }; }
+          return {
+            process: processes.find((p) => p.processId === args.request.processId && p.generation === args.request.generation),
+            lines: lines.get(args.request.processId),
+          };
         case 'open_run_local_url': openedUrls.push(args.request); return;
         case 'clear_run_process_logs':
           processControls.push([command, args.request.processId, args.request.generation]);
@@ -76,8 +97,18 @@ function installRunLogsFixture() {
     },
   };
   window.runLogsFixture = {
-    processControls, openedUrls, failures,
+    processControls, openedUrls, failures, logAttempts,
     rejectNext(command) { failNext = command; },
+    rejectLogs(...steps) { for (const step of steps) rejectLogs.add(step); },
+    missInstance() { instanceUnavailable = true; },
+    pauseLogs(step) { pauseLogStep = step; resumeLogStep = undefined; },
+    get paused() { return !!resumeLogStep; },
+    resumeLogs(fail = false) { resumeLogStep(fail); resumeLogStep = undefined; },
+    restartDev() {
+      processes[0] = { ...processes[0], generation: 2, revision: 1 };
+      lines.set('dev', [{ seq: 1, stream: 'stdout', text: 'Replacement output', timestampMs: 3 }]);
+      emit('picket:run-state', [processes[0]]);
+    },
     get logTarget() { return logTarget; },
     get logListeners() { return [...listeners.values()].filter(({ event }) => event === 'picket:run-log-batch').length; },
     setHidden(hidden) {
@@ -426,4 +457,87 @@ export async function verifyRunLogTabs({ send, evaluate, navigate, capture }) {
     `document.querySelector('[role="log"] > [data-slot="empty-description"]')?.textContent === 'No output to show'`,
     'Clearing the last output line should show the shared inline empty description',
   );
+  await verifyLogDelivery({ evaluate, waitFor });
+}
+
+async function verifyLogDelivery({ evaluate, waitFor }) {
+  const log = `document.querySelector('[role="log"]').textContent`;
+  const notice = `document.querySelector('.run-logs-delivery')`;
+  const retry = `document.querySelector('.run-logs-delivery button')`;
+  const attached = `runLogsFixture.logListeners === 1 && runLogsFixture.logTarget?.processId === 'dev'`;
+  const detached = 'runLogsFixture.logListeners === 0 && runLogsFixture.logTarget === null';
+  const focus = `window.dispatchEvent(new Event('focus'))`;
+  const attempts = () => evaluate('runLogsFixture.logAttempts');
+  const hide = async () => {
+    await evaluate('runLogsFixture.setHidden(true)');
+    await waitFor(detached, 'Hiding must release the log listener and target');
+  };
+  const warning = (text) => waitFor(`${notice}?.getAttribute('role') === 'status' && ${notice}.textContent.includes('${text}') && ${retry}?.disabled === false
+    && !!document.querySelector('.run-logs-status.is-running')`, `Missing log warning: ${text}`);
+
+  for (const step of ['listen', 'target']) {
+    await hide();
+    await evaluate(`runLogsFixture.rejectLogs('${step}'); runLogsFixture.appendOutput('dev', ['Saved during ${step} failure']); runLogsFixture.setHidden(false)`);
+    await waitFor(`${log}.includes('Saved during ${step} failure') && !${log}.includes('Buffered before Clear')`,
+      'Failed setup must still load history without resurrecting cleared lines');
+    await warning('Showing saved logs only');
+    assert(await evaluate(`${detached} && !document.querySelector('.run-logs-follow-state')`), 'No failed listener or claim of live output should remain');
+    await evaluate(`runLogsFixture.appendOutput('dev', ['Missed during ${step}']); ${focus}`);
+    await waitFor(`${attached} && !${notice} && ${log}.includes('Missed during ${step}')`, 'Focus must reconnect and catch up');
+    await evaluate(`runLogsFixture.appendOutput('dev', ['Live after ${step}'])`);
+    await waitFor(`${log}.split('Live after ${step}').length === 2`, 'New output must arrive exactly once without another focus');
+  }
+
+  const before = await attempts();
+  await evaluate(`runLogsFixture.rejectLogs('history'); ${focus}`);
+  await warning('Earlier logs may be missing');
+  await evaluate(`runLogsFixture.appendOutput('dev', ['Still streaming'])`);
+  await waitFor(`${attached} && ${log}.includes('Still streaming') && ${log}.includes('Live after target')`, 'History failure must preserve previous and live lines');
+  await evaluate(`runLogsFixture.pauseLogs('history'); ${retry}.click(); ${retry}.click()`);
+  await waitFor(`runLogsFixture.paused && ${retry}?.disabled`, 'A history retry must lock while the read is pending');
+  await evaluate(`runLogsFixture.appendOutput('dev', ['During history retry'])`);
+  await waitFor(`${log}.includes('During history retry')`, 'New lines must continue to arrive during a history retry');
+  await evaluate(`runLogsFixture.resumeLogs()`);
+  await waitFor(`!${notice} && ${log}.split('During history retry').length === 2`, 'Retry must repair history without duplicating live lines');
+  assert.deepEqual(await attempts(), { ...before, history: before.history + 2 }, 'History repair must not replace a healthy listener');
+
+  await evaluate(`runLogsFixture.missInstance(); ${focus}`);
+  await warning('Earlier logs may be missing');
+  assert(await evaluate(`${log}.includes('Still streaming')`), 'An unavailable instance is not an empty history');
+  await hide();
+  await evaluate(`runLogsFixture.rejectLogs('target', 'history'); runLogsFixture.setHidden(false)`);
+  await warning('Logs are unavailable');
+  assert(await evaluate(`${detached} && ${log}.includes('Still streaming')`), 'A double failure must retain the last visible lines');
+  await evaluate(`runLogsFixture.setAppearance('zh', 'light')`);
+  await warning('日志暂不可用');
+  const failed = await attempts();
+  await evaluate(`runLogsFixture.pauseLogs('target'); ${retry}.click(); ${retry}.click()`);
+  await waitFor(`runLogsFixture.paused && ${retry}?.disabled && ${retry}.getAttribute('aria-busy') === 'true'`, 'Retry must remain pending until setup and history settle');
+  await evaluate(`runLogsFixture.resumeLogs()`);
+  await waitFor(`${attached} && !${notice}`, 'Manual retry must reattach once');
+  assert.deepEqual(await attempts(), { listen: failed.listen + 1, target: failed.target + 1, history: failed.history + 1 });
+
+  // Race each phase of attachment with a switch away from the tab.
+  for (const step of ['listen', 'target']) {
+    await evaluate(`runLogsFixture.pauseLogs('${step}'); runLogsFixture.openLogs('build')`);
+    await waitFor('runLogsFixture.paused', `Expected paused ${step} for the build tab`);
+    await evaluate(`runLogsFixture.openLogs('dev')`);
+    await waitFor(`document.querySelector('.run-logs-command').textContent.includes('pnpm dev')`, 'Switch back before attachment resolves');
+    await evaluate(`runLogsFixture.resumeLogs(${step === 'target'})`);
+    await waitFor(`${attached} && !${notice} && ${log}.includes('Still streaming') && !${log}.includes('Saved output for build')`,
+      `Late ${step} must not replace the new target, lose its listener or show an old failure`);
+  }
+  await evaluate(`runLogsFixture.pauseLogs('history'); ${focus}`);
+  await waitFor('runLogsFixture.paused', 'The old history request should be pending');
+  await evaluate(`runLogsFixture.restartDev()`);
+  await waitFor(`${attached} && runLogsFixture.logTarget.generation === 2 && ${log} === 'Replacement output'`, 'Restart must switch to the new generation');
+  await evaluate(`runLogsFixture.resumeLogs(true); runLogsFixture.setAppearance('en', 'dark')`);
+  await waitFor(`document.documentElement.lang === 'en' && !${notice} && ${log} === 'Replacement output'`, 'A stale failure cannot affect the replacement');
+  await hide();
+  await evaluate(`runLogsFixture.openLogs('build')`);
+  await waitFor(`!!document.querySelector('.run-logs-status.is-exited') && ${detached}`, 'A hidden tab switch must not subscribe');
+  await evaluate(`runLogsFixture.rejectLogs('listen', 'history'); runLogsFixture.setHidden(false)`);
+  await waitFor(`${notice}?.textContent.includes('Logs are unavailable') && !!document.querySelector('.run-logs-status.is-exited')
+    && !document.querySelector('.run-logs-no-output') && ${detached}`, 'A failed first read must not claim there is no output or change the exit status');
+  await hide();
 }

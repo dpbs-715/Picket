@@ -416,7 +416,8 @@ button:disabled {
   background: var(--logs-hover);
 }
 
-.run-logs-error {
+.run-logs-error,
+.run-logs-delivery {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -428,7 +429,18 @@ button:disabled {
   line-height: 1.4;
 }
 
-.run-logs-error > span {
+.run-logs-delivery {
+  color: var(--logs-amber);
+}
+
+.run-logs-delivery .run-logs-btn {
+  color: inherit;
+  min-height: 24px;
+  background: color-mix(in srgb, currentColor 10%, transparent);
+}
+
+.run-logs-error > span,
+.run-logs-delivery > span {
   flex: 1;
   max-height: 4.2em;
   overflow: auto;

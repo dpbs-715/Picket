@@ -54,7 +54,10 @@ export async function restartDesktopRunCommand(
 export async function getDesktopRunProcessLogs(
   request: GetRunLogsRequest,
 ): Promise<RunProcessLogsReply> {
-  return decodeRunLogs(await invokeDesktop('get_run_process_logs', { request }), request);
+  const reply = decodeRunLogs(await invokeDesktop('get_run_process_logs', { request }), request);
+  // An absent instance (including a native read failure) is not an empty log.
+  if (!reply.process) throw new Error('Run log instance unavailable.');
+  return reply;
 }
 
 export async function clearDesktopRunProcessLogs(
@@ -128,38 +131,61 @@ export function subscribeToolsRunState(receive: (snapshots: RunProcessSnapshot[]
 }
 
 // Order detach/attach even when a tab switch races a slow IPC acknowledgement.
-let streamChange = Promise.resolve();
+let streamChange = Promise.resolve(true);
 function setLogTarget(target: GetRunLogsRequest | null) {
-  streamChange = streamChange.then(() => invokeDesktop<void>('set_run_log_target', { target })).catch(() => {});
+  // Report this attempt's failure without poisoning the next tab's queue.
+  streamChange = streamChange.then(async () => {
+    try {
+      await invokeDesktop<void>('set_run_log_target', { target });
+      return true;
+    } catch {
+      if (!target) console.warn('Could not clear the Run Logs target.');
+      return false;
+    }
+  });
   return streamChange;
+}
+
+// Tauri types this callback as void, but its native cleanup can reject asynchronously.
+async function releaseLogListener(stop: () => void) {
+  try { await stop(); } catch { console.warn('Could not release the Run Logs listener.'); }
 }
 
 export function subscribeDesktopRunLogBatch(
   target: GetRunLogsRequest,
   receive: (batch: RunLogBatchEvent) => void,
-  ready: () => void,
-): () => void {
-  if (!isTauri()) { ready(); return () => {}; }
+) {
   let disposed = false;
   let unlisten: (() => void) | undefined;
-  void listen<unknown>(RUN_LOG_BATCH_EVENT, (event) => {
+
+  function dispose() {
     if (disposed) return;
-    let next: RunLogBatchEvent;
-    try { next = decodeRunLogBatch(event.payload); } catch { return; }
-    if (next.processId === target.processId && next.generation === target.generation) receive(next);
-  }, { target: 'run-logs' }).then(async (stop) => {
-    if (disposed) { stop(); return; }
-    unlisten = stop;
-    await setLogTarget(target);
-  }).catch(() => {}).then(() => {
-    // Load the native tail only after live delivery is attached, or as a fallback.
-    if (!disposed) ready();
-  });
-  return () => {
     disposed = true;
     if (unlisten) {
-      unlisten();
+      void releaseLogListener(unlisten);
       void setLogTarget(null);
     }
-  };
+  }
+
+  async function attach(): Promise<'live' | 'listenFailed' | 'targetFailed' | 'disposed'> {
+    if (!isTauri()) return 'listenFailed';
+    try {
+      unlisten = await listen<unknown>(RUN_LOG_BATCH_EVENT, (event) => {
+        if (disposed) return;
+        let next: RunLogBatchEvent;
+        try { next = decodeRunLogBatch(event.payload); } catch { return; }
+        if (next.processId === target.processId && next.generation === target.generation) receive(next);
+      }, { target: 'run-logs' });
+    } catch {
+      return 'listenFailed';
+    }
+    // A late listener never owned a target and must not detach the new tab's stream.
+    if (disposed) { void releaseLogListener(unlisten); return 'disposed'; }
+    const attached = await setLogTarget(target);
+    if (disposed) return 'disposed';
+    if (!attached) { dispose(); return 'targetFailed'; }
+    return 'live';
+  }
+
+  return { setup: attach(), dispose };
 }

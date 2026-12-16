@@ -4,6 +4,7 @@ import { useI18n } from '../../i18n';
 import { Icon } from '../../ui/controls';
 import { Button } from '../../ui/shadcn/button';
 import { EmptyDescription } from '../../ui/shadcn/empty';
+import type { LogDeliveryIssue } from './useRunLogBuckets';
 
 const FOLLOW_BOTTOM_THRESHOLD_PX = 8;
 const LINES_PER_BLOCK = 64;
@@ -34,15 +35,18 @@ const RunLogBlock = memo(function RunLogBlock({ lines }: { lines: readonly RunLo
 }, (previous, next) => previous.lines.length === next.lines.length
   && previous.lines.every((line, index) => line === next.lines[index]));
 
-export const RunLogsOutput = memo(function RunLogsOutput({ lines, query }: {
+export const RunLogsOutput = memo(function RunLogsOutput({ lines, query, issue }: {
   lines: readonly RunLogLine[];
   query: string;
+  issue?: LogDeliveryIssue;
 }) {
   const { t: { run: t } } = useI18n();
   const [following, setFollowing] = useState(true);
   const viewportRef = useRef<HTMLDivElement>(null);
   const previousTop = useRef(0);
   const filter = query.trim().toLowerCase();
+  const live = !issue || issue === 'historyFailed';
+  const historyMissing = issue === 'historyFailed' || issue === 'unavailable';
   const visible = useMemo(() => filter ? lines.filter((line) => line.text.toLowerCase().includes(filter)) : lines, [lines, filter]);
   const blocks = useMemo(() => splitIntoBlocks(visible), [visible]);
 
@@ -83,13 +87,15 @@ export const RunLogsOutput = memo(function RunLogsOutput({ lines, query }: {
         }}
       >
         {blocks.length === 0 ? (
-          <EmptyDescription className="run-logs-no-output">{filter ? t.logsNoMatches : t.logsNoOutputYet}</EmptyDescription>
+          (!historyMissing || lines.length > 0) && (
+            <EmptyDescription className="run-logs-no-output">{filter ? t.logsNoMatches : t.logsNoOutputYet}</EmptyDescription>
+          )
         ) : blocks.map((block) => <RunLogBlock key={block.id} lines={block.lines} />)}
       </div>
       <footer className="run-logs-footer">
         <span>{filter ? t.logsMatchCount(visible.length, lines.length) : t.logsLineCount(lines.length)}</span>
         {visible.length > 0 && (following ? (
-          <span className="run-logs-follow-state"><Icon name="check" />{t.logsFollowingLatest}</span>
+          live && <span className="run-logs-follow-state"><Icon name="check" />{t.logsFollowingLatest}</span>
         ) : (
           <Button
             className="run-logs-follow-button"

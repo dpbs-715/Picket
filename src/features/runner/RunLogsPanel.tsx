@@ -10,7 +10,7 @@ import { Button } from '../../ui/shadcn/button';
 import { Empty, EmptyDescription, EmptyMedia, EmptyTitle } from '../../ui/shadcn/empty';
 import { Spinner } from '../../ui/shadcn/spinner';
 import { RunLogsOutput } from './RunLogsOutput';
-import { useRunLogBuckets, type SubscribeRunLogs } from './useRunLogBuckets';
+import { useRunLogBuckets, type LogDeliveryNotice, type SubscribeRunLogs } from './useRunLogBuckets';
 
 export interface RunLogsPanelProps {
   process: RunProcessSnapshot | undefined;
@@ -30,7 +30,7 @@ export function RunLogsPanel({ process, loadLogs, subscribeLogs, onStop, onClear
   const [pendingActions, setPendingActions] = useState(() => new Map<string, RunLogAction>());
   const processId = process?.processId;
   const generation = process?.generation ?? 0;
-  const { bucket, lastReceivedSeq, clearThrough } = useRunLogBuckets(processId, generation, loadLogs, subscribeLogs);
+  const { bucket, notice, lastReceivedSeq, clearThrough } = useRunLogBuckets(processId, generation, loadLogs, subscribeLogs);
 
   if (!process) {
     return (
@@ -74,7 +74,7 @@ export function RunLogsPanel({ process, loadLogs, subscribeLogs, onStop, onClear
   // Keep the command locks across tab switches, but scope search and feedback to the displayed instance.
   const pendingLink = pendingActions.get(urlLock);
   return (
-    <RunLogReader key={instance} process={process} lines={lines} pendingAction={pendingActions.get(instance)}
+    <RunLogReader key={instance} process={process} lines={lines} notice={notice} pendingAction={pendingActions.get(instance)}
       openingUrl={typeof pendingLink === 'object' ? pendingLink.url : undefined} onAction={runAction} />
   );
 }
@@ -92,9 +92,10 @@ function bindLogSearch(input: HTMLInputElement | null) {
   return () => window.removeEventListener('keydown', focusSearch);
 }
 
-function RunLogReader({ process, lines, pendingAction, openingUrl, onAction }: {
+function RunLogReader({ process, lines, notice, pendingAction, openingUrl, onAction }: {
   process: RunProcessSnapshot;
   lines: readonly RunLogLine[];
+  notice?: LogDeliveryNotice;
   pendingAction?: RunLogAction;
   openingUrl?: string;
   onAction(action: RunLogAction): Promise<void>;
@@ -187,7 +188,15 @@ function RunLogReader({ process, lines, pendingAction, openingUrl, onAction }: {
           <IconButton icon="close" label={common.dismissNotice} onClick={() => setError(undefined)} />
         </Alert>
       )}
-      <RunLogsOutput lines={lines} query={query} />
+      {notice && (
+        <Alert className="run-logs-delivery" role="status">
+          <span>{t.logsDelivery[notice.issue]}</span>
+          <Button className="run-logs-btn" disabled={notice.retrying} aria-busy={notice.retrying || undefined} onClick={notice.retry}>
+            {notice.retrying && <Spinner />}{t.logsRetry}
+          </Button>
+        </Alert>
+      )}
+      <RunLogsOutput lines={lines} query={query} issue={notice?.issue} />
     </section>
   );
 }

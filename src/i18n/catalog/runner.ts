@@ -95,6 +95,8 @@ export interface RunnerMessages {
     logsEmptyDescription: string;
     logsClearButton: string;
     logsClearFailed: string;
+    logsDelivery: { streamFailed: string; historyFailed: string; unavailable: string };
+    logsRetry: string;
     logsFilter: string;
     logsMatchCount: (matches: number, total: number) => string;
     logsNoMatches: string;
@@ -233,6 +235,12 @@ export const runnerEn: RunnerMessages = {
     logsEmptyDescription: 'Open Logs for a command in Picket’s Run view.',
     logsClearButton: 'Clear',
     logsClearFailed: 'Could not clear the logs.',
+    logsDelivery: {
+      streamFailed: 'Live updates failed. Showing saved logs only.',
+      historyFailed: 'Earlier logs may be missing. Live updates are on.',
+      unavailable: 'Logs are unavailable. Existing output may be out of date.',
+    },
+    logsRetry: 'Retry',
     logsFilter: 'Filter logs',
     logsMatchCount: (matches, total) => `${matches.toLocaleString('en')} of ${total.toLocaleString('en')} ${total === 1 ? 'line' : 'lines'} matched`,
     logsNoMatches: 'No matching log lines',
@@ -367,6 +375,12 @@ export const runnerZh: RunnerMessages = {
     logsEmptyDescription: '在 Picket 的「运行」视图中点击命令旁的「日志」。',
     logsClearButton: '清空',
     logsClearFailed: '无法清空日志。',
+    logsDelivery: {
+      streamFailed: '实时日志未连接，仅显示历史日志。',
+      historyFailed: '历史日志可能不完整，仍可接收新日志。',
+      unavailable: '日志暂不可用，已显示的内容可能不是最新的。',
+    },
+    logsRetry: '重试',
     logsFilter: '筛选日志',
     logsMatchCount: (matches, total) => `匹配 ${matches.toLocaleString('zh')} 行，共 ${total.toLocaleString('zh')} 行`,
     logsNoMatches: '没有匹配的日志行',
