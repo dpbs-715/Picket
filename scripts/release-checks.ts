@@ -14,9 +14,9 @@ interface CheckRun {
   conclusion: string | null;
 }
 
-// A branch and its tag can arrive in the same push, in either order.
+// Reuse a manual main checks run for the exact tagged commit when one exists.
 export async function mainChecks(repository: string, sha: string, token: string) {
-  const query = new URLSearchParams({ event: 'push', branch: 'main', head_sha: sha });
+  const query = new URLSearchParams({ event: 'workflow_dispatch', branch: 'main', head_sha: sha });
   const url = `${process.env.GITHUB_API_URL}/repos/${repository}/actions/workflows/checks.yml/runs?${query}`;
   const start = Date.now();
   while (Date.now() - start < 45 * 60_000) {
@@ -27,14 +27,13 @@ export async function mainChecks(repository: string, sha: string, token: string)
     if (!response.ok) throw new Error(`GitHub returned HTTP ${response.status}`);
     const { workflow_runs }: { workflow_runs: CheckRun[] } = await response.json();
     const [run] = workflow_runs.filter((item) =>
-      item.path === '.github/workflows/checks.yml' && item.event === 'push' &&
+      item.path === '.github/workflows/checks.yml' && item.event === 'workflow_dispatch' &&
       item.repository.full_name === repository && item.head_repository?.full_name === repository &&
       item.head_branch === 'main' && item.head_sha === sha
     ).sort((a, b) => b.run_number - a.run_number);
 
     if (!run) {
-      if (Date.now() - start >= 30_000) return;
-      await new Promise((resolve) => setTimeout(resolve, 5_000));
+      return;
     } else if (run.status === 'completed') {
       console.log(`Main checks ${run.id} finished with ${run.conclusion}.`);
       if (run.conclusion === 'success' && Number.isSafeInteger(run.id) && Number.isSafeInteger(run.run_attempt)) {

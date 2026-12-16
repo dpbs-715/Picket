@@ -33,7 +33,7 @@ runs:
         shared-key: picket-tests
         env-vars: MACOSX_DEPLOYMENT_TARGET
         cache-bin: false
-        save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        save-if: ${{ (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (github.event_name == 'push' && github.ref_type == 'tag') }}
 
     # These are separate Cargo targets, not interchangeable application bundles.
     # Cache dependency builds for both, never the workspace crate or a prebuilt app.
@@ -47,7 +47,7 @@ runs:
         shared-key: picket-desktop
         env-vars: MACOSX_DEPLOYMENT_TARGET
         cache-bin: false
-        save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        save-if: ${{ (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (github.event_name == 'push' && github.ref_type == 'tag') }}
 
     - name: Install workspace dependencies
       shell: bash
