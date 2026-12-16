@@ -8,7 +8,11 @@ import {
   validateTokenLimitsCode,
 } from '../../../shared/model-defaults';
 import { DEFAULT_APP_LOCALE, type AppLocale } from '../../../shared/language-protocol';
-import { MODEL_API_FORMATS, MODEL_PROVIDER_IDS } from '../../../shared/model-protocol';
+import {
+  MODEL_API_FORMATS,
+  MODEL_PROVIDER_IDS,
+  normalizeModelThinkingLevel,
+} from '../../../shared/model-protocol';
 import type {
   CreateProviderConnectionInput,
   ModelApiFormat,
@@ -117,6 +121,7 @@ export function editModelEntryInput(model: ModelConfiguration): SaveModelInput {
   const defaults = providerFor(model.provider);
   const apiFormat = model.apiFormat ?? defaults.defaultApiFormat;
   const fallbackLimits = resolveDefaultTokenLimits(model.provider, apiFormat, model.modelId);
+  const thinkingLevel = normalizeModelThinkingLevel(model.thinkingLevel);
   return {
     id: model.id,
     connectionId: model.connectionId,
@@ -125,6 +130,7 @@ export function editModelEntryInput(model: ModelConfiguration): SaveModelInput {
     apiFormat,
     contextWindow: model.contextWindow ?? fallbackLimits.contextWindow,
     maxOutputTokens: model.maxOutputTokens ?? fallbackLimits.maxOutputTokens,
+    ...(thinkingLevel ? { thinkingLevel } : {}),
   };
 }
 
@@ -192,6 +198,7 @@ export function normalizeCreateProviderConnection(
   const provider = providerFor(input.provider);
   const apiFormat = input.apiFormat ?? provider.defaultApiFormat;
   const fallbackLimits = resolveDefaultTokenLimits(input.provider, apiFormat, input.modelId);
+  const thinkingLevel = normalizeModelThinkingLevel(input.thinkingLevel);
   return {
     provider: input.provider,
     connectionName: input.connectionName.trim() || getMessages(locale).providers[input.provider],
@@ -202,6 +209,7 @@ export function normalizeCreateProviderConnection(
     apiFormat,
     contextWindow: input.contextWindow ?? fallbackLimits.contextWindow,
     maxOutputTokens: input.maxOutputTokens ?? fallbackLimits.maxOutputTokens,
+    ...(thinkingLevel ? { thinkingLevel } : {}),
     ...(input.keepActiveModel ? { keepActiveModel: true } : {}),
     ...(input.locale ? { locale: input.locale } : {}),
   };
@@ -214,6 +222,7 @@ export function normalizeModelEntry(
   const provider = providerFor(providerId);
   const apiFormat = input.apiFormat ?? provider.defaultApiFormat;
   const fallbackLimits = resolveDefaultTokenLimits(providerId, apiFormat, input.modelId);
+  const thinkingLevel = normalizeModelThinkingLevel(input.thinkingLevel);
   return {
     ...(input.id ? { id: input.id } : {}),
     connectionId: input.connectionId,
@@ -222,6 +231,7 @@ export function normalizeModelEntry(
     apiFormat,
     contextWindow: input.contextWindow ?? fallbackLimits.contextWindow,
     maxOutputTokens: input.maxOutputTokens ?? fallbackLimits.maxOutputTokens,
+    ...(thinkingLevel ? { thinkingLevel } : {}),
     ...(input.locale ? { locale: input.locale } : {}),
   };
 }

@@ -779,4 +779,62 @@ describe('M3 Pi Core tasks and provider adapters', () => {
     });
     expect(await sidecarOk.close()).toBe(0);
   });
+
+  it('forwards configured model thinkingLevel and falls back to off when the provider rejects reasoning_effort', async () => {
+    const seenBodies: Record<string, unknown>[] = [];
+    const server = await startServer((_req, body, res) => {
+      const parsed = JSON.parse(body || '{}') as Record<string, unknown>;
+      seenBodies.push(parsed);
+      if (parsed.reasoning_effort) {
+        res.writeHead(400, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({
+          error: { message: 'Unrecognized request argument supplied: reasoning_effort', type: 'invalid_request_error' },
+        }));
+        return;
+      }
+      res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' });
+      res.write(`data: ${JSON.stringify({
+        id: 'chatcmpl-fallback-1',
+        object: 'chat.completion.chunk',
+        choices: [{ index: 0, delta: { role: 'assistant', content: '{"summary":"Completed after thinking fallback"}' }, finish_reason: 'stop' }],
+      })}\n\n`);
+      res.write('data: [DONE]\n\n');
+      res.end();
+    });
+
+    const sidecar = spawnSidecar();
+    await sidecar.waitFor((e) => e.type === 'ready');
+    sidecar.send({
+      type: 'runCustomAction',
+      requestId: 'req-thinking-fallback',
+      context: { repositoryId: 'r', worktreeId: 'w', sessionId: 's', scopeVersion: 'v' },
+      model: {
+        provider: 'custom',
+        apiFormat: 'openai-completions',
+        modelId: 'plain-model',
+        baseUrl: `${server.url}/v1`,
+        apiKey: 'test-key-local',
+        thinkingLevel: 'high',
+      },
+      branch: 'main',
+      detached: false,
+      remoteBranches: [],
+      actionLabel: 'Review',
+      actionPrompt: 'Summarize the change.',
+      extraPrompt: '',
+      selectedFiles: [],
+      unselectedPaths: [],
+      localKeepPaths: [],
+    });
+
+    const completed = await sidecar.waitFor((e) => e.type === 'customActionCompleted');
+    expect(completed).toMatchObject({
+      type: 'customActionCompleted',
+      summary: 'Completed after thinking fallback',
+    });
+    expect(seenBodies).toHaveLength(2);
+    expect(seenBodies[0].reasoning_effort).toBe('high');
+    expect(seenBodies[1].reasoning_effort).toBeUndefined();
+    expect(await sidecar.close()).toBe(0);
+  });
 });

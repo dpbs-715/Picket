@@ -37,6 +37,7 @@ fn host_command_and_result_match_the_sidecar_decoder() {
             api_key: String::new(),
             context_window: None,
             max_output_tokens: None,
+            thinking_level: None,
         }),
         branch: "topic".into(),
         detached: false,

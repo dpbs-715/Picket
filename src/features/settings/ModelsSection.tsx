@@ -212,6 +212,14 @@ function ModelRow({ conn, model, active, onSelectModel, onEditModel, onDeleteMod
               )}
               <span className="model-sep" aria-hidden="true">·</span>
               <span className="mono model-tokens">{tokenSummary}</span>
+              {model.thinkingLevel && model.thinkingLevel !== 'off' && (
+                <>
+                  <span className="model-sep" aria-hidden="true">·</span>
+                  <span className="model-provider">
+                    {t.modelForm.thinkingMeta(t.modelForm.thinkingLevels[model.thinkingLevel])}
+                  </span>
+                </>
+              )}
             </span>
           </span>
         </Button>

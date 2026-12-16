@@ -32,7 +32,11 @@ function resolveApiAndStreams(
   return { format, api: 'openai-completions', streams: openaiCompletions as unknown as ProviderStreams };
 }
 
-export function createIsolatedModelRuntime(spec: PiProviderSpec, locale: AppLocale = 'en'): ResolvedRuntimeModel {
+export function createIsolatedModelRuntime(
+  spec: PiProviderSpec,
+  locale: AppLocale = 'en',
+  options?: { enableReasoning?: boolean },
+): ResolvedRuntimeModel {
   const msg = getSidecarMessages(locale);
   const baseUrl = (spec.baseUrl || resolveDefaultBaseUrl(spec.provider)).trim();
   if (!baseUrl) {
@@ -67,6 +71,7 @@ export function createIsolatedModelRuntime(spec: PiProviderSpec, locale: AppLoca
   const contextWindow = spec.contextWindow ?? tokenDefaults.contextWindow;
   const maxTokens = spec.maxOutputTokens ?? tokenDefaults.maxOutputTokens;
 
+  const enableReasoning = Boolean(options?.enableReasoning);
   const model: Model<Api> = {
     id: spec.modelId.trim(),
     name: spec.modelId.trim(),
@@ -75,14 +80,14 @@ export function createIsolatedModelRuntime(spec: PiProviderSpec, locale: AppLoca
     baseUrl: normalizedBaseUrl,
     input: ['text'],
     cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-    reasoning: false,
+    reasoning: enableReasoning,
     contextWindow,
     maxTokens,
     ...(api === 'openai-completions' ? {
       compat: {
         supportsStore: false,
         supportsDeveloperRole: false,
-        supportsReasoningEffort: false,
+        supportsReasoningEffort: enableReasoning,
         maxTokensField: 'max_tokens' as const,
       },
     } : {}),

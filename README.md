@@ -130,7 +130,7 @@ Use **Custom Actions** for recurring Git tasks, or switch to **Run** to manage l
 
 ### Model Providers
 
-Configure each provider connection once (base URL &amp; API key), then fetch remote models or add child models on demand.
+Configure each provider connection once (base URL &amp; API key), then fetch remote models or add child models on demand. Each model can optionally set a **Thinking Level** (`Off` / `Low` / `Medium` / `High`, defaulting to `Off` and falling back automatically if a provider rejects reasoning parameters).
 
 | Provider | Default API Format | Notes |
 | --- | --- | --- |

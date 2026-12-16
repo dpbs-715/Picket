@@ -99,6 +99,26 @@ pub struct SavedProviderConnection {
     pub key_hint: Option<String>,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub enum ModelThinkingLevel {
+    #[default]
+    Off,
+    Low,
+    Medium,
+    High,
+}
+
+impl ModelThinkingLevel {
+    pub const fn normalize(level: Option<Self>) -> Option<Self> {
+        match level {
+            Some(Self::Off) | None => None,
+            other => other,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(optional_fields))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -116,6 +136,8 @@ pub struct SavedModelConfiguration {
     pub context_window: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_output_tokens: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thinking_level: Option<ModelThinkingLevel>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -139,6 +161,8 @@ pub struct CreateProviderConnectionInput {
     #[serde(default)]
     pub max_output_tokens: Option<u32>,
     #[serde(default)]
+    pub thinking_level: Option<ModelThinkingLevel>,
+    #[serde(default)]
     #[cfg_attr(test, ts(as = "Option<bool>", optional))]
     pub keep_active_model: bool,
     #[serde(default, deserialize_with = "deserialize_language_or_default")]
@@ -158,6 +182,7 @@ impl Default for CreateProviderConnectionInput {
             api_format: None,
             context_window: None,
             max_output_tokens: None,
+            thinking_level: None,
             keep_active_model: false,
             locale: LanguageKind::En,
         }
@@ -193,6 +218,8 @@ pub struct SaveModelInput {
     pub context_window: Option<u32>,
     #[serde(default)]
     pub max_output_tokens: Option<u32>,
+    #[serde(default)]
+    pub thinking_level: Option<ModelThinkingLevel>,
     #[serde(default, deserialize_with = "deserialize_language_or_default")]
     #[cfg_attr(test, ts(as = "Option<LanguageKind>", optional))]
     pub locale: LanguageKind,
@@ -260,6 +287,7 @@ pub struct NormalizedNewConnection {
     pub api_format: ApiFormatKind,
     pub context_window: u32,
     pub max_output_tokens: u32,
+    pub thinking_level: Option<ModelThinkingLevel>,
 }
 
 #[derive(Clone, Debug)]
@@ -588,6 +616,7 @@ pub fn validate_new_connection(
         api_format: model.api_format,
         context_window: model.context_window,
         max_output_tokens: model.max_output_tokens,
+        thinking_level: ModelThinkingLevel::normalize(input.thinking_level),
     })
 }
 

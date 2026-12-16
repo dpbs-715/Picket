@@ -11,6 +11,7 @@ fn sample_model() -> PiProviderSpec {
         api_key: "sk-test".into(),
         context_window: Some(200_000),
         max_output_tokens: Some(32_768),
+        thinking_level: None,
     }
 }
 

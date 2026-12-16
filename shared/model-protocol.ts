@@ -7,6 +7,7 @@ import type {
   ModelMutateReply,
   ModelSaveReply,
   ModelTestReply,
+  ModelThinkingLevel,
   ProviderKind,
   ProviderRevealKeyReply,
   ProviderSaveReply,
@@ -27,6 +28,9 @@ export const MODEL_PROVIDER_IDS = ['anthropic', 'openai', 'deepseek', 'ollama', 
 export type ModelApiFormat = ApiFormatKind;
 export const MODEL_API_FORMATS = ['openai-completions', 'openai-responses', 'anthropic-messages'] as const satisfies readonly ModelApiFormat[];
 
+export const MODEL_THINKING_LEVELS = ['off', 'low', 'medium', 'high'] as const satisfies readonly ModelThinkingLevel[];
+export const DEFAULT_MODEL_THINKING_LEVEL: ModelThinkingLevel = 'off';
+
 export type {
   CreateProviderConnectionInput,
   ListModelsInput,
@@ -35,6 +39,7 @@ export type {
   ModelMutateReply,
   ModelSaveReply,
   ModelTestReply,
+  ModelThinkingLevel,
   ProviderRevealKeyReply,
   ProviderSaveReply,
   ProviderUpdateReply,
@@ -64,6 +69,14 @@ export function isModelProviderId(value: unknown): value is ModelProviderId {
 
 export function isModelApiFormat(value: unknown): value is ModelApiFormat {
   return typeof value === 'string' && (MODEL_API_FORMATS as readonly string[]).includes(value);
+}
+
+export function isModelThinkingLevel(value: unknown): value is ModelThinkingLevel {
+  return typeof value === 'string' && (MODEL_THINKING_LEVELS as readonly string[]).includes(value);
+}
+
+export function normalizeModelThinkingLevel(value?: ModelThinkingLevel | null): ModelThinkingLevel | undefined {
+  return value && value !== 'off' && isModelThinkingLevel(value) ? value : undefined;
 }
 
 export function decodeSavedProviderConnection(value: unknown): SavedProviderConnection {
@@ -98,9 +111,13 @@ export function decodeSavedModelConfiguration(value: unknown): SavedModelConfigu
     || typeof value.modelId !== 'string' || !value.modelId
     || !(value.baseUrl === undefined || value.baseUrl === null || typeof value.baseUrl === 'string')
     || !(value.contextWindow === undefined || value.contextWindow === null || (typeof value.contextWindow === 'number' && Number.isSafeInteger(value.contextWindow) && value.contextWindow > 0))
-    || !(value.maxOutputTokens === undefined || value.maxOutputTokens === null || (typeof value.maxOutputTokens === 'number' && Number.isSafeInteger(value.maxOutputTokens) && value.maxOutputTokens > 0))) {
+    || !(value.maxOutputTokens === undefined || value.maxOutputTokens === null || (typeof value.maxOutputTokens === 'number' && Number.isSafeInteger(value.maxOutputTokens) && value.maxOutputTokens > 0))
+    || !(value.thinkingLevel === undefined || value.thinkingLevel === null || isModelThinkingLevel(value.thinkingLevel))) {
     throw new Error('Model configuration protocol mismatch or unexpected fields.');
   }
+  const thinkingLevel = isModelThinkingLevel(value.thinkingLevel)
+    ? normalizeModelThinkingLevel(value.thinkingLevel)
+    : undefined;
   return {
     id: value.id,
     connectionId: value.connectionId,
@@ -111,6 +128,7 @@ export function decodeSavedModelConfiguration(value: unknown): SavedModelConfigu
     ...(typeof value.baseUrl === 'string' && value.baseUrl ? { baseUrl: value.baseUrl } : {}),
     ...(typeof value.contextWindow === 'number' ? { contextWindow: value.contextWindow } : {}),
     ...(typeof value.maxOutputTokens === 'number' ? { maxOutputTokens: value.maxOutputTokens } : {}),
+    ...(thinkingLevel ? { thinkingLevel } : {}),
   };
 }
 

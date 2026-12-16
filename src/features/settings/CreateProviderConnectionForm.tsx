@@ -369,11 +369,16 @@ export function CreateProviderConnectionForm({
             invalidField={result?.field}
             disabled={operation === 'saving'}
             effectiveFormat={effectiveFormat}
+            thinkingLevel={input.thinkingLevel ?? 'off'}
             contextWindowText={contextWindowText}
             maxOutputTokensText={maxOutputTokensText}
             defaultLimits={defaultLimits}
             onOpenChange={setAdvancedOpen}
             onChangeApiFormat={changeApiFormat}
+            onChangeThinkingLevel={(level) => {
+              resetAsyncState();
+              setInput({ ...input, thinkingLevel: level === 'off' ? undefined : level });
+            }}
             onChangeContextWindow={(value) => {
               resetAsyncState();
               setContextWindowText(value);

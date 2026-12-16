@@ -88,6 +88,7 @@ impl ModelStore {
             api_format: Some(normalized.api_format),
             context_window: Some(normalized.context_window),
             max_output_tokens: Some(normalized.max_output_tokens),
+            thinking_level: normalized.thinking_level,
         };
         let public_conn = conn_record.to_public();
         let public_model = model_record.to_public(&conn_record);
@@ -267,6 +268,7 @@ impl ModelStore {
             locale,
         )
         .map_err(|msg| AppError::model(AppErrorCode::ModelInvalidConfig, msg))?;
+        let thinking_level = ModelThinkingLevel::normalize(input.thinking_level);
 
         if let Some(target_id) = input.id.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
             let target_id = validate_record_id(target_id, locale)
@@ -291,6 +293,7 @@ impl ModelStore {
                 api_format: Some(normalized.api_format),
                 context_window: Some(normalized.context_window),
                 max_output_tokens: Some(normalized.max_output_tokens),
+                thinking_level,
             };
             let public_model = updated.to_public(&conn);
             stored.models[index] = updated;
@@ -328,6 +331,7 @@ impl ModelStore {
             api_format: Some(normalized.api_format),
             context_window: Some(normalized.context_window),
             max_output_tokens: Some(normalized.max_output_tokens),
+            thinking_level,
         };
         let public_model = record.to_public(&conn);
         stored.models.push(record);
@@ -600,6 +604,7 @@ impl ModelStore {
             api_key,
             context_window,
             max_output_tokens,
+            thinking_level: ModelThinkingLevel::normalize(record.thinking_level),
         })
     }
 }

@@ -19,6 +19,7 @@ fn reviewer(ctx: &ActionToolContext, server: &LocalModelSseServer) -> OutputRevi
             api_key: "test-output-review-key".into(),
             context_window: None,
             max_output_tokens: None,
+            thinking_level: None,
         },
         context: RequestContext {
             repository_id: ctx.target.repository_id.clone(),

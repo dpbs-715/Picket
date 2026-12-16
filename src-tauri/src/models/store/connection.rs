@@ -82,6 +82,7 @@ impl ModelStore {
                         api_key: valid_key,
                         context_window: model.context_window,
                         max_output_tokens: model.max_output_tokens,
+                        thinking_level: None,
                     },
                 )
             }
@@ -145,6 +146,7 @@ impl ModelStore {
                         api_key,
                         context_window: model.context_window,
                         max_output_tokens: model.max_output_tokens,
+                        thinking_level: None,
                     },
                 )
             }
@@ -253,6 +255,7 @@ impl ModelStore {
                         api_key: effective_key,
                         context_window,
                         max_output_tokens,
+                        thinking_level: None,
                     },
                 )
             }

@@ -270,4 +270,33 @@ describe('Provider connection and model form validation rules', () => {
     });
     expect(formatTokenCount(393_216)).toBe('384K');
   });
+
+  it('preserves non-off thinkingLevel and strips off when normalizing model inputs', () => {
+    const createdHigh = normalizeCreateProviderConnection({
+      ...newProviderConnectionInput('anthropic'),
+      apiKey: 'sk-ant-test',
+      thinkingLevel: 'high',
+    });
+    expect(createdHigh.thinkingLevel).toBe('high');
+
+    const createdOff = normalizeCreateProviderConnection({
+      ...newProviderConnectionInput('anthropic'),
+      apiKey: 'sk-ant-test',
+      thinkingLevel: 'off',
+    });
+    expect(createdOff.thinkingLevel).toBeUndefined();
+
+    const edited = editModelEntryInput({
+      id: 'm-think',
+      connectionId: 'conn-1',
+      name: 'Claude Deep',
+      provider: 'anthropic',
+      apiFormat: 'anthropic-messages',
+      modelId: 'claude-sonnet-4-20250514',
+      thinkingLevel: 'medium',
+    });
+    expect(edited.thinkingLevel).toBe('medium');
+    expect(normalizeModelEntry('anthropic', edited).thinkingLevel).toBe('medium');
+    expect(normalizeModelEntry('anthropic', { ...edited, thinkingLevel: 'off' }).thinkingLevel).toBeUndefined();
+  });
 });

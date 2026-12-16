@@ -5,7 +5,12 @@ import type {
 } from './generated';
 import { PI_RUNTIME } from './generated/PiRuntime';
 import { isAppLocale } from './language-protocol';
-import { isModelApiFormat, isModelProviderId } from './model-protocol';
+import {
+  isModelApiFormat,
+  isModelProviderId,
+  isModelThinkingLevel,
+  normalizeModelThinkingLevel,
+} from './model-protocol';
 
 export type {
   PiActionLink, PiCommand, PiConflictFileSummary, PiCustomActionDraft, PiDiscoveredRunCommand,
@@ -56,9 +61,13 @@ function decodeProviderSpec(value: unknown): PiProviderSpec {
     || typeof value.baseUrl !== 'string'
     || typeof value.apiKey !== 'string'
     || !(value.contextWindow === undefined || value.contextWindow === null || (typeof value.contextWindow === 'number' && Number.isSafeInteger(value.contextWindow) && value.contextWindow > 0))
-    || !(value.maxOutputTokens === undefined || value.maxOutputTokens === null || (typeof value.maxOutputTokens === 'number' && Number.isSafeInteger(value.maxOutputTokens) && value.maxOutputTokens > 0))) {
+    || !(value.maxOutputTokens === undefined || value.maxOutputTokens === null || (typeof value.maxOutputTokens === 'number' && Number.isSafeInteger(value.maxOutputTokens) && value.maxOutputTokens > 0))
+    || !(value.thinkingLevel === undefined || value.thinkingLevel === null || isModelThinkingLevel(value.thinkingLevel))) {
     throw new Error('Invalid model specification');
   }
+  const thinkingLevel = isModelThinkingLevel(value.thinkingLevel)
+    ? normalizeModelThinkingLevel(value.thinkingLevel)
+    : undefined;
   return {
     provider: value.provider,
     ...(isModelApiFormat(value.apiFormat) ? { apiFormat: value.apiFormat } : {}),
@@ -67,6 +76,7 @@ function decodeProviderSpec(value: unknown): PiProviderSpec {
     apiKey: value.apiKey,
     ...(typeof value.contextWindow === 'number' ? { contextWindow: value.contextWindow } : {}),
     ...(typeof value.maxOutputTokens === 'number' ? { maxOutputTokens: value.maxOutputTokens } : {}),
+    ...(thinkingLevel ? { thinkingLevel } : {}),
   };
 }
 

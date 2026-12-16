@@ -1,4 +1,5 @@
 import { MODEL_TOKEN_LIMITS, type TokenLimitValidationCode } from '../../../shared/model-defaults';
+import type { ModelThinkingLevel } from '../../../shared/model-protocol';
 
 export interface SettingsMessages {
   settings: {
@@ -172,6 +173,11 @@ export interface SettingsMessages {
     maxOutputTokensLabel: string;
     maxOutputTokensTipLabel: string;
     maxOutputTokensTipText(defaultValue: number): string;
+    thinkingLevelLabel: string;
+    thinkingLevelTipLabel: string;
+    thinkingLevelTipText: string;
+    thinkingLevels: Record<ModelThinkingLevel, string>;
+    thinkingMeta(levelLabel: string): string;
     testing: string;
     testConnection: string;
     saving: string;
@@ -365,6 +371,16 @@ export const settingsEn: SettingsMessages = {
     maxOutputTokensTipLabel: 'Max output tokens info',
     maxOutputTokensTipText: (defaultValue) =>
       `Maximum tokens per response (including reasoning). Leave empty for default (${defaultValue}); cannot exceed context window.`,
+    thinkingLevelLabel: 'Thinking Level',
+    thinkingLevelTipLabel: 'Thinking level info',
+    thinkingLevelTipText: 'Off sends no reasoning parameters. Low, Medium, or High enables model reasoning when supported, falling back to Off if the provider rejects it.',
+    thinkingLevels: {
+      off: 'Off',
+      low: 'Low',
+      medium: 'Medium',
+      high: 'High',
+    },
+    thinkingMeta: (levelLabel) => `Thinking: ${levelLabel}`,
     testing: 'Testing…',
     testConnection: 'Test Connection',
     saving: 'Saving…',
@@ -566,6 +582,16 @@ export const settingsZh: SettingsMessages = {
     maxOutputTokensTipLabel: '最大输出 Token 说明',
     maxOutputTokensTipText: (defaultValue) =>
       `单次回复（含推理思考）的最大输出上限，留空默认 ${defaultValue}，且不能超过上下文长度。`,
+    thinkingLevelLabel: '思考等级',
+    thinkingLevelTipLabel: '思考等级说明',
+    thinkingLevelTipText: '选择「关闭」时不发送思考参数；选择「低 / 中 / 高」时按需开启模型推理，若接口不支持该参数会自动降级为关闭继续执行。',
+    thinkingLevels: {
+      off: '关闭',
+      low: '低',
+      medium: '中',
+      high: '高',
+    },
+    thinkingMeta: (levelLabel) => `思考：${levelLabel}`,
     testing: '测试中…',
     testConnection: '测试连接',
     saving: '保存中…',

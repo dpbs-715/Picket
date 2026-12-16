@@ -32,10 +32,10 @@ use crate::{
     i18n::LanguageKind,
     models::types::{
         ApiFormatKind, CreateProviderConnectionInput, ListModelsInput, ModelListReply,
-        ModelMutateReply, ModelSaveReply, ModelTestReply, ProviderKind, ProviderRevealKeyOutcome,
-        ProviderRevealKeyReply, ProviderSaveReply, ProviderUpdateReply, RemoteModelOption,
-        SaveModelInput, SavedModelConfiguration, SavedProviderConnection, TestConnectionInput,
-        UpdateProviderConnectionInput,
+        ModelMutateReply, ModelSaveReply, ModelTestReply, ModelThinkingLevel, ProviderKind,
+        ProviderRevealKeyOutcome, ProviderRevealKeyReply, ProviderSaveReply, ProviderUpdateReply,
+        RemoteModelOption, SaveModelInput, SavedModelConfiguration, SavedProviderConnection,
+        TestConnectionInput, UpdateProviderConnectionInput,
     },
     pi_runtime::{self, PiCommand, PiEvent},
     repository::clone::types::{
@@ -176,6 +176,7 @@ fn export_all_bindings(dir: &Path) {
     Range::export_all(&cfg).unwrap();
     ApiFormatKind::export_all(&cfg).unwrap();
     ProviderKind::export_all(&cfg).unwrap();
+    ModelThinkingLevel::export_all(&cfg).unwrap();
     SavedProviderConnection::export_all(&cfg).unwrap();
     SavedModelConfiguration::export_all(&cfg).unwrap();
     CreateProviderConnectionInput::export_all(&cfg).unwrap();

@@ -75,6 +75,7 @@ export function ModelEntryForm({
     const format = initialModel.apiFormat ?? provider.defaultApiFormat;
     const defaults = resolveDefaultTokenLimits(connection.provider, format, initialModel.modelId);
     return format !== provider.defaultApiFormat
+      || Boolean(initialModel.thinkingLevel && initialModel.thinkingLevel !== 'off')
       || (initialModel.contextWindow !== undefined && initialModel.contextWindow !== defaults.contextWindow)
       || (initialModel.maxOutputTokens !== undefined && initialModel.maxOutputTokens !== defaults.maxOutputTokens);
   });
@@ -319,11 +320,16 @@ export function ModelEntryForm({
             invalidField={result?.field}
             disabled={operation === 'saving'}
             effectiveFormat={effectiveFormat}
+            thinkingLevel={input.thinkingLevel ?? 'off'}
             contextWindowText={contextWindowText}
             maxOutputTokensText={maxOutputTokensText}
             defaultLimits={defaultLimits}
             onOpenChange={setAdvancedOpen}
             onChangeApiFormat={changeApiFormat}
+            onChangeThinkingLevel={(level) => {
+              resetAsyncState();
+              setInput({ ...input, thinkingLevel: level === 'off' ? undefined : level });
+            }}
             onChangeContextWindow={(value) => {
               resetAsyncState();
               setContextWindowText(value);

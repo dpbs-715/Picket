@@ -1,7 +1,7 @@
 use super::PiToolName;
 use crate::{
     actions::types::ActionApprovalMode, error::PiErrorCode, i18n::LanguageKind,
-    skills::RuntimeSkillOverrideCatalog,
+    models::types::ModelThinkingLevel, skills::RuntimeSkillOverrideCatalog,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -32,6 +32,8 @@ pub struct PiProviderSpec {
     pub context_window: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub max_output_tokens: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub thinking_level: Option<ModelThinkingLevel>,
 }
 
 #[derive(Clone, Debug, Serialize)]

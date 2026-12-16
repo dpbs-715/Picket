@@ -1,6 +1,7 @@
 import { Agent, type AgentTool } from '@earendil-works/pi-agent-core';
 import { normalizeAppLocale } from '../../../shared/language-protocol';
 import { MODEL_GLOBAL_DEFAULTS } from '../../../shared/model-defaults';
+import type { ModelThinkingLevel } from '../../../shared/model-protocol';
 import type {
   DiscoverRunCommandsCommand,
   GenerateCustomActionCommand,
@@ -43,6 +44,12 @@ const OUTPUT_REVIEW_HTTP_TIMEOUT_MS = 18_000;
 const OUTPUT_REVIEW_MAX_TOKENS = 512;
 const TASK_HTTP_CEILING_TIMEOUT_MS = 600_000;
 const ACTIVITY_HEARTBEAT_INTERVAL_MS = 1_000;
+const REASONING_PARAM_ERROR_PATTERN = /\b(reasoning(?:_effort)?|thinking(?:_budget|budget)?|budget_tokens|output_config|thinking_level)\b/i;
+const INVALID_PARAM_ERROR_PATTERN = /(unsupported|not\s+support|does\s+not\s+support|unknown|unrecognized|invalid|not\s+allowed|not\s+permitted|unexpected|extra_forbidden|bad\s+request|\b400\b)/i;
+
+export function isUnsupportedThinkingParameterError(message: string): boolean {
+  return REASONING_PARAM_ERROR_PATTERN.test(message) && INVALID_PARAM_ERROR_PATTERN.test(message);
+}
 
 type AgentTaskCommand =
   | TestConnectionRequest
@@ -136,9 +143,12 @@ function runAgentTask(
           emit({ ...envelope, type: 'cancelled' });
           return;
         }
-        const { models, model } = createIsolatedModelRuntime(command.model, locale);
         const isTest = command.type === 'testConnection';
         const isOutputReview = command.type === 'reviewIgnoredOutput';
+        const initialThinkingLevel: ModelThinkingLevel = !isTest && !isOutputReview
+          && command.model.thinkingLevel && command.model.thinkingLevel !== 'off'
+          ? command.model.thinkingLevel
+          : 'off';
 
         const overrideCatalog = command.type === 'runCustomAction'
           || command.type === 'generateCustomAction'
@@ -155,69 +165,104 @@ function runAgentTask(
           return;
         }
 
-        const toolGuard = createToolLoopGuard(guardPolicy);
-        const agent = new Agent({
-          sessionId: command.context.sessionId,
-          identity: { attribution: null },
-          initialState: {
-            model,
-            tools,
-            thinkingLevel: 'off',
-            systemPrompt: prompts.systemPrompt,
-          },
-          beforeToolCall: async (ctx) => {
-            if (cancelled || bridge.getSettledOutcome()) {
-              return { block: true, reason: 'Run already settled or cancelled by host.' };
-            }
-            return toolGuard ? toolGuard.beforeToolCall(ctx) : undefined;
-          },
-          afterToolCall: toolGuard ? (ctx) => toolGuard.afterToolCall(ctx) : undefined,
-          finishTurn: async () => (cancelled || bridge.getSettledOutcome() ? { action: 'end' as const } : undefined),
-          streamFn: (targetModel, context, options) => models.streamSimple(targetModel, context, {
-            ...options,
-            maxTokens: isOutputReview ? Math.min(OUTPUT_REVIEW_MAX_TOKENS, targetModel.maxTokens)
-              : isTest ? Math.min(MODEL_GLOBAL_DEFAULTS.testConnectionMaxOutputTokens, targetModel.maxTokens)
-                : targetModel.maxTokens,
-            ...(targetModel.api === 'openai-responses'
-              && /(?:kimi|k2|k3|\bo1\b|\bo3\b|\bo4\b|gpt-5|reasoner|codex)/i.test(targetModel.id)
-              ? { samplingParams: { reasoning: { effort: 'low' } } }
-              : {}),
-            temperature: isOutputReview ? 0 : isTest ? 0.2 : 0.1,
-            maxRetries: isTest || isOutputReview ? 0 : 1,
-            timeoutMs: isOutputReview ? OUTPUT_REVIEW_HTTP_TIMEOUT_MS
-              : isTest ? TEST_CONNECTION_HTTP_TIMEOUT_MS : TASK_HTTP_CEILING_TIMEOUT_MS,
-            cacheRetention: 'none',
-            disableContinuation: true,
-            onResponse: () => {
-              emitActivity(true);
-            },
-            onProviderStreamEvent: () => {
-              emitActivity(false);
-            },
-          }),
-        });
-        activeAgent = agent;
-        unsubscribe = agent.subscribe((event) => {
-          if (event.type === 'message_update') {
-            if (event.assistantMessageEvent.type === 'text_delta') {
-              lastActivitySentAt = Date.now();
-              emit({ ...envelope, type: 'textDelta', delta: event.assistantMessageEvent.delta });
-            } else {
-              emitActivity(false);
-            }
-          } else if (
-            event.type === 'tool_execution_start'
-            || event.type === 'tool_execution_update'
-            || event.type === 'tool_execution_end'
-          ) {
-            emitActivity(true);
-          }
-        });
+        let emittedOutputOrTool = false;
+        let currentThinkingLevel: ModelThinkingLevel = initialThinkingLevel;
+        let agent!: Agent;
 
-        const runPromptTurn = async (promptText: string) => {
+        const setupAgent = (thinkingLevel: ModelThinkingLevel) => {
+          unsubscribe?.();
+          currentThinkingLevel = thinkingLevel;
+          const enableReasoning = thinkingLevel !== 'off';
+          const { models, model } = createIsolatedModelRuntime(command.model, locale, { enableReasoning });
+          const toolGuard = createToolLoopGuard(guardPolicy);
+          agent = new Agent({
+            sessionId: command.context.sessionId,
+            identity: { attribution: null },
+            initialState: {
+              model,
+              tools,
+              thinkingLevel,
+              systemPrompt: prompts.systemPrompt,
+            },
+            beforeToolCall: async (ctx) => {
+              if (cancelled || bridge.getSettledOutcome()) {
+                return { block: true, reason: 'Run already settled or cancelled by host.' };
+              }
+              return toolGuard ? toolGuard.beforeToolCall(ctx) : undefined;
+            },
+            afterToolCall: toolGuard ? (ctx) => toolGuard.afterToolCall(ctx) : undefined,
+            finishTurn: async () => (cancelled || bridge.getSettledOutcome() ? { action: 'end' as const } : undefined),
+            streamFn: (targetModel, context, options) => models.streamSimple(targetModel, context, {
+              ...options,
+              maxTokens: isOutputReview ? Math.min(OUTPUT_REVIEW_MAX_TOKENS, targetModel.maxTokens)
+                : isTest ? Math.min(MODEL_GLOBAL_DEFAULTS.testConnectionMaxOutputTokens, targetModel.maxTokens)
+                  : targetModel.maxTokens,
+              ...(!enableReasoning
+                && targetModel.api === 'openai-responses'
+                && /(?:kimi|k2|k3|\bo1\b|\bo3\b|\bo4\b|gpt-5|reasoner|codex)/i.test(targetModel.id)
+                ? { samplingParams: { reasoning: { effort: 'low' } } }
+                : {}),
+              temperature: isOutputReview ? 0 : isTest ? 0.2 : 0.1,
+              maxRetries: isTest || isOutputReview ? 0 : 1,
+              timeoutMs: isOutputReview ? OUTPUT_REVIEW_HTTP_TIMEOUT_MS
+                : isTest ? TEST_CONNECTION_HTTP_TIMEOUT_MS : TASK_HTTP_CEILING_TIMEOUT_MS,
+              cacheRetention: 'none',
+              disableContinuation: true,
+              onResponse: () => {
+                emitActivity(true);
+              },
+              onProviderStreamEvent: () => {
+                emitActivity(false);
+              },
+            }),
+          });
+          activeAgent = agent;
+          unsubscribe = agent.subscribe((event) => {
+            if (event.type === 'message_update') {
+              if (event.assistantMessageEvent.type === 'text_delta') {
+                emittedOutputOrTool = true;
+                lastActivitySentAt = Date.now();
+                emit({ ...envelope, type: 'textDelta', delta: event.assistantMessageEvent.delta });
+              } else {
+                emitActivity(false);
+              }
+            } else if (
+              event.type === 'tool_execution_start'
+              || event.type === 'tool_execution_update'
+              || event.type === 'tool_execution_end'
+            ) {
+              emittedOutputOrTool = true;
+              emitActivity(true);
+            }
+          });
+        };
+
+        setupAgent(initialThinkingLevel);
+
+        const runPromptTurn = async (promptText: string, allowThinkingFallback = false): Promise<
+          | { status: 'cancelled' }
+          | { status: 'settled'; settled: NonNullable<ReturnType<ToolBridge['getSettledOutcome']>> }
+          | { status: 'ok'; stopReason: string | undefined; rawText: string }
+        > => {
           if (cancelled) return { status: 'cancelled' as const };
-          await agent.prompt(promptText);
-          await agent.waitForIdle();
+          try {
+            await agent.prompt(promptText);
+            await agent.waitForIdle();
+          } catch (error) {
+            const errorMessage = error instanceof Error ? error.message : String(error);
+            if (
+              allowThinkingFallback
+              && currentThinkingLevel !== 'off'
+              && !emittedOutputOrTool
+              && !cancelled
+              && !bridge.getSettledOutcome()
+              && isUnsupportedThinkingParameterError(errorMessage)
+            ) {
+              setupAgent('off');
+              return runPromptTurn(promptText, false);
+            }
+            throw error;
+          }
           if (cancelled) return { status: 'cancelled' as const };
           const settled = bridge.getSettledOutcome();
           if (settled) {
@@ -231,7 +276,17 @@ function runAgentTask(
             return { status: 'cancelled' as const };
           }
           if (last.stopReason === 'error') {
-            throw new Error(last.errorMessage ?? msg.providerReturnedError);
+            const errorMessage = last.errorMessage ?? msg.providerReturnedError;
+            if (
+              allowThinkingFallback
+              && currentThinkingLevel !== 'off'
+              && !emittedOutputOrTool
+              && isUnsupportedThinkingParameterError(errorMessage)
+            ) {
+              setupAgent('off');
+              return runPromptTurn(promptText, false);
+            }
+            throw new Error(errorMessage);
           }
           const rawText = last.content.flatMap((block) => (block.type === 'text' ? [block.text] : [])).join('');
           const hasThinkingOnly = !rawText.trim() && last.content.some((block) => block.type === 'thinking');
@@ -252,7 +307,7 @@ function runAgentTask(
           }
         };
 
-        const firstTurn = await runPromptTurn(prompts.userPrompt);
+        const firstTurn = await runPromptTurn(prompts.userPrompt, true);
         if (firstTurn.status === 'cancelled') {
           emit({ ...envelope, type: 'cancelled' });
           return;

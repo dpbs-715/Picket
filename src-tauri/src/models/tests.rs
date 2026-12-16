@@ -45,6 +45,7 @@ async fn stores_credentials_in_local_file_persists_across_cold_restart_and_manag
                 api_format: None,
                 context_window: None,
                 max_output_tokens: None,
+                thinking_level: None,
                 keep_active_model: false,
                 locale: LanguageKind::En,
             },
@@ -77,6 +78,7 @@ async fn stores_credentials_in_local_file_persists_across_cold_restart_and_manag
                 api_format: None,
                 context_window: Some(32_768),
                 max_output_tokens: Some(4_096),
+                thinking_level: None,
                 keep_active_model: false,
                 locale: LanguageKind::En,
             },
@@ -106,6 +108,7 @@ async fn stores_credentials_in_local_file_persists_across_cold_restart_and_manag
                 api_format: Some(ApiFormatKind::AnthropicMessages),
                 context_window: Some(256_000),
                 max_output_tokens: Some(32_768),
+                thinking_level: Some(ModelThinkingLevel::Medium),
                 keep_active_model: false,
                 locale: LanguageKind::En,
             },
@@ -194,6 +197,7 @@ async fn stores_credentials_in_local_file_persists_across_cold_restart_and_manag
                 api_format: Some(ApiFormatKind::OpenaiCompletions),
                 context_window: Some(128_000),
                 max_output_tokens: Some(8_192),
+                thinking_level: Some(ModelThinkingLevel::Off),
                 locale: LanguageKind::En,
             },
         )
@@ -213,6 +217,7 @@ async fn stores_credentials_in_local_file_persists_across_cold_restart_and_manag
         second_custom_model.model.base_url.as_deref(),
         Some("https://gateway.example.com/v1")
     );
+    assert_eq!(second_custom_model.model.thinking_level, None);
 
     // 5. Edit a child model -> never reads credentials.json:
     let edited_child = cold_store
@@ -226,6 +231,7 @@ async fn stores_credentials_in_local_file_persists_across_cold_restart_and_manag
                 api_format: Some(ApiFormatKind::OpenaiResponses),
                 context_window: Some(200_000),
                 max_output_tokens: Some(24_576),
+                thinking_level: Some(ModelThinkingLevel::High),
                 locale: LanguageKind::En,
             },
         )
@@ -237,6 +243,10 @@ async fn stores_credentials_in_local_file_persists_across_cold_restart_and_manag
     assert_eq!(
         edited_child.model.api_format,
         Some(ApiFormatKind::OpenaiResponses)
+    );
+    assert_eq!(
+        edited_child.model.thinking_level,
+        Some(ModelThinkingLevel::High)
     );
 
     // 6. Rename provider connection without rotating key -> never reads credentials.json:
@@ -257,6 +267,15 @@ async fn stores_credentials_in_local_file_persists_across_cold_restart_and_manag
     assert_eq!(
         renamed_conn.connection.key_hint.as_deref(),
         Some("sk-c…9002")
+    );
+    assert_eq!(
+        cold_store
+            .resolve_runtime_spec(temp.path(), &edited_child.model.id)
+            .await
+            .unwrap()
+            .to_pi_spec()
+            .thinking_level,
+        Some(ModelThinkingLevel::High)
     );
 
     // 7. Runtime resolution recovers credentials per connection and respects per-model apiFormat:
@@ -389,6 +408,7 @@ async fn stores_credentials_in_local_file_persists_across_cold_restart_and_manag
                 api_format: None,
                 context_window: None,
                 max_output_tokens: None,
+                thinking_level: None,
                 locale: LanguageKind::En,
             },
         )
@@ -910,6 +930,7 @@ async fn runs_connection_tests_exact_partial_generation_review_filtering_and_can
                 api_format: None,
                 context_window: None,
                 max_output_tokens: None,
+                thinking_level: None,
                 keep_active_model: false,
                 locale: LanguageKind::En,
             },
