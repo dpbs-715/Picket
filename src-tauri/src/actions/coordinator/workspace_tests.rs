@@ -873,6 +873,7 @@ echo "formatted"
             links: vec![],
             push_authorized: false,
             first_remote_push: None,
+            tracked_push: None,
             auto_collapse: false,
             notice_dismissed: false,
             dismissed_message_id: None,
@@ -1310,7 +1311,8 @@ async fn custom_action_agent_first_recovery_handoff_and_zero_token_retry_push() 
     fs::write(root.join("app.ts"), "export const v = 1;\n").unwrap();
     git(&root, &["add", "app.ts"]);
     git(&root, &["commit", "-m", "chore: initial commit"]);
-    git(&root, &["push", "-u", "origin", "main"]);
+    git(&root, &["push", "-u", "origin", "main:release"]);
+    let original = git(&bare, &["rev-parse", "refs/heads/release"]);
 
     // Block pushes on the bare remote to simulate a remote hook / network rejection:
     let hook = bare.join("hooks/pre-receive");
@@ -1420,6 +1422,21 @@ async fn custom_action_agent_first_recovery_handoff_and_zero_token_retry_push() 
             .contains("Invalid or expired recovery handle")
     );
 
+    // Change the URL before handoff. Recovery must use the destination captured
+    // by the failed tool call, even when the Agent hands it off much later.
+    let other = temp.path().join("other.git");
+    git(temp.path(), &["init", "--bare", other.to_str().unwrap()]);
+    git(
+        &root,
+        &[
+            "remote",
+            "set-url",
+            "--push",
+            "origin",
+            other.to_str().unwrap(),
+        ],
+    );
+
     // 4. Genuine handleId transitions session to Host Recovery (PushFailed) and terminates the Agent loop cleanly:
     let handoff = handle_handoff_to_recovery(
         &ctx,
@@ -1464,31 +1481,51 @@ async fn custom_action_agent_first_recovery_handoff_and_zero_token_retry_push() 
     let models = ModelStore::default();
     let paths = PiPaths::development();
     let supervisor = PiSupervisor::default();
-    let recovered = coordinator
-        .run_session_recovery(
-            &storage,
-            &paths,
-            &supervisor,
-            &models,
-            &store,
-            &SessionRecoveryRequest {
-                request_id: "recover-retry-push-1".into(),
-                target: target.clone(),
-                run_id: Some("run-agent-first-1".into()),
-                message_id: handoff_msg_id,
-                action: SessionRecoveryAction::RetryPush {
-                    set_upstream_remote: None,
+    let retry = async |request_id: &str, message_id: Option<String>| {
+        coordinator
+            .run_session_recovery(
+                &storage,
+                &paths,
+                &supervisor,
+                &models,
+                &store,
+                &SessionRecoveryRequest {
+                    request_id: request_id.into(),
+                    target: target.clone(),
+                    run_id: Some("run-agent-first-1".into()),
+                    message_id,
+                    action: SessionRecoveryAction::RetryPush {
+                        set_upstream_remote: None,
+                    },
+                    model_id: None,
+                    locale: Some(LanguageKind::En),
                 },
-                model_id: None,
-                locale: Some(LanguageKind::En),
-            },
-            |_| Ok(()),
-        )
-        .await
-        .unwrap();
+                |_| Ok(()),
+            )
+            .await
+            .unwrap()
+    };
+    let blocked = retry("changed-url", handoff_msg_id).await;
+    assert_eq!(blocked.session.status, ActionSessionStatus::PushFailed);
+    assert!(git(&other, &["for-each-ref"]).is_empty());
+    git(&root, &["config", "--unset-all", "remote.origin.pushurl"]);
+    git(&root, &["config", "branch.main.merge", "refs/heads/main"]);
+    let blocked = retry("changed-branch", Some(blocked.session.message.unwrap().id)).await;
+    assert_eq!(blocked.session.status, ActionSessionStatus::PushFailed);
+    assert_eq!(git(&bare, &["rev-parse", "refs/heads/release"]), original);
+    assert!(git(&bare, &["for-each-ref", "refs/heads/main"]).is_empty());
+    git(
+        &root,
+        &["config", "branch.main.merge", "refs/heads/release"],
+    );
+    let recovered = retry("restored", Some(blocked.session.message.unwrap().id)).await;
     assert_eq!(recovered.session.status, ActionSessionStatus::Done);
     assert_eq!(
-        git(&bare, &["rev-parse", "refs/heads/main"]),
+        git(&bare, &["rev-parse", "refs/heads/release"]),
+        git(&root, &["rev-parse", "HEAD"])
+    );
+    assert_eq!(
+        git(&root, &["rev-parse", "@{u}"]),
         git(&root, &["rev-parse", "HEAD"])
     );
 

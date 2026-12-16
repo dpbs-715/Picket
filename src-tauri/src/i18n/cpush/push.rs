@@ -41,6 +41,14 @@ pub const fn cpush_push_failed_title(locale: LanguageKind) -> &'static str {
     )
 }
 
+pub const fn cpush_retry_target_unavailable(locale: LanguageKind) -> &'static str {
+    tr(
+        locale,
+        "The original push destination could not be verified. Your local commits are preserved. Check the remote before pushing manually.",
+        "无法核实原推送目标。已保留本地提交，请核对远程地址和分支后再手动推送。",
+    )
+}
+
 pub fn cpush_push_failed_description(
     locale: LanguageKind,
     remote_target: &str,

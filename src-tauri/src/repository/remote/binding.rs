@@ -29,6 +29,10 @@ pub(crate) struct BoundRemotePush {
     pub(super) remote_name: String,
     pub(super) address_hash: String,
     pub(super) branch: String,
+    // Set only for an existing upstream. Its branch need not have the same
+    // name as the local branch, and a retry must not configure a new upstream.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) upstream_branch: Option<String>,
     pub(super) head: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) git_metadata_id: Option<String>,
@@ -166,6 +170,7 @@ impl RepositoryStore {
                 remote_name,
                 address_hash: hash(address),
                 branch: branch.into(),
+                upstream_branch: None,
                 head: head.into(),
                 git_metadata_id: Some(git_metadata_id),
             },

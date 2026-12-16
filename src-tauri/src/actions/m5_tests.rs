@@ -400,7 +400,56 @@ async fn cpush_confirmed_plan_handles_missing_upstream_push_failure_and_retry_wi
             .await
             .is_err()
     );
-    let retried = coordinator
+    // A changed push URL must not silently retarget an ordinary retry, even
+    // when the remote name, local branch, HEAD and tracking ref are unchanged.
+    let branch_ref = "refs/heads/feat/no-upstream";
+    let original = text_git(&pair.bare, &["rev-parse", branch_ref]);
+    git(
+        &pair.clone_a,
+        &[
+            "remote",
+            "set-url",
+            "--push",
+            "corp",
+            other.to_str().unwrap(),
+        ],
+    )
+    .unwrap();
+    let cold = CustomActionCoordinator::default();
+    let live = repo_store.refresh(&target2).await.unwrap();
+    let (active, _) = cold
+        .restore_cpush(temp.path(), &repo_store, &[live])
+        .await
+        .unwrap();
+    assert_eq!(active[0].message.as_ref().unwrap().id, new_id);
+    retry.message_id = Some(new_id);
+    retry.request_id = "retargeted-push".into();
+    let blocked = cold
+        .run_session_recovery(
+            temp.path(),
+            &paths,
+            &supervisor,
+            &models,
+            &repo_store,
+            &retry,
+            |_| Ok(()),
+        )
+        .await
+        .unwrap();
+    assert!(
+        text_git(&other, &["for-each-ref"]).is_empty(),
+        "retry uploaded to the replacement remote"
+    );
+    assert_eq!(text_git(&pair.bare, &["rev-parse", branch_ref]), original);
+    assert_eq!(blocked.session.status, ActionSessionStatus::PushFailed);
+    assert_eq!(blocked.session.commits, failed.session.commits);
+    let new_id = blocked.session.message.unwrap().id;
+    git(
+        &pair.clone_a,
+        &["config", "--unset-all", "remote.corp.pushurl"],
+    )
+    .unwrap();
+    let retried = cold
         .run_session_recovery(
             temp.path(),
             &paths,

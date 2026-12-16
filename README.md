@@ -54,7 +54,7 @@ Use **Custom Actions** for recurring Git tasks, or switch to **Run** to manage l
 - **Zero `.git/index` pollution**: Checkboxes control commit scope without silently running `git add` or `git reset`. Partially staged files commit only their staged hunks; unselected staged files and unstaged IDE drafts remain byte-for-byte intact.
 - **Local Keep**: Move machine-local edits (such as `.env.local`) into **Local Keep** to exclude them from **Select All**, commits, and reviews across every worktree of the repository — without touching `.gitignore`, `.git/info/exclude`, or index flags.
 - **Branches, worktrees & submodules**: Switch repositories and branches with usage-based ranking, search local/remote branches and linked worktrees, create or remove worktrees, fetch updates, merge locally, and select submodule version updates independently of `.gitmodules`.
-- **Workspace views, Git Log & safe recovery**: Switch between flat **List View** and tri-state **Directory Tree View**, browse branch commit history and open historical diffs in your IDE via **Git Log**, run lossless **Pull & Rebase**, and **Retry Push** after failures without re-committing.
+- **Workspace views, Git Log & safe recovery**: Switch between flat **List View** and tri-state **Directory Tree View**, browse branch commit history and open historical diffs in your IDE via **Git Log**, run lossless **Pull & Rebase**, and **Retry Push** after failures without re-committing. If the remote address or upstream branch changes, Picket keeps the commits local until you restore the original destination.
 
 ### 2. Custom Actions, Code Review & Git Skills
 

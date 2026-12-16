@@ -72,6 +72,7 @@ pub(super) enum Tier2RiskLevel {
 #[derive(Clone, Debug)]
 pub(super) enum RecoveryHandlePayload {
     PushFailed {
+        tracked_push: Option<crate::repository::remote::BoundRemotePush>,
         remote_target: String,
         reason: String,
         title_override: Option<String>,
@@ -170,6 +171,7 @@ impl ActionRunState {
             // host session after handoff, never to the live tool loop.
             push_authorized: self.push_authorized,
             first_remote_push: None,
+            tracked_push: None,
             auto_collapse: false,
             notice_dismissed: false,
             dismissed_message_id: None,
@@ -353,10 +355,18 @@ impl ActionToolContext {
             st.next_recovery_seq = st.next_recovery_seq.saturating_add(1);
             let id = format!("rh-{}", st.next_recovery_seq);
             let (kind, reason, actions) = match &payload {
-                RecoveryHandlePayload::PushFailed { reason, .. } => (
+                RecoveryHandlePayload::PushFailed {
+                    reason,
+                    tracked_push,
+                    ..
+                } => (
                     "pushFailed",
                     reason.clone(),
-                    vec!["retryPush", "dismissSession"],
+                    if tracked_push.is_some() {
+                        vec!["retryPush", "dismissSession"]
+                    } else {
+                        vec!["dismissSession"]
+                    },
                 ),
                 RecoveryHandlePayload::MissingUpstream { remotes, .. } => (
                     "missingUpstream",

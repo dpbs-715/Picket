@@ -78,6 +78,7 @@ async fn pinned_git_invocation_keeps_the_approved_url_and_runs_the_pre_push_hook
             PinnedAddress::Confirmed(address),
             "origin",
             branch,
+            branch,
             oid,
         )
         .await
@@ -121,6 +122,7 @@ async fn pinned_git_invocation_keeps_the_approved_url_and_runs_the_pre_push_hook
             PinnedAddress::Confirmed(address),
             "origin",
             branch,
+            branch,
             oid,
         )
         .await
@@ -141,6 +143,7 @@ async fn pinned_git_invocation_keeps_the_approved_url_and_runs_the_pre_push_hook
             &root,
             PinnedAddress::Confirmed(address),
             "origin",
+            branch,
             branch,
             oid,
         )

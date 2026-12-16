@@ -22,9 +22,8 @@ struct TrackingRef {
 }
 
 impl RepositoryStore {
-    /// A named upstream choice must not resolve the mutable alias or HEAD again
-    /// after the final check. Reuse first-push hook handling and tracking repair.
-    pub(super) async fn push_selected_upstream_locked(
+    /// Use the verified URL and OID, not a mutable Git alias or source ref.
+    pub(super) async fn push_configured_locked(
         &self,
         root: &Path,
         target: &ReadTarget,
@@ -33,13 +32,18 @@ impl RepositoryStore {
     ) -> Result<PushOutcome> {
         let reader = self.inner.reader.with_locale(locale);
         let tracking = self.first_push_tracking(root, choice).await;
-        let address = self.resolve_upstream_choice(target, choice, locale).await?;
+        let address = if choice.upstream_branch.is_some() {
+            self.resolve_tracked_push(target, choice, locale).await?
+        } else {
+            self.resolve_upstream_choice(target, choice, locale).await?
+        };
         let output = reader
             .push_at(
                 root,
                 PinnedAddress::Configured(&address),
                 &choice.remote_name,
                 &choice.branch_ref(),
+                &choice.destination_ref(),
                 &choice.head,
             )
             .await?;
@@ -113,6 +117,7 @@ impl RepositoryStore {
                     root,
                     PinnedAddress::Confirmed(&address),
                     &approval.remote_name,
+                    &approval.branch_ref(),
                     &approval.branch_ref(),
                     &approval.head,
                 )
@@ -212,7 +217,7 @@ impl RepositoryStore {
             .text(root, &["config", "--null", "--get-all", &key])
             .await
             .ok()?;
-        let tracking = tracking_destination(&approval.branch_ref(), &mappings)?;
+        let tracking = tracking_destination(&approval.destination_ref(), &mappings)?;
         // Respect custom tracking namespaces, but never treat a local branch,
         // tag, symbolic ref, or Git's special refs as a tracking record to write.
         let namespace = tracking.strip_prefix("refs/")?.split_once('/')?.0;
@@ -286,7 +291,8 @@ impl RepositoryStore {
             return;
         }
         self.mark_remote_verified(&target.repository_id, &approval.remote_name);
-        if matches_branch_tip(&reader, root, &approval.branch, &approval.head).await
+        if approval.upstream_branch.is_none()
+            && matches_branch_tip(&reader, root, &approval.branch, &approval.head).await
             && matches!(
                 self.branch_upstream_spec(root, &approval.branch).await,
                 Ok(None)
@@ -447,8 +453,16 @@ impl BoundRemotePush {
             .is_some_and(|id| registered.metadata_id_for(&target.worktree_id) == Some(id))
     }
 
-    fn display(&self) -> String {
-        format!("{}/{}", self.remote_name, self.branch)
+    fn destination_branch(&self) -> &str {
+        self.upstream_branch.as_deref().unwrap_or(&self.branch)
+    }
+
+    fn destination_ref(&self) -> String {
+        format!("refs/heads/{}", self.destination_branch())
+    }
+
+    pub(crate) fn display(&self) -> String {
+        format!("{}/{}", self.remote_name, self.destination_branch())
     }
 
     fn branch_ref(&self) -> String {

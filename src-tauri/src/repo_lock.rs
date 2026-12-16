@@ -373,10 +373,8 @@ mod tests {
         let drain = shared
             .try_begin_update_drain(false, LanguageKind::En)
             .unwrap();
-        let push_err = store
-            .push_branch(&target, None, LanguageKind::En)
-            .await
-            .unwrap_err();
+        let (_, push_result) = store.push_branch(&target, None, LanguageKind::En).await;
+        let push_err = push_result.unwrap_err();
         assert!(
             push_err.contains("installing an update"),
             "unexpected push error: {push_err}"

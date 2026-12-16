@@ -43,7 +43,7 @@ impl CustomActionCoordinator {
                         repo_store,
                         request_id,
                         session,
-                        PushDestination::Existing(None),
+                        PushDestination::Untracked(None),
                         Some(snap),
                         on_progress,
                     )
@@ -391,7 +391,7 @@ impl CustomActionCoordinator {
             repo_store,
             request_id,
             session,
-            PushDestination::Existing(None),
+            PushDestination::Untracked(None),
             latest_snapshot,
             on_progress,
         )

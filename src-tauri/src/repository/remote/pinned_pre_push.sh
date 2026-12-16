@@ -6,9 +6,10 @@ fail() { printf '%s\n' 'Cannot preserve the Git pre-push hook input; push stoppe
 [ "$#" -eq 2 ] && [ "$2" = "$PICKET_PUSH_ADDRESS" ] || fail
 remote=$PICKET_PUSH_REMOTE
 branch=$PICKET_PUSH_BRANCH_REF
+target=$PICKET_PUSH_DESTINATION_REF
 oid=$PICKET_PUSH_OID
 address=$PICKET_PUSH_ADDRESS
-unset PICKET_PUSH_REMOTE PICKET_PUSH_BRANCH_REF PICKET_PUSH_OID PICKET_PUSH_ADDRESS
+unset PICKET_PUSH_REMOTE PICKET_PUSH_BRANCH_REF PICKET_PUSH_DESTINATION_REF PICKET_PUSH_OID PICKET_PUSH_ADDRESS
 
 # Drop the invocation-only remote and hooksPath before discovering and running
 # the real hook. Its own Git calls should see the user's repository config.
@@ -22,12 +23,12 @@ hook=$(/usr/bin/git rev-parse --git-path hooks/pre-push) || fail
 case "$hook" in /*) ;; *) hook=./$hook ;; esac
 
 if IFS=' ' read -r source local_oid destination remote_oid extra; then
-    [ "$source" = "$oid" ] && [ "$local_oid" = "$oid" ] && [ "$destination" = "$branch" ] \
+    [ "$source" = "$oid" ] && [ "$local_oid" = "$oid" ] && [ "$destination" = "$target" ] \
         && [ "${#remote_oid}" = "${#oid}" ] && [ -z "$extra" ] || fail
     case "$remote_oid" in *[!0-9a-f]*) fail ;; esac
     if IFS= read -r extra || [ -n "$extra" ]; then fail; fi
     [ -x "$hook" ] || exit 0
-    printf '%s %s %s %s\n' "$branch" "$oid" "$branch" "$remote_oid" | "$hook" "$remote" "$address"
+    printf '%s %s %s %s\n' "$branch" "$oid" "$target" "$remote_oid" | "$hook" "$remote" "$address"
 else
     [ -z "${source}${local_oid}${destination}${remote_oid}${extra}" ] || fail
     [ -x "$hook" ] || exit 0

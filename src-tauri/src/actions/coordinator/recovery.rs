@@ -224,23 +224,16 @@ impl CustomActionCoordinator {
             SessionRecoveryAction::RetryPush {
                 set_upstream_remote: None,
             } => {
-                let first_push = session.first_remote_push.clone();
-                let branch = session.branch.clone();
-                let head = session
-                    .expected_tip()
-                    .ok_or_else(|| {
-                        map_action(i18n::repository::remote_push_scope_changed(locale).into())
-                    })?
-                    .to_owned();
-                let destination = match first_push.as_ref() {
-                    Some(FirstRemotePush::Approved(approval)) => PushDestination::Bound {
-                        approval,
+                let binding = session.retry_binding().cloned().ok_or_else(|| {
+                    map_action(i18n::repository::remote_retry_destination_changed(locale).into())
+                })?;
+                let destination = if session.first_remote_push.is_some() {
+                    PushDestination::Bound {
+                        approval: &binding,
                         create_address: None,
-                    },
-                    _ => PushDestination::Retry {
-                        branch: &branch,
-                        head: &head,
-                    },
+                    }
+                } else {
+                    PushDestination::Tracked(&binding)
                 };
                 self.sync_and_push_session(
                     storage_dir,
@@ -478,6 +471,7 @@ impl CustomActionCoordinator {
                     links: Vec::new(),
                     push_authorized: false,
                     first_remote_push: None,
+                    tracked_push: None,
                     auto_collapse: false,
                     notice_dismissed: false,
                     dismissed_message_id: None,

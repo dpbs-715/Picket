@@ -549,6 +549,9 @@ pub struct StoredActionSession {
         skip_serializing_if = "Option::is_none"
     )]
     pub(crate) first_remote_push: Option<FirstRemotePush>,
+    // Host-only. An old failure with no recorded destination cannot authorize a retry.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) tracked_push: Option<crate::repository::remote::BoundRemotePush>,
     #[serde(default)]
     pub auto_collapse: bool,
     #[serde(default)]

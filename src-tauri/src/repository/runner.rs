@@ -89,6 +89,7 @@ struct PinnedPrePush<'a> {
     hooks_dir: &'a str,
     remote: &'a str,
     branch_ref: &'a str,
+    destination_ref: &'a str,
     oid: &'a str,
 }
 
@@ -330,6 +331,7 @@ impl GitReader {
         address: PinnedAddress<'_>,
         remote: &str,
         branch_ref: &str,
+        destination_ref: &str,
         oid: &str,
     ) -> Result<GitOutput, String> {
         use std::{fs, os::unix::fs::PermissionsExt};
@@ -342,7 +344,7 @@ impl GitReader {
         let hooks_dir = hooks.path().to_str().ok_or_else(|| {
             i18n::repository::remote_push_hook_unavailable(self.locale).to_owned()
         })?;
-        let refspec = format!("{oid}:{branch_ref}");
+        let refspec = format!("{oid}:{destination_ref}");
         self.run_at(
             root,
             address,
@@ -357,6 +359,7 @@ impl GitReader {
                 hooks_dir,
                 remote,
                 branch_ref,
+                destination_ref,
                 oid,
             }),
         )
@@ -477,6 +480,7 @@ impl GitReader {
                     command
                         .env("PICKET_PUSH_REMOTE", hook.remote)
                         .env("PICKET_PUSH_BRANCH_REF", hook.branch_ref)
+                        .env("PICKET_PUSH_DESTINATION_REF", hook.destination_ref)
                         .env("PICKET_PUSH_OID", hook.oid)
                         .env("PICKET_PUSH_ADDRESS", address);
                 }

@@ -16,7 +16,9 @@ use crate::{
     pi_runtime::PiToolExecutionResult,
     repository::{
         RepositoryStore,
-        remote::{PushDestination, PushOutcome, RebaseSyncOutcome, UpstreamChoices},
+        remote::{
+            BoundRemotePush, PushDestination, PushOutcome, RebaseSyncOutcome, UpstreamChoices,
+        },
         types::RepositorySnapshot,
     },
 };
@@ -121,10 +123,13 @@ pub(super) async fn handle_sync_and_push(
             .push_branch(&ctx.target, upstream_remote, ctx.locale)
             .await
         {
-            Ok(PushOutcome::Pushed {
-                remote_branch,
-                snapshot,
-            }) => {
+            (
+                _,
+                Ok(PushOutcome::Pushed {
+                    remote_branch,
+                    snapshot,
+                }),
+            ) => {
                 if let Ok(mut st) = ctx.run_state.lock() {
                     st.wrote_repo = true;
                     st.recovery_handles.clear();
@@ -143,7 +148,7 @@ pub(super) async fn handle_sync_and_push(
                     .to_string(),
                 )
             }
-            Ok(PushOutcome::MissingUpstream { remotes, snapshot }) => {
+            (_, Ok(PushOutcome::MissingUpstream { remotes, snapshot })) => {
                 let handle = ctx.register_recovery_handle(RecoveryHandlePayload::MissingUpstream {
                     remotes: remotes.clone(),
                 });
@@ -159,13 +164,17 @@ pub(super) async fn handle_sync_and_push(
                     .to_string(),
                 )
             }
-            Ok(PushOutcome::Failed {
-                remote_branch,
-                reason,
-                non_fast_forward,
-                snapshot,
-            }) => {
+            (
+                tracked_push,
+                Ok(PushOutcome::Failed {
+                    remote_branch,
+                    reason,
+                    non_fast_forward,
+                    snapshot,
+                }),
+            ) => {
                 let handle = ctx.register_recovery_handle(RecoveryHandlePayload::PushFailed {
+                    tracked_push,
                     remote_target: remote_branch.clone(),
                     reason: reason.clone(),
                     title_override: None,
@@ -181,13 +190,17 @@ pub(super) async fn handle_sync_and_push(
                     .to_string(),
                 )
             }
-            Err(err) | Ok(PushOutcome::DestinationNeedsConfirmation { reason: err, .. }) => {
+            (
+                tracked_push,
+                Err(err) | Ok(PushOutcome::DestinationNeedsConfirmation { reason: err, .. }),
+            ) => {
                 let branch = ctx
                     .run_state
                     .lock()
                     .map(|st| st.branch.clone())
                     .unwrap_or_else(|_| "HEAD".into());
                 let handle = ctx.register_recovery_handle(RecoveryHandlePayload::PushFailed {
+                    tracked_push,
                     remote_target: branch,
                     reason: err.clone(),
                     title_override: None,
@@ -306,11 +319,12 @@ pub(super) async fn handle_handoff_to_recovery(
 
     match payload {
         RecoveryHandlePayload::PushFailed {
+            tracked_push,
             remote_target,
             reason,
             title_override,
-            ..
         } => {
+            session.tracked_push = tracked_push;
             session.push_authorized = true;
             enter_push_failed_state(
                 &mut session,
@@ -437,7 +451,16 @@ impl CustomActionCoordinator {
             None
         };
         let commit_summaries = summarize_commits(&session.commits);
-
+        // Freeze the original destination in the pre-upload checkpoint. A later
+        // attempt (including a continuation after rebase) must never recapture it.
+        let prepared = if matches!(destination, PushDestination::Untracked(None)) {
+            repo_store
+                .prepare_tracked_push(&read_target, locale)
+                .await
+                .inspect(|binding| session.tracked_push.clone_from(binding))
+        } else {
+            Ok(None)
+        };
         session.begin_phase(ActionPhase::Pushing)?;
         session.auto_collapse = false;
         let mut push_timeline: Vec<WorkflowTimelineItem> = session
@@ -491,7 +514,23 @@ impl CustomActionCoordinator {
             repository_snapshot: initial_snapshot.clone(),
         });
 
-        let push_result = repo_store.push_to(&read_target, destination, locale).await;
+        let push_result = match prepared {
+            Err(reason) => Err(reason),
+            Ok(Some(_)) if !session.can_retry_push() => {
+                Err(i18n::repository::remote_push_scope_changed(locale).into())
+            }
+            Ok(binding) => {
+                repo_store
+                    .push_to(
+                        &read_target,
+                        binding
+                            .as_ref()
+                            .map_or(destination, PushDestination::Tracked),
+                        locale,
+                    )
+                    .await
+            }
+        };
 
         let final_snapshot = match push_result {
             Ok(PushOutcome::Pushed {
@@ -518,9 +557,9 @@ impl CustomActionCoordinator {
                 non_fast_forward: true,
                 snapshot: pre_sync_snapshot,
                 ..
-            }) if !first_push && pending_choice.is_none() => {
+            }) if let Some(binding) = session.tracked_push.as_ref() => {
                 match repo_store
-                    .sync_rebase_onto_upstream_with_locale(&read_target, locale)
+                    .sync_rebase_before_push(&read_target, locale, Some(binding))
                     .await
                 {
                     outcome @ (Ok(RebaseSyncOutcome::Completed { .. })
@@ -532,12 +571,25 @@ impl CustomActionCoordinator {
                                 ..
                             }) => {
                                 apply_rebased_commits(session, &rebased_commits);
+                                session.update_rebased_push(&snapshot);
                                 snapshot
                             }
                             Ok(RebaseSyncOutcome::AlreadyUpToDate { snapshot, .. }) => snapshot,
                             _ => unreachable!(),
                         };
-                        match repo_store.push_branch(&read_target, None, locale).await {
+                        let retried = match session.retry_binding() {
+                            Some(binding) => {
+                                repo_store
+                                    .push_to(
+                                        &read_target,
+                                        PushDestination::Tracked(binding),
+                                        locale,
+                                    )
+                                    .await
+                            }
+                            None => Err(i18n::repository::remote_push_scope_changed(locale).into()),
+                        };
+                        match retried {
                             Ok(PushOutcome::Pushed {
                                 remote_branch: pushed_target,
                                 snapshot: pushed_snap,
@@ -652,8 +704,12 @@ impl CustomActionCoordinator {
                 if let Some(pending) = pending_choice {
                     restore_upstream_choice(session, pending, &err);
                 } else {
-                    let branch_name = session.branch.clone();
-                    enter_push_failed_state(session, &branch_name, &err, None);
+                    let target = session
+                        .tracked_push
+                        .as_ref()
+                        .map(BoundRemotePush::display)
+                        .unwrap_or_else(|| session.branch.clone());
+                    enter_push_failed_state(session, &target, &err, None);
                 }
                 fallback_snap
             }

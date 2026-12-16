@@ -418,7 +418,8 @@ pub(super) async fn commit(
     }
 
     if should_push {
-        match ctx.store.push_branch(&ctx.target, None, ctx.locale).await {
+        let (tracked_push, outcome) = ctx.store.push_branch(&ctx.target, None, ctx.locale).await;
+        match outcome {
             Ok(PushOutcome::Pushed {
                 remote_branch,
                 snapshot,
@@ -448,6 +449,7 @@ pub(super) async fn commit(
             }) => {
                 latest_snap = Some(snapshot);
                 let handle = ctx.register_recovery_handle(RecoveryHandlePayload::PushFailed {
+                    tracked_push,
                     remote_target: remote_branch,
                     reason: reason.clone(),
                     title_override: None,
@@ -464,6 +466,7 @@ pub(super) async fn commit(
                     .map(|st| st.branch.clone())
                     .unwrap_or_else(|_| "HEAD".into());
                 let handle = ctx.register_recovery_handle(RecoveryHandlePayload::PushFailed {
+                    tracked_push,
                     remote_target: branch,
                     reason: err.clone(),
                     title_override: None,

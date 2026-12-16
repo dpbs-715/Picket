@@ -328,12 +328,28 @@ fn restore_git_decision(
                 conflict_options(session),
             )
         }
-        PushFailed => (
-            "pushFailed",
-            i18n::cpush::cpush_interrupted_push_title(locale).into(),
-            i18n::cpush::cpush_interrupted_push_desc(locale).into(),
-            push_options(session),
-        ),
+        PushFailed => {
+            let description = if session.can_retry_push() {
+                i18n::cpush::cpush_interrupted_push_desc(locale)
+            } else {
+                // Older sessions contain only the displayed remote name, not
+                // proof of where the original upload was sent.
+                let warning = i18n::cpush::cpush_retry_target_unavailable(locale);
+                if let Some(message) = &mut session.message
+                    && !message.description.contains(warning)
+                {
+                    message.description = warning.into();
+                    changed = true;
+                }
+                warning
+            };
+            (
+                "pushFailed",
+                i18n::cpush::cpush_interrupted_push_title(locale).into(),
+                description.into(),
+                push_options(session),
+            )
+        }
         NeedsDecision if session.first_remote_push.is_none() => {
             // Old v4 resolved cards had no decision. Require the recorded, authorized
             // branch tip as well as a matching live checkout before migrating one.

@@ -66,6 +66,14 @@ pub const fn remote_push_scope_changed(locale: LanguageKind) -> &'static str {
     )
 }
 
+pub const fn remote_retry_destination_changed(locale: LanguageKind) -> &'static str {
+    tr(
+        locale,
+        "The original remote address or upstream branch has changed or cannot be verified. No push was made. Restore the original destination before retrying.",
+        "原远程地址或上游分支已变化，或无法核实。本次未推送，请恢复原推送目标后再重试。",
+    )
+}
+
 pub const fn remote_push_address_changed(locale: LanguageKind) -> &'static str {
     tr(
         locale,

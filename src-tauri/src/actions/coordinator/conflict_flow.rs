@@ -299,13 +299,14 @@ impl CustomActionCoordinator {
                 ..
             }) => {
                 apply_rebased_commits(session, &rebased_commits);
-                if session.can_push() {
+                session.update_rebased_push(&snapshot);
+                if let Some(binding) = session.retry_binding().cloned() {
                     self.sync_and_push_session(
                         storage_dir,
                         repo_store,
                         request_id,
                         session,
-                        PushDestination::Existing(None),
+                        PushDestination::Tracked(&binding),
                         Some(snapshot),
                         on_progress,
                     )

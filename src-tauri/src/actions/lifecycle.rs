@@ -11,8 +11,8 @@ use super::{
     },
 };
 use crate::repository::{
-    remote::{RebaseConflict, UpstreamChoices},
-    types::WorktreeSnapshot,
+    remote::{BoundRemotePush, RebaseConflict, UpstreamChoices},
+    types::{RepositorySnapshot, WorktreeSnapshot},
 };
 use serde::{Deserialize, Serialize};
 
@@ -188,6 +188,7 @@ impl StoredActionSession {
         self.transition(Done);
         self.step = Some(SessionStep::Done(outcome));
         self.first_remote_push = None;
+        self.tracked_push = None;
         true
     }
 
@@ -207,6 +208,7 @@ impl StoredActionSession {
         if self.status.is_active() {
             self.transition(ActionSessionStatus::Idle);
             self.first_remote_push = None;
+            self.tracked_push = None;
             self.message = None;
         }
     }
@@ -493,7 +495,7 @@ impl StoredActionSession {
                 Some(HostDecision::RemainingCommits)
             }
             PendingDecision::KeepLocal => Some(HostDecision::KeepLocal),
-            PendingDecision::ContinuePush if self.can_push() && self.expected_tip().is_some() => {
+            PendingDecision::ContinuePush if self.can_retry_push() => {
                 Some(HostDecision::ContinuePush)
             }
             _ => None,
@@ -565,15 +567,41 @@ impl StoredActionSession {
         }
     }
 
-    pub(super) fn can_retry_push(&self) -> bool {
-        self.can_push()
-            && match &self.first_remote_push {
-                None => self.expected_tip().is_some(),
-                Some(FirstRemotePush::Approved(approval)) => self
-                    .first_push_tip()
-                    .is_some_and(|tip| approval.matches_tip(&tip.branch, &tip.oid)),
-                Some(FirstRemotePush::AwaitingDestination) => false,
+    pub(super) fn retry_binding(&self) -> Option<&BoundRemotePush> {
+        if !self.can_push() {
+            return None;
+        }
+        match (&self.first_remote_push, &self.tracked_push) {
+            (None, Some(binding))
+                if binding.tracks_branch(&self.branch)
+                    && binding.matches_tip(&self.branch, self.expected_tip()?) =>
+            {
+                Some(binding)
             }
+            (Some(FirstRemotePush::Approved(approval)), None)
+                if self
+                    .first_push_tip()
+                    .is_some_and(|tip| approval.matches_tip(&tip.branch, &tip.oid)) =>
+            {
+                Some(approval)
+            }
+            _ => None,
+        }
+    }
+
+    pub(super) fn can_retry_push(&self) -> bool {
+        self.retry_binding().is_some()
+    }
+
+    pub(super) fn update_rebased_push(&mut self, snapshot: &RepositorySnapshot) {
+        if let Some(binding) = &self.tracked_push
+            && let Some(tree) = snapshot.worktrees.iter().find(|tree| {
+                tree.worktree_id == self.worktree_id && tree.repository_id == self.repository_id
+            })
+            && let Some(rebased) = binding.after_rebase(tree)
+        {
+            self.tracked_push = Some(rebased);
+        }
     }
 
     pub(super) fn activity(&self) -> Option<ActionActivity> {

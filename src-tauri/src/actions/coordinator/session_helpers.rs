@@ -324,7 +324,14 @@ pub(crate) fn enter_push_failed_state(
         ),
         kind: "pushFailed".into(),
         title,
-        description: i18n::cpush::cpush_push_failed_description(locale, remote_target, reason),
+        description: if session.can_retry_push() {
+            i18n::cpush::cpush_push_failed_description(locale, remote_target, reason)
+        } else {
+            format!(
+                "{reason}\n{}",
+                i18n::cpush::cpush_retry_target_unavailable(locale)
+            )
+        },
         scope: Some(i18n::cpush::cpush_push_stage_scope(locale, remote_target)),
         files: None,
         commits: (!commits.is_empty()).then_some(commits),

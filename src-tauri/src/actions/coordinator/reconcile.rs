@@ -89,6 +89,13 @@ impl CustomActionCoordinator {
                 .map(Some);
         }
 
+        if let Some(binding) = &session.tracked_push
+            && !repo_store
+                .tracked_push_matches(&request.target, binding, locale)
+                .await
+        {
+            return Ok(None);
+        }
         let (local_live, local_snapshot) = repo_store
             .inspect_checkout_remote_status(
                 &request.target,
@@ -164,6 +171,13 @@ impl CustomActionCoordinator {
         {
             return Ok(None);
         }
+        if let Some(binding) = &session.tracked_push
+            && !repo_store
+                .tracked_push_matches(&request.target, binding, locale)
+                .await
+        {
+            return Ok(None);
+        }
         let remote_verified = verified_snapshot
             .worktrees
             .iter()
@@ -198,6 +212,7 @@ impl CustomActionCoordinator {
 
         // `WaitingManual` or `Conflict` where conflicts & rebase are now resolved!
         apply_rebased_commits(&mut session, &verified_live.unpushed_commits);
+        session.update_rebased_push(&verified_snapshot);
 
         if let Some(spec) = &verified_live.upstream
             && verified_live.ahead == 0
@@ -235,7 +250,7 @@ impl CustomActionCoordinator {
                 questionnaire: None,
                 progress: None,
             });
-        } else if !session.can_push() {
+        } else if !session.can_retry_push() {
             session.finish(ActionOutcome::Rebased);
             session.auto_collapse = false;
             session.timeline.push(WorkflowTimelineItem {

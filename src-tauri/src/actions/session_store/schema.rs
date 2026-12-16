@@ -308,6 +308,7 @@ impl From<LegacyPersistedActionSession> for StoredActionSession {
             links: old.links,
             push_authorized: false,
             first_remote_push: None,
+            tracked_push: None,
             auto_collapse: false,
             notice_dismissed: status == ActionSessionStatus::Done
                 && old.dismissed_message_id.is_some(),
@@ -436,6 +437,7 @@ impl From<LegacyStoredCPushSession> for StoredActionSession {
             links: Vec::new(),
             push_authorized: old.push_authorized,
             first_remote_push: None,
+            tracked_push: None,
             auto_collapse: old.auto_collapse,
             notice_dismissed: old.notice_dismissed,
             dismissed_message_id: None,

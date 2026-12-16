@@ -1,5 +1,5 @@
 use super::{
-    RebaseConflict, RebaseSyncOutcome,
+    BoundRemotePush, RebaseConflict, RebaseSyncOutcome,
     helpers::{format_git_error, validate_remote_name},
     rebase_submodules::{replayed_gitlinks, run_parent_rebase, upstream_changes_gitlinks},
 };
@@ -27,6 +27,15 @@ impl RepositoryStore {
         &self,
         target: &ReadTarget,
         locale: LanguageKind,
+    ) -> Result<RebaseSyncOutcome> {
+        self.sync_rebase_before_push(target, locale, None).await
+    }
+
+    pub(crate) async fn sync_rebase_before_push(
+        &self,
+        target: &ReadTarget,
+        locale: LanguageKind,
+        expected: Option<&BoundRemotePush>,
     ) -> Result<RebaseSyncOutcome> {
         self.inner
             .write_coordinator
@@ -94,6 +103,12 @@ impl RepositoryStore {
             return Err("Current branch has no initial commit yet; cannot pull and rebase".into());
         };
 
+        if let Some(binding) = expected {
+            if !binding.matches_tip(&parsed.branch, &head) {
+                return Err(i18n::repository::remote_push_scope_changed(locale).into());
+            }
+            self.resolve_tracked_push(target, binding, locale).await?;
+        }
         let Some(spec) = self.branch_upstream_spec(&root, &parsed.branch).await? else {
             let remotes = self.list_remotes_unlocked(&root).await?;
             let snapshot = self.read_repository_locked(&root, locale).await?;
@@ -284,6 +299,9 @@ impl RepositoryStore {
             return Err(i18n::repository::remote_rebase_scope_changed_error(locale).into());
         }
 
+        if let Some(binding) = expected {
+            self.resolve_tracked_push(target, binding, locale).await?;
+        }
         // The backup handles parent files only. A gitlink checkout is left exactly where it is.
         let parent_changes: Vec<_> = parsed
             .entries

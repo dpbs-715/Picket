@@ -9,11 +9,10 @@ use crate::{
 
 #[derive(Clone, Copy)]
 pub(crate) enum PushDestination<'a> {
-    Existing(Option<&'a str>),
-    Retry {
-        branch: &'a str,
-        head: &'a str,
-    },
+    /// A push with no pre-existing tracking target. Only an explicit remote
+    /// can upload here; an upstream added after preflight is not a fallback.
+    Untracked(Option<&'a str>),
+    Tracked(&'a BoundRemotePush),
     Selected(&'a BoundRemotePush),
     Bound {
         approval: &'a BoundRemotePush,
@@ -23,18 +22,28 @@ pub(crate) enum PushDestination<'a> {
 
 impl RepositoryStore {
     /// Fast-forward-only branch push (`R02`, `R05`). Never uses `--force` or `--force-with-lease`.
-    pub async fn push_branch(
+    /// Keep the original destination with the result for a later Agent handoff,
+    /// even if Git fails before it can return a push outcome.
+    pub(crate) async fn push_branch(
         &self,
         target: &ReadTarget,
         set_upstream_remote: Option<&str>,
         locale: LanguageKind,
-    ) -> Result<PushOutcome> {
-        self.push_to(
-            target,
-            PushDestination::Existing(set_upstream_remote),
-            locale,
-        )
-        .await
+    ) -> (Option<BoundRemotePush>, Result<PushOutcome>) {
+        let tracked = if set_upstream_remote.is_none() {
+            match self.prepare_tracked_push(target, locale).await {
+                Ok(binding) => binding,
+                Err(reason) => return (None, Err(reason)),
+            }
+        } else {
+            None
+        };
+        let destination = tracked.as_ref().map_or(
+            PushDestination::Untracked(set_upstream_remote),
+            PushDestination::Tracked,
+        );
+        let outcome = self.push_to(target, destination, locale).await;
+        (tracked, outcome)
     }
 
     pub(crate) async fn push_to(
@@ -95,20 +104,31 @@ impl RepositoryStore {
             return Err("Current branch has no commits to push yet".into());
         }
 
-        let set_upstream_remote = match destination {
-            PushDestination::Existing(remote) => remote,
-            PushDestination::Retry { branch, head } => {
-                if parsed.branch != branch || parsed.head.as_deref() != Some(head) {
-                    return Err(i18n::repository::remote_push_scope_changed(locale).into());
+        let chosen_remote = match destination {
+            PushDestination::Untracked(Some(remote)) => remote,
+            PushDestination::Untracked(None) => {
+                if self
+                    .branch_upstream_spec(&root, &parsed.branch)
+                    .await?
+                    .is_some()
+                {
+                    return Err(i18n::repository::remote_retry_destination_changed(locale).into());
                 }
-                None
+                let remotes = self.list_remotes_unlocked(&root).await?;
+                let snapshot = self.read_repository_locked(&root, locale).await?;
+                return Ok(PushOutcome::MissingUpstream { remotes, snapshot });
             }
-            PushDestination::Selected(choice) => {
+            PushDestination::Tracked(choice) | PushDestination::Selected(choice) => {
+                if matches!(destination, PushDestination::Tracked(_))
+                    != choice.upstream_branch.is_some()
+                {
+                    return Err(i18n::repository::remote_retry_destination_changed(locale).into());
+                }
                 if parsed.branch != choice.branch || parsed.head.as_ref() != Some(&choice.head) {
                     return Err(i18n::repository::remote_push_scope_changed(locale).into());
                 }
                 return self
-                    .push_selected_upstream_locked(&root, target, choice, locale)
+                    .push_configured_locked(&root, target, choice, locale)
                     .await;
             }
             PushDestination::Bound {
@@ -132,41 +152,34 @@ impl RepositoryStore {
                     .await;
             }
         };
-        let (remote_name, remote_branch, set_u) = if let Some(chosen_remote) = set_upstream_remote {
-            validate_remote_name(chosen_remote)?;
-            if !self
-                .list_remotes_unlocked(&root)
-                .await?
-                .iter()
-                .any(|r| r == chosen_remote)
-            {
-                return Err(format!(
-                    "Remote \"{chosen_remote}\" does not exist in this repository"
-                ));
-            }
-            (chosen_remote.to_owned(), parsed.branch.clone(), true)
-        } else if let Some(spec) = self.branch_upstream_spec(&root, &parsed.branch).await? {
-            validate_remote_name(&spec.remote)?;
-            (spec.remote, spec.remote_branch, false)
-        } else {
-            let remotes = self.list_remotes_unlocked(&root).await?;
-            let snapshot = self.read_repository_locked(&root, locale).await?;
-            return Ok(PushOutcome::MissingUpstream { remotes, snapshot });
-        };
-
-        let mut args = vec!["push", "--porcelain", "--recurse-submodules=no"];
-        if set_u {
-            args.push("--set-upstream");
+        validate_remote_name(chosen_remote)?;
+        if !self
+            .list_remotes_unlocked(&root)
+            .await?
+            .iter()
+            .any(|r| r == chosen_remote)
+        {
+            return Err(format!(
+                "Remote \"{chosen_remote}\" does not exist in this repository"
+            ));
         }
-        let refspec = format!("refs/heads/{}:refs/heads/{remote_branch}", parsed.branch);
-        args.extend(["--", &remote_name, &refspec]);
+        let refspec = format!("refs/heads/{0}:refs/heads/{0}", parsed.branch);
+        let args = [
+            "push",
+            "--porcelain",
+            "--recurse-submodules=no",
+            "--set-upstream",
+            "--",
+            chosen_remote,
+            &refspec,
+        ];
         let push_out = reader.remote(&root, &args).await?;
-        let remote_display = format!("{remote_name}/{remote_branch}");
+        let remote_display = format!("{chosen_remote}/{}", parsed.branch);
         let non_fast_forward = is_non_fast_forward(&push_out);
         if push_out.success || non_fast_forward {
-            self.mark_remote_verified(&target.repository_id, &remote_name);
+            self.mark_remote_verified(&target.repository_id, chosen_remote);
         } else {
-            self.clear_remote_verified(&target.repository_id, &remote_name);
+            self.clear_remote_verified(&target.repository_id, chosen_remote);
         }
         let snapshot = self.read_repository_locked(&root, locale).await?;
         if push_out.success {

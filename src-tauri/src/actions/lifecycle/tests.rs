@@ -206,6 +206,11 @@ fn recovery_never_infers_permission_from_an_interactive_status() {
     session.branch = "work".into();
     assert!(!session.permits_recovery(&request));
     session.push_authorized = true;
+    assert!(
+        !session.permits_recovery(&request),
+        "legacy failures have no verified destination"
+    );
+    session.tracked_push = Some(tracked_push());
     assert!(session.permits_recovery(&request));
     for action in [
         AbortRebase,
@@ -310,6 +315,14 @@ fn finishing_without_a_message_id_preserves_dismissed_and_unrelated_drafts() {
     assert!(!clears(session.to_public()));
 }
 
+fn tracked_push() -> BoundRemotePush {
+    serde_json::from_value(
+        json!({"remoteName":"origin", "addressHash":"digest", "branch":"work",
+        "upstreamBranch":"topic", "head":"12345678", "gitMetadataId":"checkout"}),
+    )
+    .unwrap()
+}
+
 #[test]
 fn recovery_options_match_the_host_contract_and_round_trip_without_any_message() {
     use crate::actions::coordinator::recovery_options::{
@@ -390,6 +403,7 @@ fn recovery_options_match_the_host_contract_and_round_trip_without_any_message()
     assert!(invalid.begin_phase(ActionPhase::Committing).is_err());
     paused.pause_commits(false);
     check(&paused, "error", commit_options(&paused, true));
+    session.tracked_push = Some(tracked_push());
     let mut failed = session.clone();
     failed.push_failed();
     check(&failed, "pushFailed", push_options(&failed));

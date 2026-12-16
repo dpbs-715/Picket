@@ -575,6 +575,7 @@ mod tests {
                 links: card.links.clone().unwrap_or_default(),
                 push_authorized: false,
                 first_remote_push: None,
+                tracked_push: None,
                 auto_collapse: false,
                 notice_dismissed: false,
                 dismissed_message_id: None,
