@@ -59,6 +59,7 @@ Use **Custom Actions** for recurring Git tasks, or switch to **Run** to manage l
 ### 2. Custom Actions, Code Review & Git Skills
 
 - **Interactive Message Sheet**: Follow **C-Push**, **Custom Actions**, and **Pull & Rebase** in one place. Jump directly from code review findings to your IDE, open Issue/PR/MR links in your browser, or ask follow-up questions in place.
+- **Review checks**: Picket asks the agent to prefer existing tests, batch related checks, and reuse results only when the reviewed inputs match. The timeline shows the reported purpose of project commands and explains recognized failures without displaying inline scripts or raw output.
 - **Reusable Custom Actions**: Switch actions from the footer in Full or Compact Mode — even on a clean working tree. Write actions yourself or draft them with Picket, then sync them across selected repositories.
 - **Built-in Git skills & platform CLIs**: Manage 8 built-in Git skills in **Settings → Skills** (including issue creation and isolated-worktree `submit` workflows) that reuse your local `gh` and `glab` sign-ins.
 - **Approval controls & project tools**: Choose **Ask**, **Auto**, or **Always Allow** in **Settings → General**. Actions use bundled ripgrep for project search, your login shell `PATH` for project scripts, and an isolated offline shell for text pipelines, while blocking force-pushes and destructive resets.

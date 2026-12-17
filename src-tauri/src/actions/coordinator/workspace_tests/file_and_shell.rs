@@ -1,6 +1,6 @@
 use super::*;
 
-pub(super) async fn context() -> (tempfile::TempDir, ActionToolContext) {
+pub(in crate::actions::coordinator) async fn context() -> (tempfile::TempDir, ActionToolContext) {
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path().canonicalize().unwrap();
     git(&root, &["init", "-b", "main"]);

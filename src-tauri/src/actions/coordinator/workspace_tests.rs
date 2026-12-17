@@ -4,7 +4,7 @@
 //! draft protection, tamper detection, and exact-scope Git commits.
 
 mod checkpoints;
-mod file_and_shell;
+pub(super) mod file_and_shell;
 mod output_safety;
 
 use super::{

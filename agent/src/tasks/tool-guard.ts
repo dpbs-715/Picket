@@ -43,6 +43,11 @@ function normalizeValue(value: unknown, depth = 0): unknown {
 
 export function stableToolCallSignature(toolName: string, args: unknown): string {
   try {
+    // A different timeline label does not make this a different command.
+    if (toolName === 'run_repo_command' && args && typeof args === 'object' && 'purpose' in args) {
+      const { purpose: _purpose, ...command } = args;
+      args = command;
+    }
     return `${toolName}:${JSON.stringify(normalizeValue(args))}`;
   } catch {
     return `${toolName}:<unserializable>`;

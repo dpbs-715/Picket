@@ -1,4 +1,7 @@
 //! All model tool calls cross the profile check, even when a previous call failed.
+#[cfg(test)]
+mod tests;
+
 use crate::{
     actions::{
         cli_env::redact_sensitive_cli_output,
@@ -194,7 +197,7 @@ fn record_result(
     } else if name == PiToolName::RunRepoCommand
         && let Some(failure) = field("repoCommandFailure")
     {
-        i18n::actions::action_repo_command_failure(ctx.locale, failure)
+        i18n::actions::command::failure(ctx.locale, failure)
     } else {
         i18n::actions::action_tool_failed(ctx.locale)
     };

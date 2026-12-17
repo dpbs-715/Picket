@@ -1,4 +1,5 @@
 import type { AgentTool } from '@earendil-works/pi-agent-core';
+import { PI_RUNTIME } from '../../../shared/generated/PiRuntime';
 import type { ToolBridge } from './bridge';
 
 export function createEditRepoFileTool(
@@ -106,9 +107,22 @@ export function createWriteRepoFileTool(
   };
 }
 
+const INLINE_PROBE_REMINDER_AT = 3;
+
+function isInlineNodeCommand(command: string, args: string[]): boolean {
+  if (command !== 'node') return false;
+  for (const arg of args) {
+    if (!arg.startsWith('-') || arg === '--') break;
+    if (/^(-[ep]|--(?:eval|print)(?:=|$))/.test(arg)) return true;
+  }
+  return false;
+}
+
 export function createRunRepoCommandTool(
   bridge: ToolBridge,
 ): AgentTool<any, { command: string; args: string[] }> {
+  // One tool instance per action. Different snippets can still repeat the same investigation.
+  let inlineProbes = 0;
   return {
     name: 'run_repo_command',
     label: 'Run Local Repository Command',
@@ -126,6 +140,11 @@ export function createRunRepoCommandTool(
           type: 'array',
           items: { type: 'string' },
           description: 'Discrete argument vector passed directly to `command` without shell expansion (for example `["scripts/package-dmg.mjs", "--check-version-only", "--tag", "v0.2.1"]`).',
+        },
+        purpose: {
+          type: 'string',
+          enum: PI_RUNTIME.repoCommandPurposes,
+          description: 'Select the purpose shown in the timeline, especially for inline scripts. This does not grant approval.',
         },
         timeoutSecs: {
           type: 'integer',
@@ -149,12 +168,20 @@ export function createRunRepoCommandTool(
         };
       }
       const payload: Record<string, unknown> = { command, args };
+      if (PI_RUNTIME.repoCommandPurposes.includes(params?.purpose)) payload.purpose = params.purpose;
       if (typeof params?.timeoutSecs === 'number' && Number.isFinite(params.timeoutSecs)) {
         payload.timeoutSecs = Math.min(180, Math.max(5, Math.trunc(params.timeoutSecs)));
       }
       const response = await bridge.invokeHostTool('run_repo_command', payload, signal);
+      const content = [{ type: 'text' as const, text: response.content }];
+      if (isInlineNodeCommand(command, args) && ++inlineProbes === INLINE_PROBE_REMINDER_AT) {
+        content.push({
+          type: 'text',
+          text: 'Picket: Several inline Node scripts have been requested. For reviews, use existing tests and repository tools. Stop if the question is answered; batch any remaining cases. Do not skip required checks.',
+        });
+      }
       return {
-        content: [{ type: 'text', text: response.content }],
+        content,
         details: { command, args },
         isError: response.isError || !response.ok,
       };

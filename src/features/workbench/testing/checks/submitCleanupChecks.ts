@@ -17,6 +17,9 @@ export async function runSubmitCleanupChecks({ mount, checks }: BrowserCheckHarn
   tree.messages = [{ ...pending.message!, description: 'This task reached its 600-second model wait limit' }];
   run.timeline = [{
     state: 'failed',
+    label: 'Running node -e · Simulate scenarios · exit 1 · 49 ms · 2026-12-03T08:36:39Z\nModule not found. Check dependencies and import paths in this worktree.',
+  }, {
+    state: 'failed',
     label: 'Running glab mr list · 2 ms · 2026-12-03T08:36:40Z\nThe requested project does not match a configured remote (cross_repo_mismatch)',
   }];
   const received: WorkbenchCommand[] = [];
@@ -56,6 +59,9 @@ export async function runSubmitCleanupChecks({ mount, checks }: BrowserCheckHarn
   await mountPending();
   assert(!document.querySelector('.d2-composer'), 'A cleanup decision must not offer free text');
   assert(text().includes('cross_repo_mismatch'), 'The expanded action trace must show the recorded failure reason');
+  const diagnosis = document.querySelector<HTMLElement>('.timeline-failure-detail');
+  assert(diagnosis?.textContent === run.timeline[0].label && diagnosis.scrollWidth <= diagnosis.clientWidth + 1,
+    'The command purpose and multi-line diagnosis must fit in the expanded action trace');
   const resume = button('Continue Cleanup');
   const keep = button('Keep Files and Branches');
   await act(async () => { resume.click(); resume.click(); keep.click(); });

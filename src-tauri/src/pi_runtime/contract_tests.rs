@@ -139,6 +139,10 @@ fn host_tool_sets_and_every_wire_name_match_the_reviewed_contract() {
         assert_eq!(json!(parsed), call);
         assert!(matches!(parsed, PiEvent::ToolCall {tool_name, ..} if tool_name == tool));
     }
+    assert_eq!(
+        RepoCommandPurpose::from_args(&tools["args"]["run_repo_command"]),
+        Some(RepoCommandPurpose::Test)
+    );
     MessageUserRequest::parse_and_validate(tools["args"]["message_user"].clone()).unwrap();
 }
 

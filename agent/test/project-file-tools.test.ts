@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { ProbeEvent } from '../../shared/pi-protocol';
 import { SkillRegistry } from '../src/skills';
 import { resolveAgentExecutionProfile } from '../src/tasks/profiles';
-import { createEditRepoFileTool, createMessageUserTool, createSearchRepoTool, createWriteRepoFileTool, ToolBridge } from '../src/tools';
+import { createEditRepoFileTool, createMessageUserTool, createRunRepoCommandTool, createSearchRepoTool, createWriteRepoFileTool, ToolBridge } from '../src/tools';
 
 function recordingBridge() {
   const calls: Extract<ProbeEvent, { type: 'toolCall' }>[] = [];
@@ -27,6 +27,30 @@ describe('Project tool arguments and profiles', () => {
       { toolName: 'search_repo', args: { mode: 'files', glob: '**/*{test,spec}*.ts' } },
       { toolName: 'search_repo', args: { mode: 'content', query: 'example', glob: '!legacy/**', output: 'paths', maxResults: 4 } },
     ]);
+  });
+
+  it('nudges varied inline probes once per action without blocking checks or changing command arguments', async () => {
+    const { bridge, calls } = recordingBridge();
+    const tool = createRunRepoCommandTool(bridge);
+    expect(tool.parameters.properties.purpose.enum).toContain('simulate');
+    const first = { command: 'node', args: ['-e', 'console.log(1)'], purpose: 'simulate' };
+    await tool.execute('first', first);
+    await tool.execute('project-test', { command: 'node', args: ['--test'] });
+    const second = await tool.execute('second', { command: 'node', args: ['--eval=console.log(2)'], purpose: 'unsuitable prose' });
+    expect(second.content).toHaveLength(1);
+    const third = await tool.execute('third', { command: 'node', args: ['--input-type=module', '-e', 'console.log(3)'] });
+    expect(third.isError).toBe(false);
+    expect(third.content).toMatchObject([{ text: '{}' }, { text: expect.stringContaining('batch') }]);
+    expect((await tool.execute('fourth', first)).content).toHaveLength(1);
+    expect(calls.map((call) => call.args)).toEqual([
+      first, { command: 'node', args: ['--test'] }, { command: 'node', args: ['--eval=console.log(2)'] },
+      { command: 'node', args: ['--input-type=module', '-e', 'console.log(3)'] }, first,
+    ]);
+    const fresh = createRunRepoCommandTool(recordingBridge().bridge);
+    await fresh.execute('script', { command: 'node', args: ['scripts/test.mjs', '-e'] });
+    await fresh.execute('first', first);
+    expect((await fresh.execute('second', first)).content).toHaveLength(1);
+    expect((await fresh.execute('third', first)).content).toHaveLength(2);
   });
 
   it('distinguishes finding severities from the card error tone in the model schema', () => {

@@ -19,3 +19,4 @@ pub use protocol::{
 pub use supervisor::ProbeReport;
 pub use supervisor::{PiPaths, PiSupervisor};
 pub use tools::PiToolName;
+pub(crate) use tools::RepoCommandPurpose;

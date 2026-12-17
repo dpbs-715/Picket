@@ -816,20 +816,7 @@ pub(super) fn format_tool_status_label(
             let path = args.get("path").and_then(Value::as_str).unwrap_or("file");
             i18n::actions::action_tool_status_label(locale, tool_name, path)
         }
-        "run_repo_command" => {
-            let cmd = args
-                .get("command")
-                .and_then(Value::as_str)
-                .unwrap_or("command");
-            let first_arg = args
-                .get("args")
-                .and_then(Value::as_array)
-                .and_then(|arr| arr.first())
-                .and_then(Value::as_str)
-                .unwrap_or("");
-            let detail = format!("{cmd} {first_arg}");
-            i18n::actions::action_tool_status_label(locale, tool_name, detail.trim())
-        }
+        "run_repo_command" => super::command_trace::label(locale, args),
         "manage_submit_worktree" => {
             let op = args.get("op").and_then(Value::as_str).unwrap_or("worktree");
             i18n::actions::action_tool_status_label(locale, tool_name, op)

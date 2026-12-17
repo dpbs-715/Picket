@@ -81,7 +81,7 @@ fn is_partially_staged(xy: [u8; 2]) -> bool {
     xy[0] != b' ' && xy[0] != b'?' && xy[1] != b' '
 }
 
-fn missing_command_result(content: String, code: &str) -> PiToolExecutionResult {
+fn command_failure(content: String, code: &str) -> PiToolExecutionResult {
     PiToolExecutionResult {
         details: Some(json!({ "repoCommandFailure": code })),
         ..PiToolExecutionResult::error(content)
@@ -270,19 +270,14 @@ pub(super) async fn handle_run_repo_command(
             }
             if out.success {
                 PiToolExecutionResult::success(body)
-            } else if out.exit_code == Some(127)
-                && out.stderr.lines().any(|line| {
-                    line.ends_with(": node: not found")
-                        || line.ends_with(": node: No such file or directory")
-                })
-            {
-                missing_command_result(body, "nodeNotFound")
+            } else if let Some(code) = super::command_trace::failure_code(&out) {
+                command_failure(body, code)
             } else {
                 PiToolExecutionResult::error(body)
             }
         }
         Err(RepoCommandError::MissingExecutable(message)) => {
-            missing_command_result(message, "executableNotFound")
+            command_failure(message, "executableNotFound")
         }
         Err(RepoCommandError::Execution(message)) => PiToolExecutionResult::error(message),
     }

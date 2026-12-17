@@ -373,6 +373,10 @@ describe('Phase 2 Pi sidecar runCustomAction & generateCustomAction tool loops',
     await runner.run();
     expect(seenSystemPrompt).toContain('edit_repo_file');
     expect(seenSystemPrompt).toContain('run_repo_command');
+    expect(seenSystemPrompt).toContain('prefer focused existing tests');
+    expect(seenSystemPrompt).toContain('only for verified equivalent inputs');
+    expect(seenSystemPrompt).toContain('Batch related cases');
+    expect(seenSystemPrompt).toContain('Report failed, skipped or unavailable checks');
     expect(toolCalls.map((tc) => tc.name)).toEqual([
       'edit_repo_file',
       'run_repo_command',

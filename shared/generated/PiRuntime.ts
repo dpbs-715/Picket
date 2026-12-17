@@ -2,6 +2,17 @@
 
 export const PI_RUNTIME = {
   "maxLineBytes": 2097152,
+  "repoCommandPurposes": [
+    "inspect",
+    "test",
+    "simulate",
+    "typecheck",
+    "lint",
+    "format",
+    "build",
+    "diagnose",
+    "verify"
+  ],
   "tools": {
     "cpush": [
       "read_skill_override_doc",

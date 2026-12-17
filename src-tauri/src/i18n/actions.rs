@@ -1,5 +1,6 @@
 //! Custom Actions execution, generation, and approval prompt localization.
 
+pub(crate) mod command;
 pub(crate) mod submit;
 
 use super::{LanguageKind, tr};
@@ -465,22 +466,6 @@ pub(crate) fn action_repeated_rejection(locale: LanguageKind) -> &'static str {
 
 pub(crate) fn action_tool_failed(locale: LanguageKind) -> &'static str {
     tr(locale, "Tool failed", "工具执行失败")
-}
-
-pub(crate) fn action_repo_command_failure(locale: LanguageKind, code: &str) -> &'static str {
-    match code {
-        "executableNotFound" => tr(
-            locale,
-            "Command not found. Check that it is available in your terminal.",
-            "找不到此命令，请确认能在终端运行。",
-        ),
-        "nodeNotFound" => tr(
-            locale,
-            "This command could not find Node.js on PATH.",
-            "此命令在 PATH 中找不到 Node.js。",
-        ),
-        _ => action_tool_failed(locale),
-    }
 }
 
 pub(crate) fn action_workspace_revision_changed(locale: LanguageKind) -> &'static str {

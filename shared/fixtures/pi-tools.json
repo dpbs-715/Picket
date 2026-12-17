@@ -25,7 +25,7 @@
     "run_platform_cli": { "cli": "gh", "args": ["pr", "list"] },
     "edit_repo_file": { "path": "src/main.ts", "edits": [{ "oldText": "before", "newText": "after" }] },
     "write_repo_file": { "path": "report.md", "content": "Report", "replaceOutput": true },
-    "run_repo_command": { "command": "pnpm", "args": ["test"], "timeoutSecs": 30 },
+    "run_repo_command": { "command": "pnpm", "args": ["test"], "purpose": "test", "timeoutSecs": 30 },
     "run_project_shell": { "script": "wc -l", "stdinText": "text\n" },
     "commit_exact_scope": { "groups": [{ "id": "group-1", "fileIds": ["@1"], "message": "test: exercise bridge" }], "push": false },
     "sync_and_push": { "mode": "pullRebase" },

@@ -60,6 +60,18 @@ describe('Pi Agent tool loop guard', () => {
     expect(await guard.beforeToolCall(pivot)).toBeUndefined();
   });
 
+  it('does not reset the identical-command guard when only the display purpose changes', async () => {
+    const guard = createToolLoopGuard({ kind: 'adaptive', ...CUSTOM_ACTION_GUARD_DEFAULTS })!;
+    const run = (purpose?: string) => makeCall('run_repo_command', {
+      command: 'node', args: ['-e', 'console.log(1)'], ...(purpose && { purpose }),
+    });
+    for (const purpose of [undefined, 'test', 'inspect']) {
+      expect(await guard.beforeToolCall(run(purpose))).toBeUndefined();
+    }
+    expect(await guard.beforeToolCall(run('verify'))).toMatchObject({ block: true });
+    expect(await guard.beforeToolCall(makeCall('run_repo_command', { command: 'node', args: ['--test'] }))).toBeUndefined();
+  });
+
   it('stops thrashing after 8 consecutive failing tool calls while still allowing message_user and resetting on success', async () => {
     const guard = createToolLoopGuard({
       kind: 'adaptive',

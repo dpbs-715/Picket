@@ -91,10 +91,18 @@ use ts_rs::{Config, TS};
 // Runtime values are generated alongside the wire types. Do not rely on a Pi
 // client reporting an allowed profile: Rust always selects and enforces it.
 fn export_pi_runtime(dir: &Path) {
-    use crate::{actions::profile::GENERATE_ACTION_TOOLS, runner::discover::DISCOVER_RUN_TOOLS};
+    use crate::{
+        actions::profile::GENERATE_ACTION_TOOLS, pi_runtime::RepoCommandPurpose,
+        runner::discover::DISCOVER_RUN_TOOLS,
+    };
     let contract = serde_json::json!({
         "version": pi_runtime::PROTOCOL_VERSION,
         "maxLineBytes": pi_runtime::MAX_LINE_BYTES,
+        "repoCommandPurposes": [
+            RepoCommandPurpose::Inspect, RepoCommandPurpose::Test, RepoCommandPurpose::Simulate,
+            RepoCommandPurpose::Typecheck, RepoCommandPurpose::Lint, RepoCommandPurpose::Format,
+            RepoCommandPurpose::Build, RepoCommandPurpose::Diagnose, RepoCommandPurpose::Verify,
+        ],
         "tools": {
             "cpush": ActionProfileKind::Cpush.profile().allowed_tools,
             "customAction": ActionProfileKind::CustomAction.profile().allowed_tools,

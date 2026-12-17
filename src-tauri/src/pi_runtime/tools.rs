@@ -2,6 +2,29 @@
 //! individual task handlers still enforce their profile, arguments and approvals.
 use serde::{Deserialize, Serialize};
 
+/// Display-only hint for `run_repo_command`. Never pass this to a process or approval policy.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum RepoCommandPurpose {
+    Inspect,
+    Test,
+    Simulate,
+    Typecheck,
+    Lint,
+    Format,
+    Build,
+    Diagnose,
+    Verify,
+}
+
+impl RepoCommandPurpose {
+    pub(crate) fn from_args(args: &serde_json::Value) -> Option<Self> {
+        let purpose = args.get("purpose")?;
+        purpose.as_str()?;
+        Self::deserialize(purpose).ok()
+    }
+}
+
 // Keep serde, TypeScript, repository readers and status labels on the same spelling.
 macro_rules! host_tools {
     ($($tool:ident => $wire:literal),+ $(,)?) => {

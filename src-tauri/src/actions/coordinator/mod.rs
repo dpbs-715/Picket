@@ -5,6 +5,7 @@
 //! tool-driven conflict resolution on a single `StoredActionSession` state machine.
 
 mod checkpoint;
+mod command_trace;
 mod conflict_flow;
 mod context;
 mod durability;
