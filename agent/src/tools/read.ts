@@ -6,7 +6,7 @@ export function createReadSkillDocTool(registry: SkillRegistry): AgentTool<any, 
   return {
     name: 'read_skill_doc',
     label: 'Read Skill Document',
-    description: 'Read a Picket skill specification (`SKILL.md`) or one of its reference documents (`references/*.md`) from the active skill registry.',
+    description: 'Read a skill or a reference document from the active registry. For `skill://NAME/PATH` links, pass NAME as skill and PATH as path, including any nested rule directories but omitting #fragments.',
     parameters: {
       type: 'object',
       additionalProperties: false,

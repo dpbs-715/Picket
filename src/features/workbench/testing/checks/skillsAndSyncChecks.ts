@@ -52,6 +52,7 @@ export async function runSkillsAndSyncChecks(harness: BrowserCheckHarness) {
             { name: 'commit', description: 'Synced commit skill.', enabled: true, builtIn: true, source: 'synced', fileCount: 1, referenceCount: 0 },
             { name: 'dcr', description: 'Synced diff review skill.', enabled: true, builtIn: true, source: 'synced', fileCount: 1, referenceCount: 0 },
             { name: 'release-tag', description: 'Tag release versions safely.', enabled: false, builtIn: false, source: 'synced', fileCount: 2, referenceCount: 1 },
+            { name: 'broken', description: 'Optional skill', enabled: false, builtIn: false, source: 'synced', fileCount: 0, referenceCount: 0, unavailableReason: 'Relative link escapes skill directory' },
           ],
         };
         return structuredClone(currentSkills);
@@ -123,11 +124,22 @@ export async function runSkillsAndSyncChecks(harness: BrowserCheckHarness) {
       skillsSection()?.dataset.skillsMode === 'synced'
         && syncedRepos.at(-1) === 'https://github.com/acme/team-skills'
         && skillsSection()?.querySelector('.skills-commit-badge')?.textContent === '1234567'
-        && skillsSection()?.querySelector('.skills-feedback[data-slot="alert"][role="status"]')?.textContent === 'Synced (1234567).'
+        && skillsSection()?.querySelector('.skills-feedback[data-slot="alert"][role="status"]')?.textContent === 'Synced (1234567). 1 skill unavailable.'
         && !document.querySelector('[data-skills-source-input]')
         && Boolean(document.querySelector('[data-skills-reset]')),
       'Successful skill sync must update mode and commit metadata, announce success as status, and reveal Restore Built-in',
     );
+
+    const unavailable = document.querySelector<HTMLElement>('[data-skill-name="broken"]')!;
+    const blocked = unavailable.querySelector<HTMLElement>('[role="checkbox"]')!;
+    assert(unavailable.textContent?.includes('Unavailable') && blocked.getAttribute('aria-disabled') === 'true'
+      && document.getElementById(blocked.getAttribute('aria-describedby')!)?.textContent === 'Relative link escapes skill directory',
+      'An incompatible skill must expose its validation error and stay disabled');
+    await act(async () => { blocked.click(); unavailable.focus(); });
+    await harness.waitUntil(() => !!document.querySelector('[data-slot="tooltip-content"][data-open]')?.textContent?.includes('Relative link escapes'),
+      'An unavailable skill must explain the failure on keyboard focus');
+    await pressKey(unavailable, 'Escape');
+    assert(!toggledSets.length, 'An unavailable skill must never trigger an enable request');
 
     const customSkillCheck = document.querySelector<HTMLElement>('[data-skill-name="release-tag"] [role="checkbox"]')!;
     assert(customSkillCheck.getAttribute('aria-disabled') !== 'true' && checkboxState(customSkillCheck) === 'false', 'Synced custom skill should start unchecked and interactive');

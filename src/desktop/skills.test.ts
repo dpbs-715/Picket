@@ -46,6 +46,20 @@ describe('skills protocol & browser fallback', () => {
     expect(decoded.skills[1].enabled).toBe(false);
   });
 
+  it('only accepts unavailable skills as inactive diagnostics without installed files', () => {
+    const item = {
+      ...initialBrowserSkillsSnapshot().skills[0],
+      source: 'synced', enabled: false, unavailableReason: 'Broken relative link', fileCount: 0,
+    };
+    const snapshot = { ...initialBrowserSkillsSnapshot(), mode: 'synced', skills: [item] };
+    expect(decodeSkillsStateSnapshot(snapshot).skills[0]).toEqual(item);
+    expect(() => decodeSkillsStateSnapshot({ ...snapshot, mode: 'bundled' })).toThrow(/catalog entry/);
+    for (const change of [{ enabled: true }, { source: 'bundled' }, { fileCount: 1 }, { referenceCount: 1 },
+      { unavailableReason: ' ' }, { unavailableReason: 42 }, { unavailableReason: null }]) {
+      expect(() => decodeSkillsStateSnapshot({ ...snapshot, skills: [{ ...item, ...change }] })).toThrow(/catalog entry/);
+    }
+  });
+
   it('rejects malformed snapshot payloads', () => {
     expect(() =>
       decodeSkillsStateSnapshot({

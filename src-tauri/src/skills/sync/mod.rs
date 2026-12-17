@@ -5,8 +5,8 @@
 //! - Uses `/usr/bin/git` with discrete argument arrays (never a shell), `core.hooksPath=/dev/null`,
 //!   `core.fsmonitor=false`, `core.symlinks=false`, `protocol.ext.allow=never`, and `GIT_TERMINAL_PROMPT=0`.
 //! - Clones shallow (`--depth 1 --single-branch --no-tags`) into an isolated temporary directory,
-//!   validates every `SKILL.md` frontmatter, file size, non-symlink file type, and relative Markdown
-//!   link BEFORE touching `~/.picket/skills/`.
+//!   validates each package and its referenced rule documents before activation. Invalid inactive
+//!   packages contribute diagnostics only; an invalid active skill aborts the swap.
 //! - Strips embedded URL credentials (`userinfo@`) before persisting `sourceRepo` into
 //!   `~/.picket/skills/skills-manifest.json` (`0600` inside `0700` dirs).
 //! - Swaps staged skills atomically on the same filesystem with rollback on failure.
@@ -14,6 +14,7 @@
 //!   cleanly to subsequent tasks without mutating running sessions.
 
 mod git;
+mod links;
 mod validation;
 
 pub(crate) use git::sanitize_display_source_repo;
@@ -56,7 +57,7 @@ const SKILL_MANIFEST_FILE: &str = "skills-manifest.json";
 static STAGE_NONCE: AtomicU64 = AtomicU64::new(1);
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, derive(ts_rs::TS), ts(optional_fields))]
 #[serde(rename_all = "camelCase")]
 pub struct SkillCatalogItem {
     pub name: String,
@@ -67,6 +68,8 @@ pub struct SkillCatalogItem {
     pub source: &'static str,
     pub file_count: usize,
     pub reference_count: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unavailable_reason: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -134,6 +137,8 @@ pub(super) struct StoredSkillManifestEntry {
     pub(super) description: String,
     pub(super) entry: String,
     pub(super) files: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) unavailable_reason: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -235,20 +240,26 @@ pub fn build_skills_state_snapshot(storage_dir: &Path) -> SkillsStateSnapshot {
             .skills
             .iter()
             .map(|entry| {
-                let enabled = enabled_set.contains(entry.name.as_str());
+                let enabled =
+                    entry.unavailable_reason.is_none() && enabled_set.contains(entry.name.as_str());
                 let built_in = bundled_names.contains(&entry.name);
                 SkillCatalogItem {
                     name: entry.name.clone(),
                     description: entry.description.clone(),
                     enabled,
                     built_in,
-                    source: if enabled || !built_in {
+                    source: if enabled || !built_in || entry.unavailable_reason.is_some() {
                         "synced"
                     } else {
                         "bundled"
                     },
-                    file_count: entry.files.len().max(1),
+                    file_count: if entry.unavailable_reason.is_some() {
+                        0
+                    } else {
+                        entry.files.len().max(1)
+                    },
                     reference_count: count_references(&entry.files),
+                    unavailable_reason: entry.unavailable_reason.clone(),
                 }
             })
             .collect();
@@ -275,6 +286,7 @@ pub fn build_skills_state_snapshot(storage_dir: &Path) -> SkillsStateSnapshot {
             source: "bundled",
             file_count: entry.files.len().max(1),
             reference_count: count_references(&entry.files),
+            unavailable_reason: None,
         })
         .collect();
     sort_skill_items(&mut items);
@@ -311,30 +323,46 @@ fn resolve_enabled_skills(
     discovered: &[StoredSkillManifestEntry],
     previous: Option<&StoredSyncedManifest>,
     display_repo: &str,
-) -> Vec<String> {
-    let discovered_set: HashSet<&str> = discovered.iter().map(|s| s.name.as_str()).collect();
-
-    if let Some(prev) = previous
-        && sanitize_display_source_repo(&prev.source_repo) == display_repo
-        && let Some(ref prev_enabled) = prev.enabled_skills
-    {
-        return prev_enabled
-            .iter()
-            .filter(|name| discovered_set.contains(name.as_str()))
-            .cloned()
-            .collect();
-    }
-
-    let default_matches: Vec<String> = DEFAULT_GIT_SKILLS
+) -> Result<Vec<String>, String> {
+    let mut enabled: Vec<String> = DEFAULT_GIT_SKILLS
         .iter()
-        .filter(|name| discovered_set.contains(**name))
+        .filter(|name| discovered.iter().any(|s| s.name == **name))
         .map(|name| (*name).to_owned())
         .collect();
-    if !default_matches.is_empty() {
-        return default_matches;
+    if let Some(old) =
+        previous.filter(|old| sanitize_display_source_repo(&old.source_repo) == display_repo)
+    {
+        enabled = old
+            .enabled_skills
+            .clone()
+            .unwrap_or_else(|| old.skills.iter().map(|s| s.name.clone()).collect());
+    } else if enabled.is_empty() {
+        // A custom source with no default Git skills starts with all usable skills enabled.
+        enabled = discovered
+            .iter()
+            .filter(|s| s.unavailable_reason.is_none())
+            .map(|s| s.name.clone())
+            .collect();
     }
+    validate_enabled_skills(discovered, &enabled)?;
+    Ok(enabled)
+}
 
-    discovered.iter().map(|s| s.name.clone()).collect()
+fn validate_enabled_skills(
+    skills: &[StoredSkillManifestEntry],
+    enabled: &[String],
+) -> Result<(), String> {
+    for name in enabled {
+        let Some(skill) = skills.iter().find(|s| &s.name == name) else {
+            return Err(format!(
+                "Enabled skill `{name}` is missing from the source."
+            ));
+        };
+        if let Some(reason) = &skill.unavailable_reason {
+            return Err(format!("{name}: {reason}"));
+        }
+    }
+    Ok(())
 }
 
 fn swap_staged_skills_dir(storage_dir: &Path, stage_dir: &Path) -> Result<(), String> {
@@ -405,13 +433,16 @@ impl SkillManager {
             .then(|| head_out.trim().to_owned())
             .filter(|sha| sha.len() == 40 && sha.bytes().all(|b| b.is_ascii_hexdigit()));
 
+        let rule_docs = git::tracked_rule_docs(&clone_dir_str)
+            .await
+            .map_err(|err| i18n::skills::skills_sync_validation_failed_error(locale, &err))?;
         let stage_dir = storage_dir.join(format!(".skills-stage-{}", next_nonce()));
         ensure_private_dir(&stage_dir)?;
         let stage_result = (|| -> Result<(), String> {
-            let discovered = stage_skills_from_clone(&clone_dir, &stage_dir)?;
+            let discovered = stage_skills_from_clone(&clone_dir, &stage_dir, &rule_docs)?;
             let previous = load_stored_manifest(&storage_dir.join("skills"));
             let enabled_skills =
-                resolve_enabled_skills(&discovered, previous.as_ref(), &display_repo);
+                resolve_enabled_skills(&discovered, previous.as_ref(), &display_repo)?;
             let manifest = StoredSyncedManifest {
                 schema_version: 1,
                 source_repo: display_repo.clone(),
@@ -454,6 +485,8 @@ impl SkillManager {
             .map(|s| s.trim().to_owned())
             .filter(|s| available.contains(s.as_str()) && seen.insert(s.clone()))
             .collect();
+        validate_enabled_skills(&manifest.skills, &next_enabled)
+            .map_err(|err| i18n::skills::skills_sync_validation_failed_error(locale, &err))?;
         manifest.enabled_skills = Some(next_enabled);
         write_manifest_atomic(&skills_dir, &manifest)?;
         Ok(build_skills_state_snapshot(storage_dir))

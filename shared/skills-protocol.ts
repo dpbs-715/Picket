@@ -54,8 +54,13 @@ export function decodeSkillsStateSnapshot(value: unknown): SkillsStateSnapshot {
       || typeof raw.enabled !== 'boolean'
       || typeof raw.builtIn !== 'boolean'
       || (raw.source !== 'bundled' && raw.source !== 'synced')
-      || typeof raw.fileCount !== 'number' || !Number.isInteger(raw.fileCount) || raw.fileCount < 1
-      || typeof raw.referenceCount !== 'number' || !Number.isInteger(raw.referenceCount) || raw.referenceCount < 0) {
+      || typeof raw.fileCount !== 'number' || !Number.isInteger(raw.fileCount)
+      || typeof raw.referenceCount !== 'number' || !Number.isInteger(raw.referenceCount) || raw.referenceCount < 0
+      || (raw.unavailableReason === undefined
+        ? raw.fileCount < 1
+        : typeof raw.unavailableReason !== 'string' || !raw.unavailableReason.trim()
+          || value.mode !== 'synced' || raw.source !== 'synced' || raw.enabled
+          || raw.fileCount !== 0 || raw.referenceCount !== 0)) {
       throw new Error('Desktop skill catalog entry protocol mismatch.');
     }
     return {
@@ -66,6 +71,7 @@ export function decodeSkillsStateSnapshot(value: unknown): SkillsStateSnapshot {
       source: raw.source,
       fileCount: raw.fileCount,
       referenceCount: raw.referenceCount,
+      ...(typeof raw.unavailableReason === 'string' ? { unavailableReason: raw.unavailableReason.trim() } : {}),
     };
   });
   return {

@@ -141,9 +141,9 @@ export function useSettingsServices({
     try {
       const next = await skills.syncSkills(sourceRepo, latestState.current.locale);
       setSkillsState(next);
-      const enabledCount = next.skills.filter((item) => item.enabled).length;
+      const unavailable = next.skills.filter((item) => item.unavailableReason).length;
       const shortSha = (next.sourceCommit ?? '').slice(0, 7) || 'HEAD';
-      setSkillsNotice(getMessages(latestState.current.locale).settings.skills.syncSuccessNotice(enabledCount, shortSha));
+      setSkillsNotice(getMessages(latestState.current.locale).settings.skills.syncSuccessNotice(unavailable, shortSha));
       return true;
     } catch (error) {
       const message = error instanceof Error

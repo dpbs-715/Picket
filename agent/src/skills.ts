@@ -15,18 +15,25 @@ export interface SkillDescriptor {
 
 export type OverrideSkillDocReader = (skill: string, relativePath: string) => Promise<string | null>;
 
-const REPO_ROOT_SKILL_LINK_RE = /\{\{REPO_ROOT\}\}\/skills\/([a-z0-9-]+)\/([a-zA-Z0-9._/-]+)/g;
+const REPO_ROOT_SKILL_LINK_RE = /\{\{REPO_ROOT\}\}\/skills\/([a-zA-Z0-9._-]+)\/([a-zA-Z0-9._/-]+)/g;
 const OPTIONAL_BODY_PARAGRAPH_RE = /(?:Use a body only when[\s\S]*?(?:\r?\n\r?\n|$)|keep single-line by default[\s\S]*?(?:\r?\n\r?\n|$))/gi;
 
 export function stripFrontmatter(markdown: string): string {
   return markdown.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n*/, '').trim();
 }
 
-export function normalizeUpstreamSkillMarkdown(markdown: string, keepFrontmatter = false): string {
+export function normalizeUpstreamSkillMarkdown(
+  markdown: string,
+  keepFrontmatter = false,
+  activeSkills?: ReadonlyMap<string, SkillDescriptor>,
+): string {
   const base = keepFrontmatter ? markdown.trim() : stripFrontmatter(markdown);
-  return base.replace(REPO_ROOT_SKILL_LINK_RE, (_match, skillName: string, docPath: string) => (
-    `skill://${skillName}/${docPath}`
-  ));
+  return base.replace(REPO_ROOT_SKILL_LINK_RE, (_match, skillName: string, docPath: string) => {
+    if (activeSkills && !activeSkills.get(skillName)?.files.includes(docPath)) {
+      return `unavailable skill document: ${skillName}/${docPath}`;
+    }
+    return `skill://${skillName}/${docPath}`;
+  });
 }
 
 export function adaptCommitSkillForDesktop(commitMarkdown: string): string {
@@ -157,7 +164,7 @@ export class SkillRegistry {
     if (raw === undefined) {
       throw new Error(`Bundled skill document not found: ${key}`);
     }
-    return normalizeUpstreamSkillMarkdown(raw);
+    return normalizeUpstreamSkillMarkdown(raw, false, this.descriptors);
   }
 
   async readDoc(skill: string, relativePath = 'SKILL.md'): Promise<{
@@ -179,7 +186,7 @@ export class SkillRegistry {
           skill: trimmedSkill,
           path: cleanPath,
           source: 'override',
-          content: normalizeUpstreamSkillMarkdown(overridden),
+          content: normalizeUpstreamSkillMarkdown(overridden, false, this.descriptors),
         };
       }
     }
@@ -192,7 +199,7 @@ export class SkillRegistry {
       skill: trimmedSkill,
       path: cleanPath,
       source: 'bundled',
-      content: normalizeUpstreamSkillMarkdown(raw),
+      content: normalizeUpstreamSkillMarkdown(raw, false, this.descriptors),
     };
   }
 

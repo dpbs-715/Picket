@@ -89,12 +89,13 @@ export interface SettingsMessages {
       badgeSynced: string;
       badgeBuiltIn: string;
       badgeCustom: string;
+      badgeUnavailable: string;
       refsCount(count: number): string;
       references(count: number): string;
       bundledTipLabel: string;
       bundledReadonlyHint: string;
       nextRunHint: string;
-      syncSuccessNotice(count: number, shortSha: string): string;
+      syncSuccessNotice(unavailable: number, shortSha: string): string;
       resetSuccessNotice: string;
       syncErrorFallback: string;
       toggleErrorFallback: string;
@@ -285,12 +286,15 @@ export const settingsEn: SettingsMessages = {
       badgeSynced: 'Synced',
       badgeBuiltIn: 'Built-in',
       badgeCustom: 'Custom',
+      badgeUnavailable: 'Unavailable',
       refsCount: (count) => `+${count}`,
       references: (count) => `${count} reference file${count === 1 ? '' : 's'}`,
       bundledTipLabel: 'About built-in skills',
       bundledReadonlyHint: 'Sync to turn individual skills on or off.',
       nextRunHint: '',
-      syncSuccessNotice: (_count, shortSha) => `Synced (${shortSha}).`,
+      syncSuccessNotice: (unavailable, shortSha) => unavailable
+        ? `Synced (${shortSha}). ${unavailable} skill${unavailable === 1 ? '' : 's'} unavailable.`
+        : `Synced (${shortSha}).`,
       resetSuccessNotice: 'Restored built-in skills.',
       syncErrorFallback: 'Sync failed; existing skills kept.',
       toggleErrorFallback: 'Unable to update skills.',
@@ -496,12 +500,15 @@ export const settingsZh: SettingsMessages = {
       badgeSynced: '热同步',
       badgeBuiltIn: '内置',
       badgeCustom: '自定义',
+      badgeUnavailable: '不可用',
       refsCount: (count) => `+${count}`,
       references: (count) => `${count} 个参考文件`,
       bundledTipLabel: '内置技能说明',
       bundledReadonlyHint: '同步后可单独启用或停用各项技能。',
       nextRunHint: '',
-      syncSuccessNotice: (_count, shortSha) => `已同步（${shortSha}）。`,
+      syncSuccessNotice: (unavailable, shortSha) => unavailable
+        ? `已同步（${shortSha}），${unavailable} 个技能不可用。`
+        : `已同步（${shortSha}）。`,
       resetSuccessNotice: '已恢复内置技能。',
       syncErrorFallback: '同步失败，原有技能不变。',
       toggleErrorFallback: '更新技能失败。',

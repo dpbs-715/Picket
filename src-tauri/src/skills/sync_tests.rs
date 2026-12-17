@@ -14,6 +14,8 @@ use std::{
 };
 use tempfile::TempDir;
 
+mod rule_sync;
+
 fn git(cwd: &Path, args: &[&str]) -> String {
     let out = Command::new("/usr/bin/git")
         .current_dir(cwd)

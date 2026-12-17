@@ -203,7 +203,7 @@ export function SkillsSection({
           <SkillCatalogRow
             key={skill.name}
             skill={skill}
-            disabled={skills.mode !== 'synced' || isSkillsBusy || !onToggleSkill}
+            disabled={Boolean(skill.unavailableReason) || skills.mode !== 'synced' || isSkillsBusy || !onToggleSkill}
             onToggle={onToggleSkill}
           />
         ))}
@@ -220,10 +220,11 @@ function SkillCatalogRow({ skill, disabled, onToggle }: {
   const { t } = useI18n();
   const descriptionId = useId();
   const isSyncedOverride = skill.source === 'synced' && skill.enabled;
-  const badgeLabel = isSyncedOverride ? t.settings.skills.badgeSynced
+  const badgeLabel = skill.unavailableReason ? t.settings.skills.badgeUnavailable
+    : isSyncedOverride ? t.settings.skills.badgeSynced
     : skill.builtIn ? t.settings.skills.badgeBuiltIn : t.settings.skills.badgeCustom;
   const references = skill.referenceCount > 0 ? t.settings.skills.references(skill.referenceCount) : undefined;
-  const description = skill.description || skill.name;
+  const description = skill.unavailableReason || skill.description || skill.name;
   return (
     <Tooltip>
       <TooltipTrigger
@@ -234,7 +235,7 @@ function SkillCatalogRow({ skill, disabled, onToggle }: {
         <Checkbox
           checked={skill.enabled}
           disabled={disabled}
-          aria-describedby={skill.description ? descriptionId : undefined}
+          aria-describedby={descriptionId}
           onCheckedChange={(checked) => onToggle?.(skill.name, checked)}
         />
         <span className="skill-catalog-title-row min-width-zero">
@@ -248,7 +249,7 @@ function SkillCatalogRow({ skill, disabled, onToggle }: {
           <Badge className={`skill-origin-badge ${isSyncedOverride ? 'is-synced' : ''}`}>{badgeLabel}</Badge>
         </span>
       </TooltipTrigger>
-      {skill.description && <span id={descriptionId} hidden>{skill.description}</span>}
+      <span id={descriptionId} hidden>{description}</span>
       <TooltipContent>{description}{references && ` · ${references}`}</TooltipContent>
     </Tooltip>
   );

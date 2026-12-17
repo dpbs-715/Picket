@@ -2,7 +2,7 @@
 
 use super::{DEFAULT_SKILLS_SOURCE_REPO, MAX_SOURCE_REPO_LEN, SKILL_SYNC_TIMEOUT};
 use crate::i18n::{self, LanguageKind};
-use std::process::Stdio;
+use std::{collections::HashSet, process::Stdio};
 use tokio::process::Command;
 
 /// Strips embedded credentials (`user:pass@`) from HTTP(S)/SSH URLs before storing in manifest.
@@ -54,6 +54,26 @@ pub(super) fn validate_source_repo(
     }
     let display = sanitize_display_source_repo(candidate);
     Ok((candidate.to_owned(), display))
+}
+
+// core.symlinks=false checks links out as plain text. Check the commit's mode as well
+// as the filesystem type so a link stub cannot masquerade as a shared Markdown file.
+pub(super) async fn tracked_rule_docs(clone_dir: &str) -> Result<HashSet<String>, String> {
+    let (ok, tree, _) = run_controlled_skill_git(&[
+        "-C", clone_dir, "ls-tree", "-r", "-z", "HEAD", "--", "rules/",
+    ])
+    .await?;
+    if !ok {
+        return Err("Could not verify the shared rule documents in Git.".into());
+    }
+    Ok(tree
+        .split_terminator('\0')
+        .filter_map(|record| {
+            let (header, path) = record.split_once('\t')?;
+            let regular = header.starts_with("100644 blob ") || header.starts_with("100755 blob ");
+            (regular && path.ends_with(".md")).then(|| path.to_owned())
+        })
+        .collect())
 }
 
 fn strip_repo_git_overrides(cmd: &mut Command) {

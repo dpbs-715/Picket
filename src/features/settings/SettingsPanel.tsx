@@ -83,7 +83,8 @@ export function SettingsPanel(props: Props) {
   }, [props.focusModels]);
 
   const skills = props.skillsState;
-  const enabledSkillsCount = skills ? skills.skills.filter((item) => item.enabled).length : 0;
+  const availableSkills = skills?.skills.filter((item) => !item.unavailableReason) ?? [];
+  const enabledSkillsCount = availableSkills.filter((item) => item.enabled).length;
   const hasUpdate = props.updateState?.phase === 'available'
     || props.updateState?.phase === 'downloading'
     || props.updateState?.phase === 'installing';
@@ -134,7 +135,7 @@ export function SettingsPanel(props: Props) {
                 data-settings-tab="skills"
               >
                 <span>{t.settings.tabs.skills}</span>
-                <span className="settings-tab-count mono">{enabledSkillsCount}/{skills.skills.length}</span>
+                <span className="settings-tab-count mono">{enabledSkillsCount}/{availableSkills.length}</span>
               </TabsTrigger>
             )}
           </TabsList>

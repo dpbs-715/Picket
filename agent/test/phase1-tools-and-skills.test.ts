@@ -74,6 +74,33 @@ describe('Dual-layer Git skill registry & upstream normalization', () => {
     expect(normalizeUpstreamSkillMarkdown('See {{REPO_ROOT}}/skills/dcr/SKILL.md')).toBe('See skill://dcr/SKILL.md');
   });
 
+  it('follows packaged rule links without granting access to a disabled skill', async () => {
+    const path = 'references/picket-rules/engineering/RULES.md';
+    const docs = new Map([
+      ['SKILL.md', `See [rules](skill://dcr/${path}#scope)`],
+      [path, '[Optional]({{REPO_ROOT}}/skills/before-you-build/SKILL.md)'],
+    ]);
+    const registry = new SkillRegistry({
+      skills: [{ name: 'dcr', description: 'Review', files: [...docs.keys()] }],
+      disabledSkills: ['before-you-build'],
+    }, async (name, file) => name === 'dcr' ? docs.get(file) ?? null : null);
+    const rule = new URL((await registry.readDoc('dcr')).content.split('(')[1].split(')')[0]);
+    const nested = await registry.readDoc(rule.hostname, rule.pathname.slice(1));
+    expect(nested.source).toBe('override');
+    expect(nested.content).toContain('unavailable skill document: before-you-build/SKILL.md');
+    expect(nested.content).not.toContain('skill://before-you-build');
+    await expect(registry.readDoc('before-you-build')).rejects.toThrow(/Unknown skill/);
+    await expect(registry.readDoc('dcr', '../../rules/engineering/RULES.md')).rejects.toThrow(/stay inside/);
+    const enabled = new SkillRegistry({
+      skills: [
+        { name: 'dcr', description: 'Review', files: [...docs.keys()] },
+        { name: 'before-you-build', description: 'Assess scope', files: ['SKILL.md'] },
+      ],
+    }, async (name, file) => name === 'dcr' ? docs.get(file) ?? null : 'Assess scope');
+    expect((await enabled.readDoc('dcr', path)).content).toContain('skill://before-you-build/SKILL.md');
+    expect((await enabled.readDoc('before-you-build')).content).toBe('Assess scope');
+  });
+
   it('removes disabled built-in skills from registry without falling back to bundled copies', async () => {
     const registry = new SkillRegistry({
       sourceRepo: 'https://github.com/dpbs-715/skills',
