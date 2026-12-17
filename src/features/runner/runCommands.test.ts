@@ -11,6 +11,7 @@ import {
 } from '../../../shared/run-protocol';
 import { applyClearToBucket, applyLogBatchToBucket, mergeLoadedLogBucket } from './runLogBuffer';
 import { isNewerProcessSnapshot, isPreviewOnly, mergeRunProcesses } from './processSnapshots';
+import { commandsToAdd, discoveryRows, discoveryServices, toggleServices } from './discoveryRows';
 import { decodeWorkbenchRestoreReply } from '../../../shared/workbench-persistence-protocol';
 import {
   buildDiscoverRunCommandsPrompts,
@@ -213,6 +214,33 @@ describe('run-protocol and workbench run commands state', () => {
         category: 'dev',
       },
     ]);
+  });
+
+  it('lets each service opt into multiple profiles and treats saved variants independently from the default', () => {
+    const base = 'mvn -pl meta spring-boot:run';
+    const springProfiles = ['dev', 'pg', 'prod'].map((profile) => ({ profile, command: `${base} -Dspring-boot.run.profiles=${profile}` }));
+    const wire = { protocolVersion: 1, kind: 'discoverRunCommands', requestId: 'r', status: 'done', summary: '', commands: [
+      { label: 'Meta', command: base, cwd: 'api', description: '', category: 'dev', group: 'Spring Boot', springProfiles },
+    ] };
+    const inventory = decodeDiscoverRunCommandsReply(wire).commands;
+    const rows = discoveryRows(inventory, []);
+    expect(rows.filter((item) => item.selected).map((item) => item.command)).toEqual([base]);
+    const cleared = toggleServices(rows, discoveryServices(rows));
+    expect(cleared.some((item) => item.selected)).toBe(false);
+    expect(toggleServices(cleared, discoveryServices(cleared))).toEqual(rows);
+    const selected = rows.filter((item) => item.profile === 'dev' || item.profile === 'pg');
+    const saved = commandsToAdd(selected, []);
+    expect(saved.map((item) => item.label)).toEqual(['Meta (dev)', 'Meta (pg)']);
+    expect(saved.map((item) => item.command)).toEqual(springProfiles.slice(0, 2).map((item) => item.command));
+    expect(saved.every((item) => item.group === 'Spring Boot' && item.cwd === 'api')).toBe(true);
+    const reopened = discoveryRows(inventory, saved);
+    expect(reopened.map((item) => item.alreadyAdded)).toEqual([false, true, true, false]);
+    expect(reopened.map((item) => item.selected)).toEqual([true, false, false, false]);
+    const savedDefault = discoveryRows(inventory, [{ id: 'plain', label: 'Meta', cwd: 'api', command: base }]);
+    expect(toggleServices(savedDefault, discoveryServices(savedDefault)).some((item) => item.selected)).toBe(false);
+    expect(commandsToAdd(selected, saved)).toEqual([]);
+    springProfiles[0].profile = 'prod;echo';
+    expect(() => decodeDiscoverRunCommandsReply(wire)).toThrow('Invalid Spring profile');
   });
 
   it('infers built-in runtime icons, honors manual overrides, and formats port chips and elapsed time', () => {

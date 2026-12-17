@@ -366,10 +366,37 @@ where
         .await;
 
     match outcome {
-        Ok(PiTaskOutcome::RunCommandsDiscovered { summary, commands }) => {
+        Ok(PiTaskOutcome::RunCommandsDiscovered {
+            mut summary,
+            commands,
+        }) => {
+            if manager.is_discover_cancelled(&request.request_id) {
+                return Ok(cancelled_discover_reply(&request.request_id, &progress_cb));
+            }
             let mut seen = HashSet::new();
             let mut clean_commands = Vec::new();
+            // Discovery proposals can be cached even without being added. Never
+            // forward or persist a provider response echoing the configured key.
+            if let Some(key) = api_key_for_redaction.as_deref() {
+                summary = summary.replace(key, "[REDACTED]");
+            }
             for item in commands {
+                if api_key_for_redaction.as_deref().is_some_and(|key| {
+                    [
+                        Some(&item.label),
+                        Some(&item.command),
+                        Some(&item.category),
+                        Some(&item.description),
+                        item.cwd.as_ref(),
+                        item.group.as_ref(),
+                        item.icon.as_ref(),
+                    ]
+                    .into_iter()
+                    .flatten()
+                    .any(|text| text.contains(key))
+                }) {
+                    continue;
+                }
                 let label = item.label.trim().to_owned();
                 let cmd = item.command.replace("\r\n", "\n").trim().to_owned();
                 if label.is_empty() || cmd.is_empty() || label.contains('\0') || cmd.contains('\0')
@@ -406,10 +433,20 @@ where
                     icon,
                     description,
                     category,
+                    spring_profiles: None,
                 });
                 if clean_commands.len() >= MAX_RUN_COMMANDS_PER_REPO {
                     break;
                 }
+            }
+            let clean_commands = tokio::task::spawn_blocking(move || {
+                super::workspace_scan::attach_spring_profiles(&worktree_root, &mut clean_commands);
+                clean_commands
+            })
+            .await
+            .map_err(|err| AppError::runner(AppErrorCode::RunnerFailed, err.to_string()))?;
+            if manager.is_discover_cancelled(&request.request_id) {
+                return Ok(cancelled_discover_reply(&request.request_id, &progress_cb));
             }
             let final_summary = if summary.trim().is_empty() {
                 i18n::runner::discover_completed_summary(locale, clean_commands.len())

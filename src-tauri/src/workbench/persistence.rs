@@ -196,13 +196,22 @@ fn empty_restore_reply(warning: Option<String>) -> WorkbenchRestoreReply {
 }
 
 fn parse_workbench_bytes(bytes: &[u8]) -> Option<StoredWorkbenchFile> {
-    if let Ok(parsed) = serde_json::from_slice::<StoredWorkbenchFile>(bytes)
+    if let Ok(mut parsed) = serde_json::from_slice::<StoredWorkbenchFile>(bytes)
         && parsed.version == STORAGE_VERSION
         && parsed
             .window_preferences
             .as_ref()
             .is_none_or(is_valid_window_preferences)
     {
+        for tree in &mut parsed.worktrees {
+            if tree
+                .run_discovery
+                .as_ref()
+                .is_some_and(|cache| !cache.is_valid())
+            {
+                tree.run_discovery = None;
+            }
+        }
         return Some(parsed);
     }
     if let Ok(v1) = serde_json::from_slice::<LegacyV1WorkbenchFile>(bytes)
@@ -234,6 +243,7 @@ fn parse_workbench_bytes(bytes: &[u8]) -> Option<StoredWorkbenchFile> {
                     selected_ids: wt.selected_ids,
                     unselected_ids: Vec::new(),
                     scope_version: wt.scope_version,
+                    run_discovery: None,
                     tab: Some(wt.tab),
                 })
                 .collect(),

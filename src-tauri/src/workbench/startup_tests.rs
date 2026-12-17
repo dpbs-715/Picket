@@ -27,6 +27,7 @@ async fn register(storage: &Path, count: usize) -> (Vec<Fixture>, Vec<String>, S
                 selected_ids: vec![],
                 unselected_ids: vec!["not-selected".into()],
                 scope_version: tree.status_version,
+                run_discovery: None,
                 tab: None,
             });
         }

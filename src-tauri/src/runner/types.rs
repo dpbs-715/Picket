@@ -247,6 +247,14 @@ pub struct OpenRunLocalUrlRequest {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct SpringProfileCommand {
+    pub profile: String,
+    pub command: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(optional_fields))]
 #[serde(rename_all = "camelCase")]
 pub struct DiscoveredRunCommand {
@@ -260,6 +268,56 @@ pub struct DiscoveredRunCommand {
     pub icon: Option<String>,
     pub description: String,
     pub category: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spring_profiles: Option<Vec<SpringProfileCommand>>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(optional_fields))]
+#[serde(rename_all = "camelCase")]
+pub struct RunDiscoveryCache {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub git_metadata_id: Option<String>,
+    pub commands: Vec<DiscoveredRunCommand>,
+}
+
+impl RunDiscoveryCache {
+    pub fn is_valid(&self) -> bool {
+        let valid_command = |text: &str| {
+            !text.trim().is_empty()
+                && !text.contains('\0')
+                && text.chars().count() <= MAX_RUN_COMMAND_TEXT_CHARS
+        };
+        self.git_metadata_id
+            .as_ref()
+            .is_none_or(|id| id.len() <= 256)
+            && self.commands.len() <= MAX_RUN_COMMANDS_PER_REPO
+            && self.commands.iter().all(|item| {
+                !item.label.trim().is_empty()
+                    && !item.label.contains('\0')
+                    && item.label.chars().count() <= MAX_RUN_COMMAND_LABEL_CHARS
+                    && valid_command(&item.command)
+                    && item.description.chars().count() <= 200
+                    && item.category.chars().count() <= 24
+                    && normalize_run_cwd(item.cwd.as_deref()).is_ok()
+                    && normalize_run_group(item.group.as_deref()).is_ok()
+                    && item
+                        .icon
+                        .as_ref()
+                        .is_none_or(|icon| ALLOWED_RUN_COMMAND_ICONS.contains(&icon.as_str()))
+                    && item.spring_profiles.as_ref().is_none_or(|profiles| {
+                        profiles.len() <= MAX_RUN_COMMANDS_PER_REPO
+                            && profiles.iter().all(|option| {
+                                option.profile.len() <= 64
+                                    && !option.profile.is_empty()
+                                    && option.profile.bytes().all(|b| {
+                                        b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.')
+                                    })
+                                    && valid_command(&option.command)
+                            })
+                    })
+            })
+    }
 }
 
 #[derive(Clone, Debug, Deserialize)]

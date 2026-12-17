@@ -64,6 +64,18 @@ async function checkScanWithoutModel({ checks, mount, waitUntil, zh }: BrowserCh
   await clickElement(button('扫描'));
   await waitUntil(() => !!document.querySelector('.run-discover-empty'), 'Picket Scan opens from Compact Mode');
   assertScanGuidance();
+  const cached = fixture('no-model');
+  cached.worktrees.find((tree) => tree.worktreeId === cached.activeWorktreeId)!.runDiscovery = {
+    commands: [{ label: 'Cached build', command: 'pnpm build', description: '', category: 'build' }],
+  };
+  await mount(cached, backend);
+  await clickElement(document.querySelector<HTMLButtonElement>('[data-main-view="run"]')!);
+  await clickElement(button('Scan Project with Picket'));
+  assert(scanCalls === 0 && text().includes('Cached build') && !button('Add Selected (1)').disabled,
+    'A saved inventory is usable after the model is removed, with no background scan');
+  await clickElement(button('Scan Again'));
+  assert(scanCalls === 0 && document.querySelector('.model-form[data-form-mode="create-provider"]'),
+    'Only requesting a new scan should prompt to configure a model');
   checks.push('Without a model: Picket Scan opens in Full and Compact Mode without making a scan request, while the Custom Actions switcher is hidden');
 }
 
@@ -394,6 +406,8 @@ export async function runRunCommandsChecks(harness: BrowserCheckHarness) {
   assert(!!document.querySelector('.changes-panel'), 'Switching back to Git tab must restore ChangesPanel');
 
   // 2. Multi-module Spring Cloud workflow: grouped scan -> filter -> Shared Env -> Running Now pinning & collapsible groups:
+  let multiScans = 0;
+  let finishCancelledScan: (() => void) | undefined;
   let multiSharedEnvSeen: RunEnvEntry[] | undefined;
   let multiLiveProcesses: RunProcessSnapshot[] = [];
   let notifyMultiState: ((next: RunProcessSnapshot[]) => void) | undefined;
@@ -407,6 +421,14 @@ export async function runRunCommandsChecks(harness: BrowserCheckHarness) {
       return () => { notifyMultiState = undefined; };
     },
     async discoverRunCommands(request) {
+      multiScans += 1;
+      if (multiScans === 2) throw new Error('Rescan failed');
+      if (multiScans === 4) {
+        return new Promise<DiscoverRunCommandsReply>((resolve) => {
+          finishCancelledScan = () => resolve({ protocolVersion: 1, kind: 'discoverRunCommands',
+            requestId: request.requestId, status: 'done', summary: 'Stale scan', commands: [] });
+        });
+      }
       return {
         protocolVersion: 1,
         kind: 'discoverRunCommands',
@@ -428,6 +450,9 @@ export async function runRunCommandsChecks(harness: BrowserCheckHarness) {
             group: 'Spring Boot',
             icon: 'spring',
             description: `Start ${name} microservice.`,
+            springProfiles: (name === 'Aggregation' ? ['dev', 'local', 'test'] : ['dev', 'pg']).map((profile) => ({
+              profile, command: `./mvnw -pl scm-modules/scm-${name.toLowerCase()}-starter spring-boot:run -Dspring-boot.run.profiles=${profile}`,
+            })),
             category: 'dev',
           })),
         ],
@@ -495,6 +520,32 @@ export async function runRunCommandsChecks(harness: BrowserCheckHarness) {
   await clickElement(button('Clear filter'));
   assert(document.activeElement === discoverFilter && !discoverFilter.value && document.querySelectorAll('.run-discover-row').length === 7,
     'Clearing the scan filter must restore all rows and return focus to the input');
+  const aggToggle = () => document.querySelector<HTMLButtonElement>('[data-profile-toggle="AggregationServerApplication"]')!;
+  const profileButton = (profile: string) => document.querySelector<HTMLButtonElement>(`[data-profile-choice="${profile}"] .run-discover-row-copy`)!;
+  assert(aggToggle().textContent?.includes('Project default'), 'Each Spring service must initially follow the project');
+  await clickElement(aggToggle());
+  assert(profileButton('local') && !profileButton('pg'), 'Only the expanded service’s profiles should appear');
+  await clickElement(profileButton('Project default'));
+  await clickElement(profileButton('dev'));
+  await clickElement(profileButton('test'));
+  assert(aggToggle().textContent?.includes('2 selected') && !button('Add Selected (8)').disabled,
+    'Two explicit environments must count as two commands for one service');
+  await clickElement(aggToggle());
+  await clickElement(button('Cancel'));
+  await tick();
+  await clickElement(button('Scan Project with Picket'));
+  await tick();
+  assert(multiScans === 1 && text().includes('Last scan') && aggToggle().textContent?.includes('Project default'),
+    'Closing and reopening must reuse the inventory but not a previous unconfirmed profile selection');
+  await clickElement(button('Scan Again'));
+  await tick();
+  assert(Number(multiScans) === 2 && text().includes('Rescan failed') && !!aggToggle(), 'Failed rescan must preserve cached choices');
+  await clickElement(button('Scan Again'));
+  await tick();
+  assert(Number(multiScans) === 3 && !text().includes('Last scan') && !text().includes('Rescan failed'), 'Manual rescan replaces the cache on success');
+  await clickElement(aggToggle());
+  await clickElement(profileButton('Project default'));
+  await clickElement(profileButton('dev'));
   await clickElement(button('Add Selected (7)'));
   await tick();
   const firstRunGroupHeader = document.querySelector<HTMLButtonElement>('[data-run-group-toggle="Maven"]');
@@ -516,6 +567,23 @@ export async function runRunCommandsChecks(harness: BrowserCheckHarness) {
       && document.querySelectorAll('.run-service-card.is-compact').length === 7,
     `Multi-module RunServicesPanel must show quick filter, left-aligned collapsible groups, and compact rows for >= 6 commands (justifyContent=${headerStyle?.justifyContent}, textAlign=${headerStyle?.textAlign}, inset=${headerRect && headerFirstChildRect ? Math.round(headerFirstChildRect.left - headerRect.left) : 'n/a'})`,
   );
+
+  assert(text().includes('AggregationServerApplication (dev)'), 'An explicitly chosen profile must be saved as its own command');
+  await clickElement(button('Scan'));
+  await tick();
+  await clickElement(aggToggle());
+  assert(Number(multiScans) === 3 && profileButton('dev').disabled && !profileButton('local').disabled && !profileButton('Project default').disabled,
+    'Opening the cache must recalculate duplicates independently for each profile');
+  await clickElement(button('Scan Again'));
+  assert(finishCancelledScan && document.querySelector('.run-discover-scanning'), 'Manual scan should be pending');
+  await clickElement(button('Cancel'));
+  await act(async () => { finishCancelledScan!(); });
+  await tick();
+  await clickElement(button('Scan'));
+  assert(Number(multiScans) === 4 && !!aggToggle() && !text().includes('Stale scan'), 'Late success after cancellation must not replace the cache');
+  await clickElement(button('Cancel'));
+  await tick();
+  checks.push('Spring profiles: per-service expansion, multiple choices, default selection, cached reopening, rescan recovery and variant deduplication');
 
   // Configure repository Shared Env with preset chips and verify it propagates on Start:
   await clickElement(document.querySelector<HTMLButtonElement>('[data-run-shared-env-btn]')!);

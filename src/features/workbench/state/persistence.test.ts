@@ -126,6 +126,37 @@ describe('Workbench cross-restart v2 persistence projection and hydration', () =
     expect(effectiveCommitLanguageFor(coldRestored, 'cli')).toBe('en');
   });
 
+  it('caches successful scan inventories per worktree across restart, not stale sessions or replacement checkouts', () => {
+    const snapshot = repositorySnapshot(1);
+    snapshot.worktrees[0].gitMetadataId = 'original';
+    const initial: WorkbenchRestoreReply = {
+      protocolVersion: 2, editor: 'idea', activeWorktreeId: snapshot.worktrees[0].worktreeId,
+      emptyPrompt: '', snapshots: [snapshot], warning: null, worktrees: [],
+    };
+    const hydrate = (restored: WorkbenchRestoreReply) => workbenchReducer(emptyWorkbench(), { type: 'workbenchHydrated', restored });
+    const state = hydrate(initial);
+    const target = state.worktrees[0];
+    const commands = [{ label: 'API', command: 'mvn spring-boot:run', category: 'dev', description: '',
+      springProfiles: [{ profile: 'dev', command: 'mvn spring-boot:run -Dspring-boot.run.profiles=dev' }] }];
+    const action = { type: 'cacheRunDiscovery' as const, target, commands };
+    expect(workbenchReducer(state, { ...action, target: { ...target, sessionId: 'stale' } })).toBe(state);
+    expect(workbenchReducer(state, { ...action, target: state.worktrees[1] })).toBe(state);
+    const cached = workbenchReducer(state, action);
+    const original = resolvePersistenceKeys(state, null);
+    expect(resolvePersistenceKeys(cached, original)).not.toBe(original);
+    const saved = serializeWorkbenchPersistence(cached, 2);
+    const restored = decodeWorkbenchRestoreReply({ ...initial, worktrees: saved.worktrees });
+    expect(hydrate(restored).worktrees[0].runDiscovery?.commands).toEqual(commands);
+    expect(hydrate(restored).worktrees[1].runDiscovery).toBeUndefined();
+    const emptyResult = workbenchReducer(cached, { ...action, commands: [] });
+    expect(serializeWorkbenchPersistence(emptyResult, 3).worktrees[0].runDiscovery?.commands).toEqual([]);
+    const bad = structuredClone(restored);
+    bad.worktrees[0].runDiscovery!.commands[0].springProfiles![0].profile = 'invalid;profile';
+    expect(decodeWorkbenchRestoreReply(bad).worktrees[0].runDiscovery).toBeUndefined();
+    restored.snapshots[0].worktrees[0].gitMetadataId = 'replacement';
+    expect(hydrate(restored).worktrees[0].runDiscovery).toBeUndefined();
+  });
+
   it('saves and restores navigation usage without counting startup as a visit', () => {
     const before = emptyWorkbench();
     const snapshot = repositorySnapshot();

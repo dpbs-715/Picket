@@ -20,6 +20,7 @@ import {
 } from './custom-action-protocol';
 import {
   RUN_COMMAND_LIMITS,
+  decodeDiscoveredCommands,
   decodeRunCommandConfig,
   decodeRunEnvEntries,
   type RunCommandConfig,
@@ -249,7 +250,7 @@ export function decodeWorkbenchRestoreReply(value: unknown): WorkbenchRestoreRep
       };
     });
   })();
-  for (const item of value.worktrees) {
+  const worktrees = value.worktrees.map((item): PersistedWorktreeState => {
     if (!record(item) || typeof item.repositoryId !== 'string' || !item.repositoryId
       || typeof item.worktreeId !== 'string' || !item.worktreeId
       || typeof item.promptText !== 'string'
@@ -259,7 +260,20 @@ export function decodeWorkbenchRestoreReply(value: unknown): WorkbenchRestoreRep
       || !(item.unselectedIds === undefined || (Array.isArray(item.unselectedIds) && item.unselectedIds.every((id) => typeof id === 'string')))) {
       return fail();
     }
-  }
+    const { runDiscovery, ...draft } = item as PersistedWorktreeState;
+    if (runDiscovery && record(runDiscovery) && (runDiscovery.gitMetadataId === undefined
+      || (typeof runDiscovery.gitMetadataId === 'string' && runDiscovery.gitMetadataId.length <= 256))) {
+      try {
+        return { ...draft, runDiscovery: {
+          ...(runDiscovery.gitMetadataId ? { gitMetadataId: runDiscovery.gitMetadataId } : {}),
+          commands: decodeDiscoveredCommands(runDiscovery.commands),
+        } };
+      } catch {
+        // A bad scan cache must not invalidate the user's drafts and settings.
+      }
+    }
+    return draft;
+  });
   const snapshots = decodeSnapshots(value.snapshots);
   const connections = value.connections === undefined ? undefined : (() => {
     if (!Array.isArray(value.connections)) return fail();
@@ -317,7 +331,7 @@ export function decodeWorkbenchRestoreReply(value: unknown): WorkbenchRestoreRep
     ...(installedEditors !== undefined ? { installedEditors } : {}),
     activeWorktreeId: value.activeWorktreeId,
     emptyPrompt: value.emptyPrompt,
-    worktrees: value.worktrees as PersistedWorktreeState[],
+    worktrees,
     snapshots,
     ...(connections !== undefined ? { connections } : {}),
     ...(models !== undefined ? { models } : {}),

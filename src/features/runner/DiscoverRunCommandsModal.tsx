@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   RUN_COMMAND_LIMITS,
-  normalizeRunIcon,
-  sanitizeRunCommandConfig,
+  type DiscoveredRunCommand,
   type DiscoverRunCommandsProgressEvent,
   type DiscoverRunCommandsReply,
   type RunCommandConfig,
@@ -20,7 +19,11 @@ import { Empty, EmptyDescription } from '../../ui/shadcn/empty';
 import { FieldLabel } from '../../ui/shadcn/field';
 import { Progress } from '../../ui/shadcn/progress';
 import { Skeleton } from '../../ui/shadcn/skeleton';
-import { DiscoverRunCommandRow, type CandidateRow } from './DiscoverRunCommandRow';
+import { DiscoverRunCommandRow, DiscoverSpringService } from './DiscoverRunCommandRow';
+import {
+  commandsToAdd, discoveryRows, discoveryServices, serviceSelectable, serviceSelected, toggleServices,
+  type CandidateRow, type DiscoveryService,
+} from './discoveryRows';
 
 const DISCOVER_FILTER_THRESHOLD = 6;
 const UNGROUPED_KEY = '__ungrouped__';
@@ -28,6 +31,8 @@ const UNGROUPED_KEY = '__ungrouped__';
 interface Props {
   repositoryName: string;
   existingCommands: RunCommandConfig[];
+  cachedCommands?: DiscoveredRunCommand[];
+  onDiscovered?(commands: DiscoveredRunCommand[]): void;
   hasModel: boolean;
   canDiscover: boolean;
   covered?: boolean;
@@ -74,23 +79,20 @@ export function DiscoverRunCommandsModal(props: Props) {
   const [statusLabel, setStatusLabel] = useState('');
   const [scanSteps, setScanSteps] = useState<string[]>([]);
   const [summary, setSummary] = useState('');
-  const [rows, setRows] = useState<CandidateRow[]>([]);
+  const [rows, setRows] = useState(() => discoveryRows(props.cachedCommands ?? [], props.existingCommands));
+  const [showingCache, setShowingCache] = useState(props.cachedCommands !== undefined);
   const [filterQuery, setFilterQuery] = useState('');
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
   const [editingRow, setEditingRow] = useState<CandidateRow | null>(null);
-  const [hasScanned, setHasScanned] = useState(false);
+  const [hasScanned, setHasScanned] = useState(showingCache);
   const [error, setError] = useState<string | null>(null);
   const activeRequestRef = useRef<string | null>(null);
   const mountedRef = useRef(true);
-  const didAutoStartRef = useRef(false);
-  const hasCompletedScanRef = useRef(false);
+  const confirmedRef = useRef(false);
+  const didAutoStartRef = useRef(showingCache);
+  const hasCompletedScanRef = useRef(showingCache);
   const propsRef = useRef(props);
   propsRef.current = props;
-
-  const existingCommandKeys = useRef<Set<string>>(new Set());
-  existingCommandKeys.current = new Set(
-    props.existingCommands.map((c) => `${c.cwd ?? '.'}::${c.command.trim()}`),
-  );
 
   const cancelActive = useCallback(() => {
     const rid = activeRequestRef.current;
@@ -113,7 +115,7 @@ export function DiscoverRunCommandsModal(props: Props) {
     setScanSteps([t.run.discoverScanning]);
     try {
       const reply = await propsRef.current.onDiscover(requestId, (event) => {
-        if (mountedRef.current && activeRequestRef.current === requestId) {
+        if (mountedRef.current && activeRequestRef.current === requestId && event.requestId === requestId) {
           const nextLabel = event.statusLabel?.trim() || t.run.discoverScanning;
           setStatusLabel(nextLabel);
           setScanSteps((prev) => {
@@ -125,29 +127,13 @@ export function DiscoverRunCommandsModal(props: Props) {
       if (!mountedRef.current || activeRequestRef.current !== requestId) return;
       activeRequestRef.current = null;
       setScanning(false);
-      if (reply.status === 'cancelled') return;
+      if (reply.status === 'cancelled' || reply.requestId !== requestId) return;
       hasCompletedScanRef.current = true;
       setHasScanned(true);
+      setShowingCache(false);
       setSummary(reply.summary);
-      setRows(
-        reply.commands.map((item, idx) => {
-          const dupKey = `${item.cwd ?? '.'}::${item.command.trim()}`;
-          const alreadyAdded = existingCommandKeys.current.has(dupKey);
-          const cleanIcon = normalizeRunIcon(item.icon);
-          return {
-            key: `${idx}:${dupKey}`,
-            label: item.label,
-            command: item.command,
-            ...(item.cwd ? { cwd: item.cwd } : {}),
-            ...(item.group?.trim() ? { group: item.group.trim() } : {}),
-            ...(cleanIcon ? { icon: cleanIcon } : {}),
-            description: item.description,
-            category: item.category,
-            selected: !alreadyAdded,
-            alreadyAdded,
-          };
-        }),
-      );
+      setRows(discoveryRows(reply.commands, propsRef.current.existingCommands));
+      propsRef.current.onDiscovered?.(reply.commands);
     } catch (err) {
       if (!mountedRef.current || activeRequestRef.current !== requestId) return;
       activeRequestRef.current = null;
@@ -178,27 +164,28 @@ export function DiscoverRunCommandsModal(props: Props) {
     void startScan();
   }, [props.canDiscover, props.hasModel, startScan]);
 
-  const selectableRows = rows.filter((r) => !r.alreadyAdded);
-  const selectedRows = selectableRows.filter((r) => r.selected);
-  const allSelected = selectableRows.length > 0 && selectedRows.length === selectableRows.length;
-  const selectAllIndeterminate = selectedRows.length > 0 && selectedRows.length < selectableRows.length;
-
-  const hasGroups = useMemo(() => rows.some((r) => Boolean(r.group)), [rows]);
+  const services = useMemo(() => discoveryServices(rows), [rows]);
+  const selectable = services.filter(serviceSelectable);
+  const selectedCount = selectable.filter(serviceSelected).length;
+  const selectedRows = rows.filter((row) => row.selected && !row.alreadyAdded);
+  const remaining = Math.max(0, RUN_COMMAND_LIMITS.maxPerRepo - props.existingCommands.length);
+  const overLimit = selectedRows.length > remaining;
+  const hasGroups = services.some((r) => Boolean(r.group));
   const normalizedQuery = filterQuery.trim().toLowerCase();
   const visibleRows = useMemo(() => {
-    if (!normalizedQuery) return rows;
-    return rows.filter((candidate) => {
+    if (!normalizedQuery) return services;
+    return services.filter((service) => service.choices.some((candidate) => {
       // Do not filter the active editor out as the user types.
       const row = candidate.key === editingRow?.key ? editingRow : candidate;
       return `${row.label} ${row.group ?? ''} ${row.cwd ?? ''} ${row.command} ${row.description}`
         .toLowerCase()
         .includes(normalizedQuery);
-    });
-  }, [rows, normalizedQuery, editingRow]);
+    }));
+  }, [services, normalizedQuery, editingRow]);
 
   const groupedVisible = useMemo(() => {
     if (!hasGroups) return [];
-    const map = new Map<string, { key: string; title: string; rows: CandidateRow[] }>();
+    const map = new Map<string, { key: string; title: string; rows: DiscoveryService[] }>();
     for (const row of visibleRows) {
       const rawGroup = row.group?.trim() ?? '';
       const key = rawGroup || UNGROUPED_KEY;
@@ -210,8 +197,8 @@ export function DiscoverRunCommandsModal(props: Props) {
       }
       bucket.rows.push(row);
     }
-    const named: Array<{ key: string; title: string; rows: CandidateRow[] }> = [];
-    let ungrouped: { key: string; title: string; rows: CandidateRow[] } | undefined;
+    const named: Array<{ key: string; title: string; rows: DiscoveryService[] }> = [];
+    let ungrouped: { key: string; title: string; rows: DiscoveryService[] } | undefined;
     for (const bucket of map.values()) {
       if (bucket.key === UNGROUPED_KEY) ungrouped = bucket;
       else named.push(bucket);
@@ -220,24 +207,8 @@ export function DiscoverRunCommandsModal(props: Props) {
     return named;
   }, [hasGroups, t.run.ungroupedSectionTitle, visibleRows]);
 
-  function toggleAll() {
-    setRows((prev) =>
-      prev.map((row) => (row.alreadyAdded ? row : { ...row, selected: !allSelected })),
-    );
-  }
-
-  function toggleGroupSelection(groupKey: string) {
-    const groupSelectable = rows.filter(
-      (r) => !r.alreadyAdded && ((r.group?.trim() || UNGROUPED_KEY) === groupKey),
-    );
-    const allInGroupSelected = groupSelectable.length > 0 && groupSelectable.every((r) => r.selected);
-    setRows((prev) =>
-      prev.map((row) => {
-        if (row.alreadyAdded) return row;
-        const k = row.group?.trim() || UNGROUPED_KEY;
-        return k === groupKey ? { ...row, selected: !allInGroupSelected } : row;
-      }),
-    );
+  function toggleSelection(targets: DiscoveryService[]) {
+    setRows(toggleServices(rows, targets));
   }
 
   function toggleGroupCollapse(groupKey: string) {
@@ -258,40 +229,9 @@ export function DiscoverRunCommandsModal(props: Props) {
   }
 
   function handleConfirm() {
-    const remainingCapacity = Math.max(0, RUN_COMMAND_LIMITS.maxPerRepo - props.existingCommands.length);
-    const seenKeys = new Set(existingCommandKeys.current);
-    const seenLabels = new Set(props.existingCommands.map((c) => c.label.trim().toLowerCase()));
-    const chosen: RunCommandConfig[] = [];
-    for (const row of selectedRows) {
-      if (chosen.length >= remainingCapacity) break;
-      const baseLabel = row.label.replace(/\0/g, '').trim();
-      const command = row.command.replace(/\0/g, '').trim();
-      if (!baseLabel || !command) continue;
-      let uniqueLabel = baseLabel.slice(0, RUN_COMMAND_LIMITS.maxLabelChars);
-      let suffix = 2;
-      while (seenLabels.has(uniqueLabel.toLowerCase())) {
-        const tag = ` (${suffix})`;
-        uniqueLabel = `${baseLabel.slice(0, Math.max(1, RUN_COMMAND_LIMITS.maxLabelChars - tag.length))}${tag}`;
-        suffix += 1;
-      }
-      try {
-        const sanitized = sanitizeRunCommandConfig({
-          id: `run-${crypto.randomUUID().slice(0, 12)}`,
-          label: uniqueLabel,
-          command,
-          ...(row.cwd ? { cwd: row.cwd } : {}),
-          ...(row.group ? { group: row.group } : {}),
-          ...(row.icon ? { icon: row.icon } : {}),
-        });
-        const key = `${sanitized.cwd ?? '.'}::${sanitized.command}`;
-        if (seenKeys.has(key)) continue;
-        seenKeys.add(key);
-        seenLabels.add(sanitized.label.toLowerCase());
-        chosen.push(sanitized);
-      } catch {
-        continue;
-      }
-    }
+    if (confirmedRef.current || overLimit || activeRequestRef.current) return;
+    const chosen = commandsToAdd(selectedRows, props.existingCommands);
+    confirmedRef.current = true;
     if (chosen.length > 0) {
       props.onAddCommands(chosen);
     }
@@ -306,11 +246,21 @@ export function DiscoverRunCommandsModal(props: Props) {
     setEditingRow(null);
   }
 
-  function renderCandidateRow(row: CandidateRow) {
+  function renderService(service: DiscoveryService) {
+    if (service.choices.length === 1) return renderCandidateRow(service.choices[0]);
+    return (
+      <DiscoverSpringService key={service.key} service={service} onToggle={() => toggleSelection([service])}>
+        {service.choices.map((row) => renderCandidateRow(row, row.profile ?? t.run.discoverProjectDefault))}
+      </DiscoverSpringService>
+    );
+  }
+
+  function renderCandidateRow(row: CandidateRow, optionLabel?: string) {
     return (
       <DiscoverRunCommandRow
         key={row.key}
         row={row}
+        optionLabel={optionLabel}
         isEditing={editingRow?.key === row.key}
         onEdit={() => setEditingRow(row)}
         onToggle={() => toggleRow(row.key)}
@@ -335,8 +285,9 @@ export function DiscoverRunCommandsModal(props: Props) {
             <Icon name="folder" />
             <span className="mono truncate">{props.repositoryName}</span>
           </div>
-          {!scanning && props.hasModel && props.canDiscover && (
-            <Button className="secondary compact" onClick={() => void startScan()}>
+          {!scanning && showingCache && <Badge className="run-added-badge">{t.run.discoverCached}</Badge>}
+          {!scanning && ((props.hasModel && props.canDiscover) || showingCache) && (
+            <Button className="secondary compact" onClick={() => props.hasModel && props.canDiscover ? void startScan() : props.onConfigureModel()}>
               <Icon name="refresh" />
               <span>{t.run.discoverRescan}</span>
             </Button>
@@ -344,7 +295,7 @@ export function DiscoverRunCommandsModal(props: Props) {
         </div>
 
         <div className="custom-action-shell-body scroll-area">
-          {!props.hasModel ? (
+          {!props.hasModel && !hasScanned ? (
             <Empty className="run-discover-empty">
               <EmptyDescription className="muted small">{t.run.discoverNoModelNote}</EmptyDescription>
               <div className="row">
@@ -420,7 +371,7 @@ export function DiscoverRunCommandsModal(props: Props) {
               )}
               {rows.length > 0 && (
                 <div className="run-discover-list">
-                  {rows.length >= DISCOVER_FILTER_THRESHOLD && (
+                  {services.length >= DISCOVER_FILTER_THRESHOLD && (
                     <SearchInput
                       data-run-discover-filter
                       label={t.run.filterPlaceholder}
@@ -431,20 +382,20 @@ export function DiscoverRunCommandsModal(props: Props) {
                     />
                   )}
 
-                  {selectableRows.length > 1 && (
+                  {selectable.length > 1 && (
                     <div className="run-discover-toolbar-row">
                       <FieldLabel className="run-discover-select-all">
                         <GroupCheckbox
-                          checked={allSelected}
-                          indeterminate={selectAllIndeterminate}
+                          checked={selectedCount === selectable.length}
+                          indeterminate={selectedCount > 0 && selectedCount < selectable.length}
                           disabled={false}
                           label={t.run.discoverSelectAll}
-                          onChange={toggleAll}
+                          onChange={() => toggleSelection(services)}
                         />
                         <span>{t.run.discoverSelectAll}</span>
                       </FieldLabel>
                       <Badge className="run-discover-group-count mono">
-                        {selectedRows.length}/{rows.length}
+                        {selectedCount}/{services.length}
                       </Badge>
                     </div>
                   )}
@@ -455,11 +406,11 @@ export function DiscoverRunCommandsModal(props: Props) {
                     </Empty>
                   ) : hasGroups ? (
                     groupedVisible.map((bucket) => {
-                      const allGroupRows = rows.filter(
+                      const allGroupRows = services.filter(
                         (r) => (r.group?.trim() || UNGROUPED_KEY) === bucket.key,
                       );
-                      const groupSelectable = allGroupRows.filter((r) => !r.alreadyAdded);
-                      const groupSelectedCount = groupSelectable.filter((r) => r.selected).length;
+                      const groupSelectable = allGroupRows.filter(serviceSelectable);
+                      const groupSelectedCount = groupSelectable.filter(serviceSelected).length;
                       const groupAllChecked =
                         groupSelectable.length > 0 && groupSelectedCount === groupSelectable.length;
                       const groupIndeterminate =
@@ -475,7 +426,7 @@ export function DiscoverRunCommandsModal(props: Props) {
                               indeterminate={groupIndeterminate}
                               disabled={groupSelectable.length === 0}
                               label={bucket.title}
-                              onChange={() => toggleGroupSelection(bucket.key)}
+                              onChange={() => toggleSelection(allGroupRows)}
                             />
                             <CollapsibleTrigger className="run-discover-group-toggle" data-discover-group-toggle={bucket.key}>
                               <RotatingChevron open={!collapsed} direction="right-down" />
@@ -486,14 +437,14 @@ export function DiscoverRunCommandsModal(props: Props) {
                             </CollapsibleTrigger>
                           </div>
                           <CollapsibleContent className="run-discover-group-list">
-                            {bucket.rows.map(renderCandidateRow)}
+                            {bucket.rows.map(renderService)}
                           </CollapsibleContent>
                         </Collapsible>
                       );
                     })
                   ) : (
                     <div className="run-discover-group-list">
-                      {visibleRows.map(renderCandidateRow)}
+                      {visibleRows.map(renderService)}
                     </div>
                   )}
                 </div>
@@ -504,6 +455,7 @@ export function DiscoverRunCommandsModal(props: Props) {
 
         <div className="overlay-footer">
           {error && <Alert className="form-result danger">{error}</Alert>}
+          {!error && !scanning && overLimit && <Alert className="form-result danger">{t.run.discoverRemaining(remaining)}</Alert>}
           <div className="form-actions">
             <Button
               className="secondary"
@@ -516,7 +468,7 @@ export function DiscoverRunCommandsModal(props: Props) {
             </Button>
             <Button
               className="primary"
-              disabled={scanning || selectedRows.length === 0}
+              disabled={scanning || selectedRows.length === 0 || overLimit}
               onClick={handleConfirm}
             >
               {t.run.discoverAddSelected(selectedRows.length)}

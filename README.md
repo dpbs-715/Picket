@@ -82,6 +82,8 @@ Use **Custom Actions** for recurring Git tasks, or switch to **Run** to manage l
 
 - **Model-free service management**: Start, stop, and restart development servers, APIs, and scripts from the **Run** tab without configuring a model, with clickable local ports, usage-based command ranking, and collapsible groups.
 - **Project command discovery**: Scan single- and multi-module projects (npm/pnpm workspaces, Maven, Gradle, Cargo, Go) to discover runnable commands, or add and group them manually.
+- **Spring Boot profiles**: Expand a Maven or Gradle service to select one or more profiles found in its `application-*` and `bootstrap-*` resource filenames. Each selection adds a separate command. **Project default** leaves the profile to Spring and your environment. A configuration file does not guarantee that its services are reachable.
+- **Saved scan results**: Reopening the scanner shows the last successful scan for this worktree, even after restarting Picket. Use **Scan Again** to refresh it after project changes. Cancelled or failed scans keep the previous results. Scanning never changes saved commands.
 - **Shell environment & process cleanup**: Services inherit your login shell environment with shared repository variables and per-command overrides. Stopping a service or quitting Picket cleans up its entire process group.
 - **Independent Run Logs window**: View multi-service live logs alongside **Git Log** tabs, filter output with **⌘F**, scroll up without losing your place, and close tabs without stopping running services.
 

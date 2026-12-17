@@ -120,6 +120,10 @@ pub(super) fn validate_save(request: &WorkbenchSaveRequest) -> Result<(), String
             || tree.prompt_text.len() > MAX_PROMPT_BYTES
             || tree.selected_ids.len() > MAX_SELECTION_IDS
             || tree.unselected_ids.len() > MAX_SELECTION_IDS
+            || tree
+                .run_discovery
+                .as_ref()
+                .is_some_and(|cache| !cache.is_valid())
             || !seen_trees.insert(&tree.worktree_id)
         {
             return Err(copy::persistence_invalid_worktree_entry(locale).into());

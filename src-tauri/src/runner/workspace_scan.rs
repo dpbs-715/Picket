@@ -2,6 +2,9 @@
 //! (Maven / Spring Cloud, Gradle, pnpm/npm/yarn workspaces, Cargo workspaces, and Go workspaces).
 //! Never reads `.env` files, secrets, or symlinks escaping the worktree.
 
+mod spring_profiles;
+pub(super) use spring_profiles::attach_spring_profiles;
+
 use super::process_io::trim_incomplete_trailing_utf8;
 use std::{
     collections::{BTreeSet, HashSet},
@@ -353,7 +356,7 @@ fn scan_maven_workspace(canon_root: &Path, out: &mut Vec<String>) {
         format!("libraryModules={library_modules}"),
     ];
     if !root_profiles.is_empty() {
-        root_parts.push(format!("profiles={}", root_profiles.join(",")));
+        root_parts.push(format!("mavenBuildProfiles={}", root_profiles.join(",")));
     }
     out.push(format!("maven-root: {}", root_parts.join(" ")));
 

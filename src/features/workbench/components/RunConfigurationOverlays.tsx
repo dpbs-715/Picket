@@ -67,8 +67,10 @@ export function RunConfigurationOverlays({ state, worktree, repository, runner, 
         )}
         {worktree && repository && runOverlay.kind === 'discover' && (
           <DiscoverRunCommandsModal
-            key={`discover-run:${repository.id}`}
+            key={`discover-run:${repository.id}:${worktree.worktreeId}:${worktree.sessionId}`}
             repositoryName={repository.name}
+            cachedCommands={worktree.runDiscovery?.commands}
+            onDiscovered={(commands) => dispatch({ type: 'cacheRunDiscovery', target: targetOf(worktree), commands })}
             existingCommands={activeRepoRunCommands}
             hasModel={!!model}
             canDiscover={Boolean(backend.discoverRunCommands && model)}

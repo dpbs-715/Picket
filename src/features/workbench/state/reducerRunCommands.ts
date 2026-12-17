@@ -15,7 +15,7 @@ import type { WorkbenchAction, WorkbenchState } from './types';
 
 export type RunCommandWorkbenchAction = Extract<
   WorkbenchAction,
-  { type: 'saveRunCommand' | 'addRunCommands' | 'runCommandStarted' | 'deleteRunCommand' | 'setRunSharedEnv' }
+  { type: 'saveRunCommand' | 'addRunCommands' | 'runCommandStarted' | 'deleteRunCommand' | 'setRunSharedEnv' | 'cacheRunDiscovery' }
 >;
 
 export function isRunCommandWorkbenchAction(
@@ -25,6 +25,7 @@ export function isRunCommandWorkbenchAction(
     action.type === 'saveRunCommand'
     || action.type === 'addRunCommands'
     || action.type === 'runCommandStarted'
+    || action.type === 'cacheRunDiscovery'
     || action.type === 'deleteRunCommand'
     || action.type === 'setRunSharedEnv'
   );
@@ -79,6 +80,14 @@ export function reduceRunCommands(
   state: WorkbenchState,
   action: RunCommandWorkbenchAction,
 ): WorkbenchState {
+  if (action.type === 'cacheRunDiscovery') {
+    const { repositoryId, worktreeId, sessionId } = action.target;
+    const target = state.worktrees.find((tree) => tree.worktreeId === worktreeId
+      && tree.repositoryId === repositoryId && tree.sessionId === sessionId);
+    if (!target || state.activeWorktreeId !== worktreeId) return state;
+    const runDiscovery = { gitMetadataId: target.gitMetadataId, commands: action.commands };
+    return { ...state, worktrees: state.worktrees.map((tree) => tree === target ? { ...tree, runDiscovery } : tree) };
+  }
   if (action.type === 'runCommandStarted') {
     const { repositoryId, worktreeId, sessionId } = action.target;
     if (!state.worktrees.some((tree) =>

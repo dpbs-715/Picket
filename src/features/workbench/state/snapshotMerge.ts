@@ -115,7 +115,11 @@ export function projectWorktree(
 function restoreDraft(tree: Worktree, saved?: PersistedWorktreeState): Worktree {
   if (!saved) return tree;
   const prompt = { text: saved.promptText, revision: 0 };
-  if (tree.readError || saved.repositoryId !== tree.repositoryId) return { ...tree, prompt };
+  if (saved.repositoryId !== tree.repositoryId) return { ...tree, prompt };
+  if (saved.runDiscovery && saved.runDiscovery.gitMetadataId === tree.gitMetadataId) {
+    tree = { ...tree, runDiscovery: saved.runDiscovery };
+  }
+  if (tree.readError) return { ...tree, prompt };
   const { byId } = changeSelection(tree);
   let selectedIds: string[];
   if (saved.unselectedIds) {
@@ -210,7 +214,7 @@ export function mergeSnapshot(
     .map((tree): Worktree => {
       if (snapshot.readSequence <= (tree.readIssueSequence ?? -1)) return tree;
       const unavailable: Worktree = { ...tree, readError: { kind: 'readFailed', detail: missingError }, readIssueSequence: undefined };
-      return replacedRepository ? { ...unavailable, sessionId: crypto.randomUUID(), sessionStatus: 'idle', activeRun: undefined,
+      return replacedRepository ? { ...unavailable, runDiscovery: undefined, sessionId: crypto.randomUUID(), sessionStatus: 'idle', activeRun: undefined,
         messages: [], replies: {}, dockExpanded: false } : unavailable;
     });
   const liveOwners = new Map([...otherWorktrees, ...worktrees].map((tree) => [tree.worktreeId, tree.repositoryId]));

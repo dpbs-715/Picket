@@ -261,12 +261,27 @@ export function decodeDiscoverRunCommandsReply(value: unknown): DiscoverRunComma
     || !Array.isArray(value.commands)) {
     throw new Error('Discover run commands reply protocol mismatch.');
   }
-  const commands: DiscoveredRunCommand[] = value.commands.map((item) => {
+  return {
+    protocolVersion: RUN_PROTOCOL_VERSION,
+    kind: 'discoverRunCommands',
+    requestId: value.requestId,
+    status: value.status,
+    summary: value.summary,
+    commands: decodeDiscoveredCommands(value.commands),
+  };
+}
+
+export function decodeDiscoveredCommands(commands: unknown): DiscoveredRunCommand[] {
+  if (!Array.isArray(commands) || commands.length > RUN_COMMAND_LIMITS.maxPerRepo) {
+    throw new Error('Invalid discovered command list.');
+  }
+  return commands.map((item) => {
     if (!isRecord(item)
       || typeof item.label !== 'string' || !item.label.trim() || item.label.includes('\0')
       || typeof item.command !== 'string' || !item.command.trim() || item.command.includes('\0')
-      || typeof item.description !== 'string'
-      || typeof item.category !== 'string') {
+      || [...item.command].length > RUN_COMMAND_LIMITS.maxCommandChars || [...item.label].length > RUN_COMMAND_LIMITS.maxLabelChars
+      || typeof item.description !== 'string' || [...item.description].length > 200
+      || typeof item.category !== 'string' || [...item.category].length > 24) {
       throw new Error('Invalid discovered run command entry.');
     }
     const cwd = typeof item.cwd === 'string' && item.cwd.trim() ? normalizeRunCwd(item.cwd) : undefined;
@@ -279,6 +294,7 @@ export function decodeDiscoverRunCommandsReply(value: unknown): DiscoverRunComma
       }
     }
     const icon = typeof item.icon === 'string' ? normalizeRunIcon(item.icon) : undefined;
+    const springProfiles = item.springProfiles === undefined ? undefined : decodeSpringProfiles(item.springProfiles);
     return {
       label: item.label.trim(),
       command: item.command.trim(),
@@ -287,14 +303,21 @@ export function decodeDiscoverRunCommandsReply(value: unknown): DiscoverRunComma
       ...(icon ? { icon } : {}),
       description: item.description.trim(),
       category: item.category.trim() || 'dev',
+      ...(springProfiles?.length ? { springProfiles } : {}),
     };
   });
-  return {
-    protocolVersion: RUN_PROTOCOL_VERSION,
-    kind: 'discoverRunCommands',
-    requestId: value.requestId,
-    status: value.status,
-    summary: value.summary,
-    commands,
-  };
+}
+
+function decodeSpringProfiles(value: unknown) {
+  if (!Array.isArray(value) || value.length > RUN_COMMAND_LIMITS.maxPerRepo) throw new Error('Invalid Spring profile list.');
+  const names = new Set<string>();
+  return value.map((entry) => {
+    if (!isRecord(entry) || typeof entry.profile !== 'string' || !/^[a-zA-Z0-9](?:[a-zA-Z0-9._-]{0,62}[a-zA-Z0-9])?$/.test(entry.profile)
+      || names.has(entry.profile) || typeof entry.command !== 'string' || !entry.command.trim()
+      || entry.command.includes('\0') || entry.command.length > RUN_COMMAND_LIMITS.maxCommandChars) {
+      throw new Error('Invalid Spring profile option.');
+    }
+    names.add(entry.profile);
+    return { profile: entry.profile, command: entry.command.trim() };
+  });
 }

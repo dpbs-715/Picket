@@ -27,6 +27,7 @@ interface PersistenceInputs {
     repositoryId: string;
     worktreeId: string;
     promptText: string;
+    runDiscovery: Worktree['runDiscovery'];
     selectedIds: string[];
     unselectedIds: string[] | undefined;
     filesIfNeeded: Worktree['files'] | undefined;
@@ -72,6 +73,7 @@ export function resolvePersistenceKeys(
       const slice = prev.worktreeSlices[i];
       return slice.repositoryId === tree.repositoryId
         && slice.promptText === tree.prompt.text
+        && slice.runDiscovery === tree.runDiscovery
         && slice.unselectedIds === tree.unselectedIds
         && slice.filesIfNeeded === (tree.unselectedIds === undefined ? tree.files : undefined);
     })
@@ -106,6 +108,7 @@ export function resolvePersistenceKeys(
       repositoryId: tree.repositoryId,
       worktreeId: tree.worktreeId,
       promptText: tree.prompt.text,
+      runDiscovery: tree.runDiscovery,
       selectedIds: tree.selectedIds,
       unselectedIds: tree.unselectedIds,
       filesIfNeeded: tree.unselectedIds === undefined ? tree.files : undefined,
@@ -149,6 +152,7 @@ export function serializeWorkbenchPersistence(state: WorkbenchState, revision: n
       repositoryId: tree.repositoryId,
       worktreeId: tree.worktreeId,
       promptText: tree.prompt.text,
+      ...(tree.runDiscovery ? { runDiscovery: tree.runDiscovery } : {}),
       selectedIds: [...tree.selectedIds],
       unselectedIds: [...(tree.unselectedIds ?? computeNormalUnselectedIds(tree.files, tree.selectedIds))],
       scopeVersion: tree.scopeVersion,

@@ -891,7 +891,7 @@ fn scans_nested_spring_cloud_maven_and_pnpm_workspaces_without_leaking_secrets()
     .unwrap();
     fs::write(
         root.join("scm-modules/scm-business-starter/src/main/resources/bootstrap.yml"),
-        "server:\n  port: ${SERVER_PORT:8082}\nspring:\n  application:\n    name: scm-business\n  datasource:\n    password: super-secret-db-password\n",
+        "server:\n  port: ${SERVER_PORT:8082}\nspring:\n  application:\n    name: scm-business\n  profiles:\n    active: private-profile\n  datasource:\n    password: super-secret-db-password\n",
     )
     .unwrap();
     fs::write(
@@ -920,7 +920,7 @@ fn scans_nested_spring_cloud_maven_and_pnpm_workspaces_without_leaking_secrets()
     let joined = modules.join("\n");
     assert!(
         joined.contains(
-            "maven-root: path=. artifact=inspur-scm-service wrapper=./mvnw totalModules=4 runnableServices=2 libraryModules=1 profiles=dev,prod"
+            "maven-root: path=. artifact=inspur-scm-service wrapper=./mvnw totalModules=4 runnableServices=2 libraryModules=1 mavenBuildProfiles=dev,prod"
         ),
         "unexpected maven-root output:\n{joined}"
     );
@@ -934,6 +934,7 @@ fn scans_nested_spring_cloud_maven_and_pnpm_workspaces_without_leaking_secrets()
     assert!(!joined.contains("disabled-module"));
     assert!(!joined.contains("evil-outside"));
     assert!(!joined.contains("super-secret-db-password"));
+    assert!(!joined.contains("private-profile"));
 
     // Verify pnpm workspace scanning:
     let node_root = temp.path().join("mono");

@@ -1,0 +1,50 @@
+.run-discover-group-list > * + .run-discover-service,
+.run-discover-group-list > .run-discover-service + .run-discover-row {
+  border-top: 1px solid var(--line-faint);
+}
+
+.run-discover-service .run-discover-row-top .icon {
+  width: 11px;
+  height: 11px;
+  flex-shrink: 0;
+  color: var(--muted);
+}
+
+.run-discover-service .run-profile-summary {
+  max-width: 46%;
+  margin-left: auto;
+  font-size: 10px;
+  padding: 1px 5px;
+  color: var(--text-secondary);
+  background: var(--fill-6);
+}
+
+.run-discover-service .run-profile-choices:not([hidden]) {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 2px 6px;
+  padding: 2px 8px 7px 25px;
+}
+
+.run-profile-choices .run-discover-row:not(.is-editing) {
+  border: 0;
+  border-radius: 5px;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 4px;
+  min-height: 25px;
+}
+
+.run-profile-choices .run-discover-row [data-slot='checkbox'],
+.run-profile-choices .run-discover-edit-btn {
+  margin-top: 0;
+}
+
+.run-profile-choices .run-discover-row-title {
+  font-size: 11px;
+}
+
+.run-profile-choices .run-discover-row.is-editing,
+.run-profile-choices .run-discover-row:first-child {
+  grid-column: 1 / -1;
+}

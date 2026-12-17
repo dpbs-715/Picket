@@ -105,6 +105,7 @@ export interface Worktree extends Target {
   submoduleChanges?: string[];
   selectedIds: string[];
   unselectedIds?: string[];
+  runDiscovery?: PersistedWorktreeState['runDiscovery'];
   prompt: { text: string; revision: number };
   sessionStatus: 'idle' | 'running' | 'needsDecision' | 'conflict' | 'waitingManual' | 'pushFailed' | 'done';
   messages: Message[];
@@ -241,6 +242,7 @@ export type WorkbenchAction =
   | { type: 'saveRunCommand'; repositoryId: string; command: RunCommandConfig }
   | { type: 'addRunCommands'; repositoryId: string; commands: RunCommandConfig[] }
   | { type: 'runCommandStarted'; target: Target; commandId: string }
+  | { type: 'cacheRunDiscovery'; target: Target; commands: NonNullable<Worktree['runDiscovery']>['commands'] }
   | { type: 'deleteRunCommand'; repositoryId: string; commandId: string }
   | { type: 'setRunSharedEnv'; repositoryId: string; env: RunEnvEntry[] }
   | { type: 'repositoryBranchStarted'; repositoryId: string; requestId: string; fetching?: boolean }

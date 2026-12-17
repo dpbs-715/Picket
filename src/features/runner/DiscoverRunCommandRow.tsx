@@ -1,29 +1,55 @@
-import { useRef, type KeyboardEvent } from 'react';
-import { RUN_COMMAND_LIMITS, type RunCommandIconId } from '../../../shared/run-protocol';
+import { useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { RUN_COMMAND_LIMITS } from '../../../shared/run-protocol';
 import { useI18n } from '../../i18n';
-import { IconButton } from '../../ui/controls';
+import { IconButton, RotatingChevron } from '../../ui/controls';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../../ui/shadcn/collapsible';
 import { Badge } from '../../ui/shadcn/badge';
 import { Button } from '../../ui/shadcn/button';
 import { Checkbox } from '../../ui/shadcn/checkbox';
 import { Input } from '../../ui/shadcn/input';
 import { RunCommandIcon } from './RunCommandIcon';
 import { resolveRunCommandIcon } from './runIcon';
+import { serviceSelectable, type CandidateRow, type DiscoveryService } from './discoveryRows';
+import './discoveryProfiles.css';
 
-export interface CandidateRow {
-  key: string;
-  label: string;
-  command: string;
-  cwd?: string;
-  group?: string;
-  icon?: RunCommandIconId;
-  description: string;
-  category: string;
-  selected: boolean;
-  alreadyAdded: boolean;
+export function DiscoverSpringService({ service, children, onToggle }: {
+  service: DiscoveryService;
+  children: ReactNode;
+  onToggle(): void;
+}) {
+  const { t } = useI18n();
+  const [open, setOpen] = useState(false);
+  const base = service.choices[0];
+  const selected = service.choices.filter((choice) => choice.selected);
+  const names = selected.map((choice) => choice.profile ?? t.run.discoverProjectDefault);
+  const allAdded = service.choices.every((choice) => choice.alreadyAdded);
+  const summary = allAdded ? t.run.discoverAlreadyAdded : names.length > 1
+    ? t.run.discoverProfileCount(names.length) : names[0] ?? t.run.discoverProfiles;
+  return (
+    <Collapsible open={open} onOpenChange={setOpen} className="run-discover-service">
+      <div className={`run-discover-row${allAdded ? ' is-added' : ''}`}>
+        <Checkbox className="file-checkbox" aria-label={base.label} checked={selected.length > 0}
+          disabled={!serviceSelectable(service)} onCheckedChange={onToggle} />
+        <RunCommandIcon icon={resolveRunCommandIcon(base.icon, base.command, base.label)} size="sm" />
+        <CollapsibleTrigger className="run-discover-row-copy min-width-zero" data-profile-toggle={base.label}
+          title={selected.map((choice) => choice.command).join('\n') || base.command}>
+          <span className="run-discover-row-top">
+            <RotatingChevron open={open} direction="right-down" />
+            <span className="run-discover-row-title truncate">{base.label}</span>
+            {base.cwd && <Badge className="run-cwd-badge mono truncate">{base.cwd}</Badge>}
+            <Badge className="run-profile-summary truncate" title={names.join(', ')}>{summary}</Badge>
+          </span>
+          <span className="run-discover-row-cmd mono">{selected.length === 1 ? selected[0].command : base.command}</span>
+        </CollapsibleTrigger>
+      </div>
+      <CollapsibleContent className="run-profile-choices">{children}</CollapsibleContent>
+    </Collapsible>
+  );
 }
 
 interface Props {
   row: CandidateRow;
+  optionLabel?: string;
   isEditing: boolean;
   onEdit(): void;
   onToggle(): void;
@@ -31,7 +57,7 @@ interface Props {
   onFinish(action: 'commit' | 'revert'): void;
 }
 
-export function DiscoverRunCommandRow({ row, isEditing, onEdit, onToggle, onChange, onFinish }: Props) {
+export function DiscoverRunCommandRow({ row, optionLabel, isEditing, onEdit, onToggle, onChange, onFinish }: Props) {
   const { t } = useI18n();
   const restoreFocus = useRef(false);
 
@@ -50,6 +76,7 @@ export function DiscoverRunCommandRow({ row, isEditing, onEdit, onToggle, onChan
 
   const iconId = resolveRunCommandIcon(row.icon, row.command, row.label);
   const tooltip = row.description ? `${row.command}\n${row.description}` : row.command;
+  const checkLabel = optionLabel ? `${row.label} · ${optionLabel}` : row.label;
 
   if (isEditing) {
     return (
@@ -58,7 +85,7 @@ export function DiscoverRunCommandRow({ row, isEditing, onEdit, onToggle, onChan
           className="file-checkbox"
           checked={row.selected}
           disabled={row.alreadyAdded}
-          aria-label={row.label}
+          aria-label={checkLabel}
           onCheckedChange={onToggle}
         />
         <div className="run-discover-edit-box min-width-zero">
@@ -97,15 +124,16 @@ export function DiscoverRunCommandRow({ row, isEditing, onEdit, onToggle, onChan
   }
 
   return (
-    <div className={`run-discover-row ${row.alreadyAdded ? 'is-added' : row.selected ? 'is-selected' : ''}`}>
+    <div className={`run-discover-row ${row.alreadyAdded ? 'is-added' : row.selected ? 'is-selected' : ''}`}
+      data-profile-choice={optionLabel}>
       <Checkbox
         className="file-checkbox"
         checked={row.selected}
         disabled={row.alreadyAdded}
-        aria-label={row.label}
+        aria-label={checkLabel}
         onCheckedChange={onToggle}
       />
-      <RunCommandIcon icon={iconId} size="sm" />
+      {!optionLabel && <RunCommandIcon icon={iconId} size="sm" />}
       <Button
         className="run-discover-row-copy min-width-zero"
         disabled={row.alreadyAdded}
@@ -113,13 +141,13 @@ export function DiscoverRunCommandRow({ row, isEditing, onEdit, onToggle, onChan
         onClick={onToggle}
       >
         <span className="run-discover-row-top">
-          <span className="run-discover-row-title truncate">{row.label}</span>
-          {row.cwd && <Badge className="run-cwd-badge mono truncate" title={row.cwd}>{row.cwd}</Badge>}
+          <span className="run-discover-row-title truncate">{optionLabel ?? row.label}</span>
+          {!optionLabel && row.cwd && <Badge className="run-cwd-badge mono truncate" title={row.cwd}>{row.cwd}</Badge>}
           {row.alreadyAdded && (
             <Badge className="run-added-badge">{t.run.discoverAlreadyAdded}</Badge>
           )}
         </span>
-        <span className="run-discover-row-cmd mono">{row.command}</span>
+        {!optionLabel && <span className="run-discover-row-cmd mono">{row.command}</span>}
       </Button>
       {!row.alreadyAdded && (
         <IconButton

@@ -231,6 +231,11 @@ async fn persists_and_cold_restores_editor_repositories_and_per_worktree_prompts
                         selected_ids: vec![main_wt.files[0].id.clone()],
                         unselected_ids: vec![main_wt.files[1].id.clone()],
                         scope_version: "scope-main".into(),
+                        run_discovery: Some(serde_json::from_value(serde_json::json!({
+                            "gitMetadataId": "metadata-main",
+                            "commands": [{ "label": "API", "command": "mvn spring-boot:run", "category": "dev", "description": "",
+                                "springProfiles": [{ "profile": "dev", "command": "mvn spring-boot:run -Dspring-boot.run.profiles=dev" }] }]
+                        })).unwrap()),
                         tab: Some(WorkbenchTab::Commit),
                     },
                     PersistedWorktreeState {
@@ -240,6 +245,7 @@ async fn persists_and_cold_restores_editor_repositories_and_per_worktree_prompts
                         selected_ids: vec![],
                         unselected_ids: vec![],
                         scope_version: "scope-linked".into(),
+                        run_discovery: None,
                         tab: Some(WorkbenchTab::Review),
                     },
                 ],
@@ -338,6 +344,16 @@ async fn persists_and_cold_restores_editor_repositories_and_per_worktree_prompts
     assert_eq!(restored.snapshots.len(), 1);
     assert_eq!(restored.snapshots[0].repository.id, opened.repository.id);
     assert_eq!(restored.worktrees.len(), 2);
+    let cached: Vec<_> = restored
+        .worktrees
+        .iter()
+        .filter_map(|tree| tree.run_discovery.as_ref())
+        .collect();
+    assert_eq!(cached.len(), 1);
+    assert_eq!(
+        cached[0].commands[0].spring_profiles.as_ref().unwrap()[0].profile,
+        "dev"
+    );
     assert!(restored.warning.is_none());
 }
 
@@ -384,6 +400,7 @@ async fn preserves_unavailable_repository_prompts_upgrades_v1_discarding_legacy_
                     selected_ids: vec![],
                     unselected_ids: vec![],
                     scope_version: "v1".into(),
+                    run_discovery: None,
                     tab: None,
                 }],
             },

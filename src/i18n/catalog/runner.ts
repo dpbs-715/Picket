@@ -83,6 +83,11 @@ export interface RunnerMessages {
     discoverScanStepsTitle: string;
     discoverCancel: string;
     discoverRescan: string;
+    discoverCached: string;
+    discoverProjectDefault: string;
+    discoverProfiles: string;
+    discoverProfileCount: (count: number) => string;
+    discoverRemaining: (count: number) => string;
     discoverSelectAll: string;
     discoverEditDone: string;
     discoverAddSelected: (count: number) => string;
@@ -223,6 +228,11 @@ export const runnerEn: RunnerMessages = {
     discoverScanStepsTitle: 'Inspecting workspace',
     discoverCancel: 'Cancel',
     discoverRescan: 'Scan Again',
+    discoverCached: 'Last scan',
+    discoverProjectDefault: 'Project default',
+    discoverProfiles: 'Profiles',
+    discoverProfileCount: (count) => `${count} selected`,
+    discoverRemaining: (count) => `Room for ${count} more commands. Deselect some to continue.`,
     discoverSelectAll: 'Select all',
     discoverEditDone: 'Done',
     discoverAddSelected: (count) => `Add Selected (${count})`,
@@ -363,6 +373,11 @@ export const runnerZh: RunnerMessages = {
     discoverScanStepsTitle: '正在分析项目',
     discoverCancel: '取消',
     discoverRescan: '重新扫描',
+    discoverCached: '上次扫描',
+    discoverProjectDefault: '跟随项目',
+    discoverProfiles: '选择环境',
+    discoverProfileCount: (count) => `已选 ${count} 项`,
+    discoverRemaining: (count) => `还可添加 ${count} 条命令，请减少勾选项。`,
     discoverSelectAll: '全选',
     discoverEditDone: '完成',
     discoverAddSelected: (count) => `添加所选 (${count})`,

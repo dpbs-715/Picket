@@ -101,6 +101,9 @@ pub struct PersistedWorktreeState {
     pub scope_version: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
+    pub run_discovery: Option<crate::runner::types::RunDiscoveryCache>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
     pub tab: Option<WorkbenchTab>,
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
