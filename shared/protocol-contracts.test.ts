@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { decodeActionSessionSnapshot, isMatchingActionTarget, type SessionRecoveryRequest } from './custom-action-protocol';
+import { decodeActionSessionSnapshot, decodeCustomActionConfig, isMatchingActionTarget, type SessionRecoveryRequest } from './custom-action-protocol';
 import { decodeGitHistoryDetail, decodeGitHistoryPage, decodeToolsWindowSelection } from './git-history-protocol';
 import { decodeGitReadReply } from './git-read-protocol';
 import { decodeCloneDestination, decodeCloneProgress, decodeCloneReply } from './repository-clone-protocol';
@@ -125,6 +125,18 @@ describe('Cross-language TS <-> Rust protocol golden contracts', () => {
     expect(decoded.commits).toHaveLength(1);
   });
 
+  it('distinguishes inherited thinking from an explicit Off and rejects unknown action levels', () => {
+    const action = { id: 'notes', label: 'Notes', prompt: 'Summarize changes' };
+    expect(decodeCustomActionConfig(action)).toStrictEqual(action);
+    expect(decodeCustomActionConfig({ ...action, thinkingLevel: null })).toStrictEqual(action);
+    for (const thinkingLevel of ['off', 'low', 'medium', 'high']) {
+      expect(decodeCustomActionConfig({ ...action, thinkingLevel })).toStrictEqual({ ...action, thinkingLevel });
+    }
+    for (const thinkingLevel of ['inherit', 'invalid', false, 1]) {
+      expect(() => decodeCustomActionConfig({ ...action, thinkingLevel })).toThrow();
+    }
+  });
+
   it('decodes golden repository read reply fixture and composes valid WorkbenchRestoreReply', () => {
     const readRaw = readFixture('repository-snapshot.json');
     const readDecoded = decodeGitReadReply(readRaw);
@@ -160,6 +172,7 @@ describe('Cross-language TS <-> Rust protocol golden contracts', () => {
       warning: null,
     });
     expect(restored.locale).toBe('zh');
+    expect(restored.repositorySettings?.[0].customActions?.[0].thinkingLevel).toBe('high');
     expect(restored.actionSessions).toHaveLength(2);
     expect(restored.writerId).toBe(2);
     const order = ['repo-orders', 'repo-cli'];

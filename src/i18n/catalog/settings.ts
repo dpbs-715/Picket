@@ -371,9 +371,9 @@ export const settingsEn: SettingsMessages = {
     maxOutputTokensTipLabel: 'Max output tokens info',
     maxOutputTokensTipText: (defaultValue) =>
       `Maximum tokens per response (including reasoning). Leave empty for default (${defaultValue}); cannot exceed context window.`,
-    thinkingLevelLabel: 'Thinking Level',
+    thinkingLevelLabel: 'Default Thinking Level',
     thinkingLevelTipLabel: 'Thinking level info',
-    thinkingLevelTipText: 'Off sends no reasoning parameters. Low, Medium, or High enables model reasoning when supported, falling back to Off if the provider rejects it.',
+    thinkingLevelTipText: 'C-Push and actions that follow this model use this level. If the provider rejects the thinking parameter, Picket falls back to Off.',
     thinkingLevels: {
       off: 'Off',
       low: 'Low',
@@ -582,9 +582,9 @@ export const settingsZh: SettingsMessages = {
     maxOutputTokensTipLabel: '最大输出 Token 说明',
     maxOutputTokensTipText: (defaultValue) =>
       `单次回复（含推理思考）的最大输出上限，留空默认 ${defaultValue}，且不能超过上下文长度。`,
-    thinkingLevelLabel: '思考等级',
+    thinkingLevelLabel: '默认思考等级',
     thinkingLevelTipLabel: '思考等级说明',
-    thinkingLevelTipText: '选择「关闭」时不发送思考参数；选择「低 / 中 / 高」时按需开启模型推理，若接口不支持该参数会自动降级为关闭继续执行。',
+    thinkingLevelTipText: 'C-Push 和选择「跟随模型」的自定义按钮使用此等级。若接口不支持思考参数，Picket 会自动切换为「关闭」继续执行。',
     thinkingLevels: {
       off: '关闭',
       low: '低',

@@ -5,6 +5,8 @@ mod dispatch;
 mod execution;
 mod preparation;
 mod settlement;
+#[cfg(test)]
+mod thinking_tests;
 
 use super::CustomActionCoordinator;
 use crate::{

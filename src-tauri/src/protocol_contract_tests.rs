@@ -14,6 +14,7 @@ use crate::{
         },
     },
     i18n::LanguageKind,
+    models::types::ModelThinkingLevel,
     repository::history::types::{
         GitHistoryCommit, GitHistoryContext, GitHistoryDetail, GitHistoryFile, GitHistoryPage,
         GitHistoryRef, GitHistoryRefKind,
@@ -714,6 +715,10 @@ fn tray_state_and_workbench_save_roundtrip_shared_golden_contracts() {
     assert_eq!(save_req.default_commit_language, LanguageKind::En);
     assert_eq!(save_req.repository_settings.len(), 1);
     assert_eq!(save_req.repository_settings[0].custom_actions.len(), 1);
+    assert_eq!(
+        save_req.repository_settings[0].custom_actions[0].thinking_level,
+        Some(ModelThinkingLevel::High)
+    );
     assert_eq!(save_req.worktrees.len(), 1);
     assert_eq!(save_req.navigation_usage[0].repository_id, "repo-orders");
     assert_eq!(save_req.navigation_usage[0].visits, 8);

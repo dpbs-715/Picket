@@ -833,6 +833,7 @@ label:is(.d2-opt-btn, .option-card) { cursor: pointer; }
 .action-mode-tabs button.is-active { background: var(--indigo-bg-16); border-color: var(--indigo-border-40); color: var(--text-strong); }
 .custom-action-form, .create-pi-pane { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
 .custom-action-shell-body > .form-field { display: flex; flex-direction: column; gap: 5px; font-size: 11px; color: var(--text-muted); }
+.custom-action-form [data-field='thinking-level'] button { flex: 1 0 auto; }
 .custom-action-form textarea, .create-pi-pane textarea { width: 100%; resize: vertical; min-height: 76px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--text-strong); font-size: 11.5px; line-height: 1.5; }
 .create-pi-pane .form-actions > :only-child { margin-inline-start: auto; }
 .create-pi-question .questionnaire-tab { max-width: 100%; }

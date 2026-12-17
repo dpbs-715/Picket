@@ -76,6 +76,39 @@ describe('Phase 2 custom actions persistence, prompt-hash trust invalidation, co
     expect(isCustomActionWriteTrusted(updated)).toBe(false);
   });
 
+  it('syncs thinking overrides and clears them on inherit without copying repository write trust', () => {
+    const action = { id: 'review', label: 'Review', prompt: 'Review changes' };
+    const trustedPromptHash = computeCustomActionPromptHash(action.prompt);
+    let state = workbenchReducer(fixture(), {
+      type: 'saveCustomAction', repositoryId: 'orders', selectAsActive: true,
+      action: { ...action, thinkingLevel: 'high' },
+    });
+    state = workbenchReducer(state, {
+      type: 'trustCustomActionWrites', repositoryId: 'orders', actionId: action.id, trustedPromptHash,
+    });
+    state = workbenchReducer(state, {
+      type: 'syncCustomActionToAllRepos', sourceRepositoryId: 'orders', action: activeCustomActionFor(state, 'orders')!,
+    });
+    const copy = customActionsFor(state, 'cli')[0];
+    expect(copy.thinkingLevel).toBe('high');
+    expect(isCustomActionWriteTrusted(copy)).toBe(false);
+    state = workbenchReducer(state, {
+      type: 'saveCustomAction', repositoryId: 'orders', action: { ...action, thinkingLevel: 'off' },
+      syncTargetRepositoryIds: ['cli'],
+    });
+    expect(isCustomActionWriteTrusted(activeCustomActionFor(state, 'orders')!)).toBe(true);
+    expect(customActionsFor(state, 'cli')[0]).toMatchObject({ id: copy.id, thinkingLevel: 'off' });
+    state = workbenchReducer(state, {
+      type: 'resetCustomActionWriteTrust', repositoryId: 'orders', actionId: action.id,
+    });
+    expect(activeCustomActionFor(state, 'orders')).toStrictEqual({ ...action, templateKey: action.id, thinkingLevel: 'off' });
+    state = workbenchReducer(state, {
+      type: 'saveCustomAction', repositoryId: 'orders', action, syncTargetRepositoryIds: ['cli'],
+    });
+    expect(activeCustomActionFor(state, 'orders')).not.toHaveProperty('thinkingLevel');
+    expect(customActionsFor(state, 'cli')[0]).not.toHaveProperty('thinkingLevel');
+  });
+
   it('syncs custom action as independent copies across repositories without silently overwriting customized entries', () => {
     let state = fixture();
     const sourceAction: CustomActionConfig = {
@@ -226,6 +259,7 @@ describe('Phase 2 custom actions persistence, prompt-hash trust invalidation, co
       id: 'act-review-pr',
       label: 'Review PR',
       prompt: 'review-pr',
+      thinkingLevel: 'off',
     });
     state = workbenchReducer(state, {
       type: 'saveCustomAction',
@@ -264,7 +298,7 @@ describe('Phase 2 custom actions persistence, prompt-hash trust invalidation, co
       warning: null,
     });
     const restoredOrders = decoded.repositorySettings?.find((s) => s.repositoryId === 'orders');
-    expect(restoredOrders?.customActions).toHaveLength(1);
+    expect(restoredOrders?.customActions).toStrictEqual([reviewPr]);
     expect(restoredOrders?.activeActionId).toBe('act-review-pr');
 
     // Deleting active action falls back cleanly to C-Push:

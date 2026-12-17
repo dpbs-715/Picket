@@ -16,6 +16,7 @@ import type { RepositoryMenuActions } from '../hooks/useRepositoryMenuActions';
 import type { describeRemoteStatus } from '../state/remoteStatus';
 import type { CompactExpandTarget, WorkbenchState } from '../state/workbench';
 import type { RepositoryPickerControls } from '../types';
+import { CustomActionMenuLabel } from './CustomActionMenuLabel';
 import { RemoteStatusDetails } from './RemoteStatusDetails';
 import { RepositoryMenuList } from './RepositoryMenuList';
 
@@ -168,10 +169,7 @@ export function CompactActionsDrawer({
             onCloseDrawer();
           }}
         >
-          <span className="model-menu-label">
-            <span className="model-menu-name truncate">{item.label}</span>
-            <span className="muted small mono truncate">{item.prompt}</span>
-          </span>
+          <CustomActionMenuLabel action={item} />
           {activeAction?.id === item.id && <Icon name="check" className="action-picker-check" />}
         </Button>
       ))}

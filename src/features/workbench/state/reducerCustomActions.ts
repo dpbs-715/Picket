@@ -2,6 +2,7 @@ import {
   CUSTOM_ACTION_LIMITS,
   computeCustomActionPromptHash,
   sanitizeCustomActionConfig,
+  sanitizeCustomActionDefinition,
   type CustomActionConfig,
 } from '../../../../shared/custom-action-protocol';
 import {
@@ -171,12 +172,7 @@ export function reduceCustomAction(state: WorkbenchState, action: CustomActionWo
     if (action.type === 'resetCustomActionWriteTrust') {
       if (!item.skipWriteConfirm && !item.trustedPromptHash) return item;
       changed = true;
-      return sanitizeCustomActionConfig({
-        id: item.id,
-        ...(item.templateKey ? { templateKey: item.templateKey } : {}),
-        label: item.label,
-        prompt: item.prompt,
-      });
+      return sanitizeCustomActionDefinition(item);
     }
     const expected = computeCustomActionPromptHash(item.prompt);
     if (expected !== action.trustedPromptHash) return item;

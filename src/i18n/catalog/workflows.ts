@@ -41,6 +41,9 @@ export interface WorkflowMessages {
     labelPlaceholder: string;
     promptField: string;
     promptPlaceholder: string;
+    thinkingLevelLabel: string;
+    thinkingLevelTipText: string;
+    followModel: string;
     selectAfterSaveLabel: string;
     writeTrustActiveNote: string;
     resetWriteTrustButton: string;
@@ -122,6 +125,9 @@ export const workflowsEn: WorkflowMessages = {
     labelPlaceholder: 'e.g. Release Tag, Review PR, Open PR',
     promptField: 'Prompt or Skill Command',
     promptPlaceholder: 'e.g. git tag v0.2.0 and push to origin, or create-pr to main…',
+    thinkingLevelLabel: 'Thinking Level',
+    thinkingLevelTipText: 'Model default uses the selected model’s thinking level. Any other choice, including Off, applies only to this action.',
+    followModel: 'Model default',
     selectAfterSaveLabel: 'Switch to this action after saving',
     writeTrustActiveNote: 'Write confirmations skipped',
     resetWriteTrustButton: 'Reset',
@@ -217,6 +223,9 @@ export const workflowsZh: WorkflowMessages = {
     labelPlaceholder: '例如：发版打 Tag、审 PR、提 PR',
     promptField: '预设指令或提示词',
     promptPlaceholder: '例如：git tag v0.2.0 && git push origin v0.2.0，或 create-pr to main…',
+    thinkingLevelLabel: '思考等级',
+    thinkingLevelTipText: '「跟随模型」使用当前模型的默认等级。选择「关闭」或其他等级只对这个按钮生效，不会修改模型设置。',
+    followModel: '跟随模型',
     selectAfterSaveLabel: '保存后切换到此按钮',
     writeTrustActiveNote: '已开启写入免确认',
     resetWriteTrustButton: '重置',

@@ -15,7 +15,8 @@
           "id": "act-dcr",
           "templateKey": "dcr",
           "label": "Code Review",
-          "prompt": "Run dcr on selected changes."
+          "prompt": "Run dcr on selected changes.",
+          "thinkingLevel": "high"
         }
       ],
       "activeActionId": "act-dcr",

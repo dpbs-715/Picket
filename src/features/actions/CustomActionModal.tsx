@@ -18,6 +18,7 @@ import { FieldLabel } from '../../ui/shadcn/field';
 import { Input } from '../../ui/shadcn/input';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../ui/shadcn/tabs';
 import { Textarea } from '../../ui/shadcn/textarea';
+import { ThinkingLevelField } from '../settings/ThinkingLevelField';
 import {
   classifyCustomActionSyncTarget,
   type CustomActionSyncRepoTarget,
@@ -64,6 +65,7 @@ export function CustomActionModal(props: Props) {
   );
   const [label, setLabel] = useState(props.initialAction?.label ?? '');
   const [prompt, setPrompt] = useState(props.initialAction?.prompt ?? '');
+  const [thinkingLevel, setThinkingLevel] = useState(props.initialAction?.thinkingLevel);
   const [nlRequest, setNlRequest] = useState('');
   const [generating, setGenerating] = useState(false);
   const [selectAfterSave, setSelectAfterSave] = useState(!isEditing);
@@ -126,6 +128,7 @@ export function CustomActionModal(props: Props) {
       ...(props.initialAction?.templateKey ? { templateKey: props.initialAction.templateKey } : {}),
       label: cleanLabel,
       prompt: cleanPrompt,
+      thinkingLevel,
     });
     saved.current = true;
     setError(null);
@@ -230,6 +233,8 @@ export function CustomActionModal(props: Props) {
                     spellCheck={false}
                   />
                 </FieldLabel>
+
+                <ThinkingLevelField scope="action" value={thinkingLevel} onChange={setThinkingLevel} />
 
                 {!isEditing && (
                   <FieldLabel className="dont-ask-toggle">

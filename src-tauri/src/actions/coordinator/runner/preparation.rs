@@ -56,9 +56,10 @@ impl Run<'_> {
             request.locale,
             self.is_cpush(),
         )?;
-        let model = models
+        let mut model = models
             .resolve_runtime_spec_with_locale(self.storage_dir, &request.model_id, request.locale)
             .await?;
+        model.thinking_level = action.thinking_level.or(model.thinking_level);
         let scope = if self.profile.require_selected_scope {
             self.cpush_scope().await?
         } else {

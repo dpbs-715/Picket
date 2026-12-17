@@ -2,6 +2,7 @@ use super::{WorkbenchPersistence, persistence, types::*};
 use crate::{
     actions::types::{ActionApprovalMode, PersistedCustomAction, compute_prompt_hash},
     i18n::LanguageKind,
+    models::types::ModelThinkingLevel,
     repository::{
         RepositoryStore,
         smoke::Fixture,
@@ -885,6 +886,7 @@ async fn persists_custom_actions_cold_restores_and_invalidates_stale_write_trust
                             template_key: Some("tpl-tag".into()),
                             label: "Release Tag".into(),
                             prompt: trusted_prompt.into(),
+                            thinking_level: Some(ModelThinkingLevel::Off),
                             skip_write_confirm: Some(true),
                             trusted_prompt_hash: Some(valid_hash.clone()),
                         },
@@ -893,6 +895,7 @@ async fn persists_custom_actions_cold_restores_and_invalidates_stale_write_trust
                             template_key: None,
                             label: "Edited Tag".into(),
                             prompt: "git tag v0.3.0 && git push origin v0.3.0".into(),
+                            thinking_level: Some(ModelThinkingLevel::High),
                             skip_write_confirm: Some(true),
                             trusted_prompt_hash: Some(valid_hash),
                         },
@@ -944,6 +947,14 @@ async fn persists_custom_actions_cold_restores_and_invalidates_stale_write_trust
     let repo_cfg = &restored.repository_settings[0];
     assert_eq!(repo_cfg.active_action_id.as_deref(), Some("act-trusted"));
     assert_eq!(repo_cfg.custom_actions.len(), 2);
+    assert_eq!(
+        repo_cfg.custom_actions[0].thinking_level,
+        Some(ModelThinkingLevel::Off)
+    );
+    assert_eq!(
+        repo_cfg.custom_actions[1].thinking_level,
+        Some(ModelThinkingLevel::High)
+    );
     assert_eq!(repo_cfg.custom_actions[0].skip_write_confirm, Some(true));
     assert!(repo_cfg.custom_actions[0].trusted_prompt_hash.is_some());
     // Edited prompt hash mismatch must automatically revoke skip_write_confirm:

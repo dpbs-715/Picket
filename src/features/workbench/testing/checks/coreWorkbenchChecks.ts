@@ -511,6 +511,13 @@ export async function runCoreWorkbenchChecks(harness: BrowserCheckHarness) {
   );
   await clickElement(document.querySelector<HTMLButtonElement>('.advanced-toggle')!);
   const formatSelect = document.querySelector<HTMLButtonElement>('[data-field="api-format"]')!;
+  const thinking = document.querySelector<HTMLElement>('[data-field="thinking-level"]')!;
+  assert(thinking.getAttribute('aria-label') === 'Default Thinking Level'
+    && thinking.querySelectorAll('[data-thinking-option]').length === 4
+    && thinking.querySelector('[data-thinking-option="off"][aria-pressed="true"]'),
+  'Model settings must start at Off and never offer inheritance');
+  await clickElement(thinking.querySelector<HTMLElement>('[data-thinking-option="medium"]')!);
+  assert(thinking.querySelector('[data-thinking-option="medium"][aria-pressed="true"]'), 'The model default must be editable');
   const ctxInput = document.querySelector<HTMLInputElement>('input[aria-label="Context Window"]')!;
   const maxOutInput = document.querySelector<HTMLInputElement>('input[aria-label="Max Output Tokens"]')!;
   assert(formatSelect?.textContent === 'Anthropic Messages (/v1/messages)', 'Anthropic default API format should be Anthropic Messages');

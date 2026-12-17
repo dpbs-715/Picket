@@ -51,6 +51,7 @@ fn sanitize_custom_action(raw: PersistedCustomAction) -> Option<PersistedCustomA
         label: raw.label.trim().into(),
         prompt,
         template_key,
+        thinking_level: raw.thinking_level,
         skip_write_confirm: trusted.then_some(true),
         trusted_prompt_hash: trusted.then_some(expected_hash),
     })

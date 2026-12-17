@@ -1,7 +1,7 @@
 import {
   CUSTOM_ACTION_LIMITS,
   DEFAULT_ACTION_APPROVAL_MODE,
-  sanitizeCustomActionConfig,
+  sanitizeCustomActionDefinition,
   type CustomActionConfig,
   type CustomActionSyncResult,
 } from '../../../../shared/custom-action-protocol';
@@ -190,7 +190,7 @@ export function computeSyncCustomActionAcrossRepos(
   overwrite = false,
   targetRepositoryIds?: readonly string[],
 ): { repositorySettings: Record<string, RepositorySettings>; result: CustomActionSyncResult } {
-  const sanitized = sanitizeCustomActionConfig(action);
+  const sanitized = sanitizeCustomActionDefinition(action);
   const templateKey = sanitized.templateKey ?? sanitized.id;
   const normalizedLabel = sanitized.label.toLowerCase();
   const nextSettings: Record<string, RepositorySettings> = { ...state.repositorySettings };
@@ -228,12 +228,7 @@ export function computeSyncCustomActionAcrossRepos(
         continue;
       }
       const existing = existingList[matchIndex];
-      const replaced = sanitizeCustomActionConfig({
-        id: existing.id,
-        templateKey,
-        label: sanitized.label,
-        prompt: sanitized.prompt,
-      });
+      const replaced = { ...sanitized, id: existing.id, templateKey };
       const updatedList = existingList.map((item, idx) => (idx === matchIndex ? replaced : item));
       nextSettings[repo.id] = {
         editor: prev?.editor ?? effectiveEditorFor(state, repo.id),
@@ -251,12 +246,7 @@ export function computeSyncCustomActionAcrossRepos(
       skipped += 1;
       continue;
     }
-    const copy: CustomActionConfig = sanitizeCustomActionConfig({
-      id: `act-${crypto.randomUUID().slice(0, 12)}`,
-      templateKey,
-      label: sanitized.label,
-      prompt: sanitized.prompt,
-    });
+    const copy = { ...sanitized, id: `act-${crypto.randomUUID().slice(0, 12)}`, templateKey };
     nextSettings[repo.id] = {
       editor: prev?.editor ?? effectiveEditorFor(state, repo.id),
       commitLanguage: prev?.commitLanguage ?? effectiveCommitLanguageFor(state, repo.id),

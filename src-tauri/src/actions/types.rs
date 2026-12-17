@@ -16,6 +16,7 @@ pub use super::profile::{
 use crate::{
     actions::session_store::SubmitSessionLedger,
     i18n::{LanguageKind, deserialize_language_or_default},
+    models::types::ModelThinkingLevel,
     repository::{
         ai_context::FrozenCPushFile,
         types::{CommitSelection, ReadTarget, RepositorySnapshot},
@@ -275,6 +276,9 @@ pub struct PersistedCustomAction {
     pub template_key: Option<String>,
     pub label: String,
     pub prompt: String,
+    // None follows the selected model; Some(Off) overrides even a non-off default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thinking_level: Option<ModelThinkingLevel>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub skip_write_confirm: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

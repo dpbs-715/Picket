@@ -23,7 +23,8 @@ async function exerciseMode({ mount, waitUntil }: BrowserCheckHarness, compact: 
   files[2] = { ...files[2], id: 'pointer', path: 'vendor/lib', submodule: true, gitStatus: 'M.',
     status: 'M', range: { kind: 'staged', added: 1, removed: 1 } };
   const initial = fixture(compact ? 'compact' : 'typing');
-  initial.repositorySettings.orders.customActions = [{ id: 'review', label: 'Review', prompt: 'Review the selected changes.' }];
+  initial.models[0].thinkingLevel = 'low';
+  initial.repositorySettings.orders.customActions = [{ id: 'review', label: 'Review', prompt: 'Review the selected changes.', thinkingLevel: 'high' }];
   const state = workbenchReducer(initial, { type: 'repositorySnapshotsSynced', snapshots: [snapshot] });
   const backend: WorkbenchBackend = {
     ...disconnectedBackend,
@@ -62,8 +63,13 @@ async function exerciseMode({ mount, waitUntil }: BrowserCheckHarness, compact: 
       .find((item) => item.textContent === label);
     const option = name?.closest('button');
     assert(option, `Missing action: ${label}`);
+    if (label === 'Review') assert(option.textContent?.includes('Thinking: High'), 'Both action pickers must show the override');
     await clickElement(option);
     assert(element('.action-split-main').textContent?.trim() === label, `Selected action should be ${label}`);
+    if (!compact) {
+      const level = label === 'Review' ? 'High' : 'Low';
+      assert(element('.model-button').textContent?.includes(`· ${level}`), `${label} should use ${level} thinking`);
+    }
   };
   await chooseAction('Review');
   await chooseAction('C-Push');

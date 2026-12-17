@@ -4,6 +4,7 @@ use crate::{
     actions::{coordinator::ActiveOperationGuard, types::*},
     error::{AppError, AppErrorCode},
     i18n::{self, LanguageKind},
+    models::types::ModelThinkingLevel,
     repo_lock::{RepoWriteKind, RepoWriteLease},
     repository::{self, types::ReadTarget},
 };
@@ -14,6 +15,7 @@ pub(super) struct Definition {
     pub label: String,
     pub prompt: String,
     pub hash: String,
+    pub thinking_level: Option<ModelThinkingLevel>,
 }
 
 impl Definition {
@@ -27,6 +29,7 @@ impl Definition {
                 label: "C-Push".into(),
                 prompt: String::new(),
                 hash: String::new(),
+                thinking_level: None,
             }),
             ActionProfileKind::CustomAction => {
                 let missing =
@@ -42,6 +45,7 @@ impl Definition {
                     label,
                     hash: compute_prompt_hash(&prompt),
                     prompt,
+                    thinking_level: cfg.thinking_level,
                 })
             }
             other => Err(invalid(format!(

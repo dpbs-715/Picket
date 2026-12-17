@@ -29,6 +29,7 @@ import {
   type MessageUserRequest,
 } from './message-user-protocol';
 import { decodeGitReadReply, GIT_READ_PROTOCOL_VERSION } from './git-read-protocol';
+import { isModelThinkingLevel } from './model-protocol';
 import { sha256Hex } from './sha256';
 import type { GitReadTarget, GitRepositorySnapshot } from './git-read-protocol';
 import {
@@ -139,22 +140,29 @@ export function isCustomActionWriteTrusted(action: CustomActionConfig): boolean 
   );
 }
 
-export function sanitizeCustomActionConfig(raw: CustomActionConfig): CustomActionConfig {
+// Only the definition may be copied across repositories, never the local write trust.
+export function sanitizeCustomActionDefinition(raw: CustomActionConfig): CustomActionConfig {
   const id = raw.id.trim().slice(0, CUSTOM_ACTION_LIMITS.maxIdChars);
   const label = raw.label.trim().slice(0, CUSTOM_ACTION_LIMITS.maxLabelChars);
   const prompt = normalizeCustomActionPrompt(raw.prompt).slice(0, CUSTOM_ACTION_LIMITS.maxPromptChars);
   const templateKey = raw.templateKey?.trim()
     ? raw.templateKey.trim().slice(0, CUSTOM_ACTION_LIMITS.maxIdChars)
     : undefined;
-  const expectedHash = computeCustomActionPromptHash(prompt);
-  const trusted = Boolean(raw.skipWriteConfirm && raw.trustedPromptHash === expectedHash);
   return {
     id,
     ...(templateKey ? { templateKey } : {}),
     label,
     prompt,
-    ...(trusted ? { skipWriteConfirm: true, trustedPromptHash: expectedHash } : {}),
+    ...(isModelThinkingLevel(raw.thinkingLevel) ? { thinkingLevel: raw.thinkingLevel } : {}),
   };
+}
+
+export function sanitizeCustomActionConfig(raw: CustomActionConfig): CustomActionConfig {
+  const definition = sanitizeCustomActionDefinition(raw);
+  if (!raw.skipWriteConfirm || raw.trustedPromptHash !== computeCustomActionPromptHash(definition.prompt)) {
+    return definition;
+  }
+  return { ...definition, skipWriteConfirm: true, trustedPromptHash: raw.trustedPromptHash };
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -171,6 +179,7 @@ export function decodeCustomActionConfig(value: unknown): CustomActionConfig {
     || typeof value.label !== 'string' || !value.label.trim() || value.label.trim().length > CUSTOM_ACTION_LIMITS.maxLabelChars
     || typeof value.prompt !== 'string' || !value.prompt.trim() || value.prompt.trim().length > CUSTOM_ACTION_LIMITS.maxPromptChars
     || !(value.templateKey === undefined || value.templateKey === null || (typeof value.templateKey === 'string' && value.templateKey.trim().length <= CUSTOM_ACTION_LIMITS.maxIdChars))
+    || !(value.thinkingLevel === undefined || value.thinkingLevel === null || isModelThinkingLevel(value.thinkingLevel))
     || !(value.skipWriteConfirm === undefined || value.skipWriteConfirm === null || typeof value.skipWriteConfirm === 'boolean')
     || !(value.trustedPromptHash === undefined || value.trustedPromptHash === null || typeof value.trustedPromptHash === 'string')) {
     throw new Error('Invalid custom action configuration.');
@@ -180,6 +189,7 @@ export function decodeCustomActionConfig(value: unknown): CustomActionConfig {
     ...(typeof value.templateKey === 'string' && value.templateKey.trim() ? { templateKey: value.templateKey } : {}),
     label: value.label,
     prompt: value.prompt,
+    ...(value.thinkingLevel != null ? { thinkingLevel: value.thinkingLevel } : {}),
     ...(typeof value.skipWriteConfirm === 'boolean' ? { skipWriteConfirm: value.skipWriteConfirm } : {}),
     ...(typeof value.trustedPromptHash === 'string' && value.trustedPromptHash ? { trustedPromptHash: value.trustedPromptHash } : {}),
   });

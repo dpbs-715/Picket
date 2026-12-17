@@ -12,6 +12,7 @@ import { formatModelDisplayLabel } from '../../settings/modelProviders';
 import type { ModelConfiguration, ProviderConnection } from '../../settings/modelProviders';
 import { primaryAction } from '../state/workbench';
 import type { Worktree } from '../state/workbench';
+import { CustomActionMenuLabel } from './CustomActionMenuLabel';
 
 interface Props {
   worktree?: Worktree;
@@ -59,6 +60,9 @@ export function ActionFooter(props: Props) {
   const activeDisplayLabel = model
     ? formatModelDisplayLabel(model, props.connections, props.models)
     : '';
+  const thinkingLevel = props.activeAction?.thinkingLevel ?? model?.thinkingLevel;
+  const thinkingLabel = thinkingLevel && t.modelForm.thinkingLevels[thinkingLevel];
+  const modelTitle = thinkingLabel ? `${activeDisplayLabel} · ${t.modelForm.thinkingMeta(thinkingLabel)}` : activeDisplayLabel;
 
   return (
     <footer className={`action-footer ${props.hasPromptAbove ? 'has-prompt-above' : ''}`}>
@@ -69,9 +73,10 @@ export function ActionFooter(props: Props) {
           </Button>
         ) : (
           <Popover open={menuOpen} onOpenChange={setMenuOpen} side="top" title={t.footer.selectModelTitle} className="model-menu"
-            trigger={<Button className="context-button model-button" title={activeDisplayLabel}>
+            trigger={<Button className="context-button model-button" title={modelTitle}>
               <Icon name="cpu" />
               <span className="mono truncate">{activeDisplayLabel}</span>
+              {thinkingLabel && <span className="muted small">· {thinkingLabel}</span>}
               <RotatingChevron open={menuOpen} direction="down-up" />
             </Button>}>
             {props.models.map((item) => {
@@ -157,10 +162,7 @@ export function ActionFooter(props: Props) {
                 </DropdownMenuItem>
                 {props.customActions.map((item) => (
                   <DropdownMenuItem key={item.id} className="action-picker-choice" aria-current={props.activeAction?.id === item.id || undefined} onClick={() => props.onSelectAction(item.id)}>
-                    <span className="model-menu-label">
-                      <span className="model-menu-name truncate" title={item.label}>{item.label}</span>
-                      <span className="muted small mono truncate">{item.prompt}</span>
-                    </span>
+                    <CustomActionMenuLabel action={item} />
                     {props.activeAction?.id === item.id && <Icon name="check" className="action-picker-check" />}
                   </DropdownMenuItem>
                 ))}

@@ -130,7 +130,9 @@ Use **Custom Actions** for recurring Git tasks, or switch to **Run** to manage l
 
 ### Model Providers
 
-Configure each provider connection once (base URL &amp; API key), then fetch remote models or add child models on demand. Each model can optionally set a **Thinking Level** (`Off` / `Low` / `Medium` / `High`, defaulting to `Off` and falling back automatically if a provider rejects reasoning parameters).
+Configure each provider connection once (base URL &amp; API key), then fetch remote models or add child models on demand. Set the **Default Thinking Level** (`Off` / `Low` / `Medium` / `High`, initially `Off`) in each model’s advanced settings. Picket falls back to `Off` if the provider rejects reasoning parameters.
+
+**C-Push** uses the selected model’s default. New and existing **Custom Actions** follow it too, unless you choose a different level in the action editor. An explicit `Off` overrides an enabled default. The choice syncs with the action across repositories and never changes the model’s settings. Choose `Model default` to follow the selected model again.
 
 | Provider | Default API Format | Notes |
 | --- | --- | --- |

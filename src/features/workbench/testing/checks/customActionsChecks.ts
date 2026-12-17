@@ -151,11 +151,49 @@ async function checkDraftCancellation({ mount, waitUntil, checks }: BrowserCheck
   checks.push('Draft generation: validation recovery, single stop control, Escape cancellation, retry and pending guard');
 }
 
+async function checkThinkingOverride({ mount, checks }: BrowserCheckHarness) {
+  const state = fixture('typing');
+  state.models[0].thinkingLevel = 'low';
+  state.models[1].thinkingLevel = 'medium';
+  const review = { id: 'review', label: 'Review', prompt: 'Check the changes' };
+  state.repositorySettings.orders.customActions = [review];
+  state.repositorySettings.orders.activeActionId = review.id;
+  await mount(state, {
+    ...disconnectedBackend,
+    async execute(command) {
+      if (command.kind !== 'selectModel') return disconnectedBackend.execute(command);
+      return { protocolVersion: 2, connections: state.connections, models: state.models, activeModelId: command.modelId };
+    },
+  });
+  const model = () => document.querySelector<HTMLButtonElement>('.model-button')!;
+  const edit = async (current: string, next: string) => {
+    const pill = document.querySelector<HTMLButtonElement>('.action-context-pill')!;
+    if (pill.getAttribute('aria-expanded') !== 'true') await clickElement(pill);
+    await clickElement(document.querySelector<HTMLButtonElement>('.custom-action-preview-actions button')!);
+    const group = document.querySelector<HTMLElement>('.custom-action-form [data-field="thinking-level"]')!;
+    assert(group.querySelectorAll('[data-thinking-option]').length === 5 && group.scrollWidth <= group.clientWidth + 1
+      && group.querySelector(`[data-thinking-option="${current}"][aria-pressed="true"]`),
+    `Action editor must fit five choices and restore ${current}`);
+    await clickElement(group.querySelector<HTMLElement>(`[data-thinking-option="${next}"]`)!);
+    await click('Save Action');
+  };
+  assert(model().textContent?.includes('· Low'), 'Existing actions must inherit the selected model');
+  await edit('inherit', 'off');
+  assert(model().textContent?.includes('· Off'), 'Off must override Low');
+  await clickElement(model());
+  await clickElement(document.querySelector<HTMLButtonElement>('.model-menu button[aria-pressed="false"]')!);
+  assert(model().textContent?.includes('GPT-4.1') && model().textContent?.includes('· Off'), 'A model switch must keep an explicit Off');
+  await edit('off', 'inherit');
+  assert(model().textContent?.includes('· Medium'), 'Restoring inheritance must use the new model default');
+  checks.push('Custom Actions: inherited thinking, explicit Off, model switch and restoration of the new default');
+}
+
 export async function runCustomActionsChecks(harness: BrowserCheckHarness) {
   const { root, checks, nextKey, createReadsBackend, setInstantMotion, waitUntil, mount } = harness;
   const reads = createReadsBackend();
   await checkCancelExecution(harness);
   await checkActionManagement(harness);
+  await checkThinkingOverride(harness);
   // Repository-bound Custom Actions: Full/Compact switching, draft creation, repository sync, and host approval.
   {
     const phase2Sub: { receive?: (event: WorkbenchEvent) => void } = {};
@@ -389,6 +427,9 @@ export async function runCustomActionsChecks(harness: BrowserCheckHarness) {
         && document.querySelector<HTMLTextAreaElement>('.custom-action-form textarea')?.value.includes('git tag -a v0.2.0'),
       'Create with Pi draft did not populate the editable button form',
     );
+    assert(document.querySelector('.custom-action-form [data-thinking-option="inherit"][aria-pressed="true"]'),
+      'Generated actions should default to following the model');
+    await clickElement(document.querySelector<HTMLElement>('.custom-action-form [data-thinking-option="high"]')!);
     await clickElement(document.querySelector<HTMLInputElement>('[data-sync-select-all]')!);
     assert(
       document.querySelector<HTMLButtonElement>('.custom-action-form button[type="submit"]')?.textContent?.trim() === 'Save & Sync (1)',
@@ -419,6 +460,8 @@ export async function runCustomActionsChecks(harness: BrowserCheckHarness) {
     await clickElement(contextPill);
     await clickElement(mainBtn);
     await tick();
+    assert(phase2Cmds.some((command) => command.kind === 'startAction' && command.action?.thinkingLevel === 'high'),
+      'The selected thinking override must reach the custom action request');
     assert(Boolean(document.querySelector('.message-expanded')), 'Tier-2 write confirmation should open in MessageDock');
     const approveBtn = document.querySelector<HTMLButtonElement>('.d2-opt-btn[data-option-id="approve-write"]')!;
     const cancelOptBtn = document.querySelector<HTMLButtonElement>('.d2-opt-btn[data-option-id="cancel-write"]')!;
