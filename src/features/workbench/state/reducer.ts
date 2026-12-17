@@ -202,7 +202,7 @@ export function workbenchReducer(state: WorkbenchState, action: WorkbenchAction)
       navigationRevision: state.navigationRevision + 1,
       repositoryBranches: {
         ...state.repositoryBranches,
-        [action.repositoryId]: { requestId: action.requestId, navigationRevision: state.navigationRevision + 1 },
+        [action.repositoryId]: { requestId: action.requestId, navigationRevision: state.navigationRevision + 1, fetching: !!action.fetching },
       },
     };
   }

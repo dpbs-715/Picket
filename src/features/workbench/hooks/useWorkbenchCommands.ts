@@ -84,7 +84,10 @@ export function useWorkbenchCommands({
       dispatch({ type: 'repositoryReadStarted', key: readKey, requestId: command.requestId });
     }
     if (command.kind === 'switchBranch' || command.kind === 'checkoutRemoteBranch' || command.kind === 'localGit') {
-      dispatch({ type: 'repositoryBranchStarted', repositoryId: command.target.repositoryId, requestId: command.requestId });
+      dispatch({
+        type: 'repositoryBranchStarted', repositoryId: command.target.repositoryId, requestId: command.requestId,
+        fetching: command.kind === 'localGit' && command.operation.kind === 'fetchRemote',
+      });
     }
 
     try {

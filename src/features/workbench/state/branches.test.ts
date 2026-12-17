@@ -75,6 +75,16 @@ describe('Branch switching merged with local prompts and view state', () => {
     state = finish(state, result); expect(source(state).selectedIds).not.toContain('order');
   });
 
+  it('shows Fetch progress only for the matching repository request', () => {
+    const fetching = workbenchReducer(initial(), { type: 'repositoryBranchStarted', repositoryId: 'orders', requestId: 'fetch', fetching: true });
+    expect(fetching.repositoryBranches.orders.fetching).toBe(true);
+    expect(workbenchReducer(fetching, { type: 'repositoryBranchFailed', repositoryId: 'orders', requestId: 'older' })).toBe(fetching);
+    expect(finish(fetching, reply(fetching))).toBe(fetching);
+    const failed = workbenchReducer(fetching, { type: 'repositoryBranchFailed', repositoryId: 'orders', requestId: 'fetch' });
+    expect(failed.repositoryBranches.orders).toBeUndefined();
+    expect(started(failed).repositoryBranches.orders.fetching).toBe(false);
+  });
+
   it('preserves original branch, prompt, and selection on failure', () => {
     let state = started(initial()); const before = source(state);
     state = workbenchReducer(state, { type: 'repositoryBranchFailed', repositoryId: 'orders', requestId: 'branch' });

@@ -232,11 +232,9 @@ export function BranchPickerContent({ compact, searchInputRef, state, repository
     <div className="branch-picker-browser" inert={layerActive}>
       <BranchPickerToolbar resultsId={resultsId} query={query} onSearch={search} inputRef={searchInputRef}
         actions={management && {
-          remotes, createDisabled: writeDisabled || !worktree.head,
-          onFetch: writeDisabled || !worktree.gitMetadataId || !onFetchRemote ? undefined : (remote) => {
-            onFetchRemote(remote);
-            onClose();
-          },
+          remotes, fetching: !!state.repositoryBranches[worktree.repositoryId]?.fetching,
+          onFetch: writeDisabled || !worktree.gitMetadataId ? undefined : onFetchRemote,
+          createDisabled: writeDisabled || !worktree.head,
           createBranch: () => create('newBranch'), createWorktree: () => create('newWorktree'),
         }} />
       <div id={resultsId} className="branch-picker-list scroll-area" ref={listRef}

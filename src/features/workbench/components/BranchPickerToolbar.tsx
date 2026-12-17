@@ -7,14 +7,15 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 
 interface FetchProps {
   remotes: string[];
+  fetching: boolean;
   onFetch?(remote: string): void;
 }
 
-function FetchUpdates({ remotes, onFetch }: FetchProps) {
+function FetchUpdates({ remotes, fetching, onFetch }: FetchProps) {
   const { t: { localGit: copy } } = useI18n();
-  const disabled = !onFetch || !remotes.length;
+  const disabled = fetching || !onFetch || !remotes.length;
   const single = remotes.length === 1 ? remotes[0] : undefined;
-  const trigger = <IconButton icon="cloudDownload" className="branch-picker-fetch" label={copy.fetchUpdates}
+  const trigger = <IconButton icon={fetching ? 'loader' : 'cloudDownload'} busy={fetching} className="branch-picker-fetch" label={copy.fetchUpdates}
     title={single ? copy.fetchRemote(single) : copy.fetchUpdates} disabled={disabled}
     onClick={single ? () => onFetch?.(single) : undefined} />;
   if (remotes.length <= 1) return trigger;
@@ -47,7 +48,7 @@ export function BranchPickerToolbar({ resultsId, query, onSearch, inputRef, acti
           event.stopPropagation();
           onSearch('');
         }} />
-      {actions && <FetchUpdates remotes={actions.remotes} onFetch={actions.onFetch} />}
+      {actions && <FetchUpdates remotes={actions.remotes} fetching={actions.fetching} onFetch={actions.onFetch} />}
     </div>
     {actions && <div className="branch-picker-shortcuts">
       <Button className="branch-picker-shortcut" data-branch-shortcut="newBranch" disabled={actions.createDisabled} onClick={actions.createBranch}>

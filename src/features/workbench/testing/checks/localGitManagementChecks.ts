@@ -31,6 +31,22 @@ export async function runLocalGitManagementChecks({ mount, waitUntil, checks, ne
     return state;
   };
   let rejectNext = false;
+  let fetchGate: Promise<void> | undefined;
+  async function checkFetchProgress(trigger: HTMLButtonElement, start: () => Promise<void>) {
+    const cloud = trigger.querySelector('path')?.getAttribute('d');
+    let release!: () => void;
+    fetchGate = new Promise<void>((resolve) => { release = resolve; });
+    await start();
+    const spinner = trigger.querySelector('[data-slot="spinner"]');
+    assert(trigger.isConnected && trigger.disabled && trigger.getAttribute('aria-busy') === 'true'
+      && spinner && spinner.querySelector('path')?.getAttribute('d') !== cloud && getComputedStyle(spinner).animationName !== 'none',
+      'Fetch keeps the picker open and replaces the cloud with a disabled, animated loading icon');
+    await act(async () => { release(); });
+    fetchGate = undefined;
+    assert(trigger.isConnected && !trigger.disabled && trigger.getAttribute('aria-busy') !== 'true'
+      && !trigger.querySelector('[data-slot="spinner"]') && cloud && trigger.querySelector('path')?.getAttribute('d') === cloud,
+      'Finishing Fetch restores the cloud in the same picker');
+  }
   let pauseNextMerge = false;
   let state = stateFor('typing');
   let gitState = currentSnapshot();
@@ -58,6 +74,7 @@ export async function runLocalGitManagementChecks({ mount, waitUntil, checks, ne
       if (command.kind !== 'localGit') return disconnectedBackend.execute(command);
       const { kind: _kind, ...request } = command;
       calls.push(request);
+      if (command.operation.kind === 'fetchRemote' && fetchGate) await fetchGate;
       if (rejectNext) {
         rejectNext = false;
         throw new Error(command.operation.kind === 'fetchRemote' ? 'Cannot connect to remote.' : 'The worktree contains ignored files.\n\nBlocking paths:\n.env.local');
@@ -173,13 +190,15 @@ export async function runLocalGitManagementChecks({ mount, waitUntil, checks, ne
     const compact = await openBranches(true);
     const compactFetch = button(copy.fetchUpdates);
     const beforeFetch = calls.length;
-    await act(async () => { compactFetch.click(); compactFetch.click(); });
+    await checkFetchProgress(compactFetch, async () => {
+      await act(async () => { compactFetch.click(); compactFetch.click(); });
+    });
     const fetched = calls.at(-1)!;
     assert(calls.length === beforeFetch + 1 && fetched.operation.kind === 'fetchRemote' && fetched.operation.remote === 'upstream'
       && fetched.branchToken === 'token-pay-tree' && fetched.gitMetadataId === 'checkout-pay-tree' && !form()
       && document.querySelector('.workbench')?.getAttribute('data-window-size') === 'compact'
-      && !document.querySelector('.compact-branches-drawer'), 'Compact Fetch runs once immediately and closes the drawer without expanding');
-    await openBranches(true);
+      && compact.getAttribute('aria-expanded') === 'true' && document.querySelector('.compact-branches-drawer'),
+      'Compact Fetch runs once and keeps the branch drawer open without expanding the window');
     await clickElement(localRow('feat/invoice'));
     const detail = document.querySelector<HTMLElement>('.compact-branches-drawer .branch-inline-actions');
     assert(detail && compact.textContent?.includes('feat/pay') && !document.querySelector('.branch-action-menu'),
@@ -259,22 +278,26 @@ export async function runLocalGitManagementChecks({ mount, waitUntil, checks, ne
   gitState = currentSnapshot();
   await mount(state, backend);
   const beforeRetry = calls.length;
-  await openBranches();
+  const singlePicker = await openBranches();
+  const singleFetch = button(copy.fetchUpdates);
+  const filter = document.querySelector<HTMLInputElement>('.branch-picker-search input')!;
+  type(filter, 'invoice');
   rejectNext = true;
-  await clickElement(button(copy.fetchUpdates));
-  assert(calls.length === beforeRetry + 1 && !form() && document.querySelector('.action-footer [data-notice-tone="warning"]'),
-    'A failed one-click Fetch reports the error in the footer without opening the Dock');
-  await openBranches();
-  await clickElement(button(copy.fetchUpdates));
-  assert(calls.length === beforeRetry + 2 && !form()
+  await checkFetchProgress(singleFetch, () => clickElement(singleFetch));
+  assert(calls.length === beforeRetry + 1 && !form() && document.querySelector('.action-footer [data-notice-tone="warning"]')
+    && singlePicker.getAttribute('aria-expanded') === 'true' && filter.value === 'invoice',
+    'A failed Fetch reports the error in the footer and preserves the open picker and its filter');
+  await checkFetchProgress(singleFetch, () => clickElement(singleFetch));
+  assert(calls.length === beforeRetry + 2 && !form() && singlePicker.getAttribute('aria-expanded') === 'true'
+    && filter.value === 'invoice' && localRow('feat/invoice') && !localRow('feat/pay')
     && document.querySelector('.footer-notice-announcement')?.textContent === copy.fetchedRemote('upstream'),
-    'A one-click retry fetches the same remote and reports success');
+    'Retrying from the same picker reports success without clearing the search');
 
   state = stateFor('typing');
   gitState = currentSnapshot();
   await mount(state, backend);
   const openRemotes = async () => {
-    await openBranches();
+    if (document.querySelector('.branch-anchor > button')?.getAttribute('aria-expanded') !== 'true') await openBranches();
     const group = [...document.querySelectorAll<HTMLButtonElement>('.branch-menu .branch-group-toggle')].find((item) => item.textContent?.includes('Remote Branches'))!;
     if (group.getAttribute('aria-expanded') !== 'true') await clickElement(group);
   };
@@ -315,10 +338,12 @@ export async function runLocalGitManagementChecks({ mount, waitUntil, checks, ne
   assert(fetchButton.isConnected && calls.length === beforeRemote && !form(), 'Cancelling the choice leaves the branch picker open without fetching');
   await clickElement(fetchButton);
   await waitUntil(() => !!remoteChoice(), 'Fetch options reopen after Escape');
-  await clickElement(remoteChoice()!);
+  await checkFetchProgress(fetchButton, () => clickElement(remoteChoice()!));
   const fetch = calls.at(-1)!;
   assert(calls.length === beforeRemote + 1 && fetch.operation.kind === 'fetchRemote' && fetch.operation.remote === 'empty-remote'
-    && fetch.target.worktreeId === 'pay-tree' && !form(), 'Choosing even a remote with no tracking branches fetches it immediately');
+    && fetch.target.worktreeId === 'pay-tree' && !form() && !remoteChoice()
+    && document.querySelector('.branch-anchor > button')?.getAttribute('aria-expanded') === 'true',
+    'Choosing a remote closes only the remote choices and runs Fetch without confirmation');
 
   await remoteRow('upstream/feat/reconcile');
   assert(operation('checkout')?.textContent === copy.checkout && operation('create-branch')?.textContent === copy.newLocalBranch
@@ -351,6 +376,6 @@ export async function runLocalGitManagementChecks({ mount, waitUntil, checks, ne
   const remoteMerge = calls.at(-1)!;
   assert(remoteMerge.operation.kind === 'mergeRemoteBranch' && remoteMerge.operation.source.name === 'upstream/main'
     && remoteMerge.target.worktreeId === 'pay-tree', 'Confirm merges the selected remote ref into the checkout counted in the Dock');
-  checks.push('Branch picker toolbar: fixed creation rows, branch and directory search, one-click Fetch in Compact and immediate Fetch after remote selection in Full');
+  checks.push('Branch picker toolbar: branch and directory search, in-place Fetch spinner, error retry, remote selection and preserved Full and Compact pickers');
   checks.push('Remote branch actions: exact origin for creation and merge, same-name checkout protection, explicit fetch for a configured remote with no branches');
 }
