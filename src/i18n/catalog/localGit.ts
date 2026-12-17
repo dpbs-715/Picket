@@ -44,11 +44,8 @@ export interface LocalGitMessages {
     remoteStartLocalCopy: string;
     remoteWorktreeNeedsBranch: string;
     fetchUpdates: string;
-    fetchRemoteLabel: string;
     chooseFetchRemote: string;
-    fetchRemoteUnavailable: string;
     fetchRemote: (remote: string) => string;
-    confirmFetch: (remote: string) => string;
     fetchedRemote: (remote: string) => string;
     confirmContinue: string;
     confirmAbort: string;
@@ -112,11 +109,8 @@ export const localGitEn: LocalGitMessages = { localGit: {
   remoteStartLocalCopy: 'Uses the local record of the remote branch. No fetch or upstream change.',
   remoteWorktreeNeedsBranch: 'Create a local branch to check out this remote starting point in a new worktree.',
   fetchUpdates: 'Fetch Updates',
-  fetchRemoteLabel: 'Remote',
   chooseFetchRemote: 'Choose a remote',
-  fetchRemoteUnavailable: 'No remote is available. Refresh Git status and try again.',
-  fetchRemote: (remote) => `Fetch Updates from ${remote}…`,
-  confirmFetch: (remote) => `Update local tracking records from ${remote}. This will not switch branches or change files.`,
+  fetchRemote: (remote) => `Fetch Updates from ${remote}`,
   fetchedRemote: (remote) => `Fetched updates from ${remote}.`,
   confirmContinue: 'Finish this merge using the staged resolutions. Nothing will be pushed.',
   confirmAbort: 'Abort this merge and return this directory to its pre-merge state.',
@@ -179,11 +173,8 @@ export const localGitZh: LocalGitMessages = { localGit: {
   remoteStartLocalCopy: '使用远程分支在本机的记录，不联网，也不设置跟踪分支。',
   remoteWorktreeNeedsBranch: '需要新建一条本地分支，才能在新工作树里使用这个远程起点。',
   fetchUpdates: '获取更新',
-  fetchRemoteLabel: '远程仓库',
   chooseFetchRemote: '选择远程仓库',
-  fetchRemoteUnavailable: '没有可用的远程仓库。请刷新 Git 状态后再试。',
-  fetchRemote: (remote) => `从 ${remote} 获取更新…`,
-  confirmFetch: (remote) => `从 ${remote} 更新本机的远程分支记录，不切换分支，也不改动文件。`,
+  fetchRemote: (remote) => `从 ${remote} 获取更新`,
   fetchedRemote: (remote) => `已从 ${remote} 获取更新。`,
   confirmContinue: '用已暂存的解决结果完成合并，不会推送。',
   confirmAbort: '取消这次合并，将此目录恢复到合并前的状态。',

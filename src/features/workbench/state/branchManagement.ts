@@ -1,6 +1,8 @@
 import type { Branch, RemoteBranch } from '../../../../shared/generated';
-import type { BranchTip, LocalBranchStart, LocalGitOperation, WorktreeBranch, WorktreeParent } from '../../../../shared/local-git-protocol';
-import type { Worktree } from './types';
+import type { BranchTip, LocalBranchStart, LocalGitOperation, LocalGitRequest, WorktreeBranch, WorktreeParent } from '../../../../shared/local-git-protocol';
+import { matchesTarget } from './reducerEvents';
+import { targetOf } from './selectors';
+import type { WorkbenchState, Worktree } from './types';
 
 export interface BranchSource {
   id: string;
@@ -17,7 +19,6 @@ export type WorktreeRemovalTarget = Pick<Worktree,
 export type BranchManagementIntent =
   | { kind: 'newBranch' | 'newWorktree'; sources: BranchSource[]; defaultSource: string }
   | { kind: 'mergeBranch' | 'mergeRemoteBranch'; source: BranchTip }
-  | { kind: 'fetchRemote'; remotes: string[] }
   | { kind: 'deleteBranch'; tip: BranchTip }
   | { kind: 'removeWorktree'; tree: WorktreeRemovalTarget }
   | { kind: 'mergeStatus' }
@@ -25,7 +26,6 @@ export type BranchManagementIntent =
 
 export interface BranchManagementDraft {
   selectedSource: string;
-  selectedRemote?: string;
   createNew: boolean;
   name: string;
   folder?: string;
@@ -53,9 +53,19 @@ export function branchCreationIntent(kind: 'newBranch' | 'newWorktree', worktree
 }
 
 export function branchDraft(intent: BranchManagementIntent): BranchManagementDraft {
+  return { selectedSource: 'defaultSource' in intent ? intent.defaultSource : '', createNew: false, name: '' };
+}
+
+export function fetchRemoteRequest(state: WorkbenchState, owner: Worktree, remote: string, requestId: string): LocalGitRequest | undefined {
+  const active = state.worktrees.find((tree) => tree.worktreeId === state.activeWorktreeId);
+  const target = targetOf(owner);
+  if (!active || active.readError || active.mergeInProgress || !matchesTarget(active, target)
+    || !owner.branchToken || active.branchToken !== owner.branchToken
+    || !owner.gitMetadataId || active.gitMetadataId !== owner.gitMetadataId
+    || !state.repositories.find((repo) => repo.id === target.repositoryId)?.remotes?.includes(remote)) return;
   return {
-    selectedSource: 'defaultSource' in intent ? intent.defaultSource : '', createNew: false, name: '',
-    ...(intent.kind === 'fetchRemote' && intent.remotes.length === 1 ? { selectedRemote: intent.remotes[0] } : {}),
+    target, requestId, branchToken: owner.branchToken, gitMetadataId: owner.gitMetadataId, locale: state.locale,
+    operation: { kind: 'fetchRemote', remote },
   };
 }
 

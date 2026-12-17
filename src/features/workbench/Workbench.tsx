@@ -314,6 +314,7 @@ export function Workbench({
     pullBusy: syncing,
     onPull: syncing || repoHasActiveSession ? undefined : commands.pullRebase,
     onBranch: commands.checkoutBranch,
+    onFetchRemote: repoGitBusy || localGitPicking || windowMode.pinBusy ? undefined : commands.fetchRemote,
     onSwitchWorktree: commands.switchWorktree,
   };
   const bindRemoteDisabled = repoGitBusy || windowMode.pinBusy;

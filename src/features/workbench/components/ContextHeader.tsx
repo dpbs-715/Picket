@@ -163,7 +163,7 @@ export function ContextHeader(props: Props) {
             </Button>}>
             {worktree && <BranchPickerContent key={branchPickerVisit} state={state} worktree={worktree} repository={repository} repoWorktrees={repoWorktrees}
               expandedSections={expandedSections} onSetSection={setSectionOpen} branchDisabled={branchDisabled}
-              onClose={close} onSwitchWorktree={switchTree} onSubmitBranch={submitBranch}
+              onClose={close} onSwitchWorktree={switchTree} onSubmitBranch={submitBranch} onFetchRemote={props.onFetchRemote}
               management={props.branchManagement && ((intent) => {
                 const opened = props.branchManagement!(intent);
                 if (opened) setReturnBranchFocus(false);

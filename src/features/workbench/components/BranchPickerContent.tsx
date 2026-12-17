@@ -43,6 +43,7 @@ interface BranchPickerContentProps {
   onClose(): void;
   onSwitchWorktree(worktreeId: string): void;
   onSubmitBranch(kind: GitBranchAction, branch: string): Promise<boolean>;
+  onFetchRemote?(remote: string): void;
   management?(intent: BranchManagementIntent): boolean;
   directoryActions?: RepositoryMenuActions;
   onLayerActiveChange?(active: boolean): void;
@@ -60,7 +61,7 @@ type BranchChoice = { kind: 'local'; branch: Branch } | { kind: 'remote'; branch
 type BranchDetail = { kind: BranchChoice['kind']; name: string; keyboard: boolean };
 
 export function BranchPickerContent({ compact, searchInputRef, state, repository, worktree, repoWorktrees, branchDisabled,
-  expandedSections, onSetSection, onClose, onSwitchWorktree, onSubmitBranch, management, directoryActions, onLayerActiveChange }: BranchPickerContentProps) {
+  expandedSections, onSetSection, onClose, onSwitchWorktree, onSubmitBranch, onFetchRemote, management, directoryActions, onLayerActiveChange }: BranchPickerContentProps) {
   const { t } = useI18n();
   const c = t.localGit;
   const sideMenu = useSyncExternalStore(subscribeToSideMenuSpace, sideMenuFits, noSideMenu);
@@ -231,8 +232,11 @@ export function BranchPickerContent({ compact, searchInputRef, state, repository
     <div className="branch-picker-browser" inert={layerActive}>
       <BranchPickerToolbar resultsId={resultsId} query={query} onSearch={search} inputRef={searchInputRef}
         actions={management && {
-          fetchDisabled: writeDisabled || !remotes.length, createDisabled: writeDisabled || !worktree.head,
-          fetch: () => askInDock({ kind: 'fetchRemote', remotes }),
+          remotes, createDisabled: writeDisabled || !worktree.head,
+          onFetch: writeDisabled || !worktree.gitMetadataId || !onFetchRemote ? undefined : (remote) => {
+            onFetchRemote(remote);
+            onClose();
+          },
           createBranch: () => create('newBranch'), createWorktree: () => create('newWorktree'),
         }} />
       <div id={resultsId} className="branch-picker-list scroll-area" ref={listRef}

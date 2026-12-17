@@ -11,6 +11,7 @@ import { getMessages } from '../../../i18n';
 import type { ModelConfiguration } from '../../settings/modelProviders';
 import { isRepositoryPickerCommand, type WorkbenchCommand } from '../commands';
 import { executeCommand, type CommandServices } from '../services';
+import { fetchRemoteRequest } from '../state/branchManagement';
 import {
   computeSyncCustomActionAcrossRepos,
   isActiveSession,
@@ -132,6 +133,16 @@ export function useWorkbenchCommands({
       kind, branch, branchToken: worktree.branchToken ?? '',
       target: targetOf(worktree), requestId: crypto.randomUUID(), locale: state.locale,
     });
+  }
+
+  function fetchRemote(remote: string) {
+    if (!worktree) return;
+    const request = fetchRemoteRequest(latestState.current, worktree, remote, crypto.randomUUID());
+    if (!request) {
+      notify(t.localGit.stale, worktree.worktreeId, { tone: 'warning' });
+      return;
+    }
+    void execute({ kind: 'localGit', ...request });
   }
 
   function pullRebase() {
@@ -455,6 +466,7 @@ export function useWorkbenchCommands({
     execute,
     switchWorktree,
     checkoutBranch,
+    fetchRemote,
     pullRebase,
     setLocalKeep,
     openFile,

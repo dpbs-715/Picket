@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { fixture } from '../testing/fixtures';
-import { branchCreationIntent, branchDraft, describeWorktreeDraft } from './branchManagement';
+import { branchCreationIntent, branchDraft, describeWorktreeDraft, fetchRemoteRequest } from './branchManagement';
 
 const current = fixture().worktrees[0];
 const head = 'a'.repeat(40);
@@ -13,9 +13,27 @@ function creation(from?: string) {
   return { source: intent.sources.find((source) => source.id === intent.defaultSource)!, draft: { ...branchDraft(intent), parent } };
 }
 
-it('defaults Fetch only when the repository has one remote', () => {
-  expect(branchDraft({ kind: 'fetchRemote', remotes: ['origin'] }).selectedRemote).toBe('origin');
-  expect(branchDraft({ kind: 'fetchRemote', remotes: ['origin', 'upstream'] }).selectedRemote).toBeUndefined();
+it('binds Fetch to one configured remote and rejects a stale picker target', () => {
+  const state = fixture();
+  const owner = { ...current, branchToken: 'branch-token', gitMetadataId: 'metadata' };
+  state.activeWorktreeId = owner.worktreeId;
+  state.worktrees = [owner];
+  const repo = state.repositories.find((repo) => repo.id === owner.repositoryId)!;
+  repo.remotes = ['upstream', 'other'];
+  expect(fetchRemoteRequest(state, owner, 'other', 'fetch-1')).toMatchObject({
+    requestId: 'fetch-1', branchToken: 'branch-token', gitMetadataId: 'metadata',
+    target: { repositoryId: owner.repositoryId, worktreeId: owner.worktreeId, sessionId: owner.sessionId, scopeVersion: owner.scopeVersion },
+    operation: { kind: 'fetchRemote', remote: 'other' },
+  });
+  expect(fetchRemoteRequest(state, owner, 'origin', 'fetch-2')).toBeUndefined();
+  for (const change of [{ branchToken: 'changed' }, { gitMetadataId: 'replaced' }, { sessionId: 'new-session' },
+    { scopeVersion: 'new-scope' }, { mergeInProgress: true }]) {
+    state.worktrees = [{ ...owner, ...change }];
+    expect(fetchRemoteRequest(state, owner, 'upstream', 'fetch-3')).toBeUndefined();
+  }
+  state.worktrees = [owner];
+  repo.remotes = [];
+  expect(fetchRemoteRequest(state, owner, 'upstream', 'fetch-4')).toBeUndefined();
 });
 
 describe('New Worktree draft', () => {

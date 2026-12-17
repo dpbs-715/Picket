@@ -3,13 +3,37 @@ import { useI18n } from '../../../i18n';
 import { Icon, IconButton } from '../../../ui/controls';
 import { SearchInput } from '../../../ui/searchInput';
 import { Button } from '../../../ui/shadcn/button';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '../../../ui/shadcn/dropdown-menu';
+
+interface FetchProps {
+  remotes: string[];
+  onFetch?(remote: string): void;
+}
+
+function FetchUpdates({ remotes, onFetch }: FetchProps) {
+  const { t: { localGit: copy } } = useI18n();
+  const disabled = !onFetch || !remotes.length;
+  const single = remotes.length === 1 ? remotes[0] : undefined;
+  const trigger = <IconButton icon="cloudDownload" className="branch-picker-fetch" label={copy.fetchUpdates}
+    title={single ? copy.fetchRemote(single) : copy.fetchUpdates} disabled={disabled}
+    onClick={single ? () => onFetch?.(single) : undefined} />;
+  if (remotes.length <= 1) return trigger;
+  return <DropdownMenu modal={false}>
+    <DropdownMenuTrigger disabled={disabled} render={trigger} />
+    <DropdownMenuContent className="popover branch-action-menu" side="bottom" align="end" data-branch-picker-child
+      aria-label={copy.chooseFetchRemote}>
+      {remotes.map((name) => <DropdownMenuItem key={name} disabled={disabled} title={copy.fetchRemote(name)}
+        onClick={() => onFetch?.(name)}><span className="mono truncate">{name}</span></DropdownMenuItem>)}
+    </DropdownMenuContent>
+  </DropdownMenu>;
+}
 
 export function BranchPickerToolbar({ resultsId, query, onSearch, inputRef, actions }: {
   resultsId: string;
   query: string;
   onSearch(query: string): void;
   inputRef?: RefCallback<HTMLInputElement>;
-  actions?: { fetchDisabled: boolean; createDisabled: boolean; fetch(): void; createBranch(): void; createWorktree(): void };
+  actions?: FetchProps & { createDisabled: boolean; createBranch(): void; createWorktree(): void };
 }) {
   const { t } = useI18n();
   const c = t.localGit;
@@ -23,8 +47,7 @@ export function BranchPickerToolbar({ resultsId, query, onSearch, inputRef, acti
           event.stopPropagation();
           onSearch('');
         }} />
-      {actions && <IconButton icon="download" className="branch-picker-fetch" label={c.fetchUpdates}
-        disabled={actions.fetchDisabled} onClick={actions.fetch} />}
+      {actions && <FetchUpdates remotes={actions.remotes} onFetch={actions.onFetch} />}
     </div>
     {actions && <div className="branch-picker-shortcuts">
       <Button className="branch-picker-shortcut" data-branch-shortcut="newBranch" disabled={actions.createDisabled} onClick={actions.createBranch}>

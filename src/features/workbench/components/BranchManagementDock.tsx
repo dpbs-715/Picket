@@ -56,8 +56,6 @@ export function BranchManagementDock({ panel, worktree, worktrees, repository, s
   const worktreeDraft = intent.kind === 'newWorktree' && source ? describeWorktreeDraft(source, draft) : undefined;
   const fromRemote = source?.start.kind === 'remoteBranch';
   const merge = intent.kind === 'mergeBranch' || intent.kind === 'mergeRemoteBranch';
-  const fetchRemotes = intent.kind === 'fetchRemote' ? intent.remotes.filter((remote) => repository?.remotes?.includes(remote)) : [];
-  const fetchRemote = fetchRemotes.find((remote) => remote === draft.selectedRemote);
   const removal = intent.kind === 'removeWorktree' ? worktrees.find((tree) => tree.worktreeId === intent.tree.worktreeId && tree.repositoryId === worktree.repositoryId) : undefined;
   let removalBlocked: string | undefined;
   if (intent.kind === 'removeWorktree') {
@@ -77,12 +75,11 @@ export function BranchManagementDock({ panel, worktree, worktrees, repository, s
   const title = intent.kind === 'newWorktree' ? c.newWorktree.replace(/…$/, '')
     : intent.kind === 'newBranch' ? c.newBranch.replace(/…$/, '')
       : merge ? c.merge
-        : intent.kind === 'fetchRemote' ? (intent.remotes.length === 1 && fetchRemote ? c.fetchRemote(fetchRemote).replace(/…$/, '') : c.fetchUpdates)
         : intent.kind === 'mergeStatus' ? c.mergePaused
           : intent.kind === 'deleteBranch' ? c.deleteBranch.replace(/…$/, '')
             : intent.kind === 'removeWorktree' ? c.removeWorktree.replace(/…$/, '')
               : intent.kind === 'continueMerge' ? c.continueMerge : c.abortMerge;
-  const icon: IconName = intent.kind === 'newWorktree' ? 'folder' : intent.kind === 'fetchRemote' ? 'download'
+  const icon: IconName = intent.kind === 'newWorktree' ? 'folder'
     : intent.kind === 'removeWorktree' || intent.kind === 'deleteBranch' ? 'trash' : 'branch';
 
   useLayoutEffect(() => {
@@ -103,15 +100,13 @@ export function BranchManagementDock({ panel, worktree, worktrees, repository, s
   if (intent.kind === 'newBranch' && source && draft.name.trim()) operation = { kind: 'createBranch', name: draft.name.trim(), start: source.start, checkout: true };
   if (intent.kind === 'newWorktree') operation = worktreeDraft?.operation;
   if (merge) operation = { kind: intent.kind, source: intent.source };
-  if (intent.kind === 'fetchRemote' && fetchRemote) operation = { kind: 'fetchRemote', remote: fetchRemote };
   if (intent.kind === 'deleteBranch') operation = intent;
   if (intent.kind === 'continueMerge' || intent.kind === 'abortMerge') operation = { kind: intent.kind, mergeId: intent.mergeId };
   if (intent.kind === 'removeWorktree' && intent.tree.branchToken && intent.tree.gitMetadataId) operation = {
     kind: 'removeWorktree', worktreeId: intent.tree.worktreeId, worktreeToken: intent.tree.branchToken, worktreeMetadataId: intent.tree.gitMetadataId,
   };
   const destructive = intent.kind === 'removeWorktree' || intent.kind === 'deleteBranch' || intent.kind === 'abortMerge';
-  const submitLabel = intent.kind === 'newBranch' ? c.createAndCheckout : intent.kind === 'newWorktree' ? c.createOpenWorktree
-    : intent.kind === 'fetchRemote' ? c.fetchUpdates : title;
+  const submitLabel = intent.kind === 'newBranch' ? c.createAndCheckout : intent.kind === 'newWorktree' ? c.createOpenWorktree : title;
   const newName = (focus: boolean, enabled = true) => <Input className="mono" ref={focus ? inputRef : undefined} id={nameId}
     aria-label={intent.kind === 'newWorktree' ? c.branchName : undefined} placeholder={intent.kind === 'newBranch' ? 'feat/example' : undefined} maxLength={255}
     value={draft.name} onChange={(event) => onEdit({ name: event.target.value })}
@@ -164,17 +159,6 @@ export function BranchManagementDock({ panel, worktree, worktrees, repository, s
       {merge && <>
         <p className="local-git-direction mono">{intent.source.name} → {panel.owner.branch}</p><p className="local-git-path mono">{panel.owner.path}</p>
         <p>{intent.kind === 'mergeRemoteBranch' ? c.confirmRemoteMerge : c.confirmMerge}</p>
-      </>}
-      {intent.kind === 'fetchRemote' && <>
-        {intent.remotes.length > 1 && !!fetchRemotes.length && <Field className="local-git-field">
-          <FieldLabel htmlFor={sourceId}>{c.fetchRemoteLabel}</FieldLabel>
-          <Select value={fetchRemote ?? null} disabled={busy} onValueChange={(remote) => onEdit({ selectedRemote: remote ?? undefined })}>
-            <SelectTrigger id={sourceId}>{fetchRemote ?? c.chooseFetchRemote}</SelectTrigger>
-            <SelectContent>{fetchRemotes.map((name) => <SelectItem key={name} value={name}>{name}</SelectItem>)}</SelectContent>
-          </Select>
-        </Field>}
-        {!!fetchRemote && <p>{c.confirmFetch(fetchRemote)}</p>}
-        {!fetchRemotes.length && <DockFormAlert tone="warning">{c.fetchRemoteUnavailable}</DockFormAlert>}
       </>}
       {intent.kind === 'deleteBranch' && <p>{c.confirmDelete(intent.tip.name, panel.owner.branch)}</p>}
       {intent.kind === 'removeWorktree' && <><p className="local-git-path mono">{intent.tree.path}</p><p>{c.confirmRemove(intent.tree.branch)}</p></>}

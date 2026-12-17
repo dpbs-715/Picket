@@ -389,6 +389,7 @@ export function CompactBar(props: Props) {
           onClose={() => closeBranchesDrawer('selection')}
           onSwitchWorktree={(id) => { closeBranchesDrawer('selection'); props.onSwitchWorktree(id); }}
           onSubmitBranch={submitBranch}
+          onFetchRemote={props.onFetchRemote}
           management={props.branchManagement}
           directoryActions={props.repositoryMenuActions}
         />
