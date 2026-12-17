@@ -1,6 +1,6 @@
 [package]
 name = "picket"
-version = "0.5.12"
+version = "0.5.13"
 description = "Picket desktop Git agent"
 edition = "2024"
 rust-version = "1.100"
