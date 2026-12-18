@@ -11,14 +11,14 @@ use crate::{
 use serde::Serialize;
 use std::{fs, os::unix::fs::PermissionsExt, path::Path};
 
-enum TransferPayload {
+pub(super) enum TransferPayload {
     File { mode: u32, bytes: Vec<u8> },
     Symlink { target: String },
     Absent,
 }
 
 impl TransferPayload {
-    fn to_state(&self) -> SubmitWorktreeEntryState {
+    pub(super) fn to_state(&self) -> SubmitWorktreeEntryState {
         match self {
             Self::File { mode, bytes } => SubmitWorktreeEntryState::File {
                 mode: if *mode & 0o111 != 0 { 0o755 } else { 0o644 },
@@ -84,7 +84,7 @@ async fn write_entry_into_worktree(
     Ok(())
 }
 
-async fn extract_transfer_payload(
+pub(super) async fn extract_transfer_payload(
     original_root: &Path,
     change: &Change,
 ) -> Result<TransferPayload, String> {

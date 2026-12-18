@@ -266,6 +266,7 @@ async fn phase3_multi_group_isolated_worktree_partial_staging_and_step5_backup_c
         pr_url: None, // Deliberately missing PR URL first!
         pr_number: None,
         pr_state: None,
+        review_base: None,
         transferred_paths: created1.transferred_paths.clone(),
         preflight_snapshots: created1.preflight_snapshots.clone(),
     };
@@ -284,6 +285,7 @@ async fn phase3_multi_group_isolated_worktree_partial_staging_and_step5_backup_c
         pr_url: Some("https://github.com/acme/demo/pull/21".into()),
         pr_number: Some("21".into()),
         pr_state: Some("open".into()),
+        review_base: None,
         transferred_paths: created2.transferred_paths.clone(),
         preflight_snapshots: created2.preflight_snapshots.clone(),
     };
@@ -429,6 +431,7 @@ async fn deleted_submit_source_requires_live_integration_and_exact_target_conten
         pr_url: Some("https://example.org/demo/pull/42".into()),
         pr_number: Some("42".into()),
         pr_state: Some("merged".into()),
+        review_base: None,
         transferred_paths: created.transferred_paths,
         preflight_snapshots: created.preflight_snapshots,
     };
@@ -875,6 +878,7 @@ exit 1
         pr_url: Some("https://github.com/acme/demo/pull/101".into()),
         pr_number: Some("101".into()),
         pr_state: Some("merged".into()),
+        review_base: None,
         transferred_paths: created.transferred_paths.clone(),
         preflight_snapshots: created.preflight_snapshots.clone(),
     };
@@ -1023,6 +1027,7 @@ fn phase3_session_persistence_cold_restart_reconciliation_and_dismissal() {
                 pr_url: Some("https://github.com/acme/demo/pull/101".into()),
                 pr_number: Some("101".into()),
                 pr_state: Some("open".into()),
+                review_base: None,
                 transferred_paths: vec!["auth.ts".into()],
                 preflight_snapshots: vec![],
             }],

@@ -194,6 +194,13 @@ fn record_result(
     let code = field("policyCode");
     let reason = if let Some(code) = code {
         i18n::actions::action_tool_rejection_reason(ctx.locale, code)
+    } else if name == PiToolName::ManageSubmitWorktree
+        && result
+            .details
+            .as_ref()
+            .is_some_and(|details| details["submitReviewFailed"] == true)
+    {
+        i18n::actions::submit_review_failed(ctx.locale)
     } else if name == PiToolName::RunRepoCommand
         && let Some(failure) = field("repoCommandFailure")
     {

@@ -121,6 +121,9 @@ describe('Phase 3 submit full-chain sidecar tools and resume checkpoint', () => 
     expect(systemPrompt).toContain('Do not pre-confirm it via `message_user`');
     expect(systemPrompt).toContain('when the user must choose an outcome');
     expect(systemPrompt).toContain('manage_submit_worktree');
+    expect(systemPrompt).toContain('reuseExistingBranch: true');
+    expect(systemPrompt).toContain('expectedHeadSha');
+    expect(systemPrompt).toContain('Never use `cp` or `mv`');
     expect(systemPrompt).toContain('finalize_submit_cleanup');
     expect(systemPrompt).toContain('Before removing a submitted branch or its isolated worktree');
     expect(systemPrompt).toContain('cleanup_submit_duplicates({ userConfirmed: true })');

@@ -200,37 +200,7 @@ pub async fn remove_verified_submit_worktree(
         ));
     }
 
-    // Check for in-progress Git operations inside the worktree's git dir.
-    let (ok_gd, gd_out, gd_err) = run_git_bytes(
-        &canon_target,
-        &["rev-parse", "--absolute-git-dir"],
-        false,
-        true,
-    )
-    .await?;
-    if !ok_gd {
-        return Err(format!(
-            "Could not resolve git dir for worktree `{}`: {gd_err}",
-            canon_target.display()
-        ));
-    }
-    let wt_git_dir = PathBuf::from(String::from_utf8_lossy(&gd_out).trim());
-    for sentinel in [
-        "MERGE_HEAD",
-        "REBASE_HEAD",
-        "CHERRY_PICK_HEAD",
-        "REVERT_HEAD",
-        "BISECT_LOG",
-        "rebase-merge",
-        "rebase-apply",
-    ] {
-        if wt_git_dir.join(sentinel).exists() {
-            return Err(format!(
-                "Worktree `{}` has an in-progress Git operation (`{sentinel}`); keeping it in place.",
-                canon_target.display()
-            ));
-        }
-    }
+    super::inspect::ensure_no_git_operation(&canon_target).await?;
 
     // Exact cleanliness check from `references/merge-chain.md` line 98:
     let (ok_st, st_out, st_err) = run_git_bytes(

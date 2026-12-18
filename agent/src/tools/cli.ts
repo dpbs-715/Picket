@@ -153,7 +153,7 @@ export function createRunPlatformCliTool(bridge: ToolBridge): AgentTool<any, { c
   return {
     name: 'run_platform_cli',
     label: 'Run GitHub/GitLab CLI',
-    description: 'Execute local `gh` or `glab` with discrete arguments (no shell). For GitLab Issue search and MR lookup by source branch, supply `gitlabList` instead of `args`. For Issue/PR/MR creation or GitLab MR comments, supply Markdown in `bodyText` and omit body flags from `args`. Enforces head-SHA merge/approve guards and repository scope checks.',
+    description: 'Execute local `gh` or `glab` with discrete arguments (no shell). For GitLab Issue search and MR lookup by source branch, supply `gitlabList` instead of `args`. For Issue/PR/MR creation or GitLab MR comments, supply Markdown in `bodyText` and omit body flags from `args`. Always pass the reviewed 40-hex head SHA: `--sha <sha>` for `glab mr merge` or `glab mr approve`, `--match-head-commit <sha>` for `gh pr merge`. Do not merge a changed head without re-review. Enforces repository scope checks.',
     parameters: {
       type: 'object',
       additionalProperties: false,

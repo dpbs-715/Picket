@@ -84,6 +84,7 @@ async fn cleanup_reconciles_recorded_formatting_only_when_merged_into_the_origin
         pr_url: Some("https://example.test/repo/pull/42".into()),
         pr_number: Some("42".into()),
         pr_state: Some("merged".into()),
+        review_base: None,
         transferred_paths: created.transferred_paths,
         preflight_snapshots: created.preflight_snapshots,
     };

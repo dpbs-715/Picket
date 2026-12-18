@@ -34,7 +34,7 @@ export function createManageSubmitWorktreeTool(bridge: ToolBridge): AgentTool<an
         },
         reuseExistingBranch: {
           type: 'boolean',
-          description: 'Set true in `create` to check out an existing issue branch instead of creating `-b`.',
+          description: 'Set true in `create` for an existing issue branch. If already checked out, first `list` and pass its Picket-owned worktreePath, groupId and reviewed expectedHeadSha to transfer selected repair files there. Never copy or move files manually.',
         },
         fileIds: {
           type: 'array',
@@ -43,7 +43,7 @@ export function createManageSubmitWorktreeTool(bridge: ToolBridge): AgentTool<an
         },
         worktreePath: {
           type: 'string',
-          description: 'Owned isolated worktree path for `commit` or `remove`.',
+          description: 'Owned isolated worktree path from `list` for review-fix `create`, or from `create` for `commit` or `remove`.',
         },
         message: {
           type: 'string',
@@ -59,7 +59,7 @@ export function createManageSubmitWorktreeTool(bridge: ToolBridge): AgentTool<an
         },
         expectedHeadSha: {
           type: 'string',
-          description: 'Optional 40-char verified commit SHA guard before `remove`.',
+          description: 'Full 40-hex reviewed PR/MR head SHA for `create` reusing a checked-out branch. Also guards `remove`.',
         },
         deleteLocalBranch: {
           type: 'boolean',

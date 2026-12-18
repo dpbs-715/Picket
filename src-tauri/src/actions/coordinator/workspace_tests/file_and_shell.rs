@@ -18,6 +18,11 @@ pub(in crate::actions::coordinator) async fn context() -> (tempfile::TempDir, Ac
     }
     git(&root, &["add", ".gitignore", "tracked.txt"]);
     git(&root, &["commit", "-m", "test: baseline"]);
+    (tmp, context_for(&root, root.join("storage")).await)
+}
+
+pub(super) async fn context_for(root: &Path, storage_dir: std::path::PathBuf) -> ActionToolContext {
+    let root = root.canonicalize().unwrap();
     let store = RepositoryStore::default();
     let snapshot = store.open(&root).await.unwrap();
     let tree = &snapshot.worktrees[0];
@@ -27,8 +32,7 @@ pub(in crate::actions::coordinator) async fn context() -> (tempfile::TempDir, Ac
         session_id: "files-session".into(),
         scope_version: tree.status_version.clone(),
     };
-    let storage_dir = root.join("storage");
-    let context = ActionToolContext {
+    ActionToolContext {
         coordinator: CustomActionCoordinator::default(),
         store,
         profile: ActionProfileKind::CustomAction.profile(),
@@ -54,8 +58,7 @@ pub(in crate::actions::coordinator) async fn context() -> (tempfile::TempDir, Ac
         locale: LanguageKind::En,
         commit_language: LanguageKind::En,
         approval_mode: ActionApprovalMode::AllowAll,
-    };
-    (tmp, context)
+    }
 }
 
 #[tokio::test]

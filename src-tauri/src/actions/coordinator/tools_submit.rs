@@ -1,6 +1,7 @@
 //! Isolated submit-worktree management, duplicate cleanup, and checkpoint recording tool handlers.
 
 mod cleanup;
+mod reuse;
 pub(super) use cleanup::{clean_approved_groups, handle_cleanup_submit_duplicates};
 
 use super::{
@@ -11,7 +12,8 @@ use super::{
 use crate::{
     actions::{
         session_store::{
-            self, SubmitGroupCheckpoint, SubmitPromotionCheckpoint, SubmitSessionLedger,
+            self, SubmitGroupCheckpoint, SubmitPromotionCheckpoint, SubmitReviewBase,
+            SubmitSessionLedger,
         },
         submit_worktree::{
             IsolatedCommitError, RemoveSubmitWorktreeResult, commit_in_isolated_worktree,
@@ -172,18 +174,39 @@ async fn handle_worktree_create(
             }
         }
     }
-    match create_isolated_submit_worktree(
-        &ctx.storage_dir,
-        &ctx.target.repository_id,
-        &ctx.root,
-        &group_id,
-        &branch,
-        &base_ref,
-        reuse_existing,
-        &matched_changes,
-    )
-    .await
-    {
+    let reused = if reuse_existing {
+        match reuse::reuse_checked_out_branch(ctx, args, &group_id, &branch, &matched_changes).await
+        {
+            Ok(result) => result,
+            Err(err) => return review_failure(err),
+        }
+    } else if args.get("worktreePath").is_some() || args.get("expectedHeadSha").is_some() {
+        return PiToolExecutionResult::error(
+            "Use reuseExistingBranch: true for a reviewed worktree. Never copy or move files manually.",
+        );
+    } else {
+        None
+    };
+    let review_base = reused.as_ref().map(|created| SubmitReviewBase {
+        branch: created.branch.clone(),
+        head: created.base_sha.clone(),
+    });
+    let result = if let Some(created) = reused {
+        Ok(created)
+    } else {
+        create_isolated_submit_worktree(
+            &ctx.storage_dir,
+            &ctx.target.repository_id,
+            &ctx.root,
+            &group_id,
+            &branch,
+            &base_ref,
+            reuse_existing,
+            &matched_changes,
+        )
+        .await
+    };
+    match result {
         Ok(created) => {
             if let Ok(mut st) = ctx.run_state.lock() {
                 st.wrote_repo = true;
@@ -196,41 +219,24 @@ async fn handle_worktree_create(
                 if st.submit_ledger.original_head.is_none() {
                     st.submit_ledger.original_head = Some(created.original_head.clone());
                 }
-                if let Some(existing) = st
-                    .submit_ledger
-                    .groups
-                    .iter_mut()
-                    .find(|g| g.group_id == created.group_id)
-                {
-                    if !title.is_empty() {
-                        existing.title = title;
-                    }
-                    existing.branch = Some(created.branch.clone());
-                    existing.base_ref = Some(created.base_ref.clone());
-                    existing.worktree_path = Some(created.worktree_path.clone());
-                    existing.worktree_removed = false;
-                    existing.transferred_paths = created.transferred_paths.clone();
-                    existing.preflight_snapshots = created.preflight_snapshots.clone();
-                } else {
-                    st.submit_ledger.groups.push(SubmitGroupCheckpoint {
-                        group_id: created.group_id.clone(),
-                        title,
-                        issue_url: None,
-                        issue_number: None,
-                        issue_closed: false,
-                        branch: Some(created.branch.clone()),
-                        base_ref: Some(created.base_ref.clone()),
-                        remote: None,
-                        verified_head_sha: None,
-                        worktree_path: Some(created.worktree_path.clone()),
-                        worktree_removed: false,
-                        pr_url: None,
-                        pr_number: None,
-                        pr_state: None,
-                        transferred_paths: created.transferred_paths.clone(),
-                        preflight_snapshots: created.preflight_snapshots.clone(),
-                    });
+                let group = st.submit_ledger.group_mut_or_insert(&created.group_id);
+                if !title.is_empty() {
+                    group.title = title;
                 }
+                group.branch = Some(created.branch.clone());
+                group.base_ref = Some(created.base_ref.clone());
+                group.worktree_path = Some(created.worktree_path.clone());
+                group.worktree_removed = false;
+                if let Some(base) = &review_base {
+                    group.verified_head_sha = Some(base.head.clone());
+                }
+                group.review_base = review_base;
+                group
+                    .transferred_paths
+                    .clone_from(&created.transferred_paths);
+                group
+                    .preflight_snapshots
+                    .clone_from(&created.preflight_snapshots);
                 push_timeline_step(&mut st.timeline, "done", status_label);
             }
             if let Err(error) = ctx.checkpoint().await {
@@ -239,7 +245,18 @@ async fn handle_worktree_create(
             let body = serde_json::to_string_pretty(&created).unwrap_or_else(|_| "{}".into());
             PiToolExecutionResult::success(body)
         }
-        Err(err) => PiToolExecutionResult::error(err),
+        Err(err) => PiToolExecutionResult::error(format!(
+            "{err}\nFor an existing PR/MR, list worktrees, verify the reviewed head, then use create with reuseExistingBranch: true and expectedHeadSha. Never copy or move files manually."
+        )),
+    }
+}
+
+fn review_failure(err: String) -> PiToolExecutionResult {
+    PiToolExecutionResult {
+        details: Some(json!({ "submitReviewFailed": true })),
+        ..PiToolExecutionResult::error(format!(
+            "{err}\nPreserve both checkouts. Never copy, move or remove files to bypass this check."
+        ))
     }
 }
 
@@ -263,20 +280,23 @@ async fn handle_worktree_commit(ctx: &ActionToolContext, args: &Value) -> PiTool
         .lock()
         .map(|st| st.submit_ledger.clone())
         .unwrap_or_default();
-    let Some(group) = find_group_for_worktree_or_id(
-        &ctx.storage_dir,
-        &ctx.target.repository_id,
-        &ledger,
-        group_id,
-        worktree_path,
-    ) else {
-        return PiToolExecutionResult::error(
-            "No Picket-owned isolated submit worktree found for the specified groupId/worktreePath.",
+    // A previous run can establish ownership for create, never commit authority by itself.
+    let Some((group, wt_path)) = ledger.groups.iter().find_map(|g| {
+        let path = g.worktree_path.as_deref()?;
+        (!g.worktree_removed
+            && (group_id.is_some() || worktree_path.is_some())
+            && group_id.is_none_or(|id| id == g.group_id)
+            && worktree_path.is_none_or(|wt| wt == path))
+        .then_some((g, path))
+    }) else {
+        return PiToolExecutionResult::policy_rejection(
+            "submit_group_scope",
+            "No matching transfer in this session. List worktrees, then use create with reuseExistingBranch: true, expectedHeadSha and selected fileIds before commit. Never copy or move files manually.",
         );
     };
-    let Some(ref wt_path) = group.worktree_path else {
-        return PiToolExecutionResult::error("Recorded submit group has no worktreePath.");
-    };
+    if let Err(err) = reuse::verify_review_commit(ctx, group, Path::new(wt_path)).await {
+        return review_failure(err);
+    }
     match commit_in_isolated_worktree(
         Path::new(wt_path),
         &group.transferred_paths,
@@ -301,14 +321,6 @@ async fn handle_worktree_commit(ctx: &ActionToolContext, args: &Value) -> PiTool
                     if res.pushed {
                         existing.remote = Some(remote_name);
                     }
-                } else {
-                    let mut updated = group.clone();
-                    updated.verified_head_sha = Some(res.oid.clone());
-                    updated.branch = Some(res.branch.clone());
-                    if res.pushed {
-                        updated.remote = Some(remote_name);
-                    }
-                    st.submit_ledger.groups.push(updated);
                 }
                 st.commits.push(CPushLandedCommit {
                     oid: res.oid.clone(),
@@ -495,34 +507,7 @@ pub(super) async fn handle_record_action_checkpoint(
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
         {
-            let entry = if let Some(existing) = st
-                .submit_ledger
-                .groups
-                .iter_mut()
-                .find(|g| g.group_id == gid)
-            {
-                existing
-            } else {
-                st.submit_ledger.groups.push(SubmitGroupCheckpoint {
-                    group_id: gid.to_owned(),
-                    title: String::new(),
-                    issue_url: None,
-                    issue_number: None,
-                    issue_closed: false,
-                    branch: None,
-                    base_ref: None,
-                    remote: None,
-                    verified_head_sha: None,
-                    worktree_path: None,
-                    worktree_removed: false,
-                    pr_url: None,
-                    pr_number: None,
-                    pr_state: None,
-                    transferred_paths: Vec::new(),
-                    preflight_snapshots: Vec::new(),
-                });
-                st.submit_ledger.groups.last_mut().unwrap()
-            };
+            let entry = st.submit_ledger.group_mut_or_insert(gid);
             if let Some(v) = gobj.get("title").and_then(Value::as_str)
                 && !v.trim().is_empty()
             {

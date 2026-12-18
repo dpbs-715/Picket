@@ -55,6 +55,13 @@ pub struct SubmitPathPreflightSnapshot {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct SubmitReviewBase {
+    pub branch: String,
+    pub head: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct SubmitGroupCheckpoint {
     pub group_id: String,
     #[serde(default)]
@@ -86,6 +93,9 @@ pub struct SubmitGroupCheckpoint {
     pub pr_state: Option<String>,
     #[serde(default)]
     pub transferred_paths: Vec<String>,
+    /// A host-verified transfer is bound to this revision, not the model's mutable MR checkpoint.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub review_base: Option<SubmitReviewBase>,
     #[serde(default)]
     pub preflight_snapshots: Vec<SubmitPathPreflightSnapshot>,
 }
@@ -205,6 +215,21 @@ pub struct SubmitSessionLedger {
 }
 
 impl SubmitSessionLedger {
+    pub(crate) fn group_mut_or_insert(&mut self, group_id: &str) -> &mut SubmitGroupCheckpoint {
+        let index = self
+            .groups
+            .iter()
+            .position(|g| g.group_id == group_id)
+            .unwrap_or_else(|| {
+                self.groups.push(SubmitGroupCheckpoint {
+                    group_id: group_id.to_owned(),
+                    ..Default::default()
+                });
+                self.groups.len() - 1
+            });
+        &mut self.groups[index]
+    }
+
     pub(super) fn unverified_target(&self) -> Option<&str> {
         match self.cleanup.as_ref()?.sync.as_ref()? {
             SubmitBranchSync::Unverified { target_head, .. } => Some(target_head),

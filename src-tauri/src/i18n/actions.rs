@@ -356,6 +356,14 @@ pub(crate) fn submit_cleanup_backup(locale: LanguageKind, count: usize, path: &s
     }
 }
 
+pub(crate) fn submit_review_failed(locale: LanguageKind) -> &'static str {
+    tr(
+        locale,
+        "Could not reuse the isolated worktree. Check the reviewed branch, commit SHA and pending changes in both checkouts.",
+        "无法复用隔离工作树，请核对已审查的分支、提交号和两边的未提交改动。",
+    )
+}
+
 pub(crate) fn action_tool_rejection_reason(locale: LanguageKind, code: &str) -> &'static str {
     match code {
         "cross_repo_mismatch" => tr(
@@ -387,6 +395,11 @@ pub(crate) fn action_tool_rejection_reason(locale: LanguageKind, code: &str) -> 
             locale,
             "This Git operation must use Picket's scoped commit tools",
             "此 Git 操作需要使用 Picket 的范围提交工具",
+        ),
+        "forbidden_destructive_binary" => tr(
+            locale,
+            "This command is blocked to protect local files and system settings",
+            "为保护本地文件和系统设置，已拦截此命令",
         ),
         "destructive_restore" => tr(
             locale,

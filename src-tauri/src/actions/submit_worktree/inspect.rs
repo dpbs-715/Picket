@@ -81,6 +81,39 @@ pub(crate) async fn run_git_bytes(
     Ok((output.status.success(), output.stdout, stderr))
 }
 
+pub(super) async fn ensure_no_git_operation(root: &Path) -> Result<(), String> {
+    let (ok, out, err) =
+        run_git_bytes(root, &["rev-parse", "--absolute-git-dir"], false, true).await?;
+    if !ok {
+        return Err(format!(
+            "Could not resolve git dir for worktree `{}`: {err}",
+            root.display()
+        ));
+    }
+    let git_dir = std::path::PathBuf::from(String::from_utf8_lossy(&out).trim());
+    for sentinel in [
+        "MERGE_HEAD",
+        "REBASE_HEAD",
+        "CHERRY_PICK_HEAD",
+        "REVERT_HEAD",
+        "BISECT_LOG",
+        "rebase-merge",
+        "rebase-apply",
+    ] {
+        if git_dir
+            .join(sentinel)
+            .try_exists()
+            .map_err(|err| err.to_string())?
+        {
+            return Err(format!(
+                "Worktree `{}` has an in-progress Git operation (`{sentinel}`); keeping it in place.",
+                root.display()
+            ));
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn sanitize_slug(raw: &str) -> String {
     let mut out = String::new();
     for ch in raw.chars() {
