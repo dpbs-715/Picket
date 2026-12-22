@@ -125,6 +125,9 @@ pub struct RetainedDuplicateEntry {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SubmitCleanupRecord {
+    /// Historical receipt from live Git verification, never an authorization for a retry.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub verified_promotion_target: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub backup_dir: Option<String>,
     // A v4 reader predating these outcomes rejects the entire file on an unknown
@@ -233,6 +236,34 @@ pub struct SubmitSessionLedger {
 }
 
 impl SubmitSessionLedger {
+    pub(crate) fn requires_promotion(&self) -> bool {
+        self.final_target.is_some()
+            || self.promotion.is_some()
+            || self.workflow_kind == "submitPromote"
+    }
+
+    pub(crate) fn recorded_promotion(&self) -> Option<&SubmitPromotionCheckpoint> {
+        self.promotion.as_ref().filter(|p| {
+            !p.source_branch.is_empty()
+                && !p.target_branch.is_empty()
+                && p.source_branch != p.target_branch
+                && self
+                    .first_target
+                    .as_ref()
+                    .is_none_or(|first| first == &p.source_branch)
+                && self
+                    .final_target
+                    .as_ref()
+                    .is_none_or(|last| last == &p.target_branch)
+                && p.pr_state.as_deref() == Some("merged")
+                && !self.groups.is_empty()
+                && self
+                    .groups
+                    .iter()
+                    .all(|g| g.pr_state.as_deref() == Some("merged"))
+        })
+    }
+
     pub(crate) fn group_mut_or_insert(&mut self, group_id: &str) -> &mut SubmitGroupCheckpoint {
         let index = self
             .groups

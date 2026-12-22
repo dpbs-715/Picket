@@ -1,7 +1,8 @@
 use super::inspect::{
     capture_path_preflight_snapshot, inspect_index_stage_entry, run_git_bytes, sanitize_slug,
-    sha256_hex, validate_repo_relative_path,
+    sha256_hex,
 };
+use super::{reuse::check_parents, transfer::TransferBase};
 use crate::{
     actions::session_store::{
         SubmitPathPreflightSnapshot, SubmitWorktreeEntryState, utc_timestamp_compact,
@@ -43,7 +44,7 @@ async fn write_entry_into_worktree(
     rel_path: &str,
     entry: &TransferPayload,
 ) -> Result<(), String> {
-    validate_repo_relative_path(rel_path)?;
+    check_parents(dst_root, rel_path)?;
     let dst = dst_root.join(rel_path);
     match entry {
         TransferPayload::Absent => {
@@ -164,7 +165,7 @@ pub struct CreatedSubmitWorktree {
 }
 
 #[allow(clippy::too_many_arguments)]
-pub async fn create_isolated_submit_worktree(
+pub async fn create_isolated_submit_worktree<F: Future<Output = Option<super::InsertionOrder>>>(
     storage_dir: &Path,
     repository_id: &str,
     original_root: &Path,
@@ -173,6 +174,8 @@ pub async fn create_isolated_submit_worktree(
     base_ref: &str,
     reuse_existing_branch: bool,
     selected_changes: &[Change],
+    decide: impl Fn(super::Insertion) -> F,
+    verify: impl AsyncFnOnce(&[SubmitPathPreflightSnapshot]) -> Result<(), String>,
 ) -> Result<CreatedSubmitWorktree, String> {
     let branch_trimmed = branch.trim();
     if branch_trimmed.is_empty()
@@ -200,7 +203,11 @@ pub async fn create_isolated_submit_worktree(
     if base_trimmed.is_empty() || base_trimmed.starts_with('-') {
         return Err(format!("Invalid base ref `{base_trimmed}`"));
     }
-    let base_commit_spec = format!("{base_trimmed}^{{commit}}");
+    let base_commit_spec = if reuse_existing_branch {
+        format!("refs/heads/{branch_trimmed}^{{commit}}")
+    } else {
+        format!("{base_trimmed}^{{commit}}")
+    };
     let (ok_base, base_out, err_base) = run_git_bytes(
         original_root,
         &["rev-parse", "--verify", &base_commit_spec],
@@ -244,13 +251,18 @@ pub async fn create_isolated_submit_worktree(
     let mut transfers: Vec<(String, Option<String>, TransferPayload)> = Vec::new();
     let mut preflight_snapshots: Vec<SubmitPathPreflightSnapshot> = Vec::new();
     let mut transferred_paths: Vec<String> = Vec::new();
+    let mut asked = false;
     for change in selected_changes {
-        validate_repo_relative_path(&change.path)?;
+        check_parents(original_root, &change.path)?;
         if let Some(ref prev) = change.previous_path {
-            validate_repo_relative_path(prev)?;
+            check_parents(original_root, prev)?;
         }
-        let payload = extract_transfer_payload(original_root, change).await?;
-        let snap = capture_path_preflight_snapshot(
+    }
+    let base =
+        TransferBase::inspect(original_root, &original_head, &base_sha, selected_changes).await?;
+    for change in selected_changes {
+        let mut payload = extract_transfer_payload(original_root, change).await?;
+        let mut snap = capture_path_preflight_snapshot(
             original_root,
             &change.path,
             change.previous_path.clone(),
@@ -258,6 +270,30 @@ pub async fn create_isolated_submit_worktree(
             payload.to_state(),
         )
         .await?;
+        // Git normalizes regular file modes. Preserve the exact local mode for backup,
+        // but compare only executable bits when validating the transfer payload.
+        let same_payload = match (&snap.worktree_state, &snap.submitted_state) {
+            (
+                SubmitWorktreeEntryState::File {
+                    mode: a,
+                    sha256: local,
+                },
+                SubmitWorktreeEntryState::File {
+                    mode: b,
+                    sha256: sent,
+                },
+            ) => local == sent && (a & 0o111 != 0) == (b & 0o111 != 0),
+            (local, sent) => local == sent,
+        };
+        if change.range.kind != "partial" && !same_payload {
+            return Err(format!(
+                "Selected file `{}` changed during transfer.",
+                change.path
+            ));
+        }
+        asked |= base
+            .replay(original_root, &mut snap, &mut payload, &decide)
+            .await?;
         preflight_snapshots.push(snap);
         transferred_paths.push(change.path.clone());
         if let Some(ref prev) = change.previous_path {
@@ -275,7 +311,38 @@ pub async fn create_isolated_submit_worktree(
         transfers.push((change.path.clone(), change.previous_path.clone(), payload));
     }
 
-    // Create dedicated isolated worktree directory under `<storage_dir>/submit-worktrees/<repo_id>/`.
+    if asked {
+        // Waiting for an order choice must not retarget a transfer or consume a later edit.
+        for (spec, expected) in [("HEAD", &original_head), (&base_commit_spec, &base_sha)] {
+            let (ok, live, _) =
+                run_git_bytes(original_root, &["rev-parse", "--verify", spec], false, true).await?;
+            if !ok || String::from_utf8_lossy(&live).trim() != *expected {
+                return Err("The submission base changed while choosing insertion order.".into());
+            }
+        }
+        for snap in &preflight_snapshots {
+            check_parents(original_root, &snap.path)?;
+            let live = capture_path_preflight_snapshot(
+                original_root,
+                &snap.path,
+                snap.previous_path.clone(),
+                &snap.range_kind,
+                snap.submitted_state.clone(),
+            )
+            .await?;
+            if &live != snap {
+                return Err(format!(
+                    "`{}` changed while choosing insertion order.",
+                    snap.path
+                ));
+            }
+        }
+    }
+
+    // Evaluate the source snapshots actually used for replay, not an earlier read of the paths.
+    verify(&preflight_snapshots).await?;
+
+    // Create dedicated isolated worktree directory under `<storage_dir>/submit-worktrees/<repo_id>`.
     let base_dir = isolated_submit_dir(storage_dir, repository_id);
     fs::create_dir_all(&base_dir)
         .map_err(|err| format!("Failed to create submit-worktrees directory: {err}"))?;
@@ -326,6 +393,10 @@ pub async fn create_isolated_submit_worktree(
 
     // Apply exact scope transfers into the isolated worktree; roll back temp worktree on error.
     let apply_result: Result<(), String> = async {
+        let (ok, actual, _) = run_git_bytes(&wt_path, &["rev-parse", "HEAD"], false, true).await?;
+        if !ok || String::from_utf8_lossy(&actual).trim() != base_sha {
+            return Err("The isolated worktree base changed before transfer.".into());
+        }
         for (path, prev, payload) in &transfers {
             if let Some(prev_path) = prev {
                 write_entry_into_worktree(&wt_path, prev_path, &TransferPayload::Absent).await?;

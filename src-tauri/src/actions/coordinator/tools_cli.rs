@@ -711,7 +711,7 @@ pub(super) async fn execute_action_git(
         .any(|a| matches!(a.as_str(), "fetch" | "push" | "pull" | "ls-remote"));
     let started = Instant::now();
     let result = exec_controlled_git(cwd, raw_args, allow_remote, is_read_only).await;
-    let status_label = cli_result_label(&status_label, started, &result);
+    let status_label = cli_result_label(ctx.locale, &status_label, started, &result);
     match result {
         Ok(out) => {
             let should_persist = (!is_read_only && out.success) || !out.extracted_links.is_empty();
@@ -895,7 +895,7 @@ pub(super) async fn handle_run_platform_cli(
         )
         .await
     };
-    let status_label = cli_result_label(&status_label, started, &result);
+    let status_label = cli_result_label(ctx.locale, &status_label, started, &result);
     match result {
         Ok(out) => {
             let has_links = !out.extracted_links.is_empty();

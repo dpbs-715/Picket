@@ -62,6 +62,7 @@ async fn cleanup_follows_approval_mode_and_protects_local_drafts_and_advancing_b
         &[
             "push",
             "origin",
+            "topic:refs/heads/release",
             "topic:refs/heads/test",
             "topic:refs/heads/topic",
         ],

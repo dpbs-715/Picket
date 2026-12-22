@@ -5,7 +5,7 @@ export function createManageSubmitWorktreeTool(bridge: ToolBridge): AgentTool<an
   return {
     name: 'manage_submit_worktree',
     label: 'Manage Isolated Submit Worktree',
-    description: 'Create, commit/push, list, or safely remove Picket-owned isolated Git worktrees for `submit` multi-group workflows. Transfers ONLY authorized selected files (and ONLY staged index content for partially staged files) while recording exact preflight hashes for Step 5 duplicate cleanup. Never touches unselected files, Local Keep, or original working-tree drafts. Removal enforces ownership, unlocked state, verified HEAD SHA, zero in-progress Git ops, empty status (including untracked/ignored), non-force `git worktree remove`, and optional safe `git branch -d`.',
+    description: 'Manage Picket-owned isolated submit worktrees. Create replays only the selected changes, including verified action edits or the staged portion of partial files. Picket asks about ambiguous insertions. For other conflicts inspect read-only and propose a resolution; never override a refusal, edit the original to match the base, or retry unchanged.',
     parameters: {
       type: 'object',
       additionalProperties: false,
@@ -123,7 +123,7 @@ export function createCleanupSubmitDuplicatesTool(bridge: ToolBridge): AgentTool
   return {
     name: 'cleanup_submit_duplicates',
     label: 'Backup & Clean Submitted Duplicates',
-    description: 'Back up and clean verified local duplicates from `submit` in the original checkout. Omit userConfirmed for full cleanup: Picket handles confirmation and may fast-forward the original branch at completion after a verified merge back. A shared file requires all contributing groups and exact coverage at the live first merge target. Keeps unverifiable, partially staged or edited files and backs up verified paths before writing.',
+    description: 'Back up and clean verified local duplicates from `submit` in the original checkout. For two named targets, wait for both merges to be verified and use `finalize_submit_cleanup` for combined cleanup. Omit userConfirmed for full cleanup: Picket handles confirmation and may fast-forward the original branch at completion after a verified merge back. A shared file requires all contributing groups and exact coverage at the live first merge target. Keeps unverifiable, partially staged or edited files and backs up verified paths before writing.',
     parameters: {
       type: 'object',
       additionalProperties: false,
@@ -161,7 +161,7 @@ export function createRecordActionCheckpointTool(bridge: ToolBridge): AgentTool<
   return {
     name: 'record_action_checkpoint',
     label: 'Record Action Checkpoint',
-    description: 'Persist verified workflow milestones (Issue URLs/numbers, branch names, verified commit SHAs, PR/MR URLs/states, promotion PR/MR state, and clickable links) into `~/.picket/action-sessions.json` so crashes or restarts resume cleanly without duplicating Issues, branches, or PRs.',
+    description: 'Record verified milestones so a retry resumes without duplicate writes. Include the verified firstTarget with the first submit milestone. For two targets also include finalTarget and workflowKind: "submitPromote". Do not use a separate user confirmation to record progress.',
     parameters: {
       type: 'object',
       additionalProperties: false,
@@ -170,8 +170,8 @@ export function createRecordActionCheckpointTool(bridge: ToolBridge): AgentTool<
           type: 'string',
           enum: ['custom', 'submit', 'submitMerge', 'submitPromote'],
         },
-        firstTarget: { type: 'string' },
-        finalTarget: { type: 'string' },
+        firstTarget: { type: 'string', description: 'First PR/MR destination branch, without remote prefix.' },
+        finalTarget: { type: 'string', description: 'Only for a second merge: its destination branch.' },
         group: {
           type: 'object',
           additionalProperties: false,

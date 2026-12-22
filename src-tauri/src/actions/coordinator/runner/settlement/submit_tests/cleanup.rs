@@ -264,7 +264,13 @@ async fn submit_cleanup_partial_remote_result_resumes_only_the_remaining_work() 
             .unwrap();
         pending = session_store::load_all_sessions(&ctx.storage_dir).remove(0);
         assert_ne!(pending.message.as_ref().unwrap().id, previous_message);
-        assert_eq!(pending.awaits_submit_cleanup(), again);
+        assert_eq!(
+            pending.awaits_submit_cleanup(),
+            again,
+            "{}: {:?}",
+            pending.summary,
+            pending.timeline.last()
+        );
         assert_eq!(pending.submit_ledger.cleanup, local);
         assert_eq!(git(&ctx.root, &["rev-parse", "HEAD"]), original);
         assert_eq!(

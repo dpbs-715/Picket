@@ -630,9 +630,15 @@ pub(super) fn push_timeline_step(
             }
         }
     }
-    if timeline.len() >= TIMELINE_MAX_ITEMS {
-        let excess = timeline.len() + 1 - TIMELINE_MAX_ITEMS;
-        timeline.drain(..excess);
+    // Keep an early failure visible through long reviews without starving recent progress.
+    const RECENT_STEPS: usize = TIMELINE_MAX_ITEMS / 2;
+    while timeline.len() >= TIMELINE_MAX_ITEMS {
+        let older = &timeline[..=timeline.len() - RECENT_STEPS];
+        let evict = older
+            .iter()
+            .position(|item| item.state != "failed")
+            .unwrap_or(0);
+        timeline.remove(evict);
     }
     timeline.push(WorkflowTimelineItem {
         state: state.to_owned(),
@@ -942,6 +948,25 @@ mod tests {
             ),
             "执行 git tag v0.2.0"
         );
+    }
+
+    #[test]
+    fn promotion_timeline_keeps_early_failures_without_losing_recent_progress() {
+        let mut timeline = Vec::new();
+        push_timeline_step(&mut timeline, "failed", "permission_denied".into());
+        for n in 0..120 {
+            push_timeline_step(&mut timeline, "active", "checking".into());
+            push_timeline_step(&mut timeline, "done", n.to_string());
+        }
+        assert_eq!(timeline.len(), TIMELINE_MAX_ITEMS);
+        assert_eq!(timeline.first().unwrap().label, "permission_denied");
+        assert_eq!(timeline.last().unwrap().label, "119");
+        for n in 0..120 {
+            push_timeline_step(&mut timeline, "failed", n.to_string());
+        }
+        push_timeline_step(&mut timeline, "done", "complete".into());
+        assert_eq!(timeline.len(), TIMELINE_MAX_ITEMS);
+        assert_eq!(timeline.last().unwrap().label, "complete");
     }
 
     #[test]

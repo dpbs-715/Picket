@@ -1172,6 +1172,7 @@ esac
             branch: scope.branch,
             initial_head: scope.initial_head,
             frozen_files: scope.files,
+            git_metadata_id: tree.git_metadata_id.clone(),
             ..Default::default()
         })),
         grants: Arc::new(Mutex::new(SessionAuthGrants::default())),

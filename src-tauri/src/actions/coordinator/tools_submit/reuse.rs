@@ -3,10 +3,8 @@ use super::{ActionToolContext, SubmitGroupCheckpoint, parse_worktree_list, sessi
 use crate::{
     actions::{
         policy::is_40_hex_sha,
-        session_store::{SubmitPathPreflightSnapshot, SubmitReviewBase, SubmitWorktreeEntryState},
-        submit_worktree::{
-            CreatedSubmitWorktree, ReviewTransfer, verify_review_sources, verify_review_worktree,
-        },
+        session_store::SubmitReviewBase,
+        submit_worktree::{CreatedSubmitWorktree, ReviewTransfer, verify_review_worktree},
     },
     repository::types::Change,
 };
@@ -102,7 +100,8 @@ pub(super) async fn reuse_checked_out_branch(
         head: head.to_owned(),
     };
     let transfer = ReviewTransfer::prepare(&ctx.root, selected).await?;
-    let (original_branch, original_head) = check_selected_sources(ctx, &transfer.snapshots).await?;
+    let (original_branch, original_head) =
+        super::selection::check_selected_sources(ctx, &transfer.snapshots, true).await?;
     let diff_stat = transfer.apply(&ctx.root, path, &base).await?;
     Ok(Some(CreatedSubmitWorktree {
         group_id: group_id.to_owned(),
@@ -125,73 +124,6 @@ pub(super) async fn reuse_checked_out_branch(
     }))
 }
 
-async fn check_selected_sources(
-    ctx: &ActionToolContext,
-    snapshots: &[SubmitPathPreflightSnapshot],
-) -> Result<(String, String), String> {
-    let latest = ctx
-        .store
-        .refresh_with_locale(&ctx.target, ctx.locale)
-        .await
-        .map_err(|err| err.message)?;
-    let tree = latest
-        .worktrees
-        .iter()
-        .find(|t| t.worktree_id == ctx.target.worktree_id && t.read_error.is_none())
-        .ok_or("Original checkout unavailable.")?;
-    verify_review_sources(&ctx.root, snapshots).await?;
-    let state = ctx
-        .run_state
-        .lock()
-        .map_err(|_| "Action state unavailable")?;
-    if !state.running()
-        || state.submit_cleanup_started
-        || tree.detached
-        || tree.branch != state.branch
-        || tree.head != state.initial_head
-        || tree.git_metadata_id != state.git_metadata_id
-    {
-        return Err("Original checkout or action changed during review.".into());
-    }
-    for snap in snapshots {
-        let path = &snap.path;
-        let file = tree
-            .files
-            .iter()
-            .find(|f| f.path == *path)
-            .ok_or_else(|| format!("Selected `{path}` is no longer changed."))?;
-        let selection = ctx
-            .frozen_selections
-            .iter()
-            .find(|s| s.file_id == file.id)
-            .ok_or_else(|| format!("`{path}` is not selected for this review."))?;
-        let authorized = match state.action_edited_hashes.get(path) {
-            Some(hash) => {
-                file.range.kind == "unstaged"
-                    && matches!(&snap.submitted_state, SubmitWorktreeEntryState::File { sha256, .. } if sha256 == hash)
-                    && snap.submitted_state == snap.worktree_state
-            }
-            None => file.commit_token == selection.commit_token,
-        };
-        if !authorized
-            || file.local_keep
-            || ctx.local_keep_paths.contains(path)
-            || file.range.kind != snap.range_kind
-            || file.previous_path.is_some()
-            || file.status == "U"
-            || file.submodule == Some(true)
-        {
-            return Err(format!(
-                "Review source `{path}` changed or is outside the authorized scope."
-            ));
-        }
-    }
-    Ok((
-        tree.branch.clone(),
-        tree.head.clone().ok_or("Missing original HEAD")?,
-    ))
-}
-
 pub(super) async fn verify_review_commit(
     ctx: &ActionToolContext,
     group: &SubmitGroupCheckpoint,
@@ -212,7 +144,7 @@ pub(super) async fn verify_review_commit(
                 .into(),
         );
     }
-    check_selected_sources(ctx, &group.preflight_snapshots).await?;
+    super::selection::check_selected_sources(ctx, &group.preflight_snapshots, true).await?;
     verify_review_worktree(&ctx.root, path, base, &group.preflight_snapshots, false).await?;
     Ok(())
 }

@@ -477,6 +477,14 @@ pub(crate) fn action_repeated_rejection(locale: LanguageKind) -> &'static str {
     )
 }
 
+pub(crate) fn cli_permission_denied(locale: LanguageKind) -> &'static str {
+    tr(
+        locale,
+        "Permission denied for this operation",
+        "当前账号无权执行这一步操作",
+    )
+}
+
 pub(crate) fn action_tool_failed(locale: LanguageKind) -> &'static str {
     tr(locale, "Tool failed", "工具执行失败")
 }

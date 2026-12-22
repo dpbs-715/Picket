@@ -1,5 +1,42 @@
 use crate::i18n::LanguageKind;
 
+pub(crate) struct InsertionCopy {
+    pub title: &'static str,
+    pub question: String,
+    pub target_first: &'static str,
+    pub selected_first: &'static str,
+    pub stop: &'static str,
+}
+
+pub(crate) fn insertion_copy(
+    locale: LanguageKind,
+    path: &str,
+    line: usize,
+    target: usize,
+    selected: usize,
+) -> InsertionCopy {
+    match locale {
+        LanguageKind::En => InsertionCopy {
+            title: "Insertion order",
+            question: format!(
+                "{path}:{line}\nThe target adds {target} line(s) at the same position as your {selected} line(s). Which goes first in the isolated worktree? Your original file stays unchanged."
+            ),
+            target_first: "Target first, then selected lines",
+            selected_first: "Selected lines first, then target",
+            stop: "Stop and review",
+        },
+        LanguageKind::Zh => InsertionCopy {
+            title: "选择插入顺序",
+            question: format!(
+                "{path}:{line}\n目标分支新增了 {target} 行，你选中的改动也在同一位置新增了 {selected} 行。隔离工作树里先放哪一段？原文件不会改动。"
+            ),
+            target_first: "先放目标分支，再放我的改动",
+            selected_first: "先放我的改动，再放目标分支",
+            stop: "暂停，先检查文件",
+        },
+    }
+}
+
 pub(crate) fn updated(locale: LanguageKind, branch: &str, head: &str) -> String {
     match locale {
         LanguageKind::En => format!("Fast-forwarded {branch} to {head}."),
@@ -131,6 +168,13 @@ pub(crate) fn worktree_pending(locale: LanguageKind, branch: &str) -> String {
         LanguageKind::Zh => {
             format!("{branch} 的临时工作树仍在。请检查未提交改动、忽略文件和锁定状态后再继续。")
         }
+    }
+}
+
+pub(crate) fn promoted_with_local_changes(locale: LanguageKind, target: &str) -> String {
+    match locale {
+        LanguageKind::En => format!("Merged into {target} · Local changes retained"),
+        LanguageKind::Zh => format!("已合入 {target} · 部分本地改动已保留"),
     }
 }
 

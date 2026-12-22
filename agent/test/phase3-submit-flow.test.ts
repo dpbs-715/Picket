@@ -138,6 +138,43 @@ describe('Phase 3 submit full-chain sidecar tools and resume checkpoint', () => 
     expect(userPrompt).toContain('https://github.com/acme/demo/pull/101');
   });
 
+  it('prioritizes the desktop promotion rule without rewriting synced skill text', async () => {
+    const upstream = 'Complete with no extra confirmation or wait for merge.\nFor two named targets, continue with the two-stage guide after step 5.';
+    const synced = new SkillRegistry({
+      skills: [{ name: 'submit', description: 'Submit', files: ['SKILL.md', 'references/cleanup.md'] }],
+    }, async () => upstream);
+    for (const registry of [new SkillRegistry(), synced]) {
+      for (const path of ['SKILL.md', 'references/cleanup.md']) {
+        const { content } = await registry.readDoc('submit', path);
+        const [priority] = content.split('\n\n');
+        expect(priority).toContain('finalize_submit_cleanup');
+        expect(priority).toContain('overrides');
+        expect(priority).toContain('both merges');
+        expect(priority).not.toContain('or wait for merge');
+        expect(priority).not.toContain('continue with the two-stage guide after step 5');
+        if (registry === synced) expect(content.endsWith(upstream)).toBe(true);
+      }
+    }
+    const { systemPrompt } = buildCustomActionPrompts(chineseSubmit, synced);
+    expect(systemPrompt).toContain('repository/branches/');
+    expect(systemPrompt).toContain('protected_branches');
+  });
+
+  it('keeps approval modes distinct and avoids duplicate confirmations for custom instructions', () => {
+    for (const approvalMode of ['ask', 'auto', 'allowAll'] as const) {
+      const { systemPrompt, userPrompt } = buildCustomActionPrompts({
+        ...chineseSubmit, approvalMode, actionPrompt: 'Review the draft, fix the approved link, then submit it.',
+        extraPrompt: 'Use release then qa.',
+      }, new SkillRegistry());
+      expect(systemPrompt).toContain(`Host write-approval mode is \`${approvalMode}\``);
+      expect(systemPrompt).toContain('Do not ask again for a settled choice');
+      expect(systemPrompt).toContain('authorized edits to selected files');
+      expect(systemPrompt).toContain('submitPromote');
+      expect(userPrompt).toContain('Review the draft, fix the approved link, then submit it.');
+      expect(userPrompt).toContain('Use release then qa.');
+    }
+  });
+
   it('loads the bundled branch naming rule when previewing a Chinese submit', async () => {
     let guidance = '';
     const srv = await startMockOpenAiServer((body, callIndex) => {

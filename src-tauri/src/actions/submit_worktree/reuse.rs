@@ -22,7 +22,7 @@ pub(crate) struct ReviewTransfer {
     files: Vec<Vec<u8>>,
 }
 
-fn check_parents(root: &Path, path: &str) -> Result<(), String> {
+pub(super) fn check_parents(root: &Path, path: &str) -> Result<(), String> {
     validate_repo_relative_path(path)?;
     let mut parent = root.to_path_buf();
     for component in Path::new(path).parent().unwrap().components() {
@@ -30,7 +30,7 @@ fn check_parents(root: &Path, path: &str) -> Result<(), String> {
         match fs::symlink_metadata(&parent) {
             Ok(meta) if meta.is_dir() => (),
             Err(err) if err.kind() == std::io::ErrorKind::NotFound => break,
-            _ => return Err(format!("Unsafe parent directory for review file `{path}`.")),
+            _ => return Err(format!("Unsafe parent directory for submit file `{path}`.")),
         }
     }
     Ok(())

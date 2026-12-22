@@ -125,6 +125,37 @@ fn a_live_question_cannot_be_consumed_by_progress_or_another_call() {
 }
 
 #[tokio::test]
+async fn promotion_plan_can_be_corrected_without_retargeting_an_existing_request() {
+    let (_tmp, ctx) = file_and_shell::context().await;
+    let record = async |args: serde_json::Value| {
+        handle_record_action_checkpoint(&ctx, &args, "Plan".into()).await
+    };
+    assert!(
+        record(
+            json!({"workflowKind":"submitPromote", "firstTarget":"release", "finalTarget":"test"})
+        )
+        .await
+        .ok
+    );
+    assert!(record(json!({"finalTarget":"qa"})).await.ok);
+    assert!(record(json!({"promotion":{"sourceBranch":"release", "targetBranch":"qa", "prNumber":"42", "prState":"open"}})).await.ok);
+    assert!(record(json!({"finalTarget":"test"})).await.is_error);
+    assert!(record(json!({"promotion":{"sourceBranch":"release", "targetBranch":"test", "prState":"merged"}})).await.is_error);
+    let saved = find_session_by_run_id(
+        &ctx.storage_dir,
+        &ctx.target.repository_id,
+        &ctx.target.worktree_id,
+        &ctx.run_id,
+    )
+    .unwrap();
+    assert_eq!(saved.submit_ledger.final_target.as_deref(), Some("qa"));
+    assert_eq!(
+        saved.submit_ledger.promotion.unwrap().pr_state.as_deref(),
+        Some("open")
+    );
+}
+
+#[tokio::test]
 async fn checkpoint_reports_success_only_after_the_record_is_durable() {
     let (_tmp, mut ctx) = file_and_shell::context().await;
     let group = json!({"workflowKind":"submit", "group":{"groupId":"g1", "title":"docs"}});

@@ -1,6 +1,9 @@
 //! Compact command diagnostics for the timeline, without persisting command output.
 
-use crate::actions::executor::ControlledCliOutput;
+use crate::{
+    actions::executor::ControlledCliOutput,
+    i18n::{self, LanguageKind},
+};
 use std::time::Instant;
 
 fn cli_failure_category(stderr: &str) -> Option<&'static str> {
@@ -9,6 +12,8 @@ fn cli_failure_category(stderr: &str) -> Option<&'static str> {
         ("unknown flag", "unsupported_flag"),
         ("authentication failed", "authentication_failed"),
         ("permission denied", "permission_denied"),
+        ("http 403", "http_forbidden"),
+        ("403 forbidden", "http_forbidden"),
         ("could not resolve host", "host_resolution_failed"),
         ("no such host", "host_resolution_failed"),
         ("timed out", "timeout"),
@@ -43,6 +48,7 @@ fn unsupported_cli_flag(stderr: &str) -> Option<&str> {
 }
 
 pub(super) fn cli_result_label(
+    locale: LanguageKind,
     label: &str,
     started: Instant,
     result: &Result<ControlledCliOutput, String>,
@@ -59,7 +65,15 @@ pub(super) fn cli_result_label(
         Err(err) => (err.as_str(), Some("execution_error")),
     };
     if let Some(reason) = cli_failure_category(stderr).or(default_failure) {
-        label.push_str(&format!(" · {reason}"));
+        if matches!(reason, "permission_denied" | "http_forbidden") {
+            if reason == "http_forbidden" {
+                label.push_str(" · HTTP 403");
+            }
+            label.push_str(" · ");
+            label.push_str(i18n::actions::cli_permission_denied(locale));
+        } else {
+            label.push_str(&format!(" · {reason}"));
+        }
         if reason == "unsupported_flag"
             && let Some(flag) = unsupported_cli_flag(stderr)
         {
@@ -75,6 +89,22 @@ mod tests {
     use super::*;
 
     #[test]
+    fn promotion_gitlab_forbidden_is_not_an_authentication_or_merge_failure() {
+        for stderr in ["glab: 403 Forbidden (HTTP 403)", "glab: private (HTTP 403)"] {
+            let label = cli_result_label(
+                LanguageKind::Zh,
+                "glab api",
+                Instant::now(),
+                &Err(stderr.into()),
+            );
+            assert!(label.contains("HTTP 403"));
+            assert!(label.contains(i18n::actions::cli_permission_denied(LanguageKind::Zh)));
+            assert!(!label.contains("private"));
+        }
+        assert_eq!(cli_failure_category("Unrelated issue #403"), None);
+    }
+
+    #[test]
     fn cli_timeline_names_the_unknown_flag_without_saving_its_value_or_stderr() {
         let result = Ok(ControlledCliOutput {
             success: false,
@@ -83,7 +113,7 @@ mod tests {
             stderr: "    Unknown flag: --description-file=private.md.\nUnrelated output".into(),
             extracted_links: Vec::new(),
         });
-        let label = cli_result_label("glab issue note", Instant::now(), &result);
+        let label = cli_result_label(LanguageKind::En, "glab issue note", Instant::now(), &result);
         assert!(label.ends_with("exit 1 · unsupported_flag: --description-file"));
         assert!(!label.contains("private.md"));
         assert!(!label.contains("Unrelated output"));

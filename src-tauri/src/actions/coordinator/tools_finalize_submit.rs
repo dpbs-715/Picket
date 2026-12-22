@@ -84,7 +84,6 @@ impl BranchCleanup {
 struct BranchDeletion {
     remote: String,
     branch: String,
-    source_sha: String,
     args: Vec<String>,
 }
 
@@ -94,62 +93,166 @@ pub(super) async fn verify_live_target(
     target: &str,
     source_sha: &str,
 ) -> Result<(), String> {
-    let target_ref = format!("refs/heads/{target}");
-    let lookup = [
+    verify_live_commits(ctx, remote, &[target], &[source_sha]).await
+}
+
+async fn verify_live_commits(
+    ctx: &ActionToolContext,
+    remote: &str,
+    targets: &[&str],
+    sources: &[&str],
+) -> Result<(), String> {
+    if sources.iter().any(|sha| !is_40_hex_sha(sha)) {
+        return Err("Invalid promotion commit.".into());
+    }
+    let mut lookup = vec![
         "ls-remote".into(),
         "--heads".into(),
-        remote.to_owned(),
-        target_ref.clone(),
+        "--".into(),
+        remote.into(),
     ];
-    let output = exec_controlled_git(&ctx.root, &lookup, true, true).await?;
-    let target_sha = output
-        .success
-        .then(|| {
-            output
-                .stdout
-                .lines()
-                .filter_map(|line| line.split_once('\t'))
-                .find_map(|(sha, name)| (name == target_ref && is_40_hex_sha(sha)).then_some(sha))
-        })
-        .flatten()
-        .ok_or_else(|| format!("Could not verify the live target `{remote}/{target}`."))?;
-    let present = [
-        "cat-file".into(),
-        "-e".into(),
-        format!("{target_sha}^{{commit}}"),
-    ];
-    if !exec_controlled_git(&ctx.root, &present, false, true)
+    for target in targets {
+        let name = format!("refs/heads/{target}");
+        if !exec_controlled_git(
+            &ctx.root,
+            &["check-ref-format".into(), name.clone()],
+            false,
+            true,
+        )
         .await?
         .success
-    {
-        let fetch = [
+        {
+            return Err("Invalid promotion branch.".into());
+        }
+        lookup.push(name);
+    }
+    // Both branches come from one advertisement. Never reuse it across an approval wait.
+    let output = exec_controlled_git(&ctx.root, &lookup, true, true).await?;
+    if !output.success {
+        return Err("Could not read the remote targets.".into());
+    }
+    let tips: BTreeMap<_, _> = output
+        .stdout
+        .lines()
+        .filter_map(|line| line.split_once('\t'))
+        .filter(|(sha, _)| is_40_hex_sha(sha))
+        .map(|(sha, name)| (name, sha))
+        .collect();
+    let mut missing = Vec::new();
+    let mut revisions = BTreeMap::new();
+    for target in targets {
+        let name = format!("refs/heads/{target}");
+        let &sha = tips
+            .get(name.as_str())
+            .ok_or_else(|| format!("Could not verify the live target `{remote}/{target}`."))?;
+        // Both tracking refs must exist for resumed local branch deletion, even at the same SHA.
+        let tracking = [
+            "rev-parse".into(),
+            "--verify".into(),
+            format!("refs/remotes/{remote}/{target}^{{commit}}"),
+        ];
+        let local = exec_controlled_git(&ctx.root, &tracking, false, true).await?;
+        if !local.success || local.stdout.trim() != sha {
+            missing.push((name, tracking, sha));
+        }
+        revisions.insert(sha, target);
+    }
+    if !missing.is_empty() {
+        let mut fetch = vec![
             "fetch".into(),
             "--no-tags".into(),
-            remote.to_owned(),
-            target_ref,
+            "--no-write-fetch-head".into(),
+            "--".into(),
+            remote.into(),
         ];
+        fetch.extend(missing.iter().map(|(name, _, _)| name.clone()));
         if !exec_controlled_git(&ctx.root, &fetch, true, true)
             .await?
             .success
         {
-            return Err(format!(
-                "Could not read the current Git history of `{remote}/{target}`."
-            ));
+            return Err("Could not refresh the remote targets.".into());
+        }
+        for (name, tracking, sha) in missing {
+            let updated = exec_controlled_git(&ctx.root, &tracking, false, true).await?;
+            if !updated.success || updated.stdout.trim() != sha {
+                return Err(format!(
+                    "Could not verify the updated tracking branch `{remote}/{name}`."
+                ));
+            }
         }
     }
-    let proof = [
-        "merge-base".into(),
-        "--is-ancestor".into(),
-        source_sha.into(),
-        target_sha.into(),
-    ];
-    if !exec_controlled_git(&ctx.root, &proof, false, true)
-        .await?
-        .success
-    {
-        return Err(format!(
-            "The recorded commit is not verified in `{remote}/{target}`."
-        ));
+    for (tip, target) in revisions {
+        for &source in sources {
+            let proof = [
+                "merge-base".into(),
+                "--is-ancestor".into(),
+                source.into(),
+                tip.into(),
+            ];
+            if source != tip
+                && !exec_controlled_git(&ctx.root, &proof, false, true)
+                    .await?
+                    .success
+            {
+                return Err(format!(
+                    "The recorded commit is not verified in `{remote}/{target}`."
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Check both live heads once per remote. Model checkpoints alone never establish coverage.
+pub(super) async fn verify_promotion(
+    ctx: &ActionToolContext,
+    ledger: &SubmitSessionLedger,
+) -> Result<(), String> {
+    let promotion = ledger
+        .recorded_promotion()
+        .ok_or("Wait for both merges and record their verified targets before local cleanup.")?;
+    let remotes = exec_controlled_git(&ctx.root, &["remote".into()], false, true).await?;
+    let worktrees = parse_worktree_list(&ctx.root, &ledger.groups).await?;
+    let mut commits: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+    for group in &ledger.groups {
+        let remote = group
+            .remote
+            .as_deref()
+            .filter(|remote| {
+                remotes.success
+                    && !remote.starts_with('-')
+                    && remotes.stdout.lines().any(|r| r == *remote)
+            })
+            .ok_or("No registered promotion remote.")?;
+        let sha = group
+            .verified_head_sha
+            .as_deref()
+            .ok_or("Missing submitted commit.")?;
+        if !group.worktree_removed
+            && !worktrees.iter().any(|worktree| {
+                worktree.group_id.as_ref() == Some(&group.group_id)
+                    && !worktree.is_original_checkout
+                    && worktree.branch.as_ref() == group.branch.as_ref()
+                    && worktree.head.as_deref() == Some(sha)
+            })
+        {
+            return Err("The recorded commit no longer matches the submitted worktree.".into());
+        }
+        commits.entry(remote).or_default().push(sha);
+    }
+    for (remote, mut shas) in commits {
+        if let Some(head) = promotion.verified_head_sha.as_deref() {
+            shas.push(head);
+        }
+        shas.sort_unstable();
+        shas.dedup();
+        verify_live_commits(
+            ctx,
+            remote,
+            &[&promotion.source_branch, &promotion.target_branch],
+            &shas,
+        )
+        .await?;
     }
     Ok(())
 }
@@ -160,11 +263,6 @@ async fn verify_promoted_branches(
     first: &str,
     target: &str,
 ) -> Result<Vec<BranchDeletion>, String> {
-    let worktrees = parse_worktree_list(&ctx.root, &ledger.groups).await?;
-    let remotes = exec_controlled_git(&ctx.root, &["remote".into()], false, true).await?;
-    if !remotes.success {
-        return Err("Could not read the registered Git remotes.".into());
-    }
     let mut deletions = Vec::new();
     for group in ledger.groups.iter().filter(|group| !group.worktree_removed) {
         let (Some(remote), Some(branch), Some(sha)) =
@@ -172,19 +270,10 @@ async fn verify_promoted_branches(
         else {
             return Err("A group has no recorded remote branch and commit.".into());
         };
-        if group.pr_state.as_deref() != Some("merged")
-            || !group.issue_closed
-            || !worktrees.iter().any(|worktree| {
-                worktree.group_id.as_ref() == Some(&group.group_id)
-                    && !worktree.is_original_checkout
-                    && worktree.branch.as_ref() == Some(branch)
-                    && worktree.head.as_ref() == Some(sha)
-            })
+        if !group.issue_closed
             || branch == first
             || branch == target
             || ledger.original_branch.as_ref() == Some(branch)
-            || !remotes.stdout.lines().any(|name| name == remote)
-            || remote.starts_with('-')
         {
             return Err("A development branch is not eligible for combined cleanup.".into());
         }
@@ -201,14 +290,13 @@ async fn verify_promoted_branches(
         ) {
             return Err("The recorded development branch or commit is invalid.".into());
         }
-        verify_live_target(ctx, remote, target, sha).await?;
         deletions.push(BranchDeletion {
             remote: remote.clone(),
             branch: branch.clone(),
-            source_sha: sha.clone(),
             args,
         });
     }
+    verify_promotion(ctx, ledger).await?;
     Ok(deletions)
 }
 
@@ -373,25 +461,18 @@ pub(super) async fn finalize_cleanup(
     status_label: String,
 ) -> Result<CleanupOutcome, StepError> {
     let lock_error = |_| StepError::Failed("Action run state lock is unavailable.".into());
-    let ledger = ctx
-        .run_state
-        .lock()
-        .map_err(lock_error)?
-        .submit_ledger
-        .clone();
-    let Some(promotion) = ledger.promotion.as_ref().filter(|promotion| {
-        promotion.pr_state.as_deref() == Some("merged")
-            && promotion.source_branch != promotion.target_branch
-    }) else {
+    let ledger = {
+        let state = ctx.run_state.lock().map_err(lock_error)?;
+        if state.submit_cleanup_started {
+            return Ok(CleanupOutcome::AlreadyHandled);
+        }
+        state.submit_ledger.clone()
+    };
+    let Some(promotion) = ledger.recorded_promotion() else {
         return Ok(CleanupOutcome::Unavailable(
             "No verified two-stage promotion is recorded.".into(),
         ));
     };
-    if ledger.groups.is_empty() {
-        return Ok(CleanupOutcome::Unavailable(
-            "No isolated submit groups are recorded.".into(),
-        ));
-    }
     let deletions = match verify_promoted_branches(
         ctx,
         &ledger,
@@ -447,19 +528,11 @@ pub(super) async fn finalize_cleanup(
         )
     };
 
-    if require_approval && (clean_local || delete_remote) {
-        for deletion in &deletions {
-            if let Err(reason) = verify_live_target(
-                ctx,
-                &deletion.remote,
-                &promotion.target_branch,
-                &deletion.source_sha,
-            )
-            .await
-            {
-                return Ok(CleanupOutcome::Unavailable(reason));
-            }
-        }
+    if require_approval
+        && (clean_local || delete_remote)
+        && let Err(reason) = verify_promotion(ctx, &ledger).await
+    {
+        return Ok(CleanupOutcome::Unavailable(reason));
     }
     let local = if clean_local {
         // The shared local operation checks both frozen and current Local Keep paths.

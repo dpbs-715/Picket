@@ -3,7 +3,10 @@ use super::{
     push_timeline_step,
 };
 use crate::actions::{
-    coordinator::{submit_sync::ApprovedUpstream, tools_finalize_submit::confirm_local_cleanup},
+    coordinator::{
+        submit_sync::ApprovedUpstream,
+        tools_finalize_submit::{confirm_local_cleanup, verify_promotion},
+    },
     session_store::SubmitSessionLedger,
     submit_cleanup::{
         CleanupDuplicatesOutcome, CleanupEvidence, cleanup_verified_submit_duplicates,
@@ -53,6 +56,16 @@ pub(in crate::actions::coordinator) async fn handle_cleanup_submit_duplicates(
         }
         state.submit_ledger.clone()
     };
+    if ledger.first_target.is_none() && ledger.promotion.is_none() {
+        return PiToolExecutionResult::error(
+            "Record the verified firstTarget (and finalTarget for two targets) before cleanup. Do not infer the destination from the checkout.",
+        );
+    }
+    if ledger.requires_promotion() && ledger.recorded_promotion().is_none() {
+        return PiToolExecutionResult::error(
+            "Local cleanup is deferred. Verify and checkpoint both merges, then use finalize_submit_cleanup. Do not retry cleanup before promotion.",
+        );
+    }
     let upstream = if filter_ids.is_empty() {
         ApprovedUpstream::capture(ctx, &ledger).await
     } else {
@@ -79,6 +92,11 @@ pub(in crate::actions::coordinator) async fn handle_cleanup_submit_duplicates(
                 "Ask for approval before cleaning selected submit groups.",
             );
         }
+    }
+    if ledger.requires_promotion()
+        && let Err(reason) = verify_promotion(ctx, &ledger).await
+    {
+        return PiToolExecutionResult::error(reason);
     }
     cleanup_tool_reply(
         clean_approved_groups(ctx, &ledger, filter_ids, upstream, status_label).await,
@@ -228,7 +246,10 @@ pub(in crate::actions::coordinator) async fn clean_approved_groups(
             } else {
                 None
             };
-        state.submit_ledger.cleanup = Some(outcome.to_record());
+        let mut receipt = outcome.to_record();
+        receipt.verified_promotion_target =
+            ledger.recorded_promotion().map(|p| p.target_branch.clone());
+        state.submit_ledger.cleanup = Some(receipt);
         push_timeline_step(&mut state.timeline, "done", status_label);
     }
     checkpoint_cleanup(ctx).await?;

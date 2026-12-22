@@ -65,7 +65,18 @@ pub(in crate::actions) fn cleanup_question(session: &StoredActionSession) -> Wor
 
 pub(super) fn finish_submit_cleanup(session: &mut StoredActionSession, mut description: String) {
     session.finish(ActionOutcome::Completed);
-    session.card = None;
+    session.card = session
+        .submit_ledger
+        .cleanup
+        .as_ref()
+        .filter(|c| !c.retained_paths.is_empty())
+        .map(|c| MessageUserCard {
+            title: super::submit_sync::retained_title(session.locale, c),
+            tone: Some(MessageTone::Warning),
+            subtitle: None,
+            blocks: None,
+            links: None,
+        });
     apply_sync_notice(session, &mut description);
     let title = session
         .card

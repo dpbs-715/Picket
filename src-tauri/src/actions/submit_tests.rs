@@ -10,8 +10,8 @@ use super::{
     },
     submit_cleanup::cleanup_verified_submit_duplicates,
     submit_worktree::{
-        commit_in_isolated_worktree, create_isolated_submit_worktree, parse_worktree_list,
-        remove_verified_submit_worktree,
+        commit_in_isolated_worktree, create_isolated_submit_worktree, no_insertion_expected,
+        parse_worktree_list, remove_verified_submit_worktree,
     },
     types::{
         ActionProfileKind, ActionSessionStatus, CPushLandedCommit, CustomActionLink,
@@ -82,6 +82,8 @@ pub(super) fn setup_repo_with_bare_remote() -> (TempDir, PathBuf, PathBuf) {
 
     (tmp, bare, repo)
 }
+
+mod transfer;
 
 #[tokio::test]
 async fn phase3_multi_group_isolated_worktree_partial_staging_and_step5_backup_cleanup() {
@@ -164,6 +166,8 @@ async fn phase3_multi_group_isolated_worktree_partial_staging_and_step5_backup_c
         "origin/main",
         false,
         &group1_changes,
+        no_insertion_expected,
+        async |_| Ok(()),
     )
     .await
     .expect("group 1 worktree creation should succeed");
@@ -215,6 +219,8 @@ async fn phase3_multi_group_isolated_worktree_partial_staging_and_step5_backup_c
         "origin/main",
         false,
         &group2_changes,
+        no_insertion_expected,
+        async |_| Ok(()),
     )
     .await
     .expect("group 2 worktree creation should succeed");
@@ -403,6 +409,8 @@ async fn deleted_submit_source_requires_live_integration_and_exact_target_conten
         "origin/main",
         false,
         &snapshot.worktrees[0].files,
+        no_insertion_expected,
+        async |_| Ok(()),
     )
     .await
     .unwrap();
@@ -642,6 +650,8 @@ exit 1
         "origin/v1.9.0",
         false,
         &[auth_change],
+        no_insertion_expected,
+        async |_| Ok(()),
     )
     .await
     .unwrap();

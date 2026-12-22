@@ -91,6 +91,7 @@ pub struct CleanupDuplicatesOutcome {
 impl CleanupDuplicatesOutcome {
     pub fn to_record(&self) -> SubmitCleanupRecord {
         SubmitCleanupRecord {
+            verified_promotion_target: None,
             backup_dir: self.backup_dir.clone(),
             sync: None,
             cleaned_paths: self.cleaned_paths.clone(),

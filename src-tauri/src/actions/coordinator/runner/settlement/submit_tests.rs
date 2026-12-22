@@ -103,14 +103,18 @@ async fn prepare_submission(maven: bool) -> (tempfile::TempDir, ActionToolContex
         commit_language: LanguageKind::En,
         approval_mode: ActionApprovalMode::AllowAll,
     };
-    // The first transfer saw a temporarily staged slice, the second the original index.
+    // Older runs captured a temporarily staged slice. Preserve that historical
+    // receipt in the cleanup fixture without authorizing such a transfer today.
     fs::write(root.join(PATH), FIRST).unwrap();
     git(&root, &["add", "--", PATH]);
     fs::write(root.join(PATH), COMBINED).unwrap();
+    let (mode, oid, digest) =
+        crate::actions::submit_worktree::inspect_index_stage_entry(&root, PATH)
+            .await
+            .unwrap()
+            .unwrap();
+    git(&root, &["restore", "--staged", "--", PATH]);
     for (id, slice) in [("first", FIRST), ("second", SECOND)] {
-        if id == "second" {
-            git(&root, &["restore", "--staged", "--", PATH]);
-        }
         let args = json!({
             "op": "create", "groupId": id, "branch": id,
             "baseRef": "origin/main", "fileIds": ["@1"]
@@ -118,6 +122,14 @@ async fn prepare_submission(maven: bool) -> (tempfile::TempDir, ActionToolContex
         let create = handle_manage_submit_worktree(&ctx, &args, "create".into()).await;
         assert!(create.ok, "{}", create.content);
         let info: Value = serde_json::from_str(&create.content).unwrap();
+        if id == "first" {
+            let mut state = ctx.run_state.lock().unwrap();
+            let legacy = &mut state.submit_ledger.groups[0].preflight_snapshots[0];
+            assert_ne!(legacy.index_oid.as_ref(), Some(&oid));
+            legacy.index_mode = Some(mode.clone());
+            legacy.index_oid = Some(oid.clone());
+            legacy.index_sha256 = Some(digest.clone());
+        }
         fs::write(
             Path::new(info["worktreePath"].as_str().unwrap()).join(PATH),
             slice,
@@ -233,6 +245,118 @@ async fn submit_cleanup_reconciles_both_slices_once_then_fast_forwards_with_loca
     assert_eq!(
         fs::read(ctx.storage_dir.join("action-sessions.json")).unwrap(),
         saved
+    );
+}
+
+#[tokio::test]
+async fn promotion_checks_both_branches_in_one_remote_lookup_and_one_fetch() {
+    use std::os::unix::fs::PermissionsExt;
+    let (dir, ctx, merged) = split_submission().await;
+    let helper = dir.path().join("count-reads");
+    let counter = dir.path().join("reads");
+    fs::write(&helper, "#!/bin/sh\necho read >> \"$(dirname \"$0\")/reads\"\nexec /usr/bin/git upload-pack \"$@\"\n").unwrap();
+    fs::set_permissions(&helper, fs::Permissions::from_mode(0o755)).unwrap();
+    git(
+        &ctx.root,
+        &[
+            "config",
+            "remote.origin.uploadpack",
+            helper.to_str().unwrap(),
+        ],
+    );
+    let ledger = ctx.stored().unwrap().submit_ledger;
+    for expected in [2, 3] {
+        crate::actions::coordinator::tools_finalize_submit::verify_promotion(&ctx, &ledger)
+            .await
+            .unwrap();
+        assert_eq!(
+            fs::read_to_string(&counter).unwrap().lines().count(),
+            expected
+        );
+        for branch in ["origin/main", "origin/test"] {
+            assert_eq!(git(&ctx.root, &["rev-parse", branch]), merged);
+        }
+    }
+}
+
+#[tokio::test]
+async fn promotion_waits_for_both_live_targets_even_in_allow_all() {
+    let (dir, ctx, _) = split_submission().await;
+    let original = git(&ctx.root, &["rev-parse", "HEAD"]);
+    let ledger = ctx.stored().unwrap().submit_ledger;
+    // Even when the model used the generic submit kind, finalTarget pins the workflow.
+    for stage in [
+        "missing plan",
+        "no promotion",
+        "open",
+        "wrong target",
+        "wrong receipt",
+        "stale first",
+        "stale final",
+    ] {
+        let mut candidate = ledger.clone();
+        candidate.workflow_kind = "submit".into();
+        match stage {
+            "missing plan" => {
+                candidate.first_target = None;
+                candidate.final_target = None;
+                candidate.promotion = None;
+            }
+            "no promotion" => candidate.promotion = None,
+            "open" => candidate.promotion.as_mut().unwrap().pr_state = Some("open".into()),
+            "wrong target" => candidate.promotion.as_mut().unwrap().target_branch = "other".into(),
+            "wrong receipt" => candidate.groups[0].verified_head_sha = Some(original.clone()),
+            _ => {
+                let branch = if stage == "stale first" {
+                    "main"
+                } else {
+                    "test"
+                };
+                git(
+                    &dir.path().join("remote.git"),
+                    &["update-ref", &format!("refs/heads/{branch}"), &original],
+                );
+            }
+        }
+        ctx.run_state.lock().unwrap().submit_ledger = candidate;
+        let reply =
+            handle_cleanup_submit_duplicates(&ctx, "clean", &json!({}), "cleanup".into()).await;
+        assert!(reply.is_error, "{stage}: {}", reply.content);
+        assert!(!ctx.root.join(".git/submit-backup").exists());
+        assert!(ctx.stored().unwrap().submit_ledger.cleanup.is_none());
+        assert_eq!(fs::read_to_string(ctx.root.join(PATH)).unwrap(), COMBINED);
+        if stage == "stale first" {
+            git(
+                &dir.path().join("remote.git"),
+                &["update-ref", "refs/heads/main", "refs/heads/test"],
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn promotion_retained_card_reports_the_verified_target_not_model_claims() {
+    let (_dir, ctx, _) = split_submission().await;
+    fs::write(ctx.root.join(PATH), "new draft\n").unwrap();
+    let result =
+        handle_cleanup_submit_duplicates(&ctx, "clean", &json!({}), "cleanup".into()).await;
+    assert!(result.ok, "{}", result.content);
+    let done = ctx
+        .settle(Ok(PiTaskOutcome::CustomActionCompleted {
+            summary: "Everything was cleaned".into(),
+            links: vec![],
+        }))
+        .await
+        .unwrap();
+    let message = done.session.message.unwrap();
+    assert!(message.title.contains("test"), "{}", message.title);
+    assert!(done.session.summary.contains("test"));
+    assert!(!done.session.summary.contains("Everything was cleaned"));
+    assert!(message.description.contains(PATH));
+    assert_eq!(message.card.unwrap().tone, Some(MessageTone::Warning));
+    assert_eq!(
+        fs::read_to_string(ctx.root.join(PATH)).unwrap(),
+        "new draft\n"
     );
 }
 

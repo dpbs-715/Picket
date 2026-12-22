@@ -15,9 +15,16 @@ mod create;
 mod inspect;
 mod remove;
 mod reuse;
+mod transfer;
 
 pub use commit::{IsolatedCommitError, commit_in_isolated_worktree};
 pub(crate) use create::isolated_submit_dir;
+pub(crate) use transfer::{Insertion, InsertionOrder};
+
+#[cfg(test)]
+pub(crate) async fn no_insertion_expected(_: Insertion) -> Option<InsertionOrder> {
+    panic!("Unexpected insertion order decision");
+}
 pub use create::{CreatedSubmitWorktree, create_isolated_submit_worktree};
 pub(crate) use inspect::{
     inspect_index_stage_entry, inspect_worktree_entry, run_git_bytes, sha256_hex,

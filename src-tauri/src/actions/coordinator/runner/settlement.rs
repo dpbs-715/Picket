@@ -352,7 +352,7 @@ fn complete_custom_action(
             note.push_str(&backup);
         }
         session.card = Some(MessageUserCard {
-            title: i18n::actions::submit::retained_title(session.locale).into(),
+            title: submit_sync::retained_title(session.locale, cleanup),
             subtitle: None,
             tone: Some(MessageTone::Warning),
             blocks: None,
@@ -398,7 +398,16 @@ fn complete_custom_action(
         .as_ref()
         .and_then(|c| c.subtitle.clone())
         .unwrap_or_else(|| summary.clone());
-    session.summary = summary;
+    session.summary = if session
+        .submit_ledger
+        .cleanup
+        .as_ref()
+        .is_some_and(|c| c.verified_promotion_target.is_some() && !c.retained_paths.is_empty())
+    {
+        format!("{title}\n{summary}")
+    } else {
+        summary
+    };
     session.message = Some(WorkflowUiMessage {
         id: format!("done-action-{}", session.run_id),
         kind: "done".into(),

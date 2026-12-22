@@ -33,6 +33,8 @@ async fn cleanup_reconciles_recorded_formatting_only_when_merged_into_the_origin
         "origin/main",
         false,
         &worktree.files,
+        crate::actions::submit_worktree::no_insertion_expected,
+        async |_| Ok(()),
     )
     .await
     .unwrap();

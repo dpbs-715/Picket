@@ -1,7 +1,10 @@
 //! Isolated submit-worktree management, duplicate cleanup, and checkpoint recording tool handlers.
 
 mod cleanup;
+mod insertion;
+mod promotion;
 mod reuse;
+mod selection;
 pub(super) use cleanup::{clean_approved_groups, handle_cleanup_submit_duplicates};
 
 use super::{
@@ -203,6 +206,12 @@ async fn handle_worktree_create(
             &base_ref,
             reuse_existing,
             &matched_changes,
+            |request| insertion::choose_order(ctx, request),
+            async |snapshots| {
+                selection::check_selected_sources(ctx, snapshots, false)
+                    .await
+                    .map(|_| ())
+            },
         )
         .await
     };
@@ -491,8 +500,12 @@ pub(super) async fn handle_record_action_checkpoint(
 ) -> PiToolExecutionResult {
     let mut added_links: Vec<CustomActionLink> = Vec::new();
     if let Ok(mut st) = ctx.run_state.lock() {
+        if let Err(reason) = promotion::check_checkpoint(&st.submit_ledger, args) {
+            return PiToolExecutionResult::error(reason);
+        }
         if let Some(wk) = args.get("workflowKind").and_then(Value::as_str)
             && !wk.trim().is_empty()
+            && st.submit_ledger.workflow_kind != "submitPromote"
         {
             st.submit_ledger.workflow_kind = wk.trim().to_owned();
         }

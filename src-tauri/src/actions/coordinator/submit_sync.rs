@@ -88,17 +88,10 @@ impl SubmissionSource {
         {
             return false;
         }
-        match &ledger.promotion {
-            Some(p) => {
-                p.source_branch == self.branch
-                    && p.pr_state.as_deref() == Some("merged")
-                    && ledger
-                        .final_target
-                        .as_ref()
-                        .is_none_or(|target| target == &p.target_branch)
-            }
-            None => ledger.final_target.is_none() && ledger.workflow_kind != "submitPromote",
-        }
+        !ledger.requires_promotion()
+            || ledger
+                .recorded_promotion()
+                .is_some_and(|p| p.source_branch == self.branch)
     }
 }
 
@@ -314,6 +307,14 @@ pub(super) fn prepend_cleanup_notice(
         } else if let Some(original) = &mut card.subtitle {
             *original = format!("{note}\n{original}");
         }
+    }
+}
+
+/// Do not trust a model's cleanup promises. Only a host receipt can name a verified target.
+pub(super) fn retained_title(locale: LanguageKind, cleanup: &SubmitCleanupRecord) -> String {
+    match &cleanup.verified_promotion_target {
+        Some(branch) => copy::promoted_with_local_changes(locale, branch),
+        None => copy::retained_title(locale).into(),
     }
 }
 
