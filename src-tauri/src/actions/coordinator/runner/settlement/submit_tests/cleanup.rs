@@ -286,6 +286,11 @@ async fn submit_cleanup_partial_remote_result_resumes_only_the_remaining_work() 
         );
         for group in &pending.submit_ledger.groups {
             assert_eq!(group.worktree_removed, !again);
+            let branch = group.branch.as_ref().unwrap();
+            assert_eq!(
+                git(&ctx.root, &["branch", "--list", branch]).is_empty(),
+                !again
+            );
             assert_eq!(
                 Path::new(group.worktree_path.as_ref().unwrap()).exists(),
                 again

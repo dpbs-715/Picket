@@ -11,6 +11,12 @@ use crate::{
 use serde::Serialize;
 use std::{fs, os::unix::fs::PermissionsExt, path::Path};
 
+pub(crate) fn isolated_submit_dir(storage_dir: &Path, repository_id: &str) -> std::path::PathBuf {
+    storage_dir
+        .join("submit-worktrees")
+        .join(sanitize_slug(repository_id))
+}
+
 pub(super) enum TransferPayload {
     File { mode: u32, bytes: Vec<u8> },
     Symlink { target: String },
@@ -270,9 +276,7 @@ pub async fn create_isolated_submit_worktree(
     }
 
     // Create dedicated isolated worktree directory under `<storage_dir>/submit-worktrees/<repo_id>/`.
-    let base_dir = storage_dir
-        .join("submit-worktrees")
-        .join(sanitize_slug(repository_id));
+    let base_dir = isolated_submit_dir(storage_dir, repository_id);
     fs::create_dir_all(&base_dir)
         .map_err(|err| format!("Failed to create submit-worktrees directory: {err}"))?;
     let _ = fs::set_permissions(&base_dir, fs::Permissions::from_mode(0o700));

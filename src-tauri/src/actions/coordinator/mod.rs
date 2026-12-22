@@ -20,6 +20,7 @@ mod remote_binding;
 mod runner;
 pub(super) mod session_helpers;
 mod sessions;
+mod submit_local;
 pub(super) mod submit_recovery;
 mod submit_sync;
 mod tools_cli;

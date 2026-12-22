@@ -261,7 +261,15 @@ impl StoredActionSession {
             && !promotion.source_branch.trim().is_empty()
             && !promotion.target_branch.trim().is_empty()
             && promotion.source_branch != promotion.target_branch
-            && ledger.groups.iter().any(|g| !g.worktree_removed)
+            && ledger.groups.iter().any(|g| {
+                !g.worktree_removed
+                    || ledger
+                        .pending_local_cleanup
+                        .get(&g.group_id)
+                        .is_some_and(|pending| {
+                            pending.run_id == self.run_id && pending.delete_branch == Some(true)
+                        })
+            })
             && ledger.groups.iter().all(|g| {
                 g.issue_closed
                     && g.pr_state.as_deref() == Some("merged")

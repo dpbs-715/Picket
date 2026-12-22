@@ -80,7 +80,12 @@ impl ActionCheckpoint {
             ledger: self
                 .previous
                 .filter(|_| !self.historical_only)
-                .map(|prior| prior.submit_ledger)
+                .map(|prior| {
+                    let mut ledger = prior.submit_ledger;
+                    // Only native recovery continues the same run's local cleanup.
+                    ledger.pending_local_cleanup.clear();
+                    ledger
+                })
                 .unwrap_or_default(),
             edited_hashes: self.edited_hashes,
         }

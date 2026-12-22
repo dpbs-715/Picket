@@ -270,8 +270,8 @@ pub(super) fn apply_sync_notice(session: &mut StoredActionSession, body: &mut St
         return;
     };
     let note = sync_note(session.locale, sync);
-    *body = format!("{note}\n{body}");
-    if sync.is_warning() {
+    let warning = sync.is_warning();
+    if warning {
         let title = copy::check_branch(session.locale);
         let card = session.card.get_or_insert_with(|| MessageUserCard {
             title: title.into(),
@@ -287,13 +287,23 @@ pub(super) fn apply_sync_notice(session: &mut StoredActionSession, body: &mut St
             card.title = title.into();
         }
     }
+    prepend_cleanup_notice(session, body, note, warning);
+}
+
+pub(super) fn prepend_cleanup_notice(
+    session: &mut StoredActionSession,
+    body: &mut String,
+    note: String,
+    warning: bool,
+) {
+    *body = format!("{note}\n{body}");
     if let Some(card) = &mut session.card {
         if let Some(blocks) = card.blocks.as_mut().filter(|blocks| !blocks.is_empty()) {
             blocks.insert(
                 0,
                 MessageBlock::Callout {
                     title: None,
-                    tone: Some(if sync.is_warning() {
+                    tone: Some(if warning {
                         MessageCalloutTone::Warning
                     } else {
                         MessageCalloutTone::Success

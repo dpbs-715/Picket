@@ -81,6 +81,35 @@ pub(crate) async fn run_git_bytes(
     Ok((output.status.success(), output.stdout, stderr))
 }
 
+/// The worktree registry alone cannot prove that the path still points at this checkout.
+pub(super) async fn ensure_same_repository(original: &Path, target: &Path) -> Result<(), String> {
+    let common = async |root: &Path| {
+        let (ok, out, err) = run_git_bytes(
+            root,
+            &[
+                "rev-parse",
+                "--path-format=absolute",
+                "--git-common-dir",
+                "--show-toplevel",
+            ],
+            false,
+            true,
+        )
+        .await?;
+        let text = std::str::from_utf8(&out).map_err(|_| "Invalid Git checkout path")?;
+        let mut paths = text.lines();
+        let dir = paths.next().ok_or("Missing Git common directory")?;
+        if !ok || paths.next().map(Path::new) != Some(root) || paths.next().is_some() {
+            return Err(format!("Cannot verify checkout root: {err}"));
+        }
+        Ok(dir.to_owned())
+    };
+    if common(original).await? != common(target).await? {
+        return Err("The isolated worktree belongs to another repository.".into());
+    }
+    Ok(())
+}
+
 pub(super) async fn ensure_no_git_operation(root: &Path) -> Result<(), String> {
     let (ok, out, err) =
         run_git_bytes(root, &["rev-parse", "--absolute-git-dir"], false, true).await?;

@@ -6,6 +6,7 @@ pub(super) use pi::finalize_submit_cleanup;
 use super::{
     context::{ActionToolContext, push_timeline_step},
     durability::StepError,
+    submit_local::record_promoted_groups,
     submit_sync::ApprovedUpstream,
     tools_cli::execute_action_git,
     tools_submit::clean_approved_groups,
@@ -87,7 +88,7 @@ struct BranchDeletion {
     args: Vec<String>,
 }
 
-async fn verify_live_target(
+pub(super) async fn verify_live_target(
     ctx: &ActionToolContext,
     remote: &str,
     target: &str,
@@ -494,6 +495,9 @@ pub(super) async fn finalize_cleanup(
                 ctx.run_state.lock().map_err(lock_error)?.pending_upstream = None;
             }
             branches.push(branch);
+        }
+        if branches.iter().all(BranchCleanup::confirmed) {
+            record_promoted_groups(ctx, &ledger).await?;
         }
         CleanupOutcome::RemoteAttempted { local, branches }
     } else {

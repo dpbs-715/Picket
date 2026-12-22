@@ -4,6 +4,7 @@ use super::{
     CustomActionCoordinator,
     context::{ActionRunState, ActionToolContext, push_timeline_step},
     durability::StepError,
+    submit_local,
     submit_sync::{apply_sync_notice, backup_note, retained_note},
     tools_finalize_submit::{CleanupOutcome, LocalCleanup, finalize_cleanup},
     tools_submit::{WorktreeRemoval, remove_submit_worktree},
@@ -218,17 +219,23 @@ impl CustomActionCoordinator {
                 std::ops::ControlFlow::Continue(false) => result,
             }
         };
-        if result.is_ok() {
-            ctx.finish_upstream_update().await;
-        }
+        let branch_notes = if result.is_ok() {
+            submit_local::finish_updates(&ctx).await
+        } else {
+            Vec::new()
+        };
         let mut stored = state
             .lock()
             .map_err(|_| AppError::internal("Session state is unavailable"))?
             .to_stored_session(&ctx.persist_meta());
+        let result = result.and_then(|kept| match submit_local::pending_note(&stored) {
+            Some(reason) => Err(StepError::Failed(reason)),
+            None => Ok(kept),
+        });
         match result {
             Ok(kept) => {
                 let cleanup = stored.submit_ledger.cleanup.as_ref();
-                let mut notes = Vec::new();
+                let mut notes = branch_notes;
                 if let Some(record) = cleanup {
                     notes.extend(retained_note(locale, record));
                     notes.extend(backup_note(locale, record));
@@ -241,7 +248,8 @@ impl CustomActionCoordinator {
             Err(StepError::Checkpoint(reason)) => return Err(AppError::storage(reason)),
             Err(StepError::Failed(reason)) => {
                 let reason = redact_sensitive_cli_output(&reason);
-                let reason: String = reason.chars().take(750).collect();
+                let mut reason: String = reason.chars().take(750).collect();
+                apply_sync_notice(&mut stored, &mut reason);
                 push_timeline_step(&mut stored.timeline, "failed", reason.clone());
                 stored.fail();
                 if !offer_submit_cleanup(&mut stored, &reason) {
@@ -276,6 +284,13 @@ async fn clean_promoted_submission(
     request_id: &str,
     label: &str,
 ) -> Result<bool, StepError> {
+    if ctx
+        .run_state
+        .lock()
+        .is_ok_and(|state| !state.submit_ledger.pending_local_cleanup.is_empty())
+    {
+        return remove_remaining_worktrees(ctx, true).await;
+    }
     match finalize_cleanup(ctx, request_id, label.to_owned()).await? {
         CleanupOutcome::Unavailable(reason)
         | CleanupOutcome::LocalFailed(reason)
@@ -290,31 +305,44 @@ async fn clean_promoted_submission(
                     copy::submit_cleanup_unavailable(ctx.locale).into(),
                 ));
             }
-            let kept_branch = remove_remaining_worktrees(ctx).await?;
+            let kept_branch = remove_remaining_worktrees(ctx, false).await?;
             Ok(kept_branch || matches!(local, LocalCleanup::Kept))
         }
     }
 }
 
-async fn remove_remaining_worktrees(ctx: &ActionToolContext) -> Result<bool, StepError> {
-    let groups = ctx
+async fn remove_remaining_worktrees(
+    ctx: &ActionToolContext,
+    local_only: bool,
+) -> Result<bool, StepError> {
+    let ledger = ctx
         .run_state
         .lock()
         .map_err(|_| StepError::Failed("Session state is unavailable".into()))?
         .submit_ledger
-        .groups
         .clone();
+    if local_only {
+        submit_local::verify_remaining_groups(ctx, &ledger).await?;
+    }
     let mut kept_branch = false;
-    for group in groups.iter().filter(|group| !group.worktree_removed) {
+    for group in ledger.groups.iter().filter(|group| !group.worktree_removed) {
+        let pending = ledger.pending_local_cleanup.get(&group.group_id);
+        if local_only && pending.is_none() {
+            return Err(StepError::Failed(
+                copy::submit_cleanup_unavailable(ctx.locale).into(),
+            ));
+        }
         let request = WorktreeRemoval {
             group_id: Some(&group.group_id),
             worktree_path: group.worktree_path.as_deref(),
             expected_head_sha: group.verified_head_sha.as_deref(),
-            delete_local_branch: true,
+            delete_local_branch: pending.and_then(|p| p.delete_branch).unwrap_or(true),
         };
         let label = copy::action_tool_status_label(ctx.locale, "manage_submit_worktree", "remove");
         let removed = remove_submit_worktree(ctx, request, label).await?;
-        if let Some(note) = removed.branch_note {
+        if pending.is_none()
+            && let Some(note) = removed.branch_note
+        {
             kept_branch = true;
             if let Ok(mut state) = ctx.run_state.lock() {
                 push_timeline_step(

@@ -887,7 +887,7 @@ exit 1
     let dirty_probe = Path::new(&created.worktree_path).join("stray.tmp");
     fs::write(&dirty_probe, "do not lose me").unwrap();
     let dirty_err =
-        remove_verified_submit_worktree(&repo, &group_rec, Some(&committed.oid), true).await;
+        remove_verified_submit_worktree(&repo, &group_rec, Some(&committed.oid), true, None).await;
     assert!(
         dirty_err.is_err(),
         "must refuse to remove dirty temporary worktree"
@@ -896,7 +896,8 @@ exit 1
 
     // 2) Refuses removal if expected HEAD SHA mismatches:
     let bad_sha = "ffffffffffffffffffffffffffffffffffffffff";
-    let sha_err = remove_verified_submit_worktree(&repo, &group_rec, Some(bad_sha), true).await;
+    let sha_err =
+        remove_verified_submit_worktree(&repo, &group_rec, Some(bad_sha), true, None).await;
     assert!(
         sha_err.is_err(),
         "must refuse removal when HEAD SHA does not match"
@@ -912,9 +913,10 @@ exit 1
             .any(|w| w.owned_by_picket_submit && w.group_id.as_deref() == Some("group-42"))
     );
 
-    let removed = remove_verified_submit_worktree(&repo, &group_rec, Some(&committed.oid), true)
-        .await
-        .expect("verified clean temporary worktree removal should succeed");
+    let removed =
+        remove_verified_submit_worktree(&repo, &group_rec, Some(&committed.oid), true, None)
+            .await
+            .expect("verified clean temporary worktree removal should succeed");
     assert!(removed.removed);
     assert!(
         removed.branch_deleted,
@@ -927,9 +929,10 @@ exit 1
     assert_eq!(git(&repo, &["remote"]), "origin");
 
     git(&repo, &["branch", "fix/issue-42", "HEAD"]);
-    let retained = remove_verified_submit_worktree(&repo, &group_rec, Some(&committed.oid), true)
-        .await
-        .unwrap();
+    let retained =
+        remove_verified_submit_worktree(&repo, &group_rec, Some(&committed.oid), true, None)
+            .await
+            .unwrap();
     assert!(retained.already_absent && !retained.branch_deleted);
     assert_eq!(git(&repo, &["rev-parse", "fix/issue-42"]), original_head);
 }
@@ -1033,6 +1036,7 @@ fn phase3_session_persistence_cold_restart_reconciliation_and_dismissal() {
             }],
             promotion: None,
             cleanup: None,
+            pending_local_cleanup: Default::default(),
         },
         locale: LanguageKind::En,
         commit_language: LanguageKind::En,

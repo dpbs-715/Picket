@@ -192,6 +192,22 @@ impl SubmitBranchSync {
     }
 }
 
+/// The host verified the promotion and finished remote cleanup for this exact group.
+/// This is recovery evidence, not permission to replay a write or fast-forward.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PendingLocalCleanup {
+    pub run_id: String,
+    pub branch: String,
+    pub head: String,
+    pub worktree_path: String,
+    pub remote: String,
+    pub source: String,
+    pub target: String,
+    // None until the remove tool runs. A worktree-only request must stay worktree-only.
+    pub delete_branch: Option<bool>,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SubmitSessionLedger {
@@ -212,6 +228,8 @@ pub struct SubmitSessionLedger {
     pub promotion: Option<SubmitPromotionCheckpoint>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cleanup: Option<SubmitCleanupRecord>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub pending_local_cleanup: BTreeMap<String, PendingLocalCleanup>,
 }
 
 impl SubmitSessionLedger {

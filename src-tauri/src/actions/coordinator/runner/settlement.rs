@@ -13,7 +13,7 @@ use crate::{
                 append_unique_links,
             },
             session_helpers::{enter_conflict_state, enter_push_failed_state, summarize_commits},
-            submit_recovery, submit_sync,
+            submit_local, submit_recovery, submit_sync,
         },
         profile::RecoveryHandoffPolicy,
         types::*,
@@ -80,9 +80,11 @@ impl ActionToolContext {
             .map_err(|_| AppError::internal("Action run state lock is unavailable"))?
             .trusted_action_update
             .clone();
-        if matches!(outcome, Ok(PiTaskOutcome::CustomActionCompleted { .. })) {
-            self.finish_upstream_update().await;
-        }
+        let branch_notes = if matches!(outcome, Ok(PiTaskOutcome::CustomActionCompleted { .. })) {
+            submit_local::finish_updates(self).await
+        } else {
+            Vec::new()
+        };
         let refreshed = self
             .store
             .refresh_with_locale(&self.target, self.locale)
@@ -106,7 +108,8 @@ impl ActionToolContext {
         {
             return Ok(reply);
         }
-        self.settle_custom(outcome, trusted, refreshed).await
+        self.settle_custom(outcome, trusted, refreshed, branch_notes)
+            .await
     }
 
     async fn settle_custom(
@@ -114,6 +117,7 @@ impl ActionToolContext {
         outcome: Result<PiTaskOutcome, AppError>,
         trusted: Option<TrustedActionUpdate>,
         refreshed: Option<RepositorySnapshot>,
+        branch_notes: Vec<String>,
     ) -> Result<ActionCommandReply, AppError> {
         let mut session = self.stored()?;
         match outcome {
@@ -128,7 +132,7 @@ impl ActionToolContext {
                         })
                         .collect(),
                 );
-                complete_custom_action(&mut session, summary);
+                complete_custom_action(&mut session, summary, branch_notes);
             }
             Ok(PiTaskOutcome::Cancelled) => {
                 session.cancel();
@@ -326,8 +330,19 @@ impl ActionToolContext {
     }
 }
 
-fn complete_custom_action(session: &mut StoredActionSession, mut summary: String) {
-    session.finish(ActionOutcome::Completed);
+fn complete_custom_action(
+    session: &mut StoredActionSession,
+    mut summary: String,
+    branch_notes: Vec<String>,
+) {
+    let pending = submit_local::pending_note(session);
+    if pending.is_some() {
+        // A model's success card must not hide a pending host decision.
+        if let Some(links) = session.card.take().and_then(|card| card.links) {
+            append_unique_links(&mut session.links, links);
+        }
+        summary.clear();
+    }
     if let Some(cleanup) = &session.submit_ledger.cleanup
         && let Some(mut note) = submit_sync::retained_note(session.locale, cleanup)
     {
@@ -347,11 +362,30 @@ fn complete_custom_action(session: &mut StoredActionSession, mut summary: String
     } else {
         submit_sync::apply_sync_notice(session, &mut summary);
     }
+    if !branch_notes.is_empty() {
+        submit_sync::prepend_cleanup_notice(session, &mut summary, branch_notes.join("\n"), false);
+    }
     for step in &mut session.timeline {
         if step.state == "active" {
             step.state = "done".into();
         }
     }
+    if let Some(reason) = pending {
+        summary = format!("{reason}\n{summary}");
+        if session.has_pending_cleanup() {
+            session.fail();
+            submit_recovery::offer_submit_cleanup(session, &summary);
+            return;
+        }
+        session.card = Some(MessageUserCard {
+            title: i18n::actions::submit_cleanup_unavailable(session.locale).into(),
+            subtitle: None,
+            tone: Some(MessageTone::Warning),
+            blocks: None,
+            links: None,
+        });
+    }
+    session.finish(ActionOutcome::Completed);
     let title = session
         .card
         .as_ref()

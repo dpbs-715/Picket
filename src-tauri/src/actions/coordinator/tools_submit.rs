@@ -451,26 +451,32 @@ pub(super) async fn remove_submit_worktree(
             "Refused to remove worktree: not owned by any Picket submit session.".into(),
         )
     })?;
-    let removed = remove_verified_submit_worktree(
+    let proof = super::submit_local::prepare_removal(ctx, &ledger, &group, &request).await?;
+    let defer_branch = proof.is_some() && request.delete_local_branch;
+    let mut removed = remove_verified_submit_worktree(
         &ctx.root,
         &group,
         request.expected_head_sha,
-        request.delete_local_branch,
+        request.delete_local_branch && !defer_branch,
+        proof.as_ref(),
     )
     .await?;
+    if defer_branch {
+        removed.branch_note = Some("Picket will check the local branch after the original branch update. Do not retry or delete it separately.".into());
+    }
     {
         let mut st = ctx
             .run_state
             .lock()
             .map_err(|_| StepError::Checkpoint("Action state is unavailable".into()))?;
         st.wrote_repo = true;
-        if let Some(existing) = st
-            .submit_ledger
-            .groups
-            .iter_mut()
-            .find(|g| g.group_id == group.group_id)
-        {
+        if let Some(existing) = st.submit_ledger.groups.iter_mut().find(|g| **g == group) {
             existing.worktree_removed = true;
+            if proof.is_some() && !defer_branch {
+                st.submit_ledger
+                    .pending_local_cleanup
+                    .remove(&group.group_id);
+            }
         }
         push_timeline_step(&mut st.timeline, "done", status_label);
     }

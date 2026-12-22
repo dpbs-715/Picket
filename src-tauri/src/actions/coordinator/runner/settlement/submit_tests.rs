@@ -1,4 +1,5 @@
 mod cleanup;
+mod local_cleanup;
 
 use super::*;
 use crate::{
@@ -24,8 +25,24 @@ const SECOND: &str = "export const auth = 1;\n// second\n";
 const COMBINED: &str = "// first\nexport const auth = 1;\n// second\n";
 
 async fn split_submission() -> (tempfile::TempDir, ActionToolContext, String) {
+    prepare_submission(false).await
+}
+
+async fn prepare_submission(maven: bool) -> (tempfile::TempDir, ActionToolContext, String) {
     let (dir, bare, root) = setup_repo_with_bare_remote();
     let root = root.canonicalize().unwrap();
+    if maven {
+        fs::create_dir(root.join("api")).unwrap();
+        fs::write(root.join("api/pom.xml"), "<project/>\n").unwrap();
+        fs::write(
+            root.join(".gitignore"),
+            "target/\n.flattened-pom.xml\n.env\n",
+        )
+        .unwrap();
+        git(&root, &["add", "--", "api/pom.xml", ".gitignore"]);
+        git(&root, &["commit", "-m", "Add a Maven module"]);
+        git(&root, &["push", "origin", "main"]);
+    }
     fs::write(root.join(PATH), COMBINED).unwrap();
     fs::write(root.join("keep.env"), "staged\n").unwrap();
     git(&root, &["add", "--", "keep.env"]);

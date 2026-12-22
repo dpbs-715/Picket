@@ -19,9 +19,10 @@ pub(crate) use reconcile::{
 #[cfg(test)]
 pub use schema::ACTION_SESSIONS_FILE;
 pub use schema::{
-    RetainedDuplicateEntry, SubmitBranchSync, SubmitCleanupRecord, SubmitGroupCheckpoint,
-    SubmitPathPreflightSnapshot, SubmitPromotionCheckpoint, SubmitReviewBase, SubmitSessionLedger,
-    SubmitWorktreeEntryState, now_millis, utc_timestamp_compact,
+    PendingLocalCleanup, RetainedDuplicateEntry, SubmitBranchSync, SubmitCleanupRecord,
+    SubmitGroupCheckpoint, SubmitPathPreflightSnapshot, SubmitPromotionCheckpoint,
+    SubmitReviewBase, SubmitSessionLedger, SubmitWorktreeEntryState, now_millis,
+    utc_timestamp_compact,
 };
 
 use self::storage_io::{

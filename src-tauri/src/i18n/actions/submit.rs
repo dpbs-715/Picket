@@ -105,6 +105,35 @@ pub(crate) fn shared_mismatch(locale: LanguageKind) -> &'static str {
     }
 }
 
+pub(crate) fn branch_absent(locale: LanguageKind, branch: &str) -> String {
+    match locale {
+        LanguageKind::En => format!("Verified that local branch {branch} is gone."),
+        LanguageKind::Zh => format!("已核实本地分支 {branch} 不再存在。"),
+    }
+}
+
+pub(crate) fn branch_pending(locale: LanguageKind, branch: &str) -> String {
+    match locale {
+        LanguageKind::En => format!(
+            "Local branch {branch} needs checking. Verify its tip and merge before continuing."
+        ),
+        LanguageKind::Zh => {
+            format!("本地分支 {branch} 待清理。请核对分支当前提交和合并结果后再继续。")
+        }
+    }
+}
+
+pub(crate) fn worktree_pending(locale: LanguageKind, branch: &str) -> String {
+    match locale {
+        LanguageKind::En => format!(
+            "Temporary worktree for {branch} remains. Check for changes, ignored files or locks before continuing."
+        ),
+        LanguageKind::Zh => {
+            format!("{branch} 的临时工作树仍在。请检查未提交改动、忽略文件和锁定状态后再继续。")
+        }
+    }
+}
+
 pub(crate) fn retained_title(locale: LanguageKind) -> &'static str {
     match locale {
         LanguageKind::En => "Local changes retained",

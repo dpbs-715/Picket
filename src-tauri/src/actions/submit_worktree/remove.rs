@@ -1,5 +1,10 @@
+mod maven;
+
 use super::inspect::run_git_bytes;
-use crate::actions::{policy::is_40_hex_sha, session_store::SubmitGroupCheckpoint};
+use crate::actions::{
+    policy::is_40_hex_sha,
+    session_store::{PendingLocalCleanup, SubmitGroupCheckpoint},
+};
 use serde::Serialize;
 use std::{
     fs,
@@ -126,15 +131,14 @@ pub struct RemoveSubmitWorktreeResult {
     pub branch_note: Option<String>,
 }
 
-/// Strictly implements `references/merge-chain.md` temporary worktree & branch cleanup rules:
-/// verifies ownership, unlocked status, verified HEAD SHA, zero in-progress Git operations,
-/// completely empty status (including untracked & ignored files), non-force `git worktree remove`,
-/// post-removal re-check, and optional safe `git branch -d` (never `-D`).
+/// Only host-verified promotions can opt into the narrow Maven exception.
+/// Removal stays non-force and is checked against Git and the filesystem.
 pub async fn remove_verified_submit_worktree(
     original_root: &Path,
     recorded_group: &SubmitGroupCheckpoint,
     expected_head_sha: Option<&str>,
     delete_local_branch: bool,
+    promotion: Option<&PendingLocalCleanup>,
 ) -> Result<RemoveSubmitWorktreeResult, String> {
     let Some(ref raw_wt_path) = recorded_group.worktree_path else {
         return Err("No isolated submit worktree path is recorded for this group.".into());
@@ -155,9 +159,10 @@ pub async fn remove_verified_submit_worktree(
         .iter()
         .find(|entry| Path::new(&entry.path) == canon_target);
 
-    if matched.is_none() && !wt_path.exists() {
+    if matched.is_none() && !wt_path.try_exists().map_err(|e| e.to_string())? {
         let (branch_deleted, branch_note) = if delete_local_branch {
-            try_safe_delete_local_branch(original_root, recorded_group, expected_head_sha).await
+            try_safe_delete_local_branch(original_root, recorded_group, expected_head_sha, None)
+                .await
         } else {
             (false, None)
         };
@@ -176,9 +181,9 @@ pub async fn remove_verified_submit_worktree(
             canon_target.display()
         ));
     };
-    if entry.locked {
+    if entry.locked || entry.prunable {
         return Err(format!(
-            "Worktree `{}` is locked; keeping it in place.",
+            "Worktree `{}` is locked or prunable; keeping it in place.",
             entry.path
         ));
     }
@@ -200,14 +205,15 @@ pub async fn remove_verified_submit_worktree(
         ));
     }
 
+    super::inspect::ensure_same_repository(&canon_original, &canon_target).await?;
     super::inspect::ensure_no_git_operation(&canon_target).await?;
 
-    // Exact cleanliness check from `references/merge-chain.md` line 98:
     let (ok_st, st_out, st_err) = run_git_bytes(
         &canon_target,
         &[
             "status",
             "--porcelain=v1",
+            "-z",
             "--untracked-files=all",
             "--ignored",
             "--ignore-submodules=none",
@@ -216,15 +222,24 @@ pub async fn remove_verified_submit_worktree(
         true,
     )
     .await?;
-    if !ok_st {
+    if !ok_st || !st_err.is_empty() {
         return Err(format!(
             "Failed to verify worktree cleanliness for `{}`: {st_err}",
             canon_target.display()
         ));
     }
-    if !st_out.is_empty() {
+    let clean = match promotion {
+        None => st_out.is_empty(),
+        Some(proof) => {
+            Path::new(&proof.worktree_path) == canon_target
+                && entry.branch.as_ref() == Some(&proof.branch)
+                && entry.head.as_ref() == Some(&proof.head)
+                && maven::safe_promoted_status(&canon_target, &st_out).await
+        }
+    };
+    if !clean {
         return Err(format!(
-            "Worktree `{}` is not clean (contains staged, unstaged, untracked, or ignored files); keeping it in place.",
+            "Worktree `{}` is not clean (contains changes, untracked files or ignored files outside verified Maven output); keeping it in place.",
             canon_target.display()
         ));
     }
@@ -250,7 +265,7 @@ pub async fn remove_verified_submit_worktree(
     if list_after
         .iter()
         .any(|item| Path::new(&item.path) == canon_target)
-        || canon_target.exists()
+        || canon_target.try_exists().map_err(|e| e.to_string())?
     {
         return Err(format!(
             "Worktree `{target_str}` still appears present after `git worktree remove`."
@@ -258,7 +273,7 @@ pub async fn remove_verified_submit_worktree(
     }
 
     let (branch_deleted, branch_note) = if delete_local_branch {
-        try_safe_delete_local_branch(original_root, recorded_group, verified_sha).await
+        try_safe_delete_local_branch(original_root, recorded_group, verified_sha, None).await
     } else {
         (false, None)
     };
@@ -272,10 +287,41 @@ pub async fn remove_verified_submit_worktree(
     })
 }
 
-async fn try_safe_delete_local_branch(
+async fn local_branch_tip(root: &Path, branch: &str) -> Result<Option<String>, String> {
+    let name = format!("refs/heads/{branch}");
+    let (ok, out, err) = run_git_bytes(
+        root,
+        &[
+            "for-each-ref",
+            "--format=%(refname)%09%(objectname)%09%(symref)",
+            "--",
+            &name,
+        ],
+        false,
+        true,
+    )
+    .await?;
+    if ok && out.is_empty() && err.is_empty() {
+        return Ok(None);
+    }
+    if ok
+        && err.is_empty()
+        && let Ok(line) = std::str::from_utf8(&out)
+        && let Some(tip) = line
+            .strip_prefix(&format!("{name}\t"))
+            .and_then(|s| s.strip_suffix("\t\n"))
+        && is_40_hex_sha(tip)
+    {
+        return Ok(Some(tip.to_owned()));
+    }
+    Err(format!("Could not verify local branch `{branch}`."))
+}
+
+pub(crate) async fn try_safe_delete_local_branch(
     original_root: &Path,
     group: &SubmitGroupCheckpoint,
     expected_head_sha: Option<&str>,
+    verified_promotion: Option<&PendingLocalCleanup>,
 ) -> (bool, Option<String>) {
     let Some(branch) = group
         .branch
@@ -288,28 +334,11 @@ async fn try_safe_delete_local_branch(
     if matches!(branch, "main" | "master" | "HEAD") {
         return (false, Some(format!("Kept protected branch `{branch}`.")));
     }
-    let ref_name = format!("refs/heads/{branch}");
-    let Ok((exists, tip, _)) = run_git_bytes(
-        original_root,
-        &["show-ref", "--verify", "--hash", &ref_name],
-        false,
-        true,
-    )
-    .await
-    else {
-        return (
-            false,
-            Some(format!("Could not verify local branch `{branch}`.")),
-        );
+    let tip = match local_branch_tip(original_root, branch).await {
+        Ok(None) => return (false, None),
+        Ok(Some(tip)) => tip,
+        Err(reason) => return (false, Some(reason)),
     };
-    if !exists {
-        return (
-            false,
-            Some(format!("Local branch `{branch}` already absent.")),
-        );
-    }
-    let tip = String::from_utf8_lossy(&tip);
-    let tip = tip.trim();
     if expected_head_sha
         .or(group.verified_head_sha.as_deref())
         .is_some_and(|sha| sha != tip)
@@ -322,21 +351,31 @@ async fn try_safe_delete_local_branch(
         );
     }
     // Safe merged-only delete (`-d`, NEVER `-D`):
-    match run_git_bytes(original_root, &["branch", "-d", "--", branch], false, true).await {
-        Ok((true, _, _)) => (true, None),
-        Ok((false, _, err)) => {
-            if delete_using_verified_merge_target(original_root, group, branch, tip).await {
-                (true, None)
-            } else {
-                (
-                    false,
-                    Some(format!(
-                        "Kept local branch `{branch}` because safe `git branch -d` refused removal: {err}"
-                    )),
-                )
-            }
-        }
-        Err(err) => (false, Some(err)),
+    let refusal =
+        match run_git_bytes(original_root, &["branch", "-d", "--", branch], false, true).await {
+            Ok((true, _, _)) => None,
+            Ok((false, _, _)) => (!delete_using_verified_merge_target(
+                original_root,
+                group,
+                branch,
+                &tip,
+                verified_promotion,
+            )
+            .await)
+                .then(|| {
+                    format!(
+                        "Kept local branch `{branch}` because safe `git branch -d` refused removal."
+                    )
+                }),
+            Err(err) => Some(err),
+        };
+    match local_branch_tip(original_root, branch).await {
+        Ok(None) => (true, None),
+        Ok(Some(_)) => (
+            false,
+            refusal.or_else(|| Some(format!("Local branch `{branch}` is still present."))),
+        ),
+        Err(reason) => (false, Some(reason)),
     }
 }
 
@@ -345,6 +384,7 @@ async fn delete_using_verified_merge_target(
     group: &SubmitGroupCheckpoint,
     branch: &str,
     verified_tip: &str,
+    verified_promotion: Option<&PendingLocalCleanup>,
 ) -> bool {
     let (Some(remote), Some(base)) = (group.remote.as_deref(), group.base_ref.as_deref()) else {
         return false;
@@ -366,7 +406,21 @@ async fn delete_using_verified_merge_target(
         return false;
     }
 
-    let target_ref = format!("refs/remotes/{base}");
+    // A resumed promotion may have a verified final target but no new grant to
+    // fast-forward the original checkout. Git still has to prove containment.
+    let target_ref = match verified_promotion {
+        Some(proof)
+            if proof.source == target
+                && proof.remote == remote
+                && proof.branch == branch
+                && proof.head == verified_tip
+                && proof.target != branch =>
+        {
+            format!("refs/remotes/{remote}/{}", proof.target)
+        }
+        Some(_) => return false,
+        None => format!("refs/remotes/{base}"),
+    };
     let source_ref = format!("refs/heads/{branch}");
     let remote_key = format!("branch.{branch}.remote");
     let merge_key = format!("branch.{branch}.merge");
