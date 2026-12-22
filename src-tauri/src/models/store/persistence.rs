@@ -3,8 +3,8 @@ use crate::{
     models::{
         defaults::resolve_default_token_limits,
         types::{
-            ApiFormatKind, ModelThinkingLevel, ProviderKind, SavedModelConfiguration,
-            SavedProviderConnection,
+            ApiFormatKind, ModelTemperature, ModelThinkingLevel, ProviderKind,
+            SavedModelConfiguration, SavedProviderConnection,
         },
     },
     pi_runtime::PiProviderSpec,
@@ -68,6 +68,8 @@ pub(super) struct StoredModelRecord {
     pub(super) max_output_tokens: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) thinking_level: Option<ModelThinkingLevel>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) temperature: Option<ModelTemperature>,
 }
 
 impl StoredModelRecord {
@@ -99,6 +101,7 @@ impl StoredModelRecord {
             context_window: Some(context_window),
             max_output_tokens: Some(max_output_tokens),
             thinking_level: ModelThinkingLevel::normalize(self.thinking_level),
+            temperature: self.temperature,
         }
     }
 }
@@ -160,6 +163,7 @@ pub struct ResolvedRuntimeSpec {
     pub context_window: u32,
     pub max_output_tokens: u32,
     pub thinking_level: Option<ModelThinkingLevel>,
+    pub temperature: Option<ModelTemperature>,
 }
 
 impl ResolvedRuntimeSpec {
@@ -172,6 +176,7 @@ impl ResolvedRuntimeSpec {
             api_key: self.api_key.clone(),
             context_window: Some(self.context_window),
             max_output_tokens: Some(self.max_output_tokens),
+            temperature: self.temperature,
             thinking_level: ModelThinkingLevel::normalize(self.thinking_level),
         }
     }

@@ -5,6 +5,7 @@
     "minMaxOutputTokens": 256,
     "maxMaxOutputTokens": 393216
   },
+  "temperatureRange": [0, 2],
   "defaults": {
     "contextWindow": 128000,
     "maxOutputTokens": 16384,
@@ -94,12 +95,26 @@
   },
   "modelPresets": [
     {
-      "pattern": "kimi-k3.1-pro",
+      "pattern": "kimi-k3.2-flash",
+      "exactAliases": ["k3.2-flash"],
       "contextWindow": 1048576,
       "maxOutputTokens": 131072
     },
     {
+      "pattern": "kimi-k3.1-pro",
+      "exactAliases": ["k3.1-pro", "k3.1-pro-highspeed"],
+      "contextWindow": 1048576,
+      "maxOutputTokens": 131072
+    },
+    {
+      "pattern": "kimi-k3-256k",
+      "exactAliases": ["k3-256k"],
+      "contextWindow": 262144,
+      "maxOutputTokens": 32768
+    },
+    {
       "pattern": "kimi-k3",
+      "exactAliases": ["k3"],
       "contextWindow": 1048576,
       "maxOutputTokens": 131072
     },
@@ -144,9 +159,14 @@
       "maxOutputTokens": 16384
     },
     {
-      "pattern": "kimi-for-coding",
+      "pattern": "kimi-for-coding-highspeed",
       "contextWindow": 262144,
       "maxOutputTokens": 32768
+    },
+    {
+      "pattern": "kimi-for-coding",
+      "contextWindow": 1048576,
+      "maxOutputTokens": 131072
     },
     {
       "pattern": "moonshot-v1-128k",

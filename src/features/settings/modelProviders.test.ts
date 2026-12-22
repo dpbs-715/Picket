@@ -13,7 +13,7 @@ import {
   validateCreateProviderConnection,
   validateModelEntry,
 } from './modelProviders';
-import { parseTokenLimit } from './providerConnectionFormUtils';
+import { parseModelTemperature, parseTokenLimit } from './providerConnectionFormUtils';
 
 describe('Provider connection and model form validation rules', () => {
   it.each(providers)('$label starts with empty credentials and shared default token limits', (provider) => {
@@ -166,6 +166,32 @@ describe('Provider connection and model form validation rules', () => {
     expect(formatModelDisplayLabel(models[2], connections, models)).toBe('Review Model');
   });
 
+  it.each([
+    'k3.2-flash', 'moonshotai/kimi-k3.2-flash', 'k3.1-pro', 'k3.1-pro-highspeed',
+    'k3', ' Kimi-Code/K3.2-Flash ', 'kimi-for-coding',
+  ])('uses the 1M Kimi preset for %s', (modelId) => {
+    expect(resolveDefaultTokenLimits('custom', 'openai-responses', modelId)).toEqual({
+      contextWindow: 1_048_576,
+      maxOutputTokens: 131_072,
+    });
+  });
+
+  it.each(['k3-256k', 'kimi-k3-256k', 'kimi-for-coding-highspeed'])('keeps %s on the 256K preset', (modelId) => {
+    expect(resolveDefaultTokenLimits('custom', 'openai-completions', modelId)).toEqual({
+      contextWindow: 262_144,
+      maxOutputTokens: 32_768,
+    });
+  });
+
+  it('does not apply Kimi Code short IDs as family prefixes', () => {
+    for (const id of ['k30', 'vendor/k3-other', 'k3.2-flashlight']) {
+      expect(resolveDefaultTokenLimits('custom', 'openai-responses', id)).toEqual({
+        contextWindow: 200_000,
+        maxOutputTokens: 32_768,
+      });
+    }
+  });
+
   it('auto-matches Kimi model ID presets (including vendor-prefixed IDs) without false prefix hits', () => {
     expect(resolveDefaultTokenLimits('custom', 'openai-completions', 'kimi-k3.1-pro')).toEqual({
       contextWindow: 1_048_576,
@@ -202,10 +228,6 @@ describe('Provider connection and model form validation rules', () => {
     expect(resolveDefaultTokenLimits('custom', 'openai-completions', 'kimi-k2-0711-preview')).toEqual({
       contextWindow: 131_072,
       maxOutputTokens: 16_384,
-    });
-    expect(resolveDefaultTokenLimits('custom', 'openai-completions', 'kimi-for-coding')).toEqual({
-      contextWindow: 262_144,
-      maxOutputTokens: 32_768,
     });
     expect(resolveDefaultTokenLimits('custom', 'openai-completions', 'moonshot-v1-8k-vision-preview')).toEqual({
       contextWindow: 8_192,
@@ -269,6 +291,26 @@ describe('Provider connection and model form validation rules', () => {
       maxOutputTokens: 16_384,
     });
     expect(formatTokenCount(393_216)).toBe('384K');
+  });
+
+  it('omits blank temperatures and preserves zero and fractional values on create, edit and clear', () => {
+    const draft = newProviderConnectionInput('ollama');
+    expect(parseModelTemperature('  ')).toBeUndefined();
+    expect(normalizeCreateProviderConnection(draft)).not.toHaveProperty('temperature');
+    for (const [raw, value] of [['0', 0], [' .25 ', 0.25], ['1', 1], ['2.0', 2]] as const) {
+      const input = { ...draft, temperature: parseModelTemperature(raw) };
+      expect(validateCreateProviderConnection(input)).toBeUndefined();
+      expect(normalizeCreateProviderConnection(input).temperature).toBe(value);
+      const edit = editModelEntryInput({
+        id: 'm', connectionId: 'c', name: 'Local', provider: 'ollama', modelId: 'local', temperature: value,
+      });
+      expect(normalizeModelEntry('ollama', edit).temperature).toBe(value);
+      expect(normalizeModelEntry('ollama', { ...edit, temperature: undefined })).not.toHaveProperty('temperature');
+    }
+    for (const raw of ['-1', '2.1', '0x1', 'NaN', 'Infinity', '1abc', '.']) {
+      const temperature = parseModelTemperature(raw);
+      expect(validateCreateProviderConnection({ ...draft, temperature })?.field).toBe('temperature');
+    }
   });
 
   it('preserves non-off thinkingLevel and strips off when normalizing model inputs', () => {

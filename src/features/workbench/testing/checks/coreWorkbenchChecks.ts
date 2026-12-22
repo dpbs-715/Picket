@@ -522,7 +522,11 @@ export async function runCoreWorkbenchChecks(harness: BrowserCheckHarness) {
   const maxOutInput = document.querySelector<HTMLInputElement>('input[aria-label="Max Output Tokens"]')!;
   assert(formatSelect?.textContent === 'Anthropic Messages (/v1/messages)', 'Anthropic default API format should be Anthropic Messages');
   assert(ctxInput.value === '200000' && maxOutInput.value === '16384', 'Anthropic default token limits should load from shared defaults');
+  const temperatureInput = document.querySelector<HTMLInputElement>('[data-field="temperature"]')!;
+  assert(temperatureInput.value === '' && temperatureInput.placeholder === 'Use model default', 'Temperature must start unset');
+  type(temperatureInput, '0.5'); await tick();
   await click('Custom Compatible');
+  assert(temperatureInput.value === '', 'Switching provider must clear the previous temperature');
   assert(String(formatSelect.textContent) === 'OpenAI Chat Completions (/chat/completions)', 'Custom Compatible should default to Chat Completions');
   assert((ctxInput.value as string) === '128000' && (maxOutInput.value as string) === '16384', 'Custom Compatible should load its default token limits');
   await act(async () => { formatSelect.focus(); });
@@ -550,6 +554,7 @@ export async function runCoreWorkbenchChecks(harness: BrowserCheckHarness) {
   // 9. Grouped provider cards, editing child model without key input, keeping empty connection on last model delete, deleting connection, and auto-activation:
   const modelCalls: WorkbenchCommand[] = [];
   let editedPayload: unknown;
+  const testedModelTemperatures: (number | undefined)[] = [];
   const typingFixture = fixture('typing');
   let mockConnections: ProviderConnection[] = typingFixture.connections.map((item) => ({ ...item }));
   let mockModels: ModelConfiguration[] = typingFixture.models.map((item) => ({ ...item }));
@@ -585,6 +590,10 @@ export async function runCoreWorkbenchChecks(harness: BrowserCheckHarness) {
       }
       return undefined;
     },
+    async testModel(input) {
+      if (input.kind === 'connectionModel') testedModelTemperatures.push(input.temperature);
+      return 'Connection OK';
+    },
     async saveModel(input): Promise<ModelSaveReply> {
       editedPayload = input;
       const parent = mockConnections.find((item) => item.id === input.connectionId)!;
@@ -597,6 +606,7 @@ export async function runCoreWorkbenchChecks(harness: BrowserCheckHarness) {
         modelId: input.modelId,
         contextWindow: input.contextWindow,
         maxOutputTokens: input.maxOutputTokens,
+        temperature: input.temperature,
         ...(parent.baseUrl ? { baseUrl: parent.baseUrl } : {}),
       };
       mockModels = input.id
@@ -625,6 +635,9 @@ export async function runCoreWorkbenchChecks(harness: BrowserCheckHarness) {
   await clickElement(document.querySelector<HTMLButtonElement>('.advanced-toggle')!);
   const editCtxInput = document.querySelector<HTMLInputElement>('input[aria-label="Context Window"]')!;
   const editMaxOutInput = document.querySelector<HTMLInputElement>('input[aria-label="Max Output Tokens"]')!;
+  type(document.querySelector<HTMLInputElement>('[data-field="temperature"]')!, '0'); await tick();
+  await click('Test Connection');
+  assert(testedModelTemperatures[0] === 0, 'Child model tests must forward an explicit zero temperature');
   type(editCtxInput, '256000');
   type(editMaxOutInput, '24576'); await tick();
   const editFormatSelect = document.querySelector<HTMLButtonElement>('[data-field="api-format"]')!;
@@ -637,11 +650,18 @@ export async function runCoreWorkbenchChecks(harness: BrowserCheckHarness) {
       && (editedPayload as { apiFormat?: string }).apiFormat === 'openai-completions'
       && (editedPayload as { contextWindow?: number }).contextWindow === 256_000
       && (editedPayload as { maxOutputTokens?: number }).maxOutputTokens === 24_576
+      && (editedPayload as { temperature?: number }).temperature === 0
       && !!document.querySelector('[aria-label="Close Settings"]')
       && text().includes('gpt-4.1-mini')
       && text().includes('256K/24K'),
     'Editing child model should keep connection intact, return to Settings, and preserve custom token limits',
   );
+  await click('Edit model GPT-4.1');
+  const savedTemperature = document.querySelector<HTMLInputElement>('[data-field="temperature"]')!;
+  assert(savedTemperature.value === '0', 'Reopening a saved model must retain zero temperature');
+  type(savedTemperature, ''); await tick();
+  await click('Save Changes');
+  assert(!('temperature' in (editedPayload as object)), 'Clearing the field must remove the saved temperature');
   const modelDeleteTrigger = button('Delete model Claude Sonnet 4');
   await clickElement(modelDeleteTrigger);
   const modelConfirm = document.querySelector('.model-delete-confirm[role="alertdialog"]');
@@ -699,6 +719,7 @@ export async function runCoreWorkbenchChecks(harness: BrowserCheckHarness) {
     ...disconnectedBackend,
     async createProviderConnection(input): Promise<ProviderSaveReply> {
       assert(input.apiKey === '' && input.provider === 'ollama' && input.locale === 'en', 'Hidden key must not enter createProviderConnection request');
+      assert(input.temperature === 1, 'Creating a connection must save the first model temperature');
       if (++providerSaves === 1) {
         await pendingSave;
         throw new Error('Could not save this connection');
@@ -709,6 +730,14 @@ export async function runCoreWorkbenchChecks(harness: BrowserCheckHarness) {
     },
   });
   await click('Settings'); await openSettingsTab('models'); await click('Add First Provider'); await click('Ollama (Local)');
+  await clickElement(document.querySelector<HTMLButtonElement>('.advanced-toggle')!);
+  const firstTemperature = () => document.querySelector<HTMLInputElement>('[data-field="temperature"]')!;
+  type(firstTemperature(), '2.1'); await tick();
+  await clickElement(document.querySelector<HTMLButtonElement>('.advanced-toggle')!);
+  await click('Save & Use');
+  assert(document.activeElement === firstTemperature() && firstTemperature().getAttribute('aria-invalid') === 'true'
+    && !providerSaves, 'Invalid temperature must reopen Advanced and prevent saving');
+  type(firstTemperature(), '1'); await tick();
   const saveProvider = button('Save & Use');
   await act(async () => { saveProvider.click(); saveProvider.click(); });
   assert(providerSaves === 1 && saveProvider.getAttribute('aria-busy') === 'true' && button('Cancel').matches('.secondary:disabled')
@@ -724,7 +753,14 @@ export async function runCoreWorkbenchChecks(harness: BrowserCheckHarness) {
   checks.push('Add Provider save receipt, auto-activation, and return to workbench');
 
   const pendingTests: { resolve: (description: string) => void }[] = [];
-  await mount(fixture('no-model'), { ...disconnectedBackend, testModel() { return new Promise((resolve) => pendingTests.push({ resolve })); } });
+  const testedTemperatures: (number | undefined)[] = [];
+  await mount(fixture('no-model'), {
+    ...disconnectedBackend,
+    testModel(input) {
+      if (input.kind === 'newConnection') testedTemperatures.push(input.temperature);
+      return new Promise((resolve) => pendingTests.push({ resolve }));
+    },
+  });
   await click('Settings'); await openSettingsTab('models'); await click('Add First Provider'); await click('Ollama (Local)'); await click('Test Connection');
   const modelInput = document.querySelector<HTMLInputElement>('.model-form [data-field="model-id"]')!;
   type(modelInput, 'changed-model'); await tick(); await click('Test Connection');
@@ -735,6 +771,12 @@ export async function runCoreWorkbenchChecks(harness: BrowserCheckHarness) {
     'Fresh connection result must render as a non-interrupting status');
   type(modelInput, 'changed-again'); await tick();
   assert(!text().includes('Fresh connection test result (fixture)'), 'Changing connection field did not clear previous test status');
+  await clickElement(document.querySelector<HTMLButtonElement>('.advanced-toggle')!);
+  type(firstTemperature(), '1'); await tick(); await click('Test Connection');
+  assert(testedTemperatures[0] === undefined && testedTemperatures[2] === 1, 'New connection tests must honor the optional temperature');
+  type(firstTemperature(), ''); await tick();
+  await act(async () => { pendingTests[2].resolve('Stale temperature result'); });
+  assert(!text().includes('Stale temperature result'), 'Changing temperature must invalidate an in-flight connection test');
   checks.push('Connection field mutation invalidates stale test results');
 
   // 10. Long paths (including escaped Unicode + spaces) & 600/700px height responsiveness:

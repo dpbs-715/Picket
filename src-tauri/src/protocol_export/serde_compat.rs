@@ -59,6 +59,8 @@ fn check_attribute(owner: &syn::Ident, attr: &Meta) -> syn::Result<()> {
             | "flatten"
             | "deny_unknown_fields" => true,
             "other" => owner == "PiErrorCode",
+            // Validates the range without changing the JSON number on the wire.
+            "try_from" => owner == "ModelTemperature" && value.as_deref() == Some("f64"),
             "deserialize_with" => value
                 .as_deref()
                 .is_some_and(|name| DEFAULT_DECODERS.contains(&name)),
@@ -137,6 +139,8 @@ fn rejects_unreviewed_wire_changes_but_not_private_storage_attributes() {
         r#"#[cfg_attr(test, derive(ts_rs::TS), ts(optional_fields))] struct Reply { #[serde(serialize_with = "as_text")] value: u32 }"#,
         r#"#[derive(TS)] enum Input { Item { #[serde(deserialize_with = "new_decoder")] value: String } }"#,
         r#"#[derive(ts_rs::TS)] enum Status { #[serde(other)] Unknown }"#,
+        r#"#[derive(TS)] #[serde(try_from = "String")] struct ModelTemperature(f64);"#,
+        r#"#[derive(TS)] #[serde(try_from = "f64")] struct Other(f64);"#,
         r#"#[derive(TS)] struct Reply { #[cfg_attr(test, serde(skip_deserializing))] name: String }"#,
     ] {
         assert!(

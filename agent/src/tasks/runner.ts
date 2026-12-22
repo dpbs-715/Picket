@@ -202,7 +202,7 @@ function runAgentTask(
                 && /(?:kimi|k2|k3|\bo1\b|\bo3\b|\bo4\b|gpt-5|reasoner|codex)/i.test(targetModel.id)
                 ? { samplingParams: { reasoning: { effort: 'low' } } }
                 : {}),
-              temperature: isOutputReview ? 0 : isTest ? 0.2 : 0.1,
+              temperature: command.model.temperature,
               maxRetries: isTest || isOutputReview ? 0 : 1,
               timeoutMs: isOutputReview ? OUTPUT_REVIEW_HTTP_TIMEOUT_MS
                 : isTest ? TEST_CONNECTION_HTTP_TIMEOUT_MS : TASK_HTTP_CEILING_TIMEOUT_MS,

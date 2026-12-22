@@ -23,6 +23,7 @@ import {
 } from './modelProviders';
 import type { ApiFormatId } from './modelProviders';
 import {
+  parseModelTemperature,
   parseTokenLimit,
   sanitizeModelError,
   type CreateProviderConnectionFormProps,
@@ -53,6 +54,7 @@ export function CreateProviderConnectionForm({
   const [maxOutputTokensText, setMaxOutputTokensText] = useState<string>(() =>
     String(newProviderConnectionInput('anthropic', locale).maxOutputTokens ?? ''),
   );
+  const [temperatureText, setTemperatureText] = useState('');
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [failedSignature, setFailedSignature] = useState<string | null>(null);
   const [operation, setOperation] = useState<'idle' | 'testing' | 'saving'>('idle');
@@ -145,6 +147,7 @@ export function CreateProviderConnectionForm({
     setInput(base);
     setContextWindowText(String(base.contextWindow ?? ''));
     setMaxOutputTokensText(String(base.maxOutputTokens ?? ''));
+    setTemperatureText('');
   }
 
   function changeApiFormat(nextFormat: ApiFormatId) {
@@ -189,6 +192,7 @@ export function CreateProviderConnectionForm({
     effectiveFormat,
     contextWindowText.trim(),
     maxOutputTokensText.trim(),
+    temperatureText.trim(),
   ]);
 
   async function submit(kind: 'testing' | 'saving') {
@@ -197,6 +201,7 @@ export function CreateProviderConnectionForm({
       ...input,
       contextWindow: parseTokenLimit(contextWindowText, defaultLimits.contextWindow),
       maxOutputTokens: parseTokenLimit(maxOutputTokensText, defaultLimits.maxOutputTokens),
+      temperature: parseModelTemperature(temperatureText),
       ...(keepActiveModel ? { keepActiveModel: true } : {}),
       locale,
     };
@@ -219,6 +224,7 @@ export function CreateProviderConnectionForm({
           apiFormat: normalized.apiFormat,
           contextWindow: normalized.contextWindow,
           maxOutputTokens: normalized.maxOutputTokens,
+          ...(normalized.temperature !== undefined ? { temperature: normalized.temperature } : {}),
           locale,
         });
         if (generation.current === version) {
@@ -372,12 +378,17 @@ export function CreateProviderConnectionForm({
             thinkingLevel={input.thinkingLevel ?? 'off'}
             contextWindowText={contextWindowText}
             maxOutputTokensText={maxOutputTokensText}
+            temperatureText={temperatureText}
             defaultLimits={defaultLimits}
             onOpenChange={setAdvancedOpen}
             onChangeApiFormat={changeApiFormat}
             onChangeThinkingLevel={(level) => {
               resetAsyncState();
               setInput({ ...input, thinkingLevel: level === 'off' ? undefined : level });
+            }}
+            onChangeTemperature={(value) => {
+              resetAsyncState();
+              setTemperatureText(value);
             }}
             onChangeContextWindow={(value) => {
               resetAsyncState();

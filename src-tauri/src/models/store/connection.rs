@@ -52,6 +52,7 @@ impl ModelStore {
                 api_format,
                 context_window,
                 max_output_tokens,
+                temperature,
                 locale,
             } => {
                 let valid_url = if provider.needs_url() {
@@ -80,6 +81,7 @@ impl ModelStore {
                         model_id: model.model_id,
                         base_url: effective_url,
                         api_key: valid_key,
+                        temperature: *temperature,
                         context_window: model.context_window,
                         max_output_tokens: model.max_output_tokens,
                         thinking_level: None,
@@ -92,6 +94,7 @@ impl ModelStore {
                 api_format,
                 context_window,
                 max_output_tokens,
+                temperature,
                 locale,
             } => {
                 let conn_id = validate_record_id(connection_id, *locale).map_err(map_invalid)?;
@@ -144,6 +147,7 @@ impl ModelStore {
                         model_id: model.model_id,
                         base_url: effective_url,
                         api_key,
+                        temperature: *temperature,
                         context_window: model.context_window,
                         max_output_tokens: model.max_output_tokens,
                         thinking_level: None,
@@ -213,6 +217,7 @@ impl ModelStore {
                     };
                     (conn, child, effective_key)
                 };
+                let temperature = chosen_model.as_ref().and_then(|model| model.temperature);
                 let (target_model_id, api_format, context_window, max_output_tokens) =
                     if let Some(child) = chosen_model {
                         let format = child.effective_api_format(conn.provider);
@@ -253,6 +258,7 @@ impl ModelStore {
                         model_id: target_model_id,
                         base_url: effective_url,
                         api_key: effective_key,
+                        temperature,
                         context_window,
                         max_output_tokens,
                         thinking_level: None,

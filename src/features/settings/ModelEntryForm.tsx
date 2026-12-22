@@ -22,7 +22,7 @@ import {
   validateModelEntry,
 } from './modelProviders';
 import type { ApiFormatId, ModelConfiguration, ProviderConnection } from './modelProviders';
-import { parseTokenLimit } from './providerConnectionFormUtils';
+import { parseModelTemperature, parseTokenLimit } from './providerConnectionFormUtils';
 
 interface Props {
   overlayVariant?: OverlayVariant;
@@ -70,11 +70,13 @@ export function ModelEntryForm({
     const seeded = initialModel ? editModelEntryInput(initialModel) : newModelEntryInput(connection);
     return String(seeded.maxOutputTokens ?? '');
   });
+  const [temperatureText, setTemperatureText] = useState(() => String(input.temperature ?? ''));
   const [advancedOpen, setAdvancedOpen] = useState<boolean>(() => {
     if (!initialModel) return false;
     const format = initialModel.apiFormat ?? provider.defaultApiFormat;
     const defaults = resolveDefaultTokenLimits(connection.provider, format, initialModel.modelId);
     return format !== provider.defaultApiFormat
+      || initialModel.temperature !== undefined
       || Boolean(initialModel.thinkingLevel && initialModel.thinkingLevel !== 'off')
       || (initialModel.contextWindow !== undefined && initialModel.contextWindow !== defaults.contextWindow)
       || (initialModel.maxOutputTokens !== undefined && initialModel.maxOutputTokens !== defaults.maxOutputTokens);
@@ -189,6 +191,7 @@ export function ModelEntryForm({
     effectiveFormat,
     contextWindowText.trim(),
     maxOutputTokensText.trim(),
+    temperatureText.trim(),
   ]);
 
   async function submit(kind: 'testing' | 'saving') {
@@ -198,6 +201,7 @@ export function ModelEntryForm({
       connectionId: connection.id,
       contextWindow: parseTokenLimit(contextWindowText, defaultLimits.contextWindow),
       maxOutputTokens: parseTokenLimit(maxOutputTokensText, defaultLimits.maxOutputTokens),
+      temperature: parseModelTemperature(temperatureText),
       locale,
     };
     const issue = validateModelEntry(connection.provider, candidate, locale);
@@ -217,6 +221,7 @@ export function ModelEntryForm({
           apiFormat: normalized.apiFormat,
           contextWindow: normalized.contextWindow,
           maxOutputTokens: normalized.maxOutputTokens,
+          ...(normalized.temperature !== undefined ? { temperature: normalized.temperature } : {}),
           locale,
         });
         if (generation.current === version) {
@@ -323,12 +328,17 @@ export function ModelEntryForm({
             thinkingLevel={input.thinkingLevel ?? 'off'}
             contextWindowText={contextWindowText}
             maxOutputTokensText={maxOutputTokensText}
+            temperatureText={temperatureText}
             defaultLimits={defaultLimits}
             onOpenChange={setAdvancedOpen}
             onChangeApiFormat={changeApiFormat}
             onChangeThinkingLevel={(level) => {
               resetAsyncState();
               setInput({ ...input, thinkingLevel: level === 'off' ? undefined : level });
+            }}
+            onChangeTemperature={(value) => {
+              resetAsyncState();
+              setTemperatureText(value);
             }}
             onChangeContextWindow={(value) => {
               resetAsyncState();

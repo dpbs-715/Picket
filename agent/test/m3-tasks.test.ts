@@ -393,6 +393,7 @@ describe('M3 Pi Core tasks and provider adapters', () => {
     const openaiDone = await openaiSidecar.waitFor((e) => e.type === 'completed');
     expect(openaiDone).toMatchObject({ type: 'completed', text: 'OK' });
     expect(requests[2].headers.authorization).toBe('Bearer sk-openai-explicit-02');
+    for (const request of requests) expect(JSON.parse(request.body)).not.toHaveProperty('temperature');
     await openaiSidecar.close();
 
     // 5. Ollama keyless testConnection (/v1/chat/completions):
@@ -780,6 +781,32 @@ describe('M3 Pi Core tasks and provider adapters', () => {
     expect(await sidecarOk.close()).toBe(0);
   });
 
+  it.each([undefined, 1])('tests a fixed-temperature model with temperature %s', async (temperature) => {
+    const requests: Record<string, unknown>[] = [];
+    const server = await startServer((_req, body, res) => {
+      const request = JSON.parse(body);
+      requests.push(request);
+      if ('temperature' in request && request.temperature !== 1) {
+        res.writeHead(400, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ error: { message: 'invalid temperature: only 1 is allowed for this model' } }));
+        return;
+      }
+      writeOpenAiCompletionsSse(res, ['OK']);
+    });
+    const sidecar = spawnSidecar();
+    await sidecar.waitFor((event) => event.type === 'ready');
+    sidecar.send({
+      type: 'testConnection', requestId: 'test-temperature',
+      context: { repositoryId: 'settings', worktreeId: 'settings', sessionId: 'test-temperature', scopeVersion: 'v1' },
+      model: { provider: 'custom', modelId: 'k3.2-flash', baseUrl: `${server.url}/v1`, apiKey: 'placeholder', temperature },
+    });
+    const result = await sidecar.waitFor((event) => event.type === 'completed' || event.type === 'failed');
+    expect(result).toMatchObject({ type: 'completed', text: 'OK' });
+    expect(requests).toHaveLength(1);
+    if (temperature === undefined) expect(requests[0]).not.toHaveProperty('temperature');
+    else expect(requests[0].temperature).toBe(temperature);
+  });
+
   it('forwards configured model thinkingLevel and falls back to off when the provider rejects reasoning_effort', async () => {
     const seenBodies: Record<string, unknown>[] = [];
     const server = await startServer((_req, body, res) => {
@@ -815,6 +842,7 @@ describe('M3 Pi Core tasks and provider adapters', () => {
         baseUrl: `${server.url}/v1`,
         apiKey: 'test-key-local',
         thinkingLevel: 'high',
+        temperature: 0,
       },
       branch: 'main',
       detached: false,
@@ -833,6 +861,7 @@ describe('M3 Pi Core tasks and provider adapters', () => {
       summary: 'Completed after thinking fallback',
     });
     expect(seenBodies).toHaveLength(2);
+    expect(seenBodies.map((body) => body.temperature)).toEqual([0, 0]);
     expect(seenBodies[0].reasoning_effort).toBe('high');
     expect(seenBodies[1].reasoning_effort).toBeUndefined();
     expect(await sidecar.close()).toBe(0);

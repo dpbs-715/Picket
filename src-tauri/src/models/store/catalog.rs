@@ -89,6 +89,7 @@ impl ModelStore {
             context_window: Some(normalized.context_window),
             max_output_tokens: Some(normalized.max_output_tokens),
             thinking_level: normalized.thinking_level,
+            temperature: normalized.temperature,
         };
         let public_conn = conn_record.to_public();
         let public_model = model_record.to_public(&conn_record);
@@ -294,6 +295,7 @@ impl ModelStore {
                 context_window: Some(normalized.context_window),
                 max_output_tokens: Some(normalized.max_output_tokens),
                 thinking_level,
+                temperature: input.temperature,
             };
             let public_model = updated.to_public(&conn);
             stored.models[index] = updated;
@@ -332,6 +334,7 @@ impl ModelStore {
             context_window: Some(normalized.context_window),
             max_output_tokens: Some(normalized.max_output_tokens),
             thinking_level,
+            temperature: input.temperature,
         };
         let public_model = record.to_public(&conn);
         stored.models.push(record);
@@ -605,6 +608,7 @@ impl ModelStore {
             context_window,
             max_output_tokens,
             thinking_level: ModelThinkingLevel::normalize(record.thinking_level),
+            temperature: record.temperature,
         })
     }
 }

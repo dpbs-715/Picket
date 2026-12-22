@@ -17,7 +17,9 @@ export function useModelFormFeedback(setAdvancedOpen: (open: boolean) => void) {
   const [result, setResult] = useState<ModelFormResult | null>(null);
 
   function reportIssue(issue: ModelValidationIssue) {
-    if (issue.field === 'context-window' || issue.field === 'max-output-tokens') setAdvancedOpen(true);
+    if (issue.field === 'context-window' || issue.field === 'max-output-tokens' || issue.field === 'temperature') {
+      setAdvancedOpen(true);
+    }
     setResult({ ok: false, ...issue });
   }
 

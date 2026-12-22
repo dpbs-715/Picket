@@ -56,6 +56,8 @@ pub struct ProviderDefaultEntry {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ModelPresetEntry {
     pub pattern: String,
+    #[serde(default)]
+    pub exact_aliases: Vec<String>,
     pub context_window: u32,
     pub max_output_tokens: u32,
 }
@@ -64,6 +66,7 @@ pub struct ModelPresetEntry {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ModelDefaultsConfig {
     pub limits: ModelTokenLimits,
+    pub temperature_range: [f64; 2],
     pub defaults: ModelGlobalDefaults,
     pub api_formats: HashMap<String, ApiFormatDefaultEntry>,
     pub providers: HashMap<String, ProviderDefaultEntry>,
@@ -106,9 +109,14 @@ pub fn resolve_model_preset_token_limits(model_id: &str) -> Option<(u32, u32)> {
         if pattern.is_empty() {
             continue;
         }
-        if matches_preset_pattern(&normalized, &pattern)
-            || tail.is_some_and(|segment| matches_preset_pattern(segment, &pattern))
-        {
+        let matches = |candidate: &str| {
+            matches_preset_pattern(candidate, &pattern)
+                || preset
+                    .exact_aliases
+                    .iter()
+                    .any(|alias| candidate.eq_ignore_ascii_case(alias.trim()))
+        };
+        if matches(&normalized) || tail.is_some_and(matches) {
             return Some((preset.context_window, preset.max_output_tokens));
         }
     }
@@ -222,14 +230,31 @@ mod tests {
             ),
             (262_144, 32_768)
         );
-        assert_eq!(
-            resolve_default_token_limits(
-                ProviderKind::Custom,
-                Some(ApiFormatKind::OpenaiCompletions),
-                Some("kimi-for-coding")
-            ),
-            (262_144, 32_768)
-        );
+        for id in [
+            "k3.2-flash",
+            "moonshotai/kimi-k3.2-flash",
+            "k3.1-pro",
+            "k3.1-pro-highspeed",
+            "k3",
+            " Kimi-Code/K3.2-Flash ",
+            "kimi-for-coding",
+        ] {
+            assert_eq!(
+                resolve_model_preset_token_limits(id),
+                Some((1_048_576, 131_072)),
+                "{id}"
+            );
+        }
+        for id in ["k3-256k", "kimi-k3-256k", "kimi-for-coding-highspeed"] {
+            assert_eq!(
+                resolve_model_preset_token_limits(id),
+                Some((262_144, 32_768)),
+                "{id}"
+            );
+        }
+        for id in ["k30", "vendor/k3-other", "k3.2-flashlight"] {
+            assert_eq!(resolve_model_preset_token_limits(id), None, "{id}");
+        }
         assert_eq!(
             resolve_default_token_limits(
                 ProviderKind::Custom,

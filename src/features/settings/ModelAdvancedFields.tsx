@@ -1,7 +1,7 @@
 import { useId } from 'react';
 import { DEFAULT_MODEL_THINKING_LEVEL, type ModelThinkingLevel } from '../../../shared/model-protocol';
 import { useI18n } from '../../i18n';
-import { RotatingChevron } from '../../ui/controls';
+import { HelpTip, RotatingChevron } from '../../ui/controls';
 import { AnimatedCollapsibleContent, Collapsible, CollapsibleTrigger } from '../../ui/shadcn/collapsible';
 import { Field, FieldLabel } from '../../ui/shadcn/field';
 import { Input } from '../../ui/shadcn/input';
@@ -17,12 +17,14 @@ interface ModelAdvancedFieldsProps {
   thinkingLevel?: ModelThinkingLevel;
   contextWindowText: string;
   maxOutputTokensText: string;
+  temperatureText: string;
   defaultLimits: { contextWindow: number; maxOutputTokens: number };
   onOpenChange(open: boolean): void;
   onChangeApiFormat(format: ApiFormatId): void;
   onChangeThinkingLevel(level: ModelThinkingLevel): void;
   onChangeContextWindow(value: string): void;
   onChangeMaxOutputTokens(value: string): void;
+  onChangeTemperature(value: string): void;
 }
 
 export function ModelAdvancedFields({
@@ -33,15 +35,18 @@ export function ModelAdvancedFields({
   thinkingLevel = DEFAULT_MODEL_THINKING_LEVEL,
   contextWindowText,
   maxOutputTokensText,
+  temperatureText,
   defaultLimits,
   onOpenChange,
   onChangeApiFormat,
   onChangeThinkingLevel,
   onChangeContextWindow,
   onChangeMaxOutputTokens,
+  onChangeTemperature,
 }: ModelAdvancedFieldsProps) {
   const { t } = useI18n();
   const formatLabelId = useId();
+  const temperatureId = useId();
   const thinkingSummary = thinkingLevel !== 'off'
     ? `${t.apiFormats[effectiveFormat].short} · ${t.modelForm.thinkingMeta(t.modelForm.thinkingLevels[thinkingLevel])}`
     : t.apiFormats[effectiveFormat].short;
@@ -107,6 +112,23 @@ export function ModelAdvancedFields({
               />
             </FieldLabel>
           </div>
+          <Field>
+            <div className="label-row">
+              <FieldLabel htmlFor={temperatureId}>{t.modelForm.temperatureLabel}</FieldLabel>
+              <HelpTip align="start" label={t.modelForm.temperatureTipLabel} text={t.modelForm.temperatureTipText} />
+            </div>
+            <Input
+              id={temperatureId}
+              className="mono"
+              data-field="temperature"
+              aria-invalid={invalidField === 'temperature' || undefined}
+              inputMode="decimal"
+              disabled={disabled}
+              value={temperatureText}
+              onChange={(event) => onChangeTemperature(event.target.value)}
+              placeholder={t.modelForm.temperaturePlaceholder}
+            />
+          </Field>
         </div>
       </AnimatedCollapsibleContent>
     </Collapsible>

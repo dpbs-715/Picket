@@ -1,3 +1,4 @@
+import { isModelTemperature } from './model-defaults';
 import type {
   ApiFormatKind,
   CommitSelection as ModelFileSelection,
@@ -112,6 +113,7 @@ export function decodeSavedModelConfiguration(value: unknown): SavedModelConfigu
     || !(value.baseUrl === undefined || value.baseUrl === null || typeof value.baseUrl === 'string')
     || !(value.contextWindow === undefined || value.contextWindow === null || (typeof value.contextWindow === 'number' && Number.isSafeInteger(value.contextWindow) && value.contextWindow > 0))
     || !(value.maxOutputTokens === undefined || value.maxOutputTokens === null || (typeof value.maxOutputTokens === 'number' && Number.isSafeInteger(value.maxOutputTokens) && value.maxOutputTokens > 0))
+    || !(value.temperature == null || isModelTemperature(value.temperature))
     || !(value.thinkingLevel === undefined || value.thinkingLevel === null || isModelThinkingLevel(value.thinkingLevel))) {
     throw new Error('Model configuration protocol mismatch or unexpected fields.');
   }
@@ -129,6 +131,7 @@ export function decodeSavedModelConfiguration(value: unknown): SavedModelConfigu
     ...(typeof value.contextWindow === 'number' ? { contextWindow: value.contextWindow } : {}),
     ...(typeof value.maxOutputTokens === 'number' ? { maxOutputTokens: value.maxOutputTokens } : {}),
     ...(thinkingLevel ? { thinkingLevel } : {}),
+    ...(value.temperature != null ? { temperature: value.temperature } : {}),
   };
 }
 

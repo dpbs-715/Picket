@@ -20,6 +20,7 @@ fn reviewer(ctx: &ActionToolContext, server: &LocalModelSseServer) -> OutputRevi
             context_window: None,
             max_output_tokens: None,
             thinking_level: None,
+            temperature: None,
         },
         context: RequestContext {
             repository_id: ctx.target.repository_id.clone(),
@@ -126,6 +127,7 @@ async fn both_ignored_output_writers_use_the_tool_less_auto_review_and_honor_den
         let requests = server.requests();
         assert_eq!(requests.len(), 1);
         let body: serde_json::Value = serde_json::from_str(&requests[0].body).unwrap();
+        assert!(body.get("temperature").is_none());
         assert!(
             body.get("tools")
                 .is_none_or(|value| value.as_array().is_some_and(Vec::is_empty))

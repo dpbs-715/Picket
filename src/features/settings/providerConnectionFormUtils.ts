@@ -26,6 +26,12 @@ export function sanitizeModelError(error: unknown, secrets: readonly string[], f
   return text.trim() || fallback;
 }
 
+export function parseModelTemperature(raw: string): number | undefined {
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  return /^(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(trimmed) ? Number(trimmed) : Number.NaN;
+}
+
 export function parseTokenLimit(raw: string, fallback: number): number {
   const trimmed = raw.trim();
   if (!trimmed) return fallback;

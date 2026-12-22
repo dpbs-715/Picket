@@ -7,6 +7,7 @@ use crate::{
     },
     error::{AppError, AppErrorCode},
     i18n::LanguageKind,
+    models::types::ModelTemperature,
     runner::discover::DISCOVER_RUN_TOOLS,
 };
 use serde_json::{Value, json};
@@ -38,6 +39,7 @@ fn host_command_and_result_match_the_sidecar_decoder() {
             context_window: None,
             max_output_tokens: None,
             thinking_level: None,
+            temperature: Some(ModelTemperature::try_from(0.25).unwrap()),
         }),
         branch: "topic".into(),
         detached: false,

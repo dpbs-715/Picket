@@ -1,4 +1,6 @@
-import { MODEL_TOKEN_LIMITS, type TokenLimitValidationCode } from '../../../shared/model-defaults';
+import {
+  MAX_MODEL_TEMPERATURE, MIN_MODEL_TEMPERATURE, MODEL_TOKEN_LIMITS, type TokenLimitValidationCode,
+} from '../../../shared/model-defaults';
 import type { ModelThinkingLevel } from '../../../shared/model-protocol';
 
 export interface SettingsMessages {
@@ -174,6 +176,10 @@ export interface SettingsMessages {
     maxOutputTokensLabel: string;
     maxOutputTokensTipLabel: string;
     maxOutputTokensTipText(defaultValue: number): string;
+    temperatureLabel: string;
+    temperaturePlaceholder: string;
+    temperatureTipLabel: string;
+    temperatureTipText: string;
     thinkingLevelLabel: string;
     thinkingLevelTipLabel: string;
     thinkingLevelTipText: string;
@@ -194,6 +200,7 @@ export interface SettingsMessages {
       invalidUrlCredentialsOrProtocol: string;
       invalidUrlFormat: string;
       missingApiKey: string;
+      invalidTemperature: string;
       tokenLimit(code: TokenLimitValidationCode): string;
     };
   };
@@ -375,6 +382,10 @@ export const settingsEn: SettingsMessages = {
     maxOutputTokensTipLabel: 'Max output tokens info',
     maxOutputTokensTipText: (defaultValue) =>
       `Maximum tokens per response (including reasoning). Leave empty for default (${defaultValue}); cannot exceed context window.`,
+    temperatureLabel: 'Temperature',
+    temperaturePlaceholder: 'Use model default',
+    temperatureTipLabel: 'Temperature info',
+    temperatureTipText: `Leave blank to omit temperature. Higher values make responses more varied. Enter ${MIN_MODEL_TEMPERATURE}–${MAX_MODEL_TEMPERATURE} if supported by your model.`,
     thinkingLevelLabel: 'Default Thinking Level',
     thinkingLevelTipLabel: 'Thinking level info',
     thinkingLevelTipText: 'C-Push and actions that follow this model use this level. If the provider rejects the thinking parameter, Picket falls back to Off.',
@@ -400,6 +411,7 @@ export const settingsEn: SettingsMessages = {
       invalidUrlCredentialsOrProtocol: 'Base URL must be an HTTP/HTTPS URL without username or password',
       invalidUrlFormat: 'Enter a valid HTTP/HTTPS base URL',
       missingApiKey: 'Enter an API key',
+      invalidTemperature: `Enter a temperature between ${MIN_MODEL_TEMPERATURE} and ${MAX_MODEL_TEMPERATURE}, or leave it blank`,
       tokenLimit: (code) => {
         if (code === 'context_range') {
           return `Context window must be an integer between ${MODEL_TOKEN_LIMITS.minContextWindow} and ${MODEL_TOKEN_LIMITS.maxContextWindow}`;
@@ -589,6 +601,10 @@ export const settingsZh: SettingsMessages = {
     maxOutputTokensTipLabel: '最大输出 Token 说明',
     maxOutputTokensTipText: (defaultValue) =>
       `单次回复（含推理思考）的最大输出上限，留空默认 ${defaultValue}，且不能超过上下文长度。`,
+    temperatureLabel: '温度',
+    temperaturePlaceholder: '使用模型默认值',
+    temperatureTipLabel: '温度说明',
+    temperatureTipText: `留空时不发送温度参数。数值越高，回答越多样。可填写 ${MIN_MODEL_TEMPERATURE} 至 ${MAX_MODEL_TEMPERATURE} 之间的数值，具体取值以模型支持的范围为准。`,
     thinkingLevelLabel: '默认思考等级',
     thinkingLevelTipLabel: '思考等级说明',
     thinkingLevelTipText: 'C-Push 和选择「跟随模型」的自定义按钮使用此等级。若接口不支持思考参数，Picket 会自动切换为「关闭」继续执行。',
@@ -614,6 +630,7 @@ export const settingsZh: SettingsMessages = {
       invalidUrlCredentialsOrProtocol: '接口地址须为不含用户名和密码的 HTTP / HTTPS 地址',
       invalidUrlFormat: '请填写有效的 HTTP / HTTPS 接口地址',
       missingApiKey: '请填写 API Key',
+      invalidTemperature: `温度请填写 ${MIN_MODEL_TEMPERATURE} 至 ${MAX_MODEL_TEMPERATURE} 之间的数字，或留空`,
       tokenLimit: (code) => {
         if (code === 'context_range') {
           return `上下文长度须为 ${MODEL_TOKEN_LIMITS.minContextWindow} 至 ${MODEL_TOKEN_LIMITS.maxContextWindow} 之间的整数`;

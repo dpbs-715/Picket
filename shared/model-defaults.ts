@@ -23,15 +23,21 @@ export interface ApiFormatDefaultConfig {
 
 export interface ModelPresetConfig {
   pattern: string;
+  exactAliases?: readonly string[];
   contextWindow: number;
   maxOutputTokens: number;
 }
 
 export const MODEL_TOKEN_LIMITS = rawDefaults.limits;
+export const [MIN_MODEL_TEMPERATURE, MAX_MODEL_TEMPERATURE] = rawDefaults.temperatureRange;
 export const MODEL_GLOBAL_DEFAULTS = rawDefaults.defaults;
 export const MODEL_API_FORMAT_DEFAULTS = rawDefaults.apiFormats as Record<ModelApiFormat, ApiFormatDefaultConfig>;
 export const MODEL_PROVIDER_DEFAULTS = rawDefaults.providers as Record<ModelProviderId, ProviderDefaultConfig>;
 export const MODEL_PRESET_DEFAULTS = (rawDefaults.modelPresets ?? []) as readonly ModelPresetConfig[];
+
+export function isModelTemperature(value: unknown): value is number {
+  return typeof value === 'number' && value >= MIN_MODEL_TEMPERATURE && value <= MAX_MODEL_TEMPERATURE;
+}
 
 export function resolveDefaultApiFormat(provider: ModelProviderId): ModelApiFormat {
   return MODEL_PROVIDER_DEFAULTS[provider].defaultApiFormat;
@@ -60,7 +66,8 @@ export function resolveModelPresetTokenLimits(
   for (const preset of MODEL_PRESET_DEFAULTS) {
     const pattern = preset.pattern.trim().toLowerCase();
     if (!pattern) continue;
-    if (candidates.some((candidate) => matchesPresetPattern(candidate, pattern))) {
+    if (candidates.some((candidate) => matchesPresetPattern(candidate, pattern)
+      || preset.exactAliases?.some((alias) => candidate === alias.trim().toLowerCase()))) {
       return {
         contextWindow: preset.contextWindow,
         maxOutputTokens: preset.maxOutputTokens,

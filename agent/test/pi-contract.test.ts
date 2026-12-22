@@ -37,6 +37,8 @@ describe('Rust and Pi wire contract', () => {
     for (const invalid of [
       { ...wire.command, context: { ...wire.command.context, scopeVersion: '' } },
       { ...wire.command, mode: 'pullRebase' },
+      { ...wire.command, model: { ...wire.command.model, temperature: '1' } },
+      { ...wire.command, model: { ...wire.command.model, temperature: 2.1 } },
       { ...wire.command, selectedFiles: [] },
       { ...wire.command, pushAuthorized: 'true' },
       { ...wire.result, callId: '' },

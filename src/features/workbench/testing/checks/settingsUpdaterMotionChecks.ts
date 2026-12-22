@@ -957,6 +957,10 @@ export async function runSettingsUpdaterMotionChecks(harness: BrowserCheckHarnes
     type(presetModelInput, 'kimi-k3.1-pro'); await tick();
     assert(String(presetName.value) === 'Team model', 'A manually chosen display name must not follow the ID');
     assert(readPresetCtx().value === '1048576' && readPresetOut().value === '131072', `Typing kimi-k3.1-pro should auto-fill 1048576 / 131072 (got ${readPresetCtx().value} / ${readPresetOut().value})`);
+    type(presetModelInput, 'k3-256k'); await tick();
+    assert(readPresetCtx().value === '262144' && readPresetOut().value === '32768', 'Kimi Code K3 256K must use the smaller preset');
+    type(presetModelInput, 'k3.2-flash'); await tick();
+    assert(readPresetCtx().value === '1048576' && readPresetOut().value === '131072', 'Kimi Code K3.2 Flash must restore the 1M preset');
     type(presetModelInput, 'deepseek-v4-pro'); await tick();
     assert(readPresetCtx().value === '1048576' && readPresetOut().value === '393216', `Typing deepseek-v4-pro should auto-fill 1048576 / 393216 (got ${readPresetCtx().value} / ${readPresetOut().value})`);
     type(presetModelInput, 'deepseek-reasoner'); await tick();

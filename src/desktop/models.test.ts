@@ -17,6 +17,7 @@ import {
   decodeModelTestReply,
   decodeProviderRevealKeyReply,
   decodeProviderSaveReply,
+  decodeSavedModelConfiguration,
   MODEL_PROTOCOL_VERSION,
 } from '../../shared/model-protocol';
 import { decodeWorkbenchRestoreReply } from '../../shared/workbench-persistence-protocol';
@@ -25,6 +26,19 @@ import { emptyWorkbench, workbenchReducer } from '../features/workbench/state/wo
 describe('M3 desktop model protocol, provider connections, and security boundaries', () => {
   beforeEach(() => {
     invokeMock.mockReset();
+  });
+
+  it('decodes optional model temperatures without losing zero or accepting invalid values', () => {
+    const model = { id: 'm1', connectionId: 'c1', name: 'Local', provider: 'ollama', modelId: 'local' };
+    for (const temperature of [null, undefined]) {
+      expect(decodeSavedModelConfiguration({ ...model, temperature })).toStrictEqual(model);
+    }
+    for (const temperature of [0, 0.25, 1, 2]) {
+      expect(decodeSavedModelConfiguration({ ...model, temperature })).toStrictEqual({ ...model, temperature });
+    }
+    for (const temperature of [-0.1, 2.1, NaN, Infinity, '0', false]) {
+      expect(() => decodeSavedModelConfiguration({ ...model, temperature })).toThrow();
+    }
   });
 
   it('rejects any provider, model, or restore reply that leaks apiKey or credentialRef', () => {

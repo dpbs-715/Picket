@@ -12,6 +12,7 @@ fn sample_model() -> PiProviderSpec {
         context_window: Some(200_000),
         max_output_tokens: Some(32_768),
         thinking_level: None,
+        temperature: None,
     }
 }
 

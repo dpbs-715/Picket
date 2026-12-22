@@ -42,6 +42,7 @@ async fn stores_credentials_in_local_file_persists_across_cold_restart_and_manag
                 api_key: format!("  {secret_claude}  "),
                 model_name: "Claude Sonnet 4".into(),
                 model_id: "claude-sonnet-4-20250514".into(),
+                temperature: None,
                 api_format: None,
                 context_window: None,
                 max_output_tokens: None,
@@ -78,6 +79,7 @@ async fn stores_credentials_in_local_file_persists_across_cold_restart_and_manag
                 api_format: None,
                 context_window: Some(32_768),
                 max_output_tokens: Some(4_096),
+                temperature: None,
                 thinking_level: None,
                 keep_active_model: false,
                 locale: LanguageKind::En,
@@ -109,6 +111,7 @@ async fn stores_credentials_in_local_file_persists_across_cold_restart_and_manag
                 context_window: Some(256_000),
                 max_output_tokens: Some(32_768),
                 thinking_level: Some(ModelThinkingLevel::Medium),
+                temperature: Some(ModelTemperature::try_from(0.5).unwrap()),
                 keep_active_model: false,
                 locale: LanguageKind::En,
             },
@@ -175,6 +178,15 @@ async fn stores_credentials_in_local_file_persists_across_cold_restart_and_manag
     assert_eq!(restored.warning, None);
     assert_eq!(restored.connections.len(), 3);
     assert_eq!(restored.models.len(), 3);
+    assert_eq!(restored.models[0].temperature, None);
+    assert_eq!(
+        restored.models[2].temperature,
+        saved_custom.model.temperature
+    );
+    assert_eq!(
+        saved_custom.model.temperature,
+        Some(ModelTemperature::try_from(0.5).unwrap())
+    );
     assert_eq!(
         restored.active_model_id.as_deref(),
         Some(saved_custom.model.id.as_str())
@@ -198,6 +210,7 @@ async fn stores_credentials_in_local_file_persists_across_cold_restart_and_manag
                 context_window: Some(128_000),
                 max_output_tokens: Some(8_192),
                 thinking_level: Some(ModelThinkingLevel::Off),
+                temperature: Some(ModelTemperature::try_from(0.0).unwrap()),
                 locale: LanguageKind::En,
             },
         )
@@ -218,6 +231,10 @@ async fn stores_credentials_in_local_file_persists_across_cold_restart_and_manag
         Some("https://gateway.example.com/v1")
     );
     assert_eq!(second_custom_model.model.thinking_level, None);
+    assert_eq!(
+        serde_json::json!(second_custom_model.model)["temperature"],
+        0.0
+    );
 
     // 5. Edit a child model -> never reads credentials.json:
     let edited_child = cold_store
@@ -232,6 +249,7 @@ async fn stores_credentials_in_local_file_persists_across_cold_restart_and_manag
                 context_window: Some(200_000),
                 max_output_tokens: Some(24_576),
                 thinking_level: Some(ModelThinkingLevel::High),
+                temperature: None,
                 locale: LanguageKind::En,
             },
         )
@@ -240,6 +258,11 @@ async fn stores_credentials_in_local_file_persists_across_cold_restart_and_manag
     assert_eq!(cold_store.credentials_store().read_count(), 0);
     assert_eq!(edited_child.model.name, "Gateway Model (Edited)");
     assert_eq!(edited_child.model.model_id, "coding-v4");
+    assert!(
+        serde_json::json!(edited_child.model)
+            .get("temperature")
+            .is_none()
+    );
     assert_eq!(
         edited_child.model.api_format,
         Some(ApiFormatKind::OpenaiResponses)
@@ -304,6 +327,11 @@ async fn stores_credentials_in_local_file_persists_across_cold_restart_and_manag
     assert_eq!(resolved_fast.api_key, secret_custom);
     assert_eq!(resolved_primary.api_format, ApiFormatKind::OpenaiResponses);
     assert_eq!(resolved_fast.api_format, ApiFormatKind::OpenaiCompletions);
+    assert_eq!(resolved_primary.to_pi_spec().temperature, None);
+    assert_eq!(
+        resolved_fast.to_pi_spec().temperature,
+        Some(ModelTemperature::try_from(0.0).unwrap())
+    );
 
     // 8. Rotate connection API key -> updates keyHint once and applies immediately to all child models:
     let rotated_secret = "sk-custom-rotated-secret-9999";
@@ -405,6 +433,7 @@ async fn stores_credentials_in_local_file_persists_across_cold_restart_and_manag
                 connection_id: saved_anthropic.connection.id.clone(),
                 name: "Claude Opus".into(),
                 model_id: "claude-opus-4-20250514".into(),
+                temperature: None,
                 api_format: None,
                 context_window: None,
                 max_output_tokens: None,
@@ -813,6 +842,26 @@ async fn validates_provider_fields_corrupted_storage_and_unknown_wire_fields() {
 }
 
 #[test]
+fn model_temperature_is_optional_and_validated_on_input() {
+    for value in [
+        serde_json::json!(-0.1),
+        serde_json::json!(2.1),
+        serde_json::json!("1"),
+    ] {
+        let input =
+            serde_json::json!({"modelId": "test", "connectionId": "conn", "temperature": value});
+        assert!(serde_json::from_value::<SaveModelInput>(input).is_err());
+    }
+    let input: SaveModelInput = serde_json::from_value(serde_json::json!({
+        "connectionId": "conn", "modelId": "test"
+    }))
+    .unwrap();
+    assert_eq!(input.temperature, None);
+    assert!(ModelTemperature::try_from(2.0).is_ok());
+    assert!(ModelTemperature::try_from(f64::NAN).is_err());
+}
+
+#[test]
 fn computes_key_hints_safely() {
     assert_eq!(compute_key_hint(""), "••••");
     assert_eq!(compute_key_hint("short77"), "••••");
@@ -878,12 +927,16 @@ async fn runs_connection_tests_exact_partial_generation_review_filtering_and_can
                     api_format: None,
                     context_window: None,
                     max_output_tokens: None,
+                    temperature: Some(ModelTemperature::try_from(1.0).unwrap()),
                     locale: LanguageKind::En,
                 },
             )
             .await
             .unwrap();
         assert!(reply.summary.contains("Connected"), "{}", reply.summary);
+        let request: serde_json::Value =
+            serde_json::from_str(&server.requests().pop().unwrap().body).unwrap();
+        assert_eq!(request["temperature"].as_f64(), Some(1.0));
     }
 
     // 2. HTTP 401 failure sanitizes echoed API key:
@@ -903,6 +956,7 @@ async fn runs_connection_tests_exact_partial_generation_review_filtering_and_can
                 base_url: format!("{}/v1", server.base_url),
                 api_key: leaked_key.into(),
                 model_id: "m".into(),
+                temperature: None,
                 api_format: None,
                 context_window: None,
                 max_output_tokens: None,
@@ -926,6 +980,7 @@ async fn runs_connection_tests_exact_partial_generation_review_filtering_and_can
                 base_url: format!("{}/v1", server.base_url),
                 api_key: "sk-saved-in-local-creds-only".into(),
                 model_name: "Local SSE Model".into(),
+                temperature: Some(ModelTemperature::try_from(0.75).unwrap()),
                 model_id: "coder-v1".into(),
                 api_format: None,
                 context_window: None,
@@ -947,6 +1002,7 @@ async fn runs_connection_tests_exact_partial_generation_review_filtering_and_can
             &TestConnectionInput::ConnectionModel {
                 connection_id: saved.connection.id.clone(),
                 model_id: "coder-v2".into(),
+                temperature: Some(ModelTemperature::try_from(0.0).unwrap()),
                 api_format: Some(ApiFormatKind::OpenaiCompletions),
                 context_window: None,
                 max_output_tokens: None,
@@ -956,6 +1012,9 @@ async fn runs_connection_tests_exact_partial_generation_review_filtering_and_can
         .await
         .unwrap();
     assert!(child_test.summary.contains("coder-v2"));
+    let request: serde_json::Value =
+        serde_json::from_str(&server.requests().pop().unwrap().body).unwrap();
+    assert_eq!(request["temperature"].as_f64(), Some(0.0));
 
     // Test ExistingConnection with candidate replacement key:
     let existing_test = model_store
@@ -973,6 +1032,9 @@ async fn runs_connection_tests_exact_partial_generation_review_filtering_and_can
         .await
         .unwrap();
     assert!(existing_test.summary.contains("Connected"));
+    let request: serde_json::Value =
+        serde_json::from_str(&server.requests().pop().unwrap().body).unwrap();
+    assert_eq!(request["temperature"].as_f64(), Some(0.75));
     assert_eq!(
         server.requests().pop().unwrap().authorization.as_deref(),
         Some("Bearer sk-candidate-rotated-key")

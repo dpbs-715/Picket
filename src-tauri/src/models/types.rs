@@ -119,7 +119,24 @@ impl ModelThinkingLevel {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(try_from = "f64")]
+pub struct ModelTemperature(f64);
+
+impl TryFrom<f64> for ModelTemperature {
+    type Error = &'static str;
+
+    fn try_from(value: f64) -> Result<Self, Self::Error> {
+        let [min, max] = model_defaults().temperature_range;
+        if !(min..=max).contains(&value) {
+            return Err("Model temperature is out of range");
+        }
+        Ok(Self(value))
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(optional_fields))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SavedModelConfiguration {
@@ -138,6 +155,8 @@ pub struct SavedModelConfiguration {
     pub max_output_tokens: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thinking_level: Option<ModelThinkingLevel>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub temperature: Option<ModelTemperature>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -163,6 +182,8 @@ pub struct CreateProviderConnectionInput {
     #[serde(default)]
     pub thinking_level: Option<ModelThinkingLevel>,
     #[serde(default)]
+    pub temperature: Option<ModelTemperature>,
+    #[serde(default)]
     #[cfg_attr(test, ts(as = "Option<bool>", optional))]
     pub keep_active_model: bool,
     #[serde(default, deserialize_with = "deserialize_language_or_default")]
@@ -183,6 +204,7 @@ impl Default for CreateProviderConnectionInput {
             context_window: None,
             max_output_tokens: None,
             thinking_level: None,
+            temperature: None,
             keep_active_model: false,
             locale: LanguageKind::En,
         }
@@ -220,6 +242,8 @@ pub struct SaveModelInput {
     pub max_output_tokens: Option<u32>,
     #[serde(default)]
     pub thinking_level: Option<ModelThinkingLevel>,
+    #[serde(default)]
+    pub temperature: Option<ModelTemperature>,
     #[serde(default, deserialize_with = "deserialize_language_or_default")]
     #[cfg_attr(test, ts(as = "Option<LanguageKind>", optional))]
     pub locale: LanguageKind,
@@ -247,6 +271,8 @@ pub enum TestConnectionInput {
         context_window: Option<u32>,
         #[serde(default)]
         max_output_tokens: Option<u32>,
+        #[serde(default)]
+        temperature: Option<ModelTemperature>,
         #[serde(default, deserialize_with = "deserialize_language_or_default")]
         #[cfg_attr(test, ts(as = "Option<LanguageKind>", optional))]
         locale: LanguageKind,
@@ -260,6 +286,8 @@ pub enum TestConnectionInput {
         context_window: Option<u32>,
         #[serde(default)]
         max_output_tokens: Option<u32>,
+        #[serde(default)]
+        temperature: Option<ModelTemperature>,
         #[serde(default, deserialize_with = "deserialize_language_or_default")]
         #[cfg_attr(test, ts(as = "Option<LanguageKind>", optional))]
         locale: LanguageKind,
@@ -288,6 +316,7 @@ pub struct NormalizedNewConnection {
     pub context_window: u32,
     pub max_output_tokens: u32,
     pub thinking_level: Option<ModelThinkingLevel>,
+    pub temperature: Option<ModelTemperature>,
 }
 
 #[derive(Clone, Debug)]
@@ -617,6 +646,7 @@ pub fn validate_new_connection(
         context_window: model.context_window,
         max_output_tokens: model.max_output_tokens,
         thinking_level: ModelThinkingLevel::normalize(input.thinking_level),
+        temperature: input.temperature,
     })
 }
 

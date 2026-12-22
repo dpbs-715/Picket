@@ -138,7 +138,9 @@ Use **Custom Actions** for recurring Git tasks, or switch to **Run** to manage l
 
 Configure each provider connection once (base URL &amp; API key), then fetch remote models or add child models on demand. Set the **Default Thinking Level** (`Off` / `Low` / `Medium` / `High`, initially `Off`) in each model’s advanced settings. Picket falls back to `Off` if the provider rejects reasoning parameters.
 
-**C-Push** uses the selected model’s default. New and existing **Custom Actions** follow it too, unless you choose a different level in the action editor. An explicit `Off` overrides an enabled default. The choice syncs with the action across repositories and never changes the model’s settings. Choose `Model default` to follow the selected model again.
+**Temperature** is optional in each model’s advanced settings. Leave it blank to let the provider choose, or enter a value from `0` to `2` supported by the model. Connection tests and tasks use the same setting. Some models require `1`, and some APIs omit temperature when thinking is enabled.
+
+**C-Push** uses the selected model’s default thinking level. New and existing **Custom Actions** follow it too, unless you choose a different level in the action editor. An explicit `Off` overrides an enabled default. The choice syncs with the action across repositories and never changes the model’s settings. Choose `Model default` to follow the selected model again.
 
 | Provider | Default API Format | Notes |
 | --- | --- | --- |
@@ -147,6 +149,8 @@ Configure each provider connection once (base URL &amp; API key), then fetch rem
 | **DeepSeek** | OpenAI Chat Completions (`/chat/completions`) | |
 | **Ollama (Local)** | OpenAI Chat Completions (`/chat/completions`) | Local endpoint (e.g. `http://127.0.0.1:11434/v1`), no API key required |
 | **Custom Compatible** | Configurable | Supports OpenAI Chat Completions, OpenAI Responses, and Anthropic Messages |
+
+For [Kimi Code](https://www.kimi.com/code/docs/en/kimi-code/models.html), choose **Custom Compatible** and use the model ID from your plan. Picket presets a 1M context window and 128K output for `k3.2-flash`, `k3.1-pro`, `k3.1-pro-highspeed`, `k3`, and `kimi-for-coding`. For `k3-256k` and `kimi-for-coding-highspeed`, the defaults are 256K and 32K. If your plan limits `k3` or `k3.1-pro` to 256K, set the context window to `262144` in advanced settings.
 
 ### External IDEs
 

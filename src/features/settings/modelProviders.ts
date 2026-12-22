@@ -1,5 +1,6 @@
 import {
   formatTokenCount,
+  isModelTemperature,
   MODEL_API_FORMAT_DEFAULTS,
   MODEL_PROVIDER_DEFAULTS,
   MODEL_TOKEN_LIMITS,
@@ -130,12 +131,13 @@ export function editModelEntryInput(model: ModelConfiguration): SaveModelInput {
     apiFormat,
     contextWindow: model.contextWindow ?? fallbackLimits.contextWindow,
     maxOutputTokens: model.maxOutputTokens ?? fallbackLimits.maxOutputTokens,
+    ...(model.temperature !== undefined ? { temperature: model.temperature } : {}),
     ...(thinkingLevel ? { thinkingLevel } : {}),
   };
 }
 
 export interface ModelValidationIssue {
-  field: 'base-url' | 'api-key' | 'model-id' | 'context-window' | 'max-output-tokens';
+  field: 'base-url' | 'api-key' | 'model-id' | 'context-window' | 'max-output-tokens' | 'temperature';
   text: string;
 }
 
@@ -189,6 +191,9 @@ export function validateModelEntry(
   if (code) {
     return { field: code === 'context_range' ? 'context-window' : 'max-output-tokens', text: validation.tokenLimit(code) };
   }
+  if (input.temperature !== undefined && !isModelTemperature(input.temperature)) {
+    return { field: 'temperature', text: validation.invalidTemperature };
+  }
 }
 
 export function normalizeCreateProviderConnection(
@@ -210,6 +215,7 @@ export function normalizeCreateProviderConnection(
     contextWindow: input.contextWindow ?? fallbackLimits.contextWindow,
     maxOutputTokens: input.maxOutputTokens ?? fallbackLimits.maxOutputTokens,
     ...(thinkingLevel ? { thinkingLevel } : {}),
+    ...(input.temperature !== undefined ? { temperature: input.temperature } : {}),
     ...(input.keepActiveModel ? { keepActiveModel: true } : {}),
     ...(input.locale ? { locale: input.locale } : {}),
   };
@@ -232,6 +238,7 @@ export function normalizeModelEntry(
     contextWindow: input.contextWindow ?? fallbackLimits.contextWindow,
     maxOutputTokens: input.maxOutputTokens ?? fallbackLimits.maxOutputTokens,
     ...(thinkingLevel ? { thinkingLevel } : {}),
+    ...(input.temperature !== undefined ? { temperature: input.temperature } : {}),
     ...(input.locale ? { locale: input.locale } : {}),
   };
 }

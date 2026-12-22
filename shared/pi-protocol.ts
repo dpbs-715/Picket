@@ -5,6 +5,7 @@ import type {
 } from './generated';
 import { PI_RUNTIME } from './generated/PiRuntime';
 import { isAppLocale } from './language-protocol';
+import { isModelTemperature } from './model-defaults';
 import {
   isModelApiFormat,
   isModelProviderId,
@@ -62,6 +63,7 @@ function decodeProviderSpec(value: unknown): PiProviderSpec {
     || typeof value.apiKey !== 'string'
     || !(value.contextWindow === undefined || value.contextWindow === null || (typeof value.contextWindow === 'number' && Number.isSafeInteger(value.contextWindow) && value.contextWindow > 0))
     || !(value.maxOutputTokens === undefined || value.maxOutputTokens === null || (typeof value.maxOutputTokens === 'number' && Number.isSafeInteger(value.maxOutputTokens) && value.maxOutputTokens > 0))
+    || !(value.temperature == null || isModelTemperature(value.temperature))
     || !(value.thinkingLevel === undefined || value.thinkingLevel === null || isModelThinkingLevel(value.thinkingLevel))) {
     throw new Error('Invalid model specification');
   }
@@ -77,6 +79,7 @@ function decodeProviderSpec(value: unknown): PiProviderSpec {
     ...(typeof value.contextWindow === 'number' ? { contextWindow: value.contextWindow } : {}),
     ...(typeof value.maxOutputTokens === 'number' ? { maxOutputTokens: value.maxOutputTokens } : {}),
     ...(thinkingLevel ? { thinkingLevel } : {}),
+    ...(value.temperature != null ? { temperature: value.temperature } : {}),
   };
 }
 
