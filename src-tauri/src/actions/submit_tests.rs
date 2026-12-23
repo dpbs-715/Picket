@@ -10,8 +10,8 @@ use super::{
     },
     submit_cleanup::cleanup_verified_submit_duplicates,
     submit_worktree::{
-        commit_in_isolated_worktree, create_isolated_submit_worktree, no_insertion_expected,
-        parse_worktree_list, remove_verified_submit_worktree,
+        CreatedSubmitWorktree, commit_in_isolated_worktree, parse_worktree_list, prepare_transfer,
+        remove_verified_submit_worktree,
     },
     types::{
         ActionProfileKind, ActionSessionStatus, CPushLandedCommit, CustomActionLink,
@@ -81,6 +81,23 @@ pub(super) fn setup_repo_with_bare_remote() -> (TempDir, PathBuf, PathBuf) {
     git(&repo, &["push", "-u", "origin", "main"]);
 
     (tmp, bare, repo)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) async fn create_isolated_submit_worktree(
+    storage: &Path,
+    repository: &str,
+    root: &Path,
+    group: &str,
+    branch: &str,
+    base: &str,
+    reuse: bool,
+    files: &[crate::repository::types::Change],
+) -> Result<CreatedSubmitWorktree, String> {
+    prepare_transfer(root, group, branch, base, reuse, files)
+        .await?
+        .create(storage, repository, root, async |_| Ok(()))
+        .await
 }
 
 mod transfer;
@@ -166,8 +183,6 @@ async fn phase3_multi_group_isolated_worktree_partial_staging_and_step5_backup_c
         "origin/main",
         false,
         &group1_changes,
-        no_insertion_expected,
-        async |_| Ok(()),
     )
     .await
     .expect("group 1 worktree creation should succeed");
@@ -219,8 +234,6 @@ async fn phase3_multi_group_isolated_worktree_partial_staging_and_step5_backup_c
         "origin/main",
         false,
         &group2_changes,
-        no_insertion_expected,
-        async |_| Ok(()),
     )
     .await
     .expect("group 2 worktree creation should succeed");
@@ -273,6 +286,7 @@ async fn phase3_multi_group_isolated_worktree_partial_staging_and_step5_backup_c
         pr_number: None,
         pr_state: None,
         review_base: None,
+        resolved_base: None,
         transferred_paths: created1.transferred_paths.clone(),
         preflight_snapshots: created1.preflight_snapshots.clone(),
     };
@@ -292,6 +306,7 @@ async fn phase3_multi_group_isolated_worktree_partial_staging_and_step5_backup_c
         pr_number: Some("21".into()),
         pr_state: Some("open".into()),
         review_base: None,
+        resolved_base: None,
         transferred_paths: created2.transferred_paths.clone(),
         preflight_snapshots: created2.preflight_snapshots.clone(),
     };
@@ -409,8 +424,6 @@ async fn deleted_submit_source_requires_live_integration_and_exact_target_conten
         "origin/main",
         false,
         &snapshot.worktrees[0].files,
-        no_insertion_expected,
-        async |_| Ok(()),
     )
     .await
     .unwrap();
@@ -440,6 +453,7 @@ async fn deleted_submit_source_requires_live_integration_and_exact_target_conten
         pr_number: Some("42".into()),
         pr_state: Some("merged".into()),
         review_base: None,
+        resolved_base: None,
         transferred_paths: created.transferred_paths,
         preflight_snapshots: created.preflight_snapshots,
     };
@@ -650,8 +664,6 @@ exit 1
         "origin/v1.9.0",
         false,
         &[auth_change],
-        no_insertion_expected,
-        async |_| Ok(()),
     )
     .await
     .unwrap();
@@ -889,6 +901,7 @@ exit 1
         pr_number: Some("101".into()),
         pr_state: Some("merged".into()),
         review_base: None,
+        resolved_base: None,
         transferred_paths: created.transferred_paths.clone(),
         preflight_snapshots: created.preflight_snapshots.clone(),
     };
@@ -1041,6 +1054,7 @@ fn phase3_session_persistence_cold_restart_reconciliation_and_dismissal() {
                 pr_number: Some("101".into()),
                 pr_state: Some("open".into()),
                 review_base: None,
+                resolved_base: None,
                 transferred_paths: vec!["auth.ts".into()],
                 preflight_snapshots: vec![],
             }],

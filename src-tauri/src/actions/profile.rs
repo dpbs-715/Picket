@@ -89,6 +89,8 @@ const CUSTOM_ACTION_TOOLS: &[PiToolName] = &[
     SyncAndPush,
     HandoffToRecovery,
     ManageSubmitWorktree,
+    ReadConflictFile,
+    WriteConflictResolution,
     CleanupSubmitDuplicates,
     FinalizeSubmitCleanup,
     RecordActionCheckpoint,

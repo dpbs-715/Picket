@@ -688,7 +688,7 @@ pub(crate) async fn reconcile_all_sessions_on_startup_async(
         .map_err(|error| error.to_string())?
 }
 
-fn build_restored_ui_message(
+pub(crate) fn build_restored_ui_message(
     session: &StoredActionSession,
     locale: LanguageKind,
 ) -> Option<WorkflowUiMessage> {

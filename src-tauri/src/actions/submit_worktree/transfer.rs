@@ -1,19 +1,7 @@
 //! Replay the authorized payload onto a different base without ever editing the source checkout.
-use super::{create::TransferPayload, inspect::run_git_bytes};
+use super::{TransferConflict, create::TransferPayload, inspect::run_git_bytes};
 use crate::{actions::session_store::SubmitPathPreflightSnapshot, repository::types::Change};
 use std::{collections::HashMap, fs, os::unix::fs::PermissionsExt, path::Path};
-
-pub(crate) struct Insertion {
-    pub path: String,
-    pub line: usize,
-    pub target_lines: usize,
-    pub selected_lines: usize,
-}
-
-pub(crate) enum InsertionOrder {
-    TargetFirst,
-    SelectedFirst,
-}
 
 struct BaseChange {
     old: String,
@@ -85,14 +73,12 @@ impl TransferBase {
         Ok(Self(changed))
     }
 
-    /// Returns whether we waited for a human decision and must recheck the full transfer.
-    pub async fn replay<F: Future<Output = Option<InsertionOrder>>>(
+    pub async fn replay(
         &self,
         root: &Path,
         snap: &mut SubmitPathPreflightSnapshot,
         payload: &mut TransferPayload,
-        decide: &impl Fn(Insertion) -> F,
-    ) -> Result<bool, String> {
+    ) -> Result<Option<TransferConflict>, String> {
         let path = &snap.path;
         if let Some(prev) = &snap.previous_path
             && self.0.contains_key(prev)
@@ -100,7 +86,7 @@ impl TransferBase {
             return Err(conflict(prev));
         }
         let Some(delta) = self.0.get(path) else {
-            return Ok(false);
+            return Ok(None);
         };
         let TransferPayload::File { mode, bytes } = payload else {
             return Err(conflict(path));
@@ -132,89 +118,15 @@ impl TransferBase {
         )
         .await?;
         drop(dir);
-        *bytes = if ok {
-            merged
-        } else {
-            let parts = InsertionParts::parse(&merged, [&old, &new, bytes])
-                .ok_or_else(|| conflict(path))?;
-            let order = decide(parts.question(path)).await.ok_or_else(|| {
-                format!("Insertion order not approved for `{path}`. Keep both versions and stop. Do not retry or ask again.")
-            })?;
-            parts.combine(order)
-        };
+        if !ok {
+            return TransferConflict::parse(path, old, new, std::mem::take(bytes), merged)
+                .map(Some);
+        }
+        *bytes = merged;
         // Cleanup compares the live draft with worktree_state and the pushed blob with
         // submitted_state. They intentionally differ when the selected delta was replayed.
         snap.submitted_state = payload.to_state();
-        Ok(!ok)
-    }
-}
-
-// Allow only a single collision between complete line insertions at an empty base
-// range. Existing markers, overlapping text, replacements and multiple conflicts stop.
-struct InsertionParts<'a> {
-    before: &'a str,
-    target: &'a str,
-    selected: &'a str,
-    after: &'a str,
-}
-
-impl<'a> InsertionParts<'a> {
-    fn parse(output: &'a [u8], inputs: [&[u8]; 3]) -> Option<Self> {
-        let output = std::str::from_utf8(output).ok()?;
-        let markers = [
-            "<<<<<<< target\n",
-            "||||||| base\n",
-            "=======\n",
-            ">>>>>>> selected\n",
-        ];
-        for input in inputs {
-            let text = std::str::from_utf8(input).ok()?;
-            if !text.ends_with('\n') || markers.iter().any(|marker| text.contains(marker)) {
-                return None;
-            }
-        }
-        if markers
-            .iter()
-            .any(|marker| output.matches(marker).count() != 1)
-        {
-            return None;
-        }
-        let (before, rest) = output.split_once(markers[0])?;
-        let (target, rest) = rest.split_once(markers[1])?;
-        let (selected, after) = rest.strip_prefix(markers[2])?.split_once(markers[3])?;
-        let remote_lines: std::collections::HashSet<_> = target.lines().map(str::trim).collect();
-        if target.trim().is_empty()
-            || selected.trim().is_empty()
-            || selected
-                .lines()
-                .map(str::trim)
-                .any(|line| !line.is_empty() && remote_lines.contains(line))
-        {
-            return None;
-        }
-        Some(Self {
-            before,
-            target,
-            selected,
-            after,
-        })
-    }
-
-    fn question(&self, path: &str) -> Insertion {
-        Insertion {
-            path: path.into(),
-            line: self.before.lines().count() + 1,
-            target_lines: self.target.lines().count(),
-            selected_lines: self.selected.lines().count(),
-        }
-    }
-
-    fn combine(self, order: InsertionOrder) -> Vec<u8> {
-        let (first, last) = match order {
-            InsertionOrder::TargetFirst => (self.target, self.selected),
-            InsertionOrder::SelectedFirst => (self.selected, self.target),
-        };
-        [self.before, first, last, self.after].concat().into_bytes()
+        Ok(None)
     }
 }
 
@@ -226,7 +138,7 @@ async fn read_blob(root: &Path, oid: &str) -> Result<Vec<u8>, String> {
     Ok(bytes)
 }
 
-fn conflict(path: &str) -> String {
+pub(super) fn conflict(path: &str) -> String {
     format!(
         "Cannot safely replay `{path}` onto the selected base. Inspect the differences read-only and propose a resolution. Preserve the draft; do not retry unchanged or bypass the conflict."
     )

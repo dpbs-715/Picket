@@ -84,6 +84,8 @@ impl PiToolName {
             Self::CommitExactScope
                 | Self::SyncAndPush
                 | Self::ManageSubmitWorktree
+                // The final block can materialize and checkpoint a complete worktree.
+                | Self::WriteConflictResolution
                 | Self::CleanupSubmitDuplicates
                 | Self::FinalizeSubmitCleanup
         )

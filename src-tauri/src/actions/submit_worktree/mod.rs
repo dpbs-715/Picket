@@ -11,6 +11,7 @@
 //!   after promotion) before running `git worktree remove` WITHOUT `--force`.
 
 mod commit;
+mod conflict;
 mod create;
 mod inspect;
 mod remove;
@@ -18,14 +19,10 @@ mod reuse;
 mod transfer;
 
 pub use commit::{IsolatedCommitError, commit_in_isolated_worktree};
-pub(crate) use create::isolated_submit_dir;
-pub(crate) use transfer::{Insertion, InsertionOrder};
-
-#[cfg(test)]
-pub(crate) async fn no_insertion_expected(_: Insertion) -> Option<InsertionOrder> {
-    panic!("Unexpected insertion order decision");
-}
-pub use create::{CreatedSubmitWorktree, create_isolated_submit_worktree};
+pub(crate) use conflict::TransferConflict;
+pub(crate) use create::{
+    CreatedSubmitWorktree, PreparedTransfer, isolated_submit_dir, prepare_transfer,
+};
 pub(crate) use inspect::{
     inspect_index_stage_entry, inspect_worktree_entry, run_git_bytes, sha256_hex,
     validate_repo_relative_path,
@@ -34,4 +31,6 @@ pub(crate) use remove::try_safe_delete_local_branch;
 pub use remove::{
     RemoveSubmitWorktreeResult, parse_worktree_list, remove_verified_submit_worktree,
 };
-pub(crate) use reuse::{ReviewTransfer, verify_review_sources, verify_review_worktree};
+pub(crate) use reuse::{
+    ReviewTransfer, verify_resolved_worktree, verify_review_sources, verify_review_worktree,
+};

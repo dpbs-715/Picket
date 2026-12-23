@@ -14,7 +14,8 @@ mod storage_io;
 #[cfg(test)]
 pub use reconcile::reconcile_sessions_on_startup;
 pub(crate) use reconcile::{
-    project_visible_restored_snapshot, reconcile_all_sessions_on_startup_async,
+    build_restored_ui_message, project_visible_restored_snapshot,
+    reconcile_all_sessions_on_startup_async,
 };
 #[cfg(test)]
 pub use schema::ACTION_SESSIONS_FILE;

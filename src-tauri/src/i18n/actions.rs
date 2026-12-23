@@ -381,6 +381,11 @@ pub(crate) fn action_tool_rejection_reason(locale: LanguageKind, code: &str) -> 
             "Use the full 40-character SHA of the reviewed commit, not a short SHA or branch name.",
             "请使用已审查提交的完整 40 位 SHA，不要使用短 SHA 或分支名。",
         ),
+        "submit_resolution_changed" => tr(
+            locale,
+            "The checkout or resolved files changed before commit. Review the current changes first.",
+            "提交前工作树或已解决的文件发生了变化，请先核对当前改动。",
+        ),
         "submit_group_scope" => tr(
             locale,
             "The isolated worktree contains files outside the selected group",
@@ -472,8 +477,8 @@ pub(crate) fn action_gitlab_resume_mrs_checked(locale: LanguageKind, count: usiz
 pub(crate) fn action_repeated_rejection(locale: LanguageKind) -> &'static str {
     tr(
         locale,
-        "Action paused after the same policy rejection recurred",
-        "同一操作限制再次触发，动作已暂停",
+        "Action paused. Review the blocker or send instructions below to continue",
+        "动作已暂停。请检查以下问题，或在下方补充要求继续",
     )
 }
 
@@ -588,6 +593,12 @@ pub fn action_tool_status_label(locale: LanguageKind, tool_name: &str, detail: &
         (LanguageKind::Zh, "commit_exact_scope") => "写入精确范围本地提交".into(),
         (LanguageKind::En, "sync_and_push") => "Syncing and pushing to remote".into(),
         (LanguageKind::Zh, "sync_and_push") => "同步并推送到远端".into(),
+        (LanguageKind::En, "read_conflict_file") => format!("Inspecting conflict in {detail}"),
+        (LanguageKind::Zh, "read_conflict_file") => format!("查看冲突：{detail}"),
+        (LanguageKind::En, "write_conflict_resolution") => {
+            format!("Resolving conflict in {detail}")
+        }
+        (LanguageKind::Zh, "write_conflict_resolution") => format!("解决冲突：{detail}"),
         (LanguageKind::En, "manage_submit_worktree") => {
             format!("Managing isolated worktree ({detail})")
         }

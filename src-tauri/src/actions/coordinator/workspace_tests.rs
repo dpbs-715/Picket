@@ -6,7 +6,7 @@
 mod checkpoints;
 pub(super) mod file_and_shell;
 mod output_safety;
-mod submit_reuse;
+pub(super) mod submit_reuse;
 
 use super::{
     CustomActionCoordinator, SessionAuthGrants,

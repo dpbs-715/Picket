@@ -6,7 +6,7 @@ use crate::actions::{
 use serde_json::Value;
 use std::path::PathBuf;
 
-async fn select(ctx: &mut ActionToolContext, paths: &[&str]) {
+pub(in crate::actions::coordinator) async fn select(ctx: &mut ActionToolContext, paths: &[&str]) {
     let snapshot = ctx.store.open(&ctx.root).await.unwrap();
     let tree = snapshot
         .worktrees

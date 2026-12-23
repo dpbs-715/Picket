@@ -77,7 +77,7 @@ const factories: Record<PiToolName, ToolFactory> = {
   search_repo: createSearchRepoTool,
   message_user: createMessageUserTool,
   read_conflict_file: createReadConflictFileTool,
-  write_conflict_resolution: createWriteConflictResolutionTool,
+  write_conflict_resolution: (bridge, _, profile) => createWriteConflictResolutionTool(bridge, profile === 'customAction'),
 };
 
 export function resolveAgentExecutionProfile(id: AgentExecutionProfileId): AgentExecutionProfileConfig {

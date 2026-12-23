@@ -46,8 +46,6 @@ async fn promotion_transfers_selected_delta_without_changing_original_snapshot()
             "origin/main",
             false,
             &snap.worktrees[0].files,
-            no_insertion_expected,
-            async |_| Ok(()),
         )
         .await
         .unwrap();
@@ -117,8 +115,6 @@ async fn promotion_stops_overlapping_replacements_before_creating_a_worktree() {
         "origin/main",
         false,
         &snap.worktrees[0].files,
-        no_insertion_expected,
-        async |_| Ok(()),
     )
     .await;
     assert!(result.unwrap_err().contains(FILE));

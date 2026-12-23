@@ -71,7 +71,12 @@ describe('Rust and Pi wire contract', () => {
       expect(registered.map((tool) => tool.name), profile).toEqual(expected);
       for (const tool of registered) {
         const name = (tool.name === 'read_skill_doc' ? 'read_skill_override_doc' : tool.name) as PiToolName;
-        const args = tools.args[name];
+        const transfer = profile === 'customAction' && name === 'write_conflict_resolution';
+        const args = transfer ? tools.transferResolution : tools.args[name];
+        if (name === 'write_conflict_resolution') {
+          expect(tool.parameters.required).toEqual(transfer ? ['path', 'conflictId', 'blocks'] : ['path', 'content']);
+          expect(tool.parameters.properties).not.toHaveProperty(transfer ? 'content' : 'blocks');
+        }
         if (name === 'run_git' && profile === 'generateAction') expect(tool.parameters.properties).not.toHaveProperty('worktreePath');
         if (name === 'commit_exact_scope' && profile === 'cpush') expect(tool.parameters.properties).not.toHaveProperty('editedPaths');
         const before = calls.length;

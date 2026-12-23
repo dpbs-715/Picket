@@ -96,6 +96,10 @@ pub struct SubmitGroupCheckpoint {
     /// A host-verified transfer is bound to this revision, not the model's mutable MR checkpoint.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub review_base: Option<SubmitReviewBase>,
+    /// A resolved transfer may only commit its verified output at this exact checkout.
+    /// This is evidence, not permission to resolve another conflict on resume.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resolved_base: Option<SubmitReviewBase>,
     #[serde(default)]
     pub preflight_snapshots: Vec<SubmitPathPreflightSnapshot>,
 }

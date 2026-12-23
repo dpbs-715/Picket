@@ -61,7 +61,7 @@ pub(crate) fn validate_safe_repo_path(raw: &str) -> Result<String, String> {
     Ok(raw.to_owned())
 }
 
-fn protected_read_path(path: &str) -> bool {
+pub(crate) fn protected_read_path(path: &str) -> bool {
     is_sensitive_local_file(path)
         || Path::new(path).components().any(|part| {
             [".git", ".picket", ".ssh", ".gnupg", ".aws"]

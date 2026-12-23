@@ -135,13 +135,11 @@ impl ReviewTransfer {
     }
 }
 
-pub(crate) async fn verify_review_worktree(
+async fn verify_checkout(
     original: &Path,
     target: &Path,
     base: &SubmitReviewBase,
-    snapshots: &[SubmitPathPreflightSnapshot],
-    allow_clean_destinations: bool,
-) -> Result<Vec<Entry>, String> {
+) -> Result<(), String> {
     let entries = parse_worktree_list(original, &[]).await?;
     if !entries.iter().any(|entry| {
         Path::new(&entry.path) == target
@@ -154,7 +152,36 @@ pub(crate) async fn verify_review_worktree(
         return Err("The isolated worktree is unavailable, locked, or no longer at the reviewed branch and HEAD.".into());
     }
     ensure_same_repository(original, target).await?;
-    ensure_no_git_operation(target).await?;
+    ensure_no_git_operation(target).await
+}
+
+pub(crate) async fn verify_resolved_worktree(
+    original: &Path,
+    target: &Path,
+    base: &SubmitReviewBase,
+    snapshots: &[SubmitPathPreflightSnapshot],
+) -> Result<(), String> {
+    verify_checkout(original, target, base).await?;
+    for snap in snapshots {
+        check_parents(target, &snap.path)?;
+        if inspect_worktree_entry(target, &snap.path).await? != snap.submitted_state {
+            return Err(format!(
+                "`{}` changed after conflict resolution. Preserve it and stop for review.",
+                snap.path
+            ));
+        }
+    }
+    Ok(())
+}
+
+pub(crate) async fn verify_review_worktree(
+    original: &Path,
+    target: &Path,
+    base: &SubmitReviewBase,
+    snapshots: &[SubmitPathPreflightSnapshot],
+    allow_clean_destinations: bool,
+) -> Result<Vec<Entry>, String> {
+    verify_checkout(original, target, base).await?;
     let (ok, out, err) = run_git_bytes(
         target,
         &[

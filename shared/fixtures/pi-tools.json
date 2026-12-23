@@ -9,10 +9,11 @@
     "customAction": [
       "read_skill_override_doc", "check_cli_env", "install_platform_cli", "run_git", "run_platform_cli",
       "edit_repo_file", "write_repo_file", "run_repo_command", "run_project_shell", "commit_exact_scope",
-      "sync_and_push", "handoff_to_recovery", "manage_submit_worktree", "cleanup_submit_duplicates",
+      "sync_and_push", "handoff_to_recovery", "manage_submit_worktree", "read_conflict_file", "write_conflict_resolution", "cleanup_submit_duplicates",
       "finalize_submit_cleanup", "record_action_checkpoint", "read_scope_diff", "read_repo_file", "search_repo", "message_user"
     ]
   },
+  "transferResolution": { "conflictId": "transfer-1", "path": "src/main.ts", "blocks": ["resolved\n", ""] },
   "args": {
     "read_skill_override_doc": { "skill": "commit", "path": "SKILL.md" },
     "read_scope_diff": { "path": "src/main.ts", "startLine": 1, "endLine": 20 },

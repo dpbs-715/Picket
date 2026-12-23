@@ -110,6 +110,7 @@ async fn cleanup_follows_approval_mode_and_protects_local_drafts_and_advancing_b
                     pr_number: Some("101".into()),
                     pr_state: Some("merged".into()),
                     review_base: None,
+                    resolved_base: None,
                     transferred_paths: vec!["duplicate.txt".into()],
                     preflight_snapshots: vec![SubmitPathPreflightSnapshot {
                         path: "duplicate.txt".into(),

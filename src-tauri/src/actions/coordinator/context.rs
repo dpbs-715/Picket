@@ -112,9 +112,12 @@ pub(super) struct ActionRunState {
     pub(super) wrote_repo: bool,
     pub(super) submit_ledger: SubmitSessionLedger,
     pub(super) submit_cleanup_started: bool,
+    // Resolution authority and text are never serialized or inherited by another run.
+    pub(super) transfer_conflict: Option<super::tools_submit::TransferDecision>,
     // One run only. A persisted cleanup or a model checkpoint cannot authorize a branch write.
     pub(super) pending_upstream: Option<super::submit_sync::ApprovedUpstream>,
-    pub(super) tool_policy_rejections: HashSet<String>,
+    /// First redacted reason per policy; later attempts must not hide the original blocker.
+    pub(super) tool_policy_rejections: HashMap<String, String>,
     pub(super) prompt_counts: Option<PromptCounts>,
     pub(super) branch: String,
     pub(super) initial_head: Option<String>,
@@ -230,10 +233,11 @@ impl ActionRunState {
             trusted_action_update: None,
             recovery_handles: HashMap::new(),
             next_recovery_seq: 0,
-            tool_policy_rejections: HashSet::new(),
+            tool_policy_rejections: HashMap::new(),
             committed_edited_paths: HashSet::new(),
             wrote_repo: false,
             submit_cleanup_started: false,
+            transfer_conflict: None,
         }
     }
 
@@ -818,7 +822,12 @@ pub(super) fn format_tool_status_label(
             let detail = format_platform_cli_detail(cli, &arg_list);
             i18n::actions::action_tool_status_label(locale, tool_name, detail.trim())
         }
-        "read_repo_file" | "read_scope_diff" | "edit_repo_file" | "write_repo_file" => {
+        "read_repo_file"
+        | "read_scope_diff"
+        | "edit_repo_file"
+        | "write_repo_file"
+        | "read_conflict_file"
+        | "write_conflict_resolution" => {
             let path = args.get("path").and_then(Value::as_str).unwrap_or("file");
             i18n::actions::action_tool_status_label(locale, tool_name, path)
         }

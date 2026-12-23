@@ -1,6 +1,54 @@
+mod transfer;
+
 use super::*;
 use crate::actions::coordinator::workspace_tests::file_and_shell::context;
 use std::{fs, os::unix::fs::PermissionsExt};
+
+#[tokio::test]
+async fn policy_pause_preserves_the_original_scope_problem_and_follow_up() {
+    let (_temp, ctx) = context().await;
+    let mut first = PiToolExecutionResult::policy_rejection("submit_group_scope", "raw output");
+    first.details.as_mut().unwrap()["policyPath"] = json!("src/demo.ts");
+    record_result(
+        &ctx,
+        PiToolName::ManageSubmitWorktree,
+        &mut first,
+        false,
+        Instant::now(),
+        "",
+    );
+    let mut second =
+        PiToolExecutionResult::policy_rejection("use_commit_exact_scope", "raw output");
+    record_result(
+        &ctx,
+        PiToolName::RunGit,
+        &mut second,
+        false,
+        Instant::now(),
+        "",
+    );
+    let message = second.details.as_ref().unwrap()["stopOnPolicyRejection"]
+        .as_str()
+        .unwrap();
+    assert!(message.contains("src/demo.ts"), "{message}");
+    assert!(!message.contains("raw output"));
+    let reply = ctx
+        .settle(Err(crate::error::AppError::action(
+            crate::error::AppErrorCode::ActionPolicyDenied,
+            message,
+        )))
+        .await
+        .unwrap();
+    assert_eq!(reply.session.status, ActionSessionStatus::Interrupted);
+    assert!(
+        reply
+            .session
+            .message
+            .unwrap()
+            .description
+            .contains("src/demo.ts")
+    );
+}
 
 #[tokio::test]
 async fn project_command_trace_keeps_purpose_and_diagnosis_without_script_or_output() {

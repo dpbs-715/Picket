@@ -32,7 +32,7 @@ use std::{
 
 const MAX_READ_LINES_PER_CALL: usize = 400;
 
-fn format_paginated_section(
+pub(super) fn format_paginated_section(
     path: &str,
     section_name: &str,
     text: &str,

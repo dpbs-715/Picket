@@ -80,6 +80,28 @@ impl ActionToolContext {
             .map_err(|_| AppError::internal("Action run state lock is unavailable"))?
             .trusted_action_update
             .clone();
+        // A stopped tool loop cannot turn a pending transfer into a successful submission.
+        let blocked = self.run_state.lock().ok().and_then(|state| {
+            state
+                .transfer_conflict
+                .as_ref()
+                .map(|pending| pending.paths.clone())
+        });
+        if let Some(paths) = blocked
+            && !matches!(outcome, Ok(PiTaskOutcome::Cancelled))
+        {
+            let mut session = self.stored()?;
+            session.interrupt();
+            session.summary = i18n::actions::submit::transfer_paused(self.locale, &paths);
+            session.card = None;
+            session.message =
+                crate::actions::session_store::build_restored_ui_message(&session, self.locale);
+            self.coordinator
+                .publish_outcome(&self.storage_dir, &mut session)
+                .await
+                .map_err(action_error)?;
+            return Ok(self.reply(&session, None, None));
+        }
         let branch_notes = if matches!(outcome, Ok(PiTaskOutcome::CustomActionCompleted { .. })) {
             submit_local::finish_updates(self).await
         } else {
@@ -150,9 +172,14 @@ impl ActionToolContext {
             Err(err)
                 if err.is_model_wait_timeout() || err.code == AppErrorCode::ActionPolicyDenied =>
             {
-                session.fail();
+                if err.code == AppErrorCode::ActionPolicyDenied {
+                    session.interrupt();
+                } else {
+                    session.fail();
+                }
                 if !submit_recovery::offer_submit_cleanup(&mut session, &err.message) {
                     session.summary = err.message.clone();
+                    session.card = None;
                     session.message = Some(WorkflowUiMessage {
                         id: format!("error-{}", session.run_id),
                         kind: "error".into(),
@@ -161,7 +188,8 @@ impl ActionToolContext {
                         links: (!session.links.is_empty()).then(|| session.links.clone()),
                         scope: None,
                         files: None,
-                        commits: None,
+                        commits: (!session.commits.is_empty())
+                            .then(|| summarize_commits(&session.commits)),
                         options: None,
                         card: None,
                         questionnaire: None,

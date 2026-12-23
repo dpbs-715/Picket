@@ -5,7 +5,7 @@ export function createManageSubmitWorktreeTool(bridge: ToolBridge): AgentTool<an
   return {
     name: 'manage_submit_worktree',
     label: 'Manage Isolated Submit Worktree',
-    description: 'Manage Picket-owned isolated submit worktrees. Create replays only the selected changes, including verified action edits or the staged portion of partial files. Picket asks about ambiguous insertions. For other conflicts inspect read-only and propose a resolution; never override a refusal, edit the original to match the base, or retry unchanged.',
+    description: 'Manage Picket-owned isolated submit worktrees. Create replays only the selected changes, including verified action edits or the staged portion of partial files. Picket asks for conflict authorization. For awaitingResolution, use read_conflict_file and write_conflict_resolution; the worktree is created only after all conflicts are resolved. Never omit a conflicting file, patch around a refusal, edit the original to match the base, or retry unchanged.',
     parameters: {
       type: 'object',
       additionalProperties: false,
@@ -92,9 +92,11 @@ export function createManageSubmitWorktreeTool(bridge: ToolBridge): AgentTool<an
         payload.fileIds = params.fileIds.filter((id: unknown): id is string => typeof id === 'string' && id.trim().length > 0);
       }
       const response = await bridge.invokeHostTool('manage_submit_worktree', payload, signal);
+      const stopped = (response.details as { stopAgent?: boolean } | undefined)?.stopAgent === true;
       return {
         content: [{ type: 'text', text: response.content }],
         details: { op },
+        ...(stopped ? { terminate: true } : {}),
         isError: response.isError || !response.ok,
       };
     },

@@ -1,5 +1,41 @@
 use crate::i18n::LanguageKind;
 
+pub(crate) fn transfer_question(
+    locale: LanguageKind,
+    base: &str,
+    paths: &str,
+) -> (&'static str, String, &'static str, &'static str) {
+    match locale {
+        LanguageKind::En => (
+            "Conflicting changes",
+            format!(
+                "Applying your selection to {base} found conflicts in:\n{paths}\nAllow the Agent to resolve only these conflicts and continue in isolation? Your original drafts stay unchanged."
+            ),
+            "Let Picket resolve and continue",
+            "Pause for manual review",
+        ),
+        LanguageKind::Zh => (
+            "提交时遇到代码冲突",
+            format!(
+                "将所选改动应用到 {base} 时，以下文件有冲突：\n{paths}\n是否让 Agent 仅解决这些冲突并在隔离工作树中继续？原始草稿不会改动。"
+            ),
+            "让 Picket 解决并继续",
+            "暂停，手动检查",
+        ),
+    }
+}
+
+pub(crate) fn transfer_paused(locale: LanguageKind, paths: &str) -> String {
+    match locale {
+        LanguageKind::En => format!(
+            "Submission paused: {paths}. The group was not transferred. Review the files or send instructions below to resume. Picket will recheck the inputs and ask before resolving conflicts."
+        ),
+        LanguageKind::Zh => format!(
+            "提交已暂停：{paths}。本组尚未转入隔离工作树。可以先检查文件，或在下方输入要求继续。Picket 会重新核对改动，解决冲突前会再次询问。"
+        ),
+    }
+}
+
 pub(crate) struct InsertionCopy {
     pub title: &'static str,
     pub question: String,

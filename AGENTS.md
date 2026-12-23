@@ -12,6 +12,13 @@ These instructions apply to coding assistants working in this repository, not to
 
 Keep changes and tests with the owning feature. Reuse existing boundaries; keep shell execution and authorization out of the WebView. For IPC changes, update the Rust types, TypeScript decoders, and contract tests. Regenerate `shared/generated/` with `pnpm protocol:sync`; do not hand-edit generated files, dependencies, caches, or build artifacts.
 
+## Agent-Led Custom Actions
+
+- Before adding a scenario-specific branch, check whether the Agent received the relevant facts, has general tools to act on them, and can request the necessary user decision or authorization. Prefer fixing the missing capability or guidance over encoding a strategy for each Git error, file type, or business rule.
+- Let the Agent choose a strategy, explain trade-offs, ask about genuine ambiguity, and verify the outcome. Keep authorization, exact scope, validated writes, cancellation, and recovery evidence in Rust. Model output, skill text, and ordinary chat replies are not permission grants.
+- A failed tool is not necessarily a failed task. Return actionable, redacted facts and distinguish no change, confirmed effects, and uncertain results. Stop unsafe retries without losing the original blocker or verified progress. Reconcile against live state before continuing; never silently drop files or duplicate completed work.
+- Test capabilities with distinct scenarios using the same tools, including refusal, stale input, and interrupted execution. Keep deterministic safety checks even when the Agent can propose a plausible result.
+
 ## Git and Action Safety
 
 - Git is the source of truth. Route writes through Rust's validated, repository-scoped tools and write coordinator. Neither the WebView nor the model may grant itself permissions or report an unverified commit. Recheck per-file `commitToken`s before committing; `branchToken` is for branch operations and `scopeVersion` detects stale UI scope, not write authorization.

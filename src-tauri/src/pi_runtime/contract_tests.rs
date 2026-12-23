@@ -145,6 +145,16 @@ fn host_tool_sets_and_every_wire_name_match_the_reviewed_contract() {
         RepoCommandPurpose::from_args(&tools["args"]["run_repo_command"]),
         Some(RepoCommandPurpose::Test)
     );
+    call["toolName"] = json!(PiToolName::WriteConflictResolution);
+    call["args"] = tools["transferResolution"].clone();
+    let PiEvent::ToolCall {
+        tool_name, args, ..
+    } = serde_json::from_value(call).unwrap()
+    else {
+        panic!()
+    };
+    assert!(tool_name.finish_before_cancel());
+    assert_eq!(args["blocks"], json!(["resolved\n", ""]));
     MessageUserRequest::parse_and_validate(tools["args"]["message_user"].clone()).unwrap();
 }
 

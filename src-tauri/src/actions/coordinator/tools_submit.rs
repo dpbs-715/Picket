@@ -1,7 +1,8 @@
 //! Isolated submit-worktree management, duplicate cleanup, and checkpoint recording tool handlers.
 
 mod cleanup;
-mod insertion;
+mod conflict;
+pub(super) use conflict::{TransferDecision, read as read_conflict, write as write_resolution};
 mod promotion;
 mod reuse;
 mod selection;
@@ -19,8 +20,9 @@ use crate::{
             SubmitSessionLedger,
         },
         submit_worktree::{
-            IsolatedCommitError, RemoveSubmitWorktreeResult, commit_in_isolated_worktree,
-            create_isolated_submit_worktree, parse_worktree_list, remove_verified_submit_worktree,
+            CreatedSubmitWorktree, IsolatedCommitError, PreparedTransfer,
+            RemoveSubmitWorktreeResult, commit_in_isolated_worktree, parse_worktree_list,
+            prepare_transfer, remove_verified_submit_worktree,
         },
         types::{ActionSessionStatus, CPushLandedCommit, CustomActionLink},
     },
@@ -194,19 +196,41 @@ async fn handle_worktree_create(
         branch: created.branch.clone(),
         head: created.base_sha.clone(),
     });
-    let result = if let Some(created) = reused {
-        Ok(created)
-    } else {
-        create_isolated_submit_worktree(
+    if let Some(created) = reused {
+        return record_transfer(ctx, created, title, status_label, review_base, None).await;
+    }
+    let transfer = match prepare_transfer(
+        &ctx.root,
+        &group_id,
+        &branch,
+        &base_ref,
+        reuse_existing,
+        &matched_changes,
+    )
+    .await
+    {
+        Ok(transfer) => transfer,
+        Err(err) => return PiToolExecutionResult::error(err),
+    };
+    if !transfer.conflicts().is_empty() {
+        let target = if reuse_existing { &branch } else { &base_ref };
+        return conflict::ask(ctx, transfer, title, target, status_label).await;
+    }
+    apply_transfer(ctx, transfer, title, status_label).await
+}
+
+async fn apply_transfer(
+    ctx: &ActionToolContext,
+    transfer: PreparedTransfer,
+    title: String,
+    status_label: String,
+) -> PiToolExecutionResult {
+    let resolved_base = transfer.resolution_base();
+    match transfer
+        .create(
             &ctx.storage_dir,
             &ctx.target.repository_id,
             &ctx.root,
-            &group_id,
-            &branch,
-            &base_ref,
-            reuse_existing,
-            &matched_changes,
-            |request| insertion::choose_order(ctx, request),
             async |snapshots| {
                 selection::check_selected_sources(ctx, snapshots, false)
                     .await
@@ -214,50 +238,62 @@ async fn handle_worktree_create(
             },
         )
         .await
-    };
-    match result {
+    {
         Ok(created) => {
-            if let Ok(mut st) = ctx.run_state.lock() {
-                st.wrote_repo = true;
-                if st.submit_ledger.workflow_kind.is_empty() {
-                    st.submit_ledger.workflow_kind = "submit".into();
-                }
-                if st.submit_ledger.original_branch.is_none() {
-                    st.submit_ledger.original_branch = Some(created.original_branch.clone());
-                }
-                if st.submit_ledger.original_head.is_none() {
-                    st.submit_ledger.original_head = Some(created.original_head.clone());
-                }
-                let group = st.submit_ledger.group_mut_or_insert(&created.group_id);
-                if !title.is_empty() {
-                    group.title = title;
-                }
-                group.branch = Some(created.branch.clone());
-                group.base_ref = Some(created.base_ref.clone());
-                group.worktree_path = Some(created.worktree_path.clone());
-                group.worktree_removed = false;
-                if let Some(base) = &review_base {
-                    group.verified_head_sha = Some(base.head.clone());
-                }
-                group.review_base = review_base;
-                group
-                    .transferred_paths
-                    .clone_from(&created.transferred_paths);
-                group
-                    .preflight_snapshots
-                    .clone_from(&created.preflight_snapshots);
-                push_timeline_step(&mut st.timeline, "done", status_label);
-            }
-            if let Err(error) = ctx.checkpoint().await {
-                return error;
-            }
-            let body = serde_json::to_string_pretty(&created).unwrap_or_else(|_| "{}".into());
-            PiToolExecutionResult::success(body)
+            record_transfer(ctx, created, title, status_label, None, resolved_base).await
         }
         Err(err) => PiToolExecutionResult::error(format!(
             "{err}\nFor an existing PR/MR, list worktrees, verify the reviewed head, then use create with reuseExistingBranch: true and expectedHeadSha. Never copy or move files manually."
         )),
     }
+}
+
+async fn record_transfer(
+    ctx: &ActionToolContext,
+    created: CreatedSubmitWorktree,
+    title: String,
+    status_label: String,
+    review_base: Option<SubmitReviewBase>,
+    resolved_base: Option<SubmitReviewBase>,
+) -> PiToolExecutionResult {
+    if let Ok(mut st) = ctx.run_state.lock() {
+        st.wrote_repo = true;
+        st.transfer_conflict = None;
+        if st.submit_ledger.workflow_kind.is_empty() {
+            st.submit_ledger.workflow_kind = "submit".into();
+        }
+        if st.submit_ledger.original_branch.is_none() {
+            st.submit_ledger.original_branch = Some(created.original_branch.clone());
+        }
+        if st.submit_ledger.original_head.is_none() {
+            st.submit_ledger.original_head = Some(created.original_head.clone());
+        }
+        let group = st.submit_ledger.group_mut_or_insert(&created.group_id);
+        if !title.is_empty() {
+            group.title = title;
+        }
+        group.branch = Some(created.branch.clone());
+        group.base_ref = Some(created.base_ref.clone());
+        group.worktree_path = Some(created.worktree_path.clone());
+        group.worktree_removed = false;
+        if let Some(base) = &review_base {
+            group.verified_head_sha = Some(base.head.clone());
+        }
+        group.review_base = review_base;
+        group.resolved_base = resolved_base;
+        group
+            .transferred_paths
+            .clone_from(&created.transferred_paths);
+        group
+            .preflight_snapshots
+            .clone_from(&created.preflight_snapshots);
+        push_timeline_step(&mut st.timeline, "done", status_label);
+    }
+    if let Err(error) = ctx.checkpoint().await {
+        return error;
+    }
+    let body = serde_json::to_string_pretty(&created).unwrap_or_else(|_| "{}".into());
+    PiToolExecutionResult::success(body)
 }
 
 fn review_failure(err: String) -> PiToolExecutionResult {
@@ -303,6 +339,11 @@ async fn handle_worktree_commit(ctx: &ActionToolContext, args: &Value) -> PiTool
             "No matching transfer in this session. List worktrees, then use create with reuseExistingBranch: true, expectedHeadSha and selected fileIds before commit. Never copy or move files manually.",
         );
     };
+    if let Some(base) = &group.resolved_base
+        && let Err(err) = conflict::verify_commit(ctx, group, base, Path::new(wt_path)).await
+    {
+        return PiToolExecutionResult::policy_rejection("submit_resolution_changed", err);
+    }
     if let Err(err) = reuse::verify_review_commit(ctx, group, Path::new(wt_path)).await {
         return review_failure(err);
     }

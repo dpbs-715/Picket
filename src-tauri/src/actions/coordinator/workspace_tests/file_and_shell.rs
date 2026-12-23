@@ -21,7 +21,10 @@ pub(in crate::actions::coordinator) async fn context() -> (tempfile::TempDir, Ac
     (tmp, context_for(&root, root.join("storage")).await)
 }
 
-pub(super) async fn context_for(root: &Path, storage_dir: std::path::PathBuf) -> ActionToolContext {
+pub(in crate::actions::coordinator) async fn context_for(
+    root: &Path,
+    storage_dir: std::path::PathBuf,
+) -> ActionToolContext {
     let root = root.canonicalize().unwrap();
     let store = RepositoryStore::default();
     let snapshot = store.open(&root).await.unwrap();

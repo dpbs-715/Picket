@@ -462,6 +462,42 @@ describe('Phase 3 submit full-chain sidecar tools and resume checkpoint', () => 
     });
   });
 
+  it.each([true, false])('obeys a transfer decision and only resumes an approved group (authorized: %s)', async (approved) => {
+    const path = 'src/config.ts';
+    const create = { op: 'create', groupId: 'g', branch: 'topic', baseRef: 'origin/main', fileIds: ['@1'] };
+    const resolution = { conflictId: 'transfer-71', path, blocks: ['combined\n', ''] };
+    const steps = [
+      { name: 'manage_submit_worktree', arguments: create },
+      { name: 'read_conflict_file', arguments: { path, section: 'conflicted' } },
+      { name: 'write_conflict_resolution', arguments: resolution },
+      { name: 'manage_submit_worktree', arguments: { op: 'commit', groupId: 'g', message: 'fix: preserve settings' } },
+    ];
+    let turns = 0;
+    const srv = await startMockOpenAiServer((_, index) => {
+      turns += 1;
+      const step = steps[index - 1];
+      return step ? { toolCalls: [{ id: `step-${index}`, ...step }] } : { text: '{"summary":"Verified","links":[]}' };
+    });
+    closers.push(srv.close);
+    const calls: unknown[] = [];
+    const runner = createTaskRunner({ ...chineseSubmit, model: { ...chineseSubmit.model, baseUrl: srv.url } }, (event) => {
+      if (event.type !== 'toolCall') return;
+      calls.push({ name: event.toolName, arguments: event.args });
+      const outputs = [
+        JSON.stringify({ status: 'awaitingResolution', conflictId: resolution.conflictId, files: [{ path, blockStartLines: [2, 20] }] }),
+        '2: <<<<<<< target', '{"worktreePath":"isolated","groupId":"g"}', '{"oid":"abc"}',
+      ];
+      queueMicrotask(() => runner.deliverToolResult?.({
+        type: 'toolResult', requestId: event.requestId, callId: event.callId,
+        ok: approved, isError: !approved, content: approved ? outputs[calls.length - 1] : 'Paused',
+        ...(!approved ? { details: { stopAgent: true } } : {}),
+      }));
+    });
+    await runner.run();
+    expect(calls).toEqual(approved ? steps : steps.slice(0, 1));
+    expect(turns).toBe(approved ? 5 : 1);
+  });
+
   it('reconciles a resumed session on a clean checkout using previousCheckpoint without duplicating resources', async () => {
     let sawCheckpointInPrompt = false;
     const srv = await startMockOpenAiServer((body, callIndex) => {

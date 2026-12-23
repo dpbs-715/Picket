@@ -24,8 +24,22 @@ pub(super) async fn dispatch(
     tool_name: PiToolName,
     args: Value,
 ) -> PiToolExecutionResult {
-    if !ctx.run_state.lock().is_ok_and(|st| st.running()) {
-        return PiToolExecutionResult::error("Action already settled or cancelled by user.");
+    {
+        let Ok(state) = ctx.run_state.lock() else {
+            return PiToolExecutionResult::error("Action unavailable.");
+        };
+        if !state.running() {
+            return PiToolExecutionResult::error("Action already settled or cancelled by user.");
+        }
+        if state
+            .transfer_conflict
+            .as_ref()
+            .is_some_and(|pending| !pending.permits(tool_name))
+        {
+            return PiToolExecutionResult::error(
+                "Submission paused for conflict resolution. Use the authorized conflict tools or ask the user. Do not retry with a smaller group or another write tool.",
+            );
+        }
     }
     if !ctx.profile.allows_tool(tool_name) {
         return PiToolExecutionResult::error(format!(
@@ -130,8 +144,9 @@ async fn invoke(
         PiToolName::RunProjectShell => {
             PiToolExecutionResult::error("Isolated shell is unavailable.")
         }
-        PiToolName::ReadConflictFile | PiToolName::WriteConflictResolution => {
-            PiToolExecutionResult::error(format!("Unsupported tool `{name}` for action execution."))
+        PiToolName::ReadConflictFile => tools_submit::read_conflict(ctx, &args),
+        PiToolName::WriteConflictResolution => {
+            tools_submit::write_resolution(ctx, &args, label).await
         }
     }
 }
@@ -183,7 +198,9 @@ fn record_result(
         if let Some(last) = st.timeline.last_mut().filter(|step| step.state == "active") {
             last.state = "done".into();
         }
-        if replaces_worktree {
+        if (replaces_worktree || name == PiToolName::WriteConflictResolution)
+            && st.transfer_conflict.is_none()
+        {
             st.tool_policy_rejections.remove("submit_group_scope");
             st.tool_policy_rejections
                 .remove("submit_unknown_file_alias");
@@ -230,18 +247,21 @@ fn record_result(
             last.label.push_str(&format!(" · {path}"));
         }
     }
-    if let Some(code) = code
-        && (!st.tool_policy_rejections.insert(code.to_owned())
-            || (st.tool_policy_rejections.contains("submit_group_scope")
-                && matches!(code, "use_commit_exact_scope" | "destructive_restore")))
-    {
-        let mut summary = format!(
-            "{}. {reason}",
-            i18n::actions::action_repeated_rejection(ctx.locale)
-        );
-        if let Some(path) = path {
-            summary.push_str(&format!(" · {path}"));
+    if let Some(code) = code {
+        let previous = &mut st.tool_policy_rejections;
+        let related = matches!(code, "use_commit_exact_scope" | "destructive_restore")
+            .then(|| previous.get("submit_group_scope"))
+            .flatten();
+        if let Some(first) = related.or_else(|| previous.get(code)) {
+            let summary = format!(
+                "{}: {first}",
+                i18n::actions::action_repeated_rejection(ctx.locale)
+            );
+            result.details = Some(json!({"stopOnPolicyRejection": summary}));
+        } else {
+            let detail =
+                path.map_or_else(|| reason.to_owned(), |path| format!("{reason} · {path}"));
+            previous.insert(code.into(), detail);
         }
-        result.details = Some(json!({"stopOnPolicyRejection": summary}));
     }
 }

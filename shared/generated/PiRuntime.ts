@@ -36,6 +36,8 @@ export const PI_RUNTIME = {
       "sync_and_push",
       "handoff_to_recovery",
       "manage_submit_worktree",
+      "read_conflict_file",
+      "write_conflict_resolution",
       "cleanup_submit_duplicates",
       "finalize_submit_cleanup",
       "record_action_checkpoint",

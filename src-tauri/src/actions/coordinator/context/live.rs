@@ -64,6 +64,7 @@ impl ActionRunState {
 
     pub(in crate::actions::coordinator) fn cancel(&mut self) {
         if self.accepts_progress() {
+            self.transfer_conflict = None;
             self.pending_upstream = None;
             self.live = LiveRun::Cancelled;
         }
@@ -107,6 +108,7 @@ impl ActionRunState {
         self.pending_upstream = None;
         self.qa_confirmed = false;
         self.recovery_handles.clear();
+        self.transfer_conflict = None;
         self.live = LiveRun::Finished(Box::new(result));
     }
 

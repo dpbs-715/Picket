@@ -1,8 +1,8 @@
 use super::*;
 use crate::{
     actions::{
-        submit_tests::{git, setup_repo_with_bare_remote},
-        submit_worktree::{commit_in_isolated_worktree, create_isolated_submit_worktree},
+        submit_tests::{create_isolated_submit_worktree, git, setup_repo_with_bare_remote},
+        submit_worktree::commit_in_isolated_worktree,
     },
     i18n::LanguageKind,
     repository::{RepositoryStore, types::ReadTarget},
@@ -33,8 +33,6 @@ async fn cleanup_reconciles_recorded_formatting_only_when_merged_into_the_origin
         "origin/main",
         false,
         &worktree.files,
-        crate::actions::submit_worktree::no_insertion_expected,
-        async |_| Ok(()),
     )
     .await
     .unwrap();
@@ -87,6 +85,7 @@ async fn cleanup_reconciles_recorded_formatting_only_when_merged_into_the_origin
         pr_number: Some("42".into()),
         pr_state: Some("merged".into()),
         review_base: None,
+        resolved_base: None,
         transferred_paths: created.transferred_paths,
         preflight_snapshots: created.preflight_snapshots,
     };
