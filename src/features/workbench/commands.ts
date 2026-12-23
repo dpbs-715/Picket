@@ -1,4 +1,4 @@
-import type { ActionApprovalMode, ActionCommandReply, CustomActionConfig, SessionRecoveryAction } from '../../../shared/custom-action-protocol';
+import type { ActionCommandReply, CustomActionConfig, SessionRecoveryAction } from '../../../shared/custom-action-protocol';
 import type { GitBranchReply } from '../../../shared/git-branch-protocol';
 import type { LocalGitReply, LocalGitRequest } from '../../../shared/local-git-protocol';
 import type { GitOpenFileReply } from '../../../shared/ide-protocol';
@@ -35,7 +35,6 @@ export type ActionCommand =
       resumeFromRunId?: string;
       locale?: AppLocale;
       commitLanguage?: CommitLanguage;
-      approvalMode?: ActionApprovalMode;
     }
   | {
       kind: 'runRecovery';

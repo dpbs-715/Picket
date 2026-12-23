@@ -55,7 +55,6 @@ export function createDesktopActions(): Required<ActionService> {
         ...(command.resumeFromRunId ? { resumeFromRunId: command.resumeFromRunId } : {}),
         ...(command.locale ? { locale: command.locale } : {}),
         ...(command.commitLanguage ? { commitLanguage: command.commitLanguage } : {}),
-        ...(command.approvalMode ? { approvalMode: command.approvalMode } : {}),
       }, publish);
     },
   };

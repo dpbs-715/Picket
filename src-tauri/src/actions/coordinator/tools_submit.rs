@@ -3,7 +3,11 @@
 mod cleanup;
 mod conflict;
 pub(super) use conflict::{TransferDecision, read as read_conflict, write as write_resolution};
+mod git;
+pub(super) use git::isolated_git;
 mod promotion;
+mod receipts;
+pub(super) use receipts::recover_cleanup_receipts;
 mod reuse;
 mod selection;
 pub(super) use cleanup::{clean_approved_groups, handle_cleanup_submit_duplicates};
@@ -268,6 +272,13 @@ async fn record_transfer(
         if st.submit_ledger.original_head.is_none() {
             st.submit_ledger.original_head = Some(created.original_head.clone());
         }
+        st.live_transfers.insert(
+            PathBuf::from(&created.worktree_path),
+            SubmitReviewBase {
+                branch: created.branch.clone(),
+                head: created.base_sha.clone(),
+            },
+        );
         let group = st.submit_ledger.group_mut_or_insert(&created.group_id);
         if !title.is_empty() {
             group.title = title;
@@ -340,7 +351,8 @@ async fn handle_worktree_commit(ctx: &ActionToolContext, args: &Value) -> PiTool
         );
     };
     if let Some(base) = &group.resolved_base
-        && let Err(err) = conflict::verify_commit(ctx, group, base, Path::new(wt_path)).await
+        && let Err(err) =
+            selection::verify_transferred_group(ctx, group, base, Path::new(wt_path)).await
     {
         return PiToolExecutionResult::policy_rejection("submit_resolution_changed", err);
     }
@@ -360,6 +372,7 @@ async fn handle_worktree_commit(ctx: &ActionToolContext, args: &Value) -> PiTool
             let remote_name = remote.unwrap_or("origin").to_owned();
             if let Ok(mut st) = ctx.run_state.lock() {
                 st.wrote_repo = true;
+                st.live_transfers.remove(Path::new(wt_path));
                 if let Some(existing) = st
                     .submit_ledger
                     .groups

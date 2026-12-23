@@ -1,9 +1,6 @@
-import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import {
   CUSTOM_ACTION_LIMITS,
-  computeCustomActionPromptHash,
-  isCustomActionWriteTrusted,
   sanitizeCustomActionConfig,
   type CustomActionConfig,
 } from '../../../../shared/custom-action-protocol';
@@ -20,87 +17,29 @@ import {
   type WorkbenchState,
 } from './workbench';
 
-describe('Phase 2 custom actions persistence, prompt-hash trust invalidation, copy-sync, and primary action', () => {
-  it('computes SHA-256 prompt fingerprints matching Node/Rust sha2 byte-for-byte', () => {
-    const prompt = 'git tag -a v0.2.0 -m "Release"\r\ngit push origin v0.2.0\n';
-    const expected = createHash('sha256')
-      .update('git tag -a v0.2.0 -m "Release"\ngit push origin v0.2.0', 'utf8')
-      .digest('hex');
-    expect(computeCustomActionPromptHash(prompt)).toBe(expected);
+describe('Phase 2 custom actions persistence, legacy preferences, copy-sync, and primary action', () => {
+  it('discards legacy write trust on restore and preserves the action definition', () => {
+    const action = { id: 'release', label: 'Release', prompt: 'Create a tag' };
+    const legacy = { ...action, trustedPromptHash: 'old', skipWriteConfirm: true };
+    expect(sanitizeCustomActionConfig(legacy)).toEqual(action);
   });
 
-  it('auto-invalidates skipWriteConfirm when prompt changes while preserving trust on label-only edits', () => {
-    let state = fixture();
-    const initialPrompt = 'git tag v0.2.0 && git push origin v0.2.0';
-    const hash = computeCustomActionPromptHash(initialPrompt);
-    const action: CustomActionConfig = {
-      id: 'act-tag',
-      label: 'Release Tag',
-      prompt: initialPrompt,
-    };
-
-    state = workbenchReducer(state, {
-      type: 'saveCustomAction',
-      repositoryId: 'orders',
-      action,
-      selectAsActive: true,
-    });
-    state = workbenchReducer(state, {
-      type: 'trustCustomActionWrites',
-      repositoryId: 'orders',
-      actionId: 'act-tag',
-      trustedPromptHash: hash,
-    });
-
-    const trusted = activeCustomActionFor(state, 'orders');
-    expect(trusted).toBeDefined();
-    expect(isCustomActionWriteTrusted(trusted!)).toBe(true);
-
-    // Label-only edit preserves write trust:
-    state = workbenchReducer(state, {
-      type: 'saveCustomAction',
-      repositoryId: 'orders',
-      action: { ...trusted!, label: 'Tag & Push' },
-    });
-    expect(isCustomActionWriteTrusted(activeCustomActionFor(state, 'orders')!)).toBe(true);
-
-    // Editing prompt immediately revokes write trust:
-    state = workbenchReducer(state, {
-      type: 'saveCustomAction',
-      repositoryId: 'orders',
-      action: { ...trusted!, label: 'Tag & Push', prompt: 'git tag v0.3.0 && git push origin v0.3.0' },
-    });
-    const updated = activeCustomActionFor(state, 'orders')!;
-    expect(updated.skipWriteConfirm).toBeUndefined();
-    expect(updated.trustedPromptHash).toBeUndefined();
-    expect(isCustomActionWriteTrusted(updated)).toBe(false);
-  });
-
-  it('syncs thinking overrides and clears them on inherit without copying repository write trust', () => {
+  it('syncs thinking overrides and clears them on inherit', () => {
     const action = { id: 'review', label: 'Review', prompt: 'Review changes' };
-    const trustedPromptHash = computeCustomActionPromptHash(action.prompt);
     let state = workbenchReducer(fixture(), {
       type: 'saveCustomAction', repositoryId: 'orders', selectAsActive: true,
       action: { ...action, thinkingLevel: 'high' },
-    });
-    state = workbenchReducer(state, {
-      type: 'trustCustomActionWrites', repositoryId: 'orders', actionId: action.id, trustedPromptHash,
     });
     state = workbenchReducer(state, {
       type: 'syncCustomActionToAllRepos', sourceRepositoryId: 'orders', action: activeCustomActionFor(state, 'orders')!,
     });
     const copy = customActionsFor(state, 'cli')[0];
     expect(copy.thinkingLevel).toBe('high');
-    expect(isCustomActionWriteTrusted(copy)).toBe(false);
     state = workbenchReducer(state, {
       type: 'saveCustomAction', repositoryId: 'orders', action: { ...action, thinkingLevel: 'off' },
       syncTargetRepositoryIds: ['cli'],
     });
-    expect(isCustomActionWriteTrusted(activeCustomActionFor(state, 'orders')!)).toBe(true);
     expect(customActionsFor(state, 'cli')[0]).toMatchObject({ id: copy.id, thinkingLevel: 'off' });
-    state = workbenchReducer(state, {
-      type: 'resetCustomActionWriteTrust', repositoryId: 'orders', actionId: action.id,
-    });
     expect(activeCustomActionFor(state, 'orders')).toStrictEqual({ ...action, templateKey: action.id, thinkingLevel: 'off' });
     state = workbenchReducer(state, {
       type: 'saveCustomAction', repositoryId: 'orders', action, syncTargetRepositoryIds: ['cli'],

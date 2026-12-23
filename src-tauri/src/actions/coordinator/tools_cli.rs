@@ -4,10 +4,7 @@
 mod diagnostics;
 
 use super::{
-    context::{
-        ActionToolContext, Tier2RiskLevel, WriteConfirmation, append_unique_links,
-        push_timeline_step,
-    },
+    context::{ActionToolContext, append_unique_links, push_timeline_step},
     durability::StepError,
     session_helpers::{file_basename, resolve_frozen_file_token, summarize_user_response},
 };
@@ -15,9 +12,7 @@ use crate::{
     actions::{
         cli_env::{check_cli_env_for_remotes, glab_auth_host, install_platform_cli},
         executor::{ControlledCliOutput, exec_controlled_git, exec_controlled_platform_cli},
-        policy::{
-            CommandDecision, classify_git_command, format_preview, prepare_platform_cli_command,
-        },
+        policy::{CommandDecision, classify_git_command, prepare_platform_cli_command},
         profile::ActionProfileKind,
         session_store::{self, SubmitSessionLedger},
         types::{
@@ -596,21 +591,30 @@ pub(super) async fn handle_message_user(
 
 pub(super) async fn handle_run_git(
     ctx: &ActionToolContext,
-    call_id: &str,
+    _call_id: &str,
     args: &Value,
     status_label: String,
 ) -> PiToolExecutionResult {
-    let raw_args: Vec<String> = args
+    let Some(raw_args) = args
         .get("args")
         .and_then(Value::as_array)
-        .map(|arr| {
-            arr.iter()
-                .filter_map(Value::as_str)
-                .map(str::to_owned)
-                .collect()
+        .and_then(|values| {
+            values
+                .iter()
+                .map(|value| value.as_str().map(str::to_owned))
+                .collect::<Option<Vec<_>>>()
         })
-        .unwrap_or_default();
+    else {
+        return PiToolExecutionResult::error("Expected an array of Git arguments.");
+    };
     let requested_worktree = args.get("worktreePath").and_then(Value::as_str);
+    if args.get("worktreePath").is_some()
+        && requested_worktree.is_none_or(|path| path.trim().is_empty())
+    {
+        return PiToolExecutionResult::error(
+            "Missing or invalid worktreePath. Inspect the active worktrees before continuing.",
+        );
+    }
     let effective_cwd = {
         let ledger = ctx
             .run_state
@@ -628,6 +632,14 @@ pub(super) async fn handle_run_git(
             Err(err) => return PiToolExecutionResult::error(err),
         }
     };
+    if requested_worktree.is_some()
+        && effective_cwd != ctx.root
+        && raw_args
+            .first()
+            .is_some_and(|s| matches!(s.as_str(), "add" | "stage" | "commit"))
+    {
+        return super::tools_submit::isolated_git(ctx, &effective_cwd, &raw_args).await;
+    }
     let decision = classify_git_command(&raw_args);
     let is_read_only = match decision {
         CommandDecision::DenyRedline { code, reason } => {
@@ -636,46 +648,8 @@ pub(super) async fn handle_run_git(
                 format!("Blocked by Picket hard redline ({code}): {reason}"),
             );
         }
-        CommandDecision::AllowTier0 => true,
-        CommandDecision::AllowTier1 => {
-            let command = format_preview("git", &raw_args);
-            if let Err(err_result) = ctx
-                .confirm_write(
-                    call_id,
-                    Tier2RiskLevel::RoutineWrite,
-                    WriteConfirmation::Command {
-                        directory: &effective_cwd,
-                        command: &command,
-                        reason: None,
-                    },
-                    "User declined to run the write command.",
-                )
-                .await
-            {
-                return err_result;
-            }
-            false
-        }
-        CommandDecision::RequireConfirmTier2 {
-            reason, preview, ..
-        } => {
-            if let Err(err_result) = ctx
-                .confirm_write(
-                    call_id,
-                    Tier2RiskLevel::HighRiskWrite,
-                    WriteConfirmation::Command {
-                        directory: &effective_cwd,
-                        command: &preview,
-                        reason: Some(&reason),
-                    },
-                    "User declined to run the write command.",
-                )
-                .await
-            {
-                return err_result;
-            }
-            false
-        }
+        CommandDecision::ReadOnly => true,
+        CommandDecision::Write => false,
     };
     match execute_action_git(ctx, &effective_cwd, &raw_args, is_read_only, status_label).await {
         Ok(output) => cli_tool_result(&output),
@@ -800,7 +774,7 @@ fn cached_glab_auth_output(snapshot: &CliEnvSnapshot, host: &str) -> Option<Cont
 
 pub(super) async fn handle_run_platform_cli(
     ctx: &ActionToolContext,
-    call_id: &str,
+    _call_id: &str,
     args: &Value,
     status_label: String,
 ) -> PiToolExecutionResult {
@@ -832,8 +806,7 @@ pub(super) async fn handle_run_platform_cli(
     } else {
         None
     };
-    let (decision, raw_args) =
-        prepare_platform_cli_command(cli, raw_args, &ctx.remotes, ctx.approval_mode, body_text);
+    let (decision, raw_args) = prepare_platform_cli_command(cli, raw_args, &ctx.remotes, body_text);
     match decision {
         CommandDecision::DenyRedline { code, reason } => {
             return PiToolExecutionResult::policy_rejection(
@@ -841,44 +814,7 @@ pub(super) async fn handle_run_platform_cli(
                 format!("Blocked by Picket hard redline ({code}): {reason}"),
             );
         }
-        CommandDecision::AllowTier0 => {}
-        CommandDecision::AllowTier1 => {
-            let command = format_preview(cli, &raw_args);
-            if let Err(err_result) = ctx
-                .confirm_write(
-                    call_id,
-                    Tier2RiskLevel::RoutineWrite,
-                    WriteConfirmation::Command {
-                        directory: &ctx.root,
-                        command: &command,
-                        reason: None,
-                    },
-                    "User declined to run the platform CLI command.",
-                )
-                .await
-            {
-                return err_result;
-            }
-        }
-        CommandDecision::RequireConfirmTier2 {
-            reason, preview, ..
-        } => {
-            if let Err(err_result) = ctx
-                .confirm_write(
-                    call_id,
-                    Tier2RiskLevel::HighRiskWrite,
-                    WriteConfirmation::Command {
-                        directory: &ctx.root,
-                        command: &preview,
-                        reason: Some(&reason),
-                    },
-                    "User declined to run the platform CLI command.",
-                )
-                .await
-            {
-                return err_result;
-            }
-        }
+        CommandDecision::ReadOnly | CommandDecision::Write => {}
     }
     let started = Instant::now();
     let result = if let Some(auth) = cached_auth {

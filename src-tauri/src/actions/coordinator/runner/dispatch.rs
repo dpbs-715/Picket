@@ -16,7 +16,11 @@ use crate::{
     pi_runtime::{PiToolExecutionResult, PiToolName},
 };
 use serde_json::{Value, json};
-use std::{sync::Arc, time::Instant};
+use std::{
+    hash::{DefaultHasher, Hash, Hasher},
+    sync::Arc,
+    time::Instant,
+};
 
 pub(super) async fn dispatch(
     ctx: Arc<ActionToolContext>,
@@ -59,11 +63,9 @@ pub(super) async fn dispatch(
                 | PiToolName::MessageUser
                 | PiToolName::HandoffToRecovery
         );
-    let replaces_worktree = tool_name == PiToolName::ManageSubmitWorktree
-        && matches!(
-            args.get("op").and_then(Value::as_str),
-            Some("create" | "remove")
-        );
+    let mut fingerprint = DefaultHasher::new();
+    tool_name.hash(&mut fingerprint);
+    args.hash(&mut fingerprint);
     let started = Instant::now();
     let started_at = crate::time::now_utc_iso();
     if track {
@@ -75,7 +77,7 @@ pub(super) async fn dispatch(
             &ctx,
             tool_name,
             &mut result,
-            replaces_worktree,
+            fingerprint.finish(),
             started,
             &started_at,
         );
@@ -184,7 +186,7 @@ fn record_result(
     ctx: &ActionToolContext,
     name: PiToolName,
     result: &mut PiToolExecutionResult,
-    replaces_worktree: bool,
+    fingerprint: u64,
     started: Instant,
     started_at: &str,
 ) {
@@ -198,13 +200,7 @@ fn record_result(
         if let Some(last) = st.timeline.last_mut().filter(|step| step.state == "active") {
             last.state = "done".into();
         }
-        if (replaces_worktree || name == PiToolName::WriteConflictResolution)
-            && st.transfer_conflict.is_none()
-        {
-            st.tool_policy_rejections.remove("submit_group_scope");
-            st.tool_policy_rejections
-                .remove("submit_unknown_file_alias");
-        }
+        st.last_rejection = None;
         return;
     }
     let field = |key: &str| result.details.as_ref()?.get(key)?.as_str();
@@ -247,12 +243,13 @@ fn record_result(
             last.label.push_str(&format!(" · {path}"));
         }
     }
+    let previous = st.last_rejection.take();
     if let Some(code) = code {
-        let previous = &mut st.tool_policy_rejections;
-        let related = matches!(code, "use_commit_exact_scope" | "destructive_restore")
-            .then(|| previous.get("submit_group_scope"))
-            .flatten();
-        if let Some(first) = related.or_else(|| previous.get(code)) {
+        if let Some((last, rule, first)) = previous
+            && ((fingerprint == last && rule == code)
+                || (rule == "submit_group_scope"
+                    && matches!(code, "use_commit_exact_scope" | "destructive_restore")))
+        {
             let summary = format!(
                 "{}: {first}",
                 i18n::actions::action_repeated_rejection(ctx.locale)
@@ -261,7 +258,7 @@ fn record_result(
         } else {
             let detail =
                 path.map_or_else(|| reason.to_owned(), |path| format!("{reason} · {path}"));
-            previous.insert(code.into(), detail);
+            st.last_rejection = Some((fingerprint, code.to_owned(), detail));
         }
     }
 }

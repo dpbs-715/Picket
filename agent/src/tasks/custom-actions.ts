@@ -157,17 +157,11 @@ export function buildCustomActionPrompts(
   const commitLangNote = commitLang === 'zh'
     ? 'Write Git commit subjects & `- ` bullets in Chinese (keeping Conventional Commit tokens in English).'
     : 'Write Git commit subjects & `- ` bullets in English.';
-  const approvalMode = command.approvalMode ?? 'auto';
-  const approvalModeNote = approvalMode === 'ask'
-    ? 'Host write-approval mode is `ask`: use the controlled tools directly. Picket prompts for writes. Use `message_user` for decisions about scope or outcome, not another confirmation of the same write.'
-    : approvalMode === 'allowAll'
-      ? 'Host write-approval mode is `allowAll`: proceed through ordinary in-scope steps, including recoverable errors, without asking for permission again. Safety boundaries still apply. Ask only for a required user decision, a scope change or unresolved ambiguity.'
-      : [
-          'Host write-approval mode is `auto`. Carry out the requested action, including ordinary steps implied by it, once its scope and target are clear. For example, creating a PR includes a normal push of its source branch.',
-          'Use the controlled tool directly for an in-scope high-risk command. Picket shows the exact command for approval before execution. Do not pre-confirm it via `message_user`, repeat a settled choice, or retry a declined write by another route.',
-          'Ask via `message_user` when the user must choose an outcome, before expanding scope or when a tool requires an explicit user answer (such as CLI installation). Let Picket handle cleanup confirmations.',
-          'For ordinary Issue/PR/MR comments, prefer the dedicated comment or note command. For the equivalent API call use the concrete repository path, numeric issue or request number, and a single raw body field.',
-        ].join(' ');
+  const executionGuidance = [
+    'Carry out the requested action directly within the authorized scope and target, including normal writes and recoverable errors. Do not pre-confirm it via `message_user` or repeat settled decisions.',
+    'Ask when the user must choose an outcome, scope or target is unclear, or a specific authorization is required. Never retry a declined write by another route. Picket enforces protected operations and conflict authorization.',
+    'Prefer the dedicated comment or note command for ordinary Issue/PR/MR comments. For equivalent API requests use the concrete repository path, numeric request number and one raw body field.',
+  ].join(' ');
 
   const systemPrompt = [
     'You are Picket\'s Git & Collaboration Agent executing a user-triggered Custom Action Button inside the currently open repository.',
@@ -182,7 +176,7 @@ export function buildCustomActionPrompts(
     '',
     `UI / user-facing interaction language: ${uiLanguage}. Write all \`message_user\` cards, questions, explanations, and your final \`summary\` in concise ${uiLanguage}.`,
     `Commit message language preference: ${commitLangNote}`,
-    approvalModeNote,
+    executionGuidance,
   ].join('\n');
 
   const parts: string[] = [

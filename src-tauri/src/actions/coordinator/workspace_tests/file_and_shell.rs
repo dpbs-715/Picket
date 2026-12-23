@@ -47,7 +47,6 @@ pub(in crate::actions::coordinator) async fn context_for(
         root: root.clone(),
         storage_dir,
         bundled_node_path: root.join("unused-node"),
-        output_reviewer: None,
         remotes: Vec::new(),
         frozen_selections: Vec::new(),
         live_changes: tree.files.clone(),
@@ -60,7 +59,6 @@ pub(in crate::actions::coordinator) async fn context_for(
         expected_hash: "files-prompt".into(),
         locale: LanguageKind::En,
         commit_language: LanguageKind::En,
-        approval_mode: ActionApprovalMode::AllowAll,
     }
 }
 
@@ -186,7 +184,7 @@ async fn batch_edits_validate_every_replacement_before_writing_and_keep_crlf() {
 }
 
 #[tokio::test]
-async fn ignored_output_replacement_requires_explicit_approval_even_in_always_allow() {
+async fn ignored_output_replacement_requires_explicit_approval() {
     let (_tmp, ctx) = context().await;
     let status_before = git(&ctx.root, &["status", "--short"]);
     let args = json!({"path":"reports/result.md", "content":"new report\n", "replaceOutput":true});
@@ -205,7 +203,7 @@ async fn ignored_output_replacement_requires_explicit_approval_even_in_always_al
     .await;
     assert!(!ordinary.ok);
     for (call_id, approve) in [("decline-report", false), ("approve-report", true)] {
-        let answer = respond_tier2(
+        let answer = respond_to_question(
             ctx.coordinator.clone(),
             &ctx.run_id,
             &format!("confirm-{call_id}"),
@@ -253,68 +251,6 @@ async fn ignored_output_replacement_requires_explicit_approval_even_in_always_al
 
 #[cfg(target_os = "macos")]
 #[tokio::test]
-async fn isolated_shell_in_ask_mode_displays_the_command_and_respects_the_answer() {
-    use super::super::tools_shell::handle_run_project_shell;
-    let (_tmp, mut ctx) = context().await;
-    ctx.approval_mode = ActionApprovalMode::Ask;
-    ctx.local_keep_paths.insert("tracked.txt".into());
-
-    let coordinator = ctx.coordinator.clone();
-    let run_id = ctx.run_id.clone();
-    ctx.emit = Arc::new(move |status, call_id, message, _| {
-        if status != ActionSessionStatus::NeedsDecision {
-            return;
-        }
-        let card = message.unwrap().questionnaire.unwrap();
-        let question = card.questions_slice().first().unwrap();
-        assert!(question.question.contains("cat tracked.txt | wc -l"));
-        assert!(
-            question
-                .question
-                .contains("Project files to copy:\ntracked.txt (Local Keep)")
-        );
-        assert_eq!(question.options[0].label, "Run once");
-        let call_id = call_id.unwrap();
-        let approved = call_id.ends_with("approve-shell");
-        coordinator
-            .respond_question(&RespondActionQuestionRequest {
-                request_id: format!("reply-{call_id}"),
-                run_id: run_id.clone(),
-                call_id,
-                locale: LanguageKind::En,
-                response: MessageUserResponse {
-                    cancelled: false,
-                    answers: vec![MessageUserAnswer {
-                        question_index: 0,
-                        question_id: question.id.clone(),
-                        header: question.header.clone(),
-                        selected_option_ids: vec![
-                            question.options[usize::from(!approved)].id.clone(),
-                        ],
-                        selected_labels: Vec::new(),
-                        custom_text: None,
-                    }],
-                    unanswered: Vec::new(),
-                    global_note: None,
-                    dont_ask_again: None,
-                },
-            })
-            .unwrap();
-    });
-    let args = json!({"script":"cat tracked.txt | wc -l", "inputFiles":["tracked.txt"]});
-    let declined = handle_run_project_shell(&ctx, "decline-shell", args.clone()).await;
-    assert!(!declined.ok && declined.content.contains("not authorized"));
-    let result = handle_run_project_shell(&ctx, "approve-shell", args).await;
-    assert!(result.ok, "{}", result.content);
-    let output: serde_json::Value = serde_json::from_str(&result.content).unwrap();
-    assert_eq!(output["stdout"].as_str().unwrap().trim(), "3");
-    assert_eq!(output["projectModified"], false);
-    assert_eq!(output["localKeepInputs"], json!(["tracked.txt"]));
-    assert!(!ctx.run_state.lock().unwrap().wrote_repo);
-}
-
-#[cfg(target_os = "macos")]
-#[tokio::test]
 async fn isolated_shell_marks_a_successful_but_incomplete_log() {
     use super::super::tools_shell::handle_run_project_shell;
     let (_tmp, ctx) = context().await;
@@ -330,7 +266,7 @@ async fn isolated_shell_marks_a_successful_but_incomplete_log() {
 
 #[cfg(target_os = "macos")]
 #[tokio::test]
-async fn isolated_shell_in_auto_and_allow_all_skips_confirmation_but_not_sandboxing() {
+async fn isolated_shell_skips_confirmation_but_not_sandboxing() {
     use super::super::tools_shell::handle_run_project_shell;
     let (_tmp, mut ctx) = context().await;
     ctx.emit = Arc::new(|status, _, _, _| {
@@ -341,15 +277,14 @@ async fn isolated_shell_in_auto_and_allow_all_skips_confirmation_but_not_sandbox
         );
     });
     let original = fs::read(ctx.root.join("tracked.txt")).unwrap();
-    for mode in [ActionApprovalMode::Auto, ActionApprovalMode::AllowAll] {
-        ctx.approval_mode = mode;
+    {
         let result = handle_run_project_shell(
             &ctx,
             "isolated-read",
             json!({"script":"cat tracked.txt | wc -l", "inputFiles":["tracked.txt"]}),
         )
         .await;
-        assert!(result.ok, "{mode:?}: {}", result.content);
+        assert!(result.ok, "{}", result.content);
         let output: serde_json::Value = serde_json::from_str(&result.content).unwrap();
         assert_eq!(output["stdout"].as_str().unwrap().trim(), "3");
 
@@ -359,7 +294,7 @@ async fn isolated_shell_in_auto_and_allow_all_skips_confirmation_but_not_sandbox
             json!({"script":"printf changed > tracked.txt", "inputFiles":["tracked.txt"]}),
         )
         .await;
-        assert!(!write.ok, "{mode:?} must leave the input copy read-only");
+        assert!(!write.ok, "must leave the input copy read-only");
         assert_eq!(fs::read(ctx.root.join("tracked.txt")).unwrap(), original);
 
         let protected = handle_run_project_shell(

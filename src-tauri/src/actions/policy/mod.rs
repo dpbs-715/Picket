@@ -1,13 +1,5 @@
-//! Three-tier controlled CLI security policy and permanent hard redlines for `run_git`,
-//! `run_platform_cli` (`gh` / `glab`), and `run_repo_command`.
-//!
-//! - Tier 0 (`AllowTier0`): Read-only inspection commands (auto-allowed).
-//! - Tier 1 (`AllowTier1`): Routine in-scope write commands that pass every permanent redline.
-//! - Tier 2 (`RequireConfirmTier2`): Destructive, irreversible, or unconventional custom write
-//!   commands requiring explicit user confirmation via `message_user`.
-//! - Hard Redline (`DenyRedline`): Permanently blocked regardless of skills, model output, or
-//!   "don't ask again" preferences.
-
+//! Repository-scoped command classification shared by actions and read-only callers.
+//! Allowed writes run directly. A denied operation cannot be authorized by a model or preference.
 mod command;
 mod comment_api;
 mod git;
@@ -22,34 +14,9 @@ pub use platform::classify_platform_cli_command;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CommandDecision {
-    AllowTier0,
-    AllowTier1,
-    RequireConfirmTier2 {
-        reason: String,
-        preview: String,
-        allow_dont_ask_again: bool,
-    },
-    DenyRedline {
-        code: &'static str,
-        reason: String,
-    },
-}
-
-pub fn format_preview(binary: &str, args: &[String]) -> String {
-    let mut parts = Vec::with_capacity(args.len() + 1);
-    parts.push(binary.to_owned());
-    for arg in args {
-        if arg.is_empty()
-            || arg
-                .chars()
-                .any(|c| c.is_whitespace() || matches!(c, '"' | '\'' | '$' | '`' | ';'))
-        {
-            parts.push(format!("'{}'", arg.replace('\'', "'\\''")));
-        } else {
-            parts.push(arg.clone());
-        }
-    }
-    parts.join(" ")
+    ReadOnly,
+    Write,
+    DenyRedline { code: &'static str, reason: String },
 }
 
 pub(super) fn is_40_hex_sha(value: &str) -> bool {

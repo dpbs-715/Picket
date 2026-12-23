@@ -14,7 +14,6 @@ pub(crate) use appearance::read_persisted_appearance;
 
 use super::types::*;
 use crate::{
-    actions::types::{ActionApprovalMode, deserialize_approval_mode_or_default},
     i18n::{LanguageKind, deserialize_language_or_default},
     repository::{
         ExportedLocalKeep, MAX_LOCAL_KEEP_PATHS_PER_REPO, RepositoryStore, display_with_locale,
@@ -89,8 +88,6 @@ struct StoredWorkbenchFile {
         skip_serializing_if = "Option::is_none"
     )]
     liquid_glass: Option<bool>,
-    #[serde(default, deserialize_with = "deserialize_approval_mode_or_default")]
-    action_approval_mode: ActionApprovalMode,
     editor: EditorKind,
     #[serde(default, deserialize_with = "deserialize_language_or_default")]
     default_commit_language: LanguageKind,
@@ -115,7 +112,6 @@ impl StoredWorkbenchFile {
             locale,
             theme: ThemeKind::System,
             liquid_glass: None,
-            action_approval_mode: ActionApprovalMode::Auto,
             editor: EditorKind::Idea,
             default_commit_language: LanguageKind::En,
             repository_settings: Vec::new(),
@@ -175,7 +171,6 @@ fn empty_restore_reply(warning: Option<String>) -> WorkbenchRestoreReply {
         locale: LanguageKind::En,
         theme: ThemeKind::System,
         liquid_glass: None,
-        action_approval_mode: ActionApprovalMode::Auto,
         editor: EditorKind::Idea,
         default_commit_language: LanguageKind::En,
         repository_settings: Vec::new(),
@@ -222,7 +217,6 @@ fn parse_workbench_bytes(bytes: &[u8]) -> Option<StoredWorkbenchFile> {
             locale: v1.locale,
             theme: ThemeKind::System,
             liquid_glass: None,
-            action_approval_mode: ActionApprovalMode::Auto,
             editor: v1.editor,
             default_commit_language: v1.default_commit_language,
             repository_settings: v1.repository_settings,
@@ -274,12 +268,6 @@ async fn read_existing_valid_async(path: PathBuf) -> Option<StoredWorkbenchFile>
     .await
     .ok()
     .flatten()
-}
-
-pub(crate) fn read_persisted_action_approval_mode(
-    storage_dir: &Path,
-) -> Option<ActionApprovalMode> {
-    read_existing_valid(&storage_dir.join(STORAGE_FILE)).map(|stored| stored.action_approval_mode)
 }
 
 fn merge_stored_local_keep(
@@ -468,7 +456,6 @@ impl WorkbenchPersistence {
             locale,
             theme: request.theme,
             liquid_glass,
-            action_approval_mode: request.action_approval_mode,
             editor: request.editor,
             default_commit_language: request.default_commit_language,
             repository_settings,

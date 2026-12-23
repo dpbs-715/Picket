@@ -1,8 +1,6 @@
 import {
   CUSTOM_ACTION_LIMITS,
-  computeCustomActionPromptHash,
   sanitizeCustomActionConfig,
-  sanitizeCustomActionDefinition,
   type CustomActionConfig,
 } from '../../../../shared/custom-action-protocol';
 import {
@@ -20,9 +18,7 @@ export type CustomActionWorkbenchAction = Extract<
       | 'selectActiveAction'
       | 'saveCustomAction'
       | 'deleteCustomAction'
-      | 'syncCustomActionToAllRepos'
-      | 'trustCustomActionWrites'
-      | 'resetCustomActionWriteTrust';
+      | 'syncCustomActionToAllRepos';
   }
 >;
 
@@ -34,8 +30,6 @@ export function isCustomActionWorkbenchAction(
     || action.type === 'saveCustomAction'
     || action.type === 'deleteCustomAction'
     || action.type === 'syncCustomActionToAllRepos'
-    || action.type === 'trustCustomActionWrites'
-    || action.type === 'resetCustomActionWriteTrust'
   );
 }
 
@@ -74,13 +68,9 @@ export function reduceCustomAction(state: WorkbenchState, action: CustomActionWo
     let savedAction: CustomActionConfig;
     if (idx >= 0) {
       const prior = existing[idx];
-      const promptUnchanged = prior.prompt === sanitized.prompt;
       savedAction = sanitizeCustomActionConfig({
         ...sanitized,
         templateKey: sanitized.templateKey ?? prior.templateKey,
-        ...(promptUnchanged && prior.skipWriteConfirm && prior.trustedPromptHash
-          ? { skipWriteConfirm: prior.skipWriteConfirm, trustedPromptHash: prior.trustedPromptHash }
-          : {}),
       });
       nextActions = existing.map((item, i) => (i === idx ? savedAction : item));
     } else {
@@ -149,56 +139,13 @@ export function reduceCustomAction(state: WorkbenchState, action: CustomActionWo
       settingsModified: true,
     };
   }
-  if (action.type === 'syncCustomActionToAllRepos') {
-    const { repositorySettings, result } = computeSyncCustomActionAcrossRepos(
-      state,
-      action.sourceRepositoryId,
-      action.action,
-      Boolean(action.overwrite),
-      action.targetRepositoryIds,
-    );
-    if (result.added === 0 && result.updated === 0) return state;
-    return {
-      ...state,
-      repositorySettings,
-      settingsModified: true,
-    };
-  }
-  const prev = state.repositorySettings[action.repositoryId];
-  const existing = prev?.customActions ?? [];
-  let changed = false;
-  const nextActions = existing.map((item) => {
-    if (item.id !== action.actionId) return item;
-    if (action.type === 'resetCustomActionWriteTrust') {
-      if (!item.skipWriteConfirm && !item.trustedPromptHash) return item;
-      changed = true;
-      return sanitizeCustomActionDefinition(item);
-    }
-    const expected = computeCustomActionPromptHash(item.prompt);
-    if (expected !== action.trustedPromptHash) return item;
-    changed = true;
-    return {
-      ...item,
-      skipWriteConfirm: true,
-      trustedPromptHash: expected,
-    };
-  });
-  if (!changed) return state;
-  const keepPaths = localKeepPathsFor(state, action.repositoryId);
-  return {
-    ...state,
-    repositorySettings: {
-      ...state.repositorySettings,
-      [action.repositoryId]: {
-        editor: effectiveEditorFor(state, action.repositoryId),
-        commitLanguage: effectiveCommitLanguageFor(state, action.repositoryId),
-        ...(keepPaths.length ? { localKeepPaths: keepPaths } : {}),
-        customActions: nextActions,
-        ...(prev?.activeActionId ? { activeActionId: prev.activeActionId } : {}),
-        ...(prev?.runCommands?.length ? { runCommands: prev.runCommands } : {}),
-        ...(prev?.runSharedEnv?.length ? { runSharedEnv: prev.runSharedEnv } : {}),
-      },
-    },
-    settingsModified: true,
-  };
+  const { repositorySettings, result } = computeSyncCustomActionAcrossRepos(
+    state,
+    action.sourceRepositoryId,
+    action.action,
+    Boolean(action.overwrite),
+    action.targetRepositoryIds,
+  );
+  if (result.added === 0 && result.updated === 0) return state;
+  return { ...state, repositorySettings, settingsModified: true };
 }

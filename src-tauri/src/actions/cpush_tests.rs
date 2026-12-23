@@ -88,7 +88,6 @@ fn cpush_req(
         resume_from_run_id: None,
         locale: LanguageKind::En,
         commit_language: LanguageKind::En,
-        approval_mode: ActionApprovalMode::Auto,
     }
 }
 

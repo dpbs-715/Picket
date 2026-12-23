@@ -45,8 +45,6 @@ export interface WorkflowMessages {
     thinkingLevelTipText: string;
     followModel: string;
     selectAfterSaveLabel: string;
-    writeTrustActiveNote: string;
-    resetWriteTrustButton: string;
     syncReposHint(otherRepoCount: number): string;
     syncReposSectionTitle: string;
     syncSelectAllLabel: string;
@@ -67,7 +65,6 @@ export interface WorkflowMessages {
     saveButton: string;
     saveAndSyncButton(count: number): string;
     activeBadge: string;
-    autoApproveBadge: string;
     emptyManagerHint: string;
     editActionLabel(label: string): string;
     deleteActionLabel(label: string): string;
@@ -129,8 +126,6 @@ export const workflowsEn: WorkflowMessages = {
     thinkingLevelTipText: 'Model default uses the selected model’s thinking level. Any other choice, including Off, applies only to this action.',
     followModel: 'Model default',
     selectAfterSaveLabel: 'Switch to this action after saving',
-    writeTrustActiveNote: 'Write confirmations skipped',
-    resetWriteTrustButton: 'Reset',
     syncReposHint: (count) => `${count} other repo${count === 1 ? '' : 's'}`,
     syncReposSectionTitle: 'Sync to other repositories',
     syncSelectAllLabel: 'Select all',
@@ -157,7 +152,6 @@ export const workflowsEn: WorkflowMessages = {
     saveButton: 'Save Action',
     saveAndSyncButton: (count) => `Save & Sync (${count})`,
     activeBadge: 'Active',
-    autoApproveBadge: 'No write prompt',
     emptyManagerHint: 'No custom actions yet.',
     editActionLabel: (label) => `Edit action ${label}`,
     deleteActionLabel: (label) => `Delete action ${label}`,
@@ -227,8 +221,6 @@ export const workflowsZh: WorkflowMessages = {
     thinkingLevelTipText: '「跟随模型」使用当前模型的默认等级。选择「关闭」或其他等级只对这个按钮生效，不会修改模型设置。',
     followModel: '跟随模型',
     selectAfterSaveLabel: '保存后切换到此按钮',
-    writeTrustActiveNote: '已开启写入免确认',
-    resetWriteTrustButton: '重置',
     syncReposHint: (count) => `其他 ${count} 个仓库`,
     syncReposSectionTitle: '同步到其他仓库',
     syncSelectAllLabel: '全选',
@@ -255,7 +247,6 @@ export const workflowsZh: WorkflowMessages = {
     saveButton: '保存按钮',
     saveAndSyncButton: (count) => `保存并同步 (${count})`,
     activeBadge: '当前选中',
-    autoApproveBadge: '写入免确认',
     emptyManagerHint: '暂无自定义按钮。',
     editActionLabel: (label) => `编辑按钮 ${label}`,
     deleteActionLabel: (label) => `删除按钮 ${label}`,

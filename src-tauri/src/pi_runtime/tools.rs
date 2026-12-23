@@ -78,7 +78,16 @@ impl std::fmt::Display for PiToolName {
 
 impl PiToolName {
     // Never drop an in-flight commit, rebase, push or worktree cleanup on cancellation.
-    pub(super) const fn finish_before_cancel(self) -> bool {
+    pub(super) fn finish_before_cancel(
+        self,
+        args: &serde_json::Map<String, serde_json::Value>,
+    ) -> bool {
+        if self == Self::RunGit && args.get("worktreePath").is_some() {
+            return matches!(
+                args["args"].get(0).and_then(serde_json::Value::as_str),
+                Some("add" | "stage" | "commit")
+            );
+        }
         matches!(
             self,
             Self::CommitExactScope

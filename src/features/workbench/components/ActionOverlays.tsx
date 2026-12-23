@@ -128,9 +128,6 @@ export function ActionOverlays({ state, worktree, repository, actions, actionSta
                 );
               }}
               onDelete={deleteAction}
-              onResetWriteTrust={(actionId) => {
-                dispatch({ type: 'resetCustomActionWriteTrust', repositoryId: worktree.repositoryId, actionId });
-              }}
               onGenerateWithPi={actions.generateCustomAction && model
                 ? (requestId, userRequest, onProgress) => actions.generateCustomAction!(
                     {

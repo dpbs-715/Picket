@@ -22,36 +22,12 @@ use crate::{
         types::{CommitSelection, ReadTarget, RepositorySnapshot},
     },
 };
-use serde::{Deserialize, Deserializer, Serialize};
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 
 pub const ACTION_PROTOCOL_VERSION: u8 = 2;
 pub const CUSTOM_ACTION_PROTOCOL_VERSION: u8 = 1;
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-#[serde(rename_all = "camelCase")]
-pub enum ActionApprovalMode {
-    Ask,
-    #[default]
-    Auto,
-    AllowAll,
-}
-
-pub fn deserialize_approval_mode_or_default<'de, D>(
-    deserializer: D,
-) -> Result<ActionApprovalMode, D::Error>
-where
-    D: Deserializer<'de>,
-{
-    let raw = Option::<String>::deserialize(deserializer)?;
-    Ok(match raw.as_deref() {
-        Some("ask") => ActionApprovalMode::Ask,
-        Some("allowAll") => ActionApprovalMode::AllowAll,
-        _ => ActionApprovalMode::Auto,
-    })
-}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
@@ -259,15 +235,6 @@ pub struct OpenActionLinkRequest {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct TrustedActionUpdate {
-    pub repository_id: String,
-    pub action_id: String,
-    pub trusted_prompt_hash: String,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(optional_fields))]
 #[serde(rename_all = "camelCase")]
 pub struct PersistedCustomAction {
@@ -279,10 +246,6 @@ pub struct PersistedCustomAction {
     // None follows the selected model; Some(Off) overrides even a non-off default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thinking_level: Option<ModelThinkingLevel>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub skip_write_confirm: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub trusted_prompt_hash: Option<String>,
 }
 
 /// Unified request to start either a built-in preset (`profile: Cpush`) or a user Custom Action
@@ -314,9 +277,6 @@ pub struct StartActionRequest {
     #[serde(default, deserialize_with = "deserialize_language_or_default")]
     #[cfg_attr(test, ts(as = "Option<LanguageKind>", optional))]
     pub commit_language: LanguageKind,
-    #[serde(default, deserialize_with = "deserialize_approval_mode_or_default")]
-    #[cfg_attr(test, ts(as = "Option<ActionApprovalMode>", optional))]
-    pub approval_mode: ActionApprovalMode,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -441,9 +401,6 @@ pub struct ActionProgressEvent {
     pub session: ActionSessionSnapshot,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
-    pub trusted_action_update: Option<TrustedActionUpdate>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(test, ts(optional))]
     pub repository_snapshot: Option<RepositorySnapshot>,
 }
 
@@ -459,9 +416,6 @@ pub struct ActionCommandReply {
     pub session: ActionSessionSnapshot,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
-    pub trusted_action_update: Option<TrustedActionUpdate>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(test, ts(optional))]
     pub repository_snapshot: Option<RepositorySnapshot>,
 }
 
@@ -469,7 +423,6 @@ pub struct ActionCommandReply {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PromptCounts {
-    pub approval_mode: ActionApprovalMode,
     pub agent_questions: u32,
     pub host_execution_confirmations: u32,
 }

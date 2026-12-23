@@ -8,7 +8,6 @@ import type {
   PiTaskRequest,
   PiToolResultCommand,
   ProbeEvent,
-  ReviewIgnoredOutputCommand,
   RunCustomActionCommand,
   TestConnectionRequest,
 } from '../../../shared/pi-protocol';
@@ -29,7 +28,6 @@ import {
   buildDiscoverRunCommandsPrompts,
   parseDiscoveredRunCommands,
 } from './discover-run';
-import { buildOutputReviewPrompts } from './output-review';
 import {
   resolveAgentExecutionProfile,
   type AgentExecutionProfileId,
@@ -40,8 +38,6 @@ import {
 } from './tool-guard';
 
 const TEST_CONNECTION_HTTP_TIMEOUT_MS = 45_000;
-const OUTPUT_REVIEW_HTTP_TIMEOUT_MS = 18_000;
-const OUTPUT_REVIEW_MAX_TOKENS = 512;
 const TASK_HTTP_CEILING_TIMEOUT_MS = 600_000;
 const ACTIVITY_HEARTBEAT_INTERVAL_MS = 1_000;
 const REASONING_PARAM_ERROR_PATTERN = /\b(reasoning(?:_effort)?|thinking(?:_budget|budget)?|budget_tokens|output_config|thinking_level)\b/i;
@@ -53,7 +49,6 @@ export function isUnsupportedThinkingParameterError(message: string): boolean {
 
 type AgentTaskCommand =
   | TestConnectionRequest
-  | ReviewIgnoredOutputCommand
   | RunCustomActionCommand
   | GenerateCustomActionCommand
   | DiscoverRunCommandsCommand;
@@ -76,10 +71,7 @@ async function prepareAgentTaskConfig(
   let profileId: AgentExecutionProfileId;
   let prompts: { systemPrompt: string; userPrompt: string };
 
-  if (command.type === 'reviewIgnoredOutput') {
-    profileId = 'reviewIgnoredOutput';
-    prompts = buildOutputReviewPrompts(command);
-  } else if (command.type === 'testConnection') {
+  if (command.type === 'testConnection') {
     profileId = 'testConnection';
     prompts = { systemPrompt: 'Reply with OK only.', userPrompt: 'Connection check.' };
   } else if (command.type === 'runCustomAction') {
@@ -144,8 +136,7 @@ function runAgentTask(
           return;
         }
         const isTest = command.type === 'testConnection';
-        const isOutputReview = command.type === 'reviewIgnoredOutput';
-        const initialThinkingLevel: ModelThinkingLevel = !isTest && !isOutputReview
+        const initialThinkingLevel: ModelThinkingLevel = !isTest
           && command.model.thinkingLevel && command.model.thinkingLevel !== 'off'
           ? command.model.thinkingLevel
           : 'off';
@@ -194,8 +185,7 @@ function runAgentTask(
             finishTurn: async () => (cancelled || bridge.getSettledOutcome() ? { action: 'end' as const } : undefined),
             streamFn: (targetModel, context, options) => models.streamSimple(targetModel, context, {
               ...options,
-              maxTokens: isOutputReview ? Math.min(OUTPUT_REVIEW_MAX_TOKENS, targetModel.maxTokens)
-                : isTest ? Math.min(MODEL_GLOBAL_DEFAULTS.testConnectionMaxOutputTokens, targetModel.maxTokens)
+              maxTokens: isTest ? Math.min(MODEL_GLOBAL_DEFAULTS.testConnectionMaxOutputTokens, targetModel.maxTokens)
                   : targetModel.maxTokens,
               ...(!enableReasoning
                 && targetModel.api === 'openai-responses'
@@ -203,9 +193,8 @@ function runAgentTask(
                 ? { samplingParams: { reasoning: { effort: 'low' } } }
                 : {}),
               temperature: command.model.temperature,
-              maxRetries: isTest || isOutputReview ? 0 : 1,
-              timeoutMs: isOutputReview ? OUTPUT_REVIEW_HTTP_TIMEOUT_MS
-                : isTest ? TEST_CONNECTION_HTTP_TIMEOUT_MS : TASK_HTTP_CEILING_TIMEOUT_MS,
+              maxRetries: isTest ? 0 : 1,
+              timeoutMs: isTest ? TEST_CONNECTION_HTTP_TIMEOUT_MS : TASK_HTTP_CEILING_TIMEOUT_MS,
               cacheRetention: 'none',
               disableContinuation: true,
               onResponse: () => {
@@ -322,9 +311,7 @@ function runAgentTask(
           return;
         }
 
-        if (command.type === 'reviewIgnoredOutput') {
-          emit({ ...envelope, type: 'completed', text: firstTurn.stopReason === 'stop' ? firstTurn.rawText : '' });
-        } else if (command.type === 'testConnection') {
+        if (command.type === 'testConnection') {
           emit({ ...envelope, type: 'completed', text: firstTurn.rawText.trim() || 'OK' });
         } else if (command.type === 'runCustomAction') {
           const result = parseCustomActionResult(firstTurn.rawText, locale);

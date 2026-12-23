@@ -113,7 +113,6 @@ export function WorkbenchOverlays({
             locale={state.locale}
             theme={state.theme}
             liquidGlass={liquidGlass}
-            actionApprovalMode={state.actionApprovalMode}
             repositoryName={repository?.name}
             editor={activeEditor}
             unavailableEditor={state.installedEditors && !state.installedEditors.includes(savedEditor) ? savedEditor : undefined}
@@ -124,7 +123,6 @@ export function WorkbenchOverlays({
             activeModelId={state.activeModelId}
             onLocale={(locale) => dispatch({ type: 'locale', locale })}
             onTheme={(theme) => dispatch({ type: 'theme', theme })}
-            onActionApprovalMode={(mode) => dispatch({ type: 'actionApprovalMode', mode })}
             onEditor={(nextEditor) => dispatch({ type: 'editor', editor: nextEditor, repositoryId: worktree?.repositoryId ?? null })}
             onCommitLanguage={(commitLanguage) => dispatch({ type: 'commitLanguage', commitLanguage, repositoryId: worktree?.repositoryId ?? null })}
             onSelectModel={(id) => void onSelectModel(id)}

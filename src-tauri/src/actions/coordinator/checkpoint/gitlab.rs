@@ -127,7 +127,7 @@ fn scoped_view_args(
         .filter(|remote| remote.platform != "github")
         .any(|remote| {
             classify_platform_cli_command("glab", &args, std::slice::from_ref(remote))
-                == CommandDecision::AllowTier0
+                == CommandDecision::ReadOnly
         })
         .then_some(args)
 }

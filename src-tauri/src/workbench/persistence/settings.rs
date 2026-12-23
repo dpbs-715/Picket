@@ -2,7 +2,7 @@
 //! only for individual invalid entries, not the whole configuration.
 use super::{MAX_STORED_REPOSITORIES, MAX_STORED_WORKTREES};
 use crate::{
-    actions::types::{PersistedCustomAction, compute_prompt_hash},
+    actions::types::PersistedCustomAction,
     i18n::repository as copy,
     repository::{MAX_LOCAL_KEEP_PATHS_PER_REPO, is_valid_local_keep_path},
     runner,
@@ -43,17 +43,12 @@ fn sanitize_custom_action(raw: PersistedCustomAction) -> Option<PersistedCustomA
         .template_key
         .map(|key| key.trim().to_owned())
         .filter(|key| !key.is_empty() && key.chars().count() <= MAX_CUSTOM_ACTION_ID_CHARS);
-    let expected_hash = compute_prompt_hash(&prompt);
-    let trusted = raw.skip_write_confirm == Some(true)
-        && raw.trusted_prompt_hash.as_deref() == Some(expected_hash.as_str());
     Some(PersistedCustomAction {
         id: raw.id.trim().into(),
         label: raw.label.trim().into(),
         prompt,
         template_key,
         thinking_level: raw.thinking_level,
-        skip_write_confirm: trusted.then_some(true),
-        trusted_prompt_hash: trusted.then_some(expected_hash),
     })
 }
 

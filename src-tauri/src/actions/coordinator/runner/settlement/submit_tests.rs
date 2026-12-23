@@ -88,7 +88,6 @@ async fn prepare_submission(maven: bool) -> (tempfile::TempDir, ActionToolContex
         root: root.clone(),
         storage_dir: dir.path().join("data"),
         bundled_node_path: Default::default(),
-        output_reviewer: None,
         remotes: Vec::new(),
         frozen_selections: selections,
         live_changes: tree.files.clone(),
@@ -101,7 +100,6 @@ async fn prepare_submission(maven: bool) -> (tempfile::TempDir, ActionToolContex
         expected_hash: String::new(),
         locale: LanguageKind::En,
         commit_language: LanguageKind::En,
-        approval_mode: ActionApprovalMode::AllowAll,
     };
     // Older runs captured a temporarily staged slice. Preserve that historical
     // receipt in the cleanup fixture without authorizing such a transfer today.
@@ -249,6 +247,89 @@ async fn submit_cleanup_reconciles_both_slices_once_then_fast_forwards_with_loca
 }
 
 #[tokio::test]
+async fn cleanup_reconstructs_split_receipts_only_for_verified_worktrees() {
+    for wrong_source in [false, true] {
+        let (_dir, mut ctx, _) = split_submission().await;
+        let original = ctx.stored().unwrap();
+        for (index, group) in original.submit_ledger.groups.iter().enumerate() {
+            let mut receipt = original.clone();
+            receipt.run_id = format!("earlier-{index}");
+            receipt.submit_ledger.groups = vec![group.clone()];
+            receipt.submit_ledger.groups[0].group_id = "group-1".into();
+            receipt
+                .commits
+                .retain(|c| Some(&c.branch) == group.branch.as_ref());
+            if wrong_source && index == 1 {
+                receipt.git_metadata_id = Some("other checkout".into());
+            }
+            session_store::upsert_session(&ctx.storage_dir, receipt).unwrap();
+        }
+        // A later retry can be on a newer original HEAD with unchanged selected blobs.
+        fs::write(ctx.root.join("billing.ts"), "unrelated update\n").unwrap();
+        git(
+            &ctx.root,
+            &[
+                "commit",
+                "--only",
+                "-m",
+                "Advance checkout",
+                "--",
+                "billing.ts",
+            ],
+        );
+        ctx.run_id = "cleanup-retry".into();
+        ctx.request_id.clone_from(&ctx.run_id);
+        {
+            let mut state = ctx.run_state.lock().unwrap();
+            state.commits.clear();
+            state.initial_head = Some(git(&ctx.root, &["rev-parse", "HEAD"]));
+            state.submit_ledger.original_branch = None;
+            state.submit_ledger.original_head = None;
+            for group in &mut state.submit_ledger.groups {
+                group.worktree_path = None;
+                group.preflight_snapshots.clear();
+                group.transferred_paths.clear();
+            }
+        }
+        // Do not let the pre-test checkpoint supply the missing evidence.
+        let mut previous = original.clone();
+        previous.submit_ledger.groups.clear();
+        session_store::upsert_session(&ctx.storage_dir, previous).unwrap();
+        let reply = finalize_submit_cleanup(&ctx, "finish", "Finish".into()).await;
+        let body: Value = serde_json::from_str(&reply.content).unwrap();
+        if wrong_source {
+            assert_eq!(body["available"], false);
+            assert!(
+                body["reason"].as_str().unwrap().contains("second"),
+                "{body}"
+            );
+            assert_eq!(fs::read_to_string(ctx.root.join(PATH)).unwrap(), COMBINED);
+            assert!(!git(&ctx.root, &["ls-remote", "origin", "refs/heads/first"]).is_empty());
+            assert!(
+                ctx.stored()
+                    .unwrap()
+                    .submit_ledger
+                    .groups
+                    .iter()
+                    .all(|g| g.worktree_path.is_none())
+            );
+        } else {
+            assert_eq!(body["local"]["cleanedPaths"], json!([PATH]), "{body}");
+            let saved = ctx.stored().unwrap();
+            assert!(
+                saved
+                    .submit_ledger
+                    .groups
+                    .iter()
+                    .all(|g| !g.preflight_snapshots.is_empty() && g.transferred_paths.is_empty())
+            );
+            assert_eq!(saved.submit_ledger.pending_local_cleanup.len(), 2);
+            assert_eq!(git(&ctx.root, &["show", ":keep.env"]), "staged");
+        }
+    }
+}
+
+#[tokio::test]
 async fn promotion_checks_both_branches_in_one_remote_lookup_and_one_fetch() {
     use std::os::unix::fs::PermissionsExt;
     let (dir, ctx, merged) = split_submission().await;
@@ -280,7 +361,7 @@ async fn promotion_checks_both_branches_in_one_remote_lookup_and_one_fetch() {
 }
 
 #[tokio::test]
-async fn promotion_waits_for_both_live_targets_even_in_allow_all() {
+async fn promotion_waits_for_both_live_targets_without_prompting() {
     let (dir, ctx, _) = split_submission().await;
     let original = git(&ctx.root, &["rev-parse", "HEAD"]);
     let ledger = ctx.stored().unwrap().submit_ledger;
@@ -502,65 +583,18 @@ async fn submit_cleanup_does_not_follow_a_retargeted_remote() {
 }
 
 #[tokio::test]
-async fn submit_cleanup_cannot_grant_itself_approval_or_retry_after_refusal() {
-    let (_dir, mut ctx, _) = split_submission().await;
-    ctx.approval_mode = ActionApprovalMode::Auto;
-    let coordinator = ctx.coordinator.clone();
-    let run_id = ctx.run_id.clone();
-    ctx.emit = Arc::new(move |status, call, message, _| {
-        if status != ActionSessionStatus::NeedsDecision {
-            return;
-        }
-        let question = message
-            .unwrap()
-            .questionnaire
-            .unwrap()
-            .questions
-            .unwrap()
-            .remove(0);
-        assert!(question.question.contains("fast-forward"));
-        coordinator
-            .respond_question(&RespondActionQuestionRequest {
-                request_id: "keep-local".into(),
-                run_id: run_id.clone(),
-                call_id: call.unwrap(),
-                response: MessageUserResponse {
-                    cancelled: false,
-                    answers: vec![MessageUserAnswer {
-                        question_index: 0,
-                        question_id: question.id,
-                        header: question.header,
-                        selected_option_ids: vec!["keep".into()],
-                        selected_labels: Vec::new(),
-                        custom_text: None,
-                    }],
-                    unanswered: Vec::new(),
-                    global_note: None,
-                    dont_ask_again: None,
-                },
-                locale: LanguageKind::En,
-            })
-            .unwrap();
-    });
+async fn submit_cleanup_rejects_an_explicit_refusal_without_writing() {
+    let (_dir, ctx, _) = split_submission().await;
+    let before = fs::read(ctx.root.join(PATH)).unwrap();
     let result = handle_cleanup_submit_duplicates(
         &ctx,
-        "clean",
-        &json!({"userConfirmed":true}),
-        "cleanup".into(),
+        "refusal",
+        &json!({"userConfirmed":false}),
+        "Cleanup".into(),
     )
     .await;
-    assert!(result.is_error && result.content.contains("declined"));
-    let retry = handle_cleanup_submit_duplicates(
-        &ctx,
-        "retry",
-        &json!({"groupIds":["first","second"], "userConfirmed":true}),
-        "cleanup".into(),
-    )
-    .await;
-    assert!(retry.is_error && retry.content.contains("already been handled"));
-    assert!(ctx.run_state.lock().unwrap().pending_upstream.is_none());
-    assert!(ctx.stored().unwrap().submit_ledger.cleanup.is_none());
-    assert_eq!(fs::read_to_string(ctx.root.join(PATH)).unwrap(), COMBINED);
+    assert!(result.is_error);
+    assert_eq!(fs::read(ctx.root.join(PATH)).unwrap(), before);
 }
 
 #[tokio::test]

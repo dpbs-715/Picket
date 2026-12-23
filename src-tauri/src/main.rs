@@ -93,10 +93,10 @@ fn main() {
         .manage(ModelStore::default())
         .manage(RepositoryPicker::default())
         .manage(PiSupervisor::default())
-        .manage(
-            CustomActionCoordinator::new(repo_writes, run_processes.user_env_cache().clone())
-                .with_approval_reader(workbench::persistence::read_persisted_action_approval_mode),
-        )
+        .manage(CustomActionCoordinator::new(
+            repo_writes,
+            run_processes.user_env_cache().clone(),
+        ))
         .manage(run_processes)
         .manage(tools_window::ToolsWindowState::default())
         .manage(SkillManager::default())

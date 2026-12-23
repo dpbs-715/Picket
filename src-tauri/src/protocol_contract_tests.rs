@@ -648,26 +648,19 @@ fn run_instance_requests_require_the_rendered_generation() {
 
 #[test]
 fn decoder_only_serde_rules_keep_defaults_and_strict_tagged_inputs() {
-    use crate::actions::types::ActionApprovalMode;
     use serde_json::json;
 
     let mut input: Value = serde_json::from_str(WORKBENCH_SAVE_FIXTURE).unwrap();
-    for key in [
-        "locale",
-        "theme",
-        "defaultCommitLanguage",
-        "actionApprovalMode",
-    ] {
+    for key in ["locale", "theme", "defaultCommitLanguage"] {
         input[key] = Value::Null;
     }
     let decoded: WorkbenchSaveRequest = serde_json::from_value(input.clone()).unwrap();
     assert_eq!(decoded.locale, LanguageKind::En);
     assert_eq!(decoded.default_commit_language, LanguageKind::En);
     assert_eq!(decoded.theme, ThemeKind::System);
-    assert_eq!(decoded.action_approval_mode, ActionApprovalMode::Auto);
-    input["actionApprovalMode"] = json!("unsupported");
-    let decoded: WorkbenchSaveRequest = serde_json::from_value(input.clone()).unwrap();
-    assert_eq!(decoded.action_approval_mode, ActionApprovalMode::Auto);
+    let mut stale = input.clone();
+    stale["actionApprovalMode"] = json!("ask");
+    assert!(serde_json::from_value::<WorkbenchSaveRequest>(stale).is_err());
     input["locale"] = json!("unsupported");
     assert!(serde_json::from_value::<WorkbenchSaveRequest>(input).is_err());
 

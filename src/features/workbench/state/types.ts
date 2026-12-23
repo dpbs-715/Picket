@@ -1,7 +1,6 @@
 import type { ModelConfiguration, ProviderConnection } from '../../settings/modelProviders';
 import type {
   ActionActivity,
-  ActionApprovalMode,
   ActionCommandReply,
   ActionProfileKind,
   ActionProgressEvent,
@@ -150,7 +149,6 @@ export interface WorkbenchState {
   locale: AppLocale;
   theme: AppTheme;
   liquidGlass?: boolean;
-  actionApprovalMode: ActionApprovalMode;
   editor: EditorId;
   defaultCommitLanguage: CommitLanguage;
   repositorySettings: Record<string, RepositorySettings>;
@@ -237,8 +235,6 @@ export type WorkbenchAction =
       overwrite?: boolean;
       targetRepositoryIds?: string[];
     }
-  | { type: 'trustCustomActionWrites'; repositoryId: string; actionId: string; trustedPromptHash: string }
-  | { type: 'resetCustomActionWriteTrust'; repositoryId: string; actionId: string }
   | { type: 'saveRunCommand'; repositoryId: string; command: RunCommandConfig }
   | { type: 'addRunCommands'; repositoryId: string; commands: RunCommandConfig[] }
   | { type: 'runCommandStarted'; target: Target; commandId: string }
@@ -268,7 +264,6 @@ export type WorkbenchAction =
   | { type: 'locale'; locale: AppLocale }
   | { type: 'theme'; theme: AppTheme }
   | { type: 'liquidGlass'; enabled: boolean }
-  | { type: 'actionApprovalMode'; mode: ActionApprovalMode }
   | { type: 'editor'; editor: EditorId; repositoryId?: string | null }
   | { type: 'commitLanguage'; commitLanguage: CommitLanguage; repositoryId?: string | null }
   | { type: 'windowPreferencesUpdated'; preferences: PersistedWindowPreferences }

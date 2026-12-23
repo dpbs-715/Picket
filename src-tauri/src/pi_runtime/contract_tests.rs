@@ -69,7 +69,6 @@ fn host_command_and_result_match_the_sidecar_decoder() {
         conflict_files: None,
         locale: LanguageKind::En,
         commit_language: LanguageKind::Zh,
-        approval_mode: None,
         previous_checkpoint: None,
         follow_up_prompt: None,
         skill_overrides: Some(
@@ -90,7 +89,7 @@ fn host_command_and_result_match_the_sidecar_decoder() {
         panic!()
     };
     assert_eq!(tool_name, PiToolName::CommitExactScope);
-    assert!(tool_name.finish_before_cancel());
+    assert!(tool_name.finish_before_cancel(&args));
     assert_eq!(args["push"], false);
     assert_eq!(args["groups"][0]["fileIds"], json!(["@1"]));
     let result = PiCommand::ToolResult {
@@ -153,7 +152,7 @@ fn host_tool_sets_and_every_wire_name_match_the_reviewed_contract() {
     else {
         panic!()
     };
-    assert!(tool_name.finish_before_cancel());
+    assert!(tool_name.finish_before_cancel(&args));
     assert_eq!(args["blocks"], json!(["resolved\n", ""]));
     MessageUserRequest::parse_and_validate(tools["args"]["message_user"].clone()).unwrap();
 }

@@ -11,7 +11,6 @@ mod context;
 mod durability;
 mod generator;
 mod links;
-mod output_review;
 mod questions;
 mod reconcile;
 mod recovery;
@@ -96,7 +95,6 @@ impl CoordinatorInner {
 #[derive(Clone, Default)]
 pub struct CustomActionCoordinator {
     pub(super) inner: Arc<CoordinatorInner>,
-    approval_reader: Option<fn(&std::path::Path) -> Option<ActionApprovalMode>>,
 }
 
 pub(crate) struct ActiveOperationGuard {
@@ -138,16 +136,7 @@ impl CustomActionCoordinator {
     pub fn new(write_coordinator: RepoWriteCoordinator, user_env: UserEnvCache) -> Self {
         Self {
             inner: Arc::new(CoordinatorInner::new(write_coordinator, user_env)),
-            approval_reader: None,
         }
-    }
-
-    pub(crate) fn with_approval_reader(
-        mut self,
-        reader: fn(&std::path::Path) -> Option<ActionApprovalMode>,
-    ) -> Self {
-        self.approval_reader = Some(reader);
-        self
     }
 
     pub fn has_active_operation(&self) -> bool {

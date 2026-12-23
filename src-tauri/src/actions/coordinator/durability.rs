@@ -61,7 +61,6 @@ impl CustomActionCoordinator {
             kind: "action",
             request_id: request_id.into(),
             session: session.to_public(),
-            trusted_action_update: None,
             repository_snapshot: snapshot,
         })
     }
@@ -133,7 +132,6 @@ impl ActionToolContext {
             protocol_version: ACTION_PROTOCOL_VERSION,
             session: reply.session,
             repository_snapshot: reply.repository_snapshot,
-            trusted_action_update: None,
         });
         Err(StepError::Checkpoint(
             i18n::actions::checkpoint_save_failed(self.locale).into(),

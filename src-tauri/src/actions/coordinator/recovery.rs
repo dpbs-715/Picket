@@ -417,7 +417,6 @@ impl CustomActionCoordinator {
                     kind: "action",
                     request_id: request.request_id.clone(),
                     session: idle_session,
-                    trusted_action_update: None,
                     repository_snapshot: Some(snapshot),
                 };
                 Ok(reply)
@@ -490,7 +489,6 @@ impl CustomActionCoordinator {
                 let _ = on_progress(ActionProgressEvent {
                     protocol_version: ACTION_PROTOCOL_VERSION,
                     session: public.clone(),
-                    trusted_action_update: None,
                     repository_snapshot: Some(snapshot.clone()),
                 });
                 let reply = ActionCommandReply {
@@ -498,7 +496,6 @@ impl CustomActionCoordinator {
                     kind: "action",
                     request_id: request.request_id.clone(),
                     session: public,
-                    trusted_action_update: None,
                     repository_snapshot: Some(snapshot),
                 };
                 Ok(reply)
@@ -552,7 +549,6 @@ impl CustomActionCoordinator {
         let _ = on_progress(ActionProgressEvent {
             protocol_version: ACTION_PROTOCOL_VERSION,
             session: public.clone(),
-            trusted_action_update: None,
             repository_snapshot: None,
         });
         Ok(ActionCommandReply {
@@ -560,7 +556,6 @@ impl CustomActionCoordinator {
             kind: "action",
             request_id: request_id.to_owned(),
             session: public,
-            trusted_action_update: None,
             repository_snapshot: None,
         })
     }
@@ -601,7 +596,6 @@ impl CustomActionCoordinator {
         let _ = on_progress(ActionProgressEvent {
             protocol_version: ACTION_PROTOCOL_VERSION,
             session: public.clone(),
-            trusted_action_update: None,
             repository_snapshot: Some(snapshot.clone()),
         });
         Ok(ActionCommandReply {
@@ -609,7 +603,6 @@ impl CustomActionCoordinator {
             kind: "action",
             request_id: request_id.to_owned(),
             session: public,
-            trusted_action_update: None,
             repository_snapshot: Some(snapshot),
         })
     }
@@ -671,7 +664,6 @@ impl CustomActionCoordinator {
         let _ = on_progress(ActionProgressEvent {
             protocol_version: ACTION_PROTOCOL_VERSION,
             session: public.clone(),
-            trusted_action_update: None,
             repository_snapshot: Some(snapshot.clone()),
         });
         Ok(ActionCommandReply {
@@ -679,7 +671,6 @@ impl CustomActionCoordinator {
             kind: "action",
             request_id: request_id.to_owned(),
             session: public,
-            trusted_action_update: None,
             repository_snapshot: Some(snapshot),
         })
     }

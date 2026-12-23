@@ -1,7 +1,66 @@
 use super::{
-    CommandDecision, flag_value, format_preview, has_flag, has_short_flag_char,
-    is_protected_ref_arg, is_valid_verified_lease,
+    CommandDecision, flag_value, has_flag, has_short_flag_char, is_protected_ref_arg,
+    is_valid_verified_lease,
 };
+
+// `reflog` defaults to `show`. Never pass output redirection, external programs or
+// maintenance operations through the diagnostic entry point.
+fn read_only_reflog(args: &[String]) -> bool {
+    let mut args = args.iter().map(String::as_str).peekable();
+    match args.peek().copied() {
+        Some("show" | "list" | "exists") => {
+            args.next();
+        }
+        Some("delete" | "drop" | "expire" | "write") => return false,
+        _ => {}
+    }
+    while let Some(arg) = args.next() {
+        if arg == "-n" || arg == "--max-count" {
+            if args.next().is_none_or(|n| n.parse::<u32>().is_err()) {
+                return false;
+            }
+        } else if arg.starts_with('-')
+            && !matches!(
+                arg,
+                "--" | "--all"
+                    | "--oneline"
+                    | "--no-abbrev"
+                    | "--abbrev-commit"
+                    | "--no-color"
+                    | "--no-patch"
+                    | "--shortstat"
+                    | "--stat"
+                    | "--name-only"
+                    | "--name-status"
+                    | "--relative-date"
+                    | "--decorate"
+                    | "--no-decorate"
+                    | "--reverse"
+                    | "-g"
+                    | "-p"
+            )
+            && ![
+                "--date=",
+                "--format=",
+                "--pretty=",
+                "--max-count=",
+                "--since=",
+                "--until=",
+                "--grep-reflog=",
+                "--skip=",
+            ]
+            .iter()
+            .any(|prefix| arg.starts_with(prefix))
+            && !arg
+                .strip_prefix("-n")
+                .or_else(|| arg.strip_prefix('-'))
+                .is_some_and(|count| count.parse::<u32>().is_ok())
+        {
+            return false;
+        }
+    }
+    true
+}
 
 pub fn classify_git_command(args: &[String]) -> CommandDecision {
     if args.is_empty() {
@@ -63,11 +122,10 @@ pub fn classify_git_command(args: &[String]) -> CommandDecision {
         };
     };
     let rest = &args[idx + 1..];
-    let preview = format_preview("git", args);
 
     match subcommand {
-        // Commits & staging MUST flow through `commit_exact_scope` so partial staging,
-        // unselected files, and `Local Keep` stay protected.
+        // Isolated staging/commit requests are routed to the scoped transfer owner before
+        // classification. Never run these as raw commands in the original checkout.
         "add" | "commit" | "stage" | "rm" | "mv" => CommandDecision::DenyRedline {
             code: "use_commit_exact_scope",
             reason: format!(
@@ -83,12 +141,7 @@ pub fn classify_git_command(args: &[String]) -> CommandDecision {
                     reason: "`git reset --hard/--merge/--keep` is permanently blocked to prevent discarding user changes.".into(),
                 }
             } else {
-                CommandDecision::RequireConfirmTier2 {
-                    reason: "Resetting Git index/HEAD state requires explicit user confirmation."
-                        .into(),
-                    preview,
-                    allow_dont_ask_again: false,
-                }
+                CommandDecision::Write
             }
         }
         "clean" => {
@@ -98,7 +151,7 @@ pub fn classify_git_command(args: &[String]) -> CommandDecision {
                     reason: "`git clean -f` is permanently blocked to prevent deleting untracked user files.".into(),
                 }
             } else if has_flag(rest, "--dry-run") || has_short_flag_char(rest, 'n') {
-                CommandDecision::AllowTier0
+                CommandDecision::ReadOnly
             } else {
                 CommandDecision::DenyRedline {
                     code: "destructive_clean",
@@ -124,6 +177,7 @@ pub fn classify_git_command(args: &[String]) -> CommandDecision {
                 }
             }
         }
+        "reflog" if read_only_reflog(rest) => CommandDecision::ReadOnly,
         "filter-branch" | "filter-repo" | "gc" | "prune" | "reflog" | "credential" => {
             CommandDecision::DenyRedline {
                 code: "forbidden_git_maintenance",
@@ -146,18 +200,13 @@ pub fn classify_git_command(args: &[String]) -> CommandDecision {
                 || has_flag(rest, "--list")
                 || has_short_flag_char(rest, 'l');
             if is_read {
-                CommandDecision::AllowTier0
+                CommandDecision::ReadOnly
             } else {
-                CommandDecision::RequireConfirmTier2 {
-                    reason: "Modifying local repository Git configuration requires confirmation."
-                        .into(),
-                    preview,
-                    allow_dont_ask_again: true,
-                }
+                CommandDecision::Write
             }
         }
 
-        // Tier 0 pure read-only inspection subcommands:
+        // Read-only inspection subcommands:
         "status" | "diff" | "log" | "rev-list" | "rev-parse" | "show" | "ls-files"
         | "ls-remote" | "describe" | "shortlog" | "merge-base" | "for-each-ref" | "name-rev"
         | "cat-file" | "diff-tree" | "show-ref" | "symbolic-ref" | "check-ignore" => {
@@ -169,30 +218,22 @@ pub fn classify_git_command(args: &[String]) -> CommandDecision {
                     reason: "Mutating symbolic refs directly is blocked.".into(),
                 };
             }
-            CommandDecision::AllowTier0
+            CommandDecision::ReadOnly
         }
 
         "fetch" => {
             if has_flag(rest, "--force") || has_short_flag_char(rest, 'f') {
-                return CommandDecision::RequireConfirmTier2 {
-                    reason: "Force-fetching refs requires explicit confirmation.".into(),
-                    preview,
-                    allow_dont_ask_again: true,
-                };
+                return CommandDecision::Write;
             }
-            CommandDecision::AllowTier0
+            CommandDecision::ReadOnly
         }
 
         "remote" => {
             let sub = rest.first().map(String::as_str).unwrap_or("");
             if sub.is_empty() || matches!(sub, "-v" | "--verbose" | "show" | "get-url") {
-                CommandDecision::AllowTier0
+                CommandDecision::ReadOnly
             } else {
-                CommandDecision::RequireConfirmTier2 {
-                    reason: "Modifying Git remotes requires explicit confirmation.".into(),
-                    preview,
-                    allow_dont_ask_again: false,
-                }
+                CommandDecision::Write
             }
         }
 
@@ -211,12 +252,7 @@ pub fn classify_git_command(args: &[String]) -> CommandDecision {
                         reason: "Deleting protected local branch `main`/`master` is permanently blocked.".into(),
                     };
                 }
-                return CommandDecision::RequireConfirmTier2 {
-                    reason: "Deleting a local Git branch requires explicit user confirmation."
-                        .into(),
-                    preview,
-                    allow_dont_ask_again: false,
-                };
+                return CommandDecision::Write;
             }
             let has_rename_or_force = has_flag(rest, "--move")
                 || has_flag(rest, "--copy")
@@ -229,11 +265,7 @@ pub fn classify_git_command(args: &[String]) -> CommandDecision {
                 || has_short_flag_char(rest, 'C')
                 || has_short_flag_char(rest, 'f');
             if has_rename_or_force {
-                return CommandDecision::RequireConfirmTier2 {
-                    reason: "Renaming, force-updating, or reconfiguring a Git branch requires confirmation.".into(),
-                    preview,
-                    allow_dont_ask_again: true,
-                };
+                return CommandDecision::Write;
             }
             let is_read_only = rest.is_empty()
                 || has_flag(rest, "--list")
@@ -248,29 +280,20 @@ pub fn classify_git_command(args: &[String]) -> CommandDecision {
                 || has_short_flag_char(rest, 'r')
                 || has_short_flag_char(rest, 'v');
             if is_read_only {
-                CommandDecision::AllowTier0
+                CommandDecision::ReadOnly
             } else {
-                CommandDecision::AllowTier1
+                CommandDecision::Write
             }
         }
 
         "tag" => {
             let has_delete = has_flag(rest, "--delete") || has_short_flag_char(rest, 'd');
             if has_delete {
-                return CommandDecision::RequireConfirmTier2 {
-                    reason: "Deleting a Git tag requires explicit user confirmation.".into(),
-                    preview,
-                    allow_dont_ask_again: false,
-                };
+                return CommandDecision::Write;
             }
             let has_force = has_flag(rest, "--force") || has_short_flag_char(rest, 'f');
             if has_force {
-                return CommandDecision::RequireConfirmTier2 {
-                    reason: "Overwriting an existing Git tag with `--force` requires confirmation."
-                        .into(),
-                    preview,
-                    allow_dont_ask_again: true,
-                };
+                return CommandDecision::Write;
             }
             let is_read_only = rest.is_empty()
                 || has_flag(rest, "--list")
@@ -282,10 +305,10 @@ pub fn classify_git_command(args: &[String]) -> CommandDecision {
                 || has_short_flag_char(rest, 'n')
                 || has_short_flag_char(rest, 'v');
             if is_read_only {
-                CommandDecision::AllowTier0
+                CommandDecision::ReadOnly
             } else {
                 // Creating a new lightweight or annotated tag (e.g. `git tag v0.2.0` or `git tag -a v0.2.0 -m "..."`)
-                CommandDecision::AllowTier1
+                CommandDecision::Write
             }
         }
 
@@ -302,7 +325,7 @@ pub fn classify_git_command(args: &[String]) -> CommandDecision {
                     ),
                 };
             }
-            CommandDecision::AllowTier1
+            CommandDecision::Write
         }
 
         "push" => {
@@ -321,7 +344,6 @@ pub fn classify_git_command(args: &[String]) -> CommandDecision {
                     reason: "Force-pushing (`--force` / `-f` / `+refspec`) is permanently blocked. Only verified `--force-with-lease=<non-protected-ref>:<40-hex-sha>` is permitted.".into(),
                 };
             }
-            let mut has_verified_lease = false;
             if has_flag(rest, "--force-with-lease") {
                 let Some(lease_val) = flag_value(rest, &["--force-with-lease"]) else {
                     return CommandDecision::DenyRedline {
@@ -335,44 +357,23 @@ pub fn classify_git_command(args: &[String]) -> CommandDecision {
                         reason: "Refused `--force-with-lease`: requires `<non-protected-ref>:<40-char-hex-sha>`.".into(),
                     };
                 }
-                has_verified_lease = true;
             }
             let has_delete = has_flag(rest, "--delete")
                 || has_short_flag_char(rest, 'd')
                 || rest.iter().any(|a| a.starts_with(':') && a.len() > 1);
-            if has_delete {
-                if rest.iter().any(|a| is_protected_ref_arg(a)) {
-                    return CommandDecision::DenyRedline {
-                        code: "protected_branch_delete",
-                        reason: "Deleting remote `main`/`master` is permanently blocked.".into(),
-                    };
-                }
-                return CommandDecision::RequireConfirmTier2 {
-                    reason: if has_verified_lease {
-                        "Deleting a verified remote development branch with `--force-with-lease` requires explicit confirmation."
-                    } else {
-                        "Deleting a remote branch or tag requires explicit user confirmation."
-                    }
-                    .into(),
-                    preview,
-                    allow_dont_ask_again: false,
+            if has_delete && rest.iter().any(|a| is_protected_ref_arg(a)) {
+                return CommandDecision::DenyRedline {
+                    code: "protected_branch_delete",
+                    reason: "Deleting remote `main`/`master` is permanently blocked.".into(),
                 };
             }
-            if has_verified_lease {
-                return CommandDecision::RequireConfirmTier2 {
-                    reason: "Pushing with `--force-with-lease` rewrites a remote branch and requires explicit confirmation.".into(),
-                    preview,
-                    allow_dont_ask_again: false,
-                };
-            }
-            // Normal non-force push (branch or tag):
-            CommandDecision::AllowTier1
+            CommandDecision::Write
         }
 
         "worktree" => {
             let sub = rest.first().map(String::as_str).unwrap_or("");
             match sub {
-                "" | "list" => CommandDecision::AllowTier0,
+                "" | "list" => CommandDecision::ReadOnly,
                 "remove" => {
                     if has_flag(rest, "--force") || has_short_flag_char(rest, 'f') {
                         CommandDecision::DenyRedline {
@@ -380,62 +381,27 @@ pub fn classify_git_command(args: &[String]) -> CommandDecision {
                             reason: "`git worktree remove --force` is permanently blocked. Use `manage_submit_worktree(op=\"remove\")` after verifying cleanliness.".into(),
                         }
                     } else {
-                        CommandDecision::RequireConfirmTier2 {
-                            reason: "Removing a Git worktree directly requires confirmation (prefer `manage_submit_worktree(op=\"remove\")` for Picket-owned submit worktrees).".into(),
-                            preview,
-                            allow_dont_ask_again: false,
-                        }
+                        CommandDecision::Write
                     }
                 }
-                _ => CommandDecision::RequireConfirmTier2 {
-                    reason: format!(
-                        "Running `git worktree {sub}` directly requires confirmation (prefer `manage_submit_worktree` so Picket tracks ownership and preflight snapshots)."
-                    ),
-                    preview,
-                    allow_dont_ask_again: false,
-                },
+                _ => CommandDecision::Write,
             }
         }
-
-        // Unconventional custom Git writes (cherry-pick, revert, merge, notes, etc.) require Tier 2 confirmation:
-        "revert" | "cherry-pick" | "merge" | "notes" => CommandDecision::RequireConfirmTier2 {
-            reason: format!(
-                "Custom Git write command `git {subcommand}` requires confirmation before execution."
-            ),
-            preview,
-            allow_dont_ask_again: true,
-        },
-
-        "pull" | "rebase" => CommandDecision::RequireConfirmTier2 {
-            reason: format!(
-                "Running `git {subcommand}` directly requires confirmation (prefer `sync_and_push` for lossless dirty-worktree rebase)."
-            ),
-            preview,
-            allow_dont_ask_again: true,
-        },
 
         "stash" => {
             let sub = rest.first().map(String::as_str).unwrap_or("");
             if matches!(sub, "list" | "show") {
-                CommandDecision::AllowTier0
+                CommandDecision::ReadOnly
             } else if matches!(sub, "drop" | "clear") {
                 CommandDecision::DenyRedline {
                     code: "destructive_stash",
                     reason: "`git stash drop/clear` is permanently blocked to avoid losing stashed user work.".into(),
                 }
             } else {
-                CommandDecision::RequireConfirmTier2 {
-                    reason: "Mutating Git stash entries requires confirmation.".into(),
-                    preview,
-                    allow_dont_ask_again: true,
-                }
+                CommandDecision::Write
             }
         }
 
-        _ => CommandDecision::RequireConfirmTier2 {
-            reason: format!("Unconventional Git command `git {subcommand}` requires confirmation."),
-            preview,
-            allow_dont_ask_again: true,
-        },
+        _ => CommandDecision::Write,
     }
 }

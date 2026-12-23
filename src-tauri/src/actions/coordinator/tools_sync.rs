@@ -298,16 +298,12 @@ pub(super) async fn handle_handoff_to_recovery(
         }
     }
 
-    let (mut session, trusted_update, links) = {
+    let (mut session, links) = {
         let meta = ctx.persist_meta();
         let Ok(st) = ctx.run_state.lock() else {
             return PiToolExecutionResult::error("Action run state lock is unavailable.");
         };
-        (
-            st.to_stored_session(&meta),
-            st.trusted_action_update.clone(),
-            st.links.clone(),
-        )
+        (st.to_stored_session(&meta), st.links.clone())
     };
     if let Some(live_wt) = live_snap
         .worktrees
@@ -362,7 +358,6 @@ pub(super) async fn handle_handoff_to_recovery(
     let event = ActionProgressEvent {
         protocol_version: ACTION_PROTOCOL_VERSION,
         session: public.clone(),
-        trusted_action_update: trusted_update.clone(),
         repository_snapshot: snapshot.clone(),
     };
 
@@ -374,7 +369,6 @@ pub(super) async fn handle_handoff_to_recovery(
         kind: "action",
         request_id: ctx.request_id.clone(),
         session: public,
-        trusted_action_update: trusted_update,
         repository_snapshot: snapshot,
     };
 
@@ -510,7 +504,6 @@ impl CustomActionCoordinator {
         let _ = on_progress(ActionProgressEvent {
             protocol_version: ACTION_PROTOCOL_VERSION,
             session: session.to_public(),
-            trusted_action_update: None,
             repository_snapshot: initial_snapshot.clone(),
         });
 
@@ -741,7 +734,6 @@ impl CustomActionCoordinator {
         let _ = on_progress(ActionProgressEvent {
             protocol_version: ACTION_PROTOCOL_VERSION,
             session: public.clone(),
-            trusted_action_update: None,
             repository_snapshot: final_snapshot.clone(),
         });
         Ok(ActionCommandReply {
@@ -749,7 +741,6 @@ impl CustomActionCoordinator {
             kind: "action",
             request_id: request_id.to_owned(),
             session: public,
-            trusted_action_update: None,
             repository_snapshot: final_snapshot,
         })
     }

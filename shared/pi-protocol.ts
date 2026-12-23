@@ -28,7 +28,6 @@ export const MAX_COMMAND_LINE_BYTES = PI_RUNTIME.maxLineBytes;
 type CommandOf<K extends PiCommand['type']> = Extract<PiCommand, { type: K }>;
 export type ProbeRequest = CommandOf<'probe'>;
 export type TestConnectionRequest = CommandOf<'testConnection'>;
-export type ReviewIgnoredOutputCommand = CommandOf<'reviewIgnoredOutput'>;
 export type RunCustomActionCommand = CommandOf<'runCustomAction'>;
 export type GenerateCustomActionCommand = CommandOf<'generateCustomAction'>;
 export type DiscoverRunCommandsCommand = CommandOf<'discoverRunCommands'>;
@@ -236,29 +235,6 @@ export function decodeCommand(line: string): PiCommand {
       ...(isAppLocale(command.locale) ? { locale: command.locale } : {}),
     };
   }
-  if (command.type === 'reviewIgnoredOutput') {
-    const intent = command.intent;
-    if (typeof command.path !== 'string' || !command.path || !isRecord(intent)
-      || typeof intent.actionPrompt !== 'string' || !intent.actionPrompt.trim()
-      || typeof intent.extraPrompt !== 'string'
-      || !(intent.followUpPrompt === undefined || typeof intent.followUpPrompt === 'string')
-      || !(command.locale === undefined || isAppLocale(command.locale))) {
-      throw new Error('Invalid reviewIgnoredOutput fields');
-    }
-    return {
-      type: 'reviewIgnoredOutput',
-      requestId: command.requestId,
-      context: decodeRequestContext(command.context),
-      model: decodeProviderSpec(command.model),
-      path: command.path,
-      intent: {
-        actionPrompt: intent.actionPrompt,
-        extraPrompt: intent.extraPrompt,
-        ...(typeof intent.followUpPrompt === 'string' ? { followUpPrompt: intent.followUpPrompt } : {}),
-      },
-      ...(isAppLocale(command.locale) ? { locale: command.locale } : {}),
-    };
-  }
   if (command.type === 'runCustomAction') {
     const mode = decodeRunMode(command.mode);
     const requiresActionPrompt = mode === 'customAction';
@@ -272,7 +248,6 @@ export function decodeCommand(line: string): PiCommand {
       || !(command.upstream === undefined || command.upstream === null || typeof command.upstream === 'string')
       || !(command.locale === undefined || command.locale === null || isAppLocale(command.locale))
       || !(command.commitLanguage === undefined || command.commitLanguage === null || isAppLocale(command.commitLanguage))
-      || !(command.approvalMode === undefined || command.approvalMode === null || command.approvalMode === 'ask' || command.approvalMode === 'auto' || command.approvalMode === 'allowAll')
       || !(command.previousCheckpoint === undefined || command.previousCheckpoint === null || typeof command.previousCheckpoint === 'string')) {
       throw new Error('Invalid runCustomAction fields');
     }
@@ -313,9 +288,6 @@ export function decodeCommand(line: string): PiCommand {
       ...(conflictFiles ? { conflictFiles } : {}),
       ...(isAppLocale(command.locale) ? { locale: command.locale } : {}),
       ...(isAppLocale(command.commitLanguage) ? { commitLanguage: command.commitLanguage } : {}),
-      ...(command.approvalMode === 'ask' || command.approvalMode === 'auto' || command.approvalMode === 'allowAll'
-        ? { approvalMode: command.approvalMode }
-        : {}),
       ...(skillOverrides ? { skillOverrides } : {}),
       ...(typeof command.previousCheckpoint === 'string' && command.previousCheckpoint.trim()
         ? { previousCheckpoint: command.previousCheckpoint }

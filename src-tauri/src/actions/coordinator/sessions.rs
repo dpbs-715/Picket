@@ -75,7 +75,7 @@ impl CustomActionCoordinator {
     ) -> ProgressEmitFn {
         let coordinator = self.clone();
         Arc::new(move |status, call, mut message, repository_snapshot| {
-            let (stored, trusted_action_update) = {
+            let stored = {
                 let Ok(mut state) = state.lock() else { return };
                 if status == ActionSessionStatus::Running && message.is_none() {
                     message = running_message.clone();
@@ -87,12 +87,11 @@ impl CustomActionCoordinator {
                 if coordinator.save_session_in_memory(&stored).is_err() {
                     return;
                 }
-                (stored, state.trusted_action_update.clone())
+                stored
             };
             send(ActionProgressEvent {
                 protocol_version: ACTION_PROTOCOL_VERSION,
                 session: stored.to_public(),
-                trusted_action_update,
                 repository_snapshot,
             });
         })

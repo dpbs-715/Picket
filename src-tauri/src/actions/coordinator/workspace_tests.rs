@@ -1,6 +1,6 @@
 //! End-to-end regression tests for Custom Action workspace tools (`edit_repo_file`,
 //! `run_repo_command`) and action-edited commit scope closure (`commit_exact_scope` with
-//! `editedPaths`), verifying Tier-2 confirmation + prompt-hash trust, Local Keep & unselected
+//! `editedPaths`), verifying scoped execution, Local Keep & unselected
 //! draft protection, tamper detection, and exact-scope Git commits.
 
 mod checkpoints;
@@ -65,7 +65,7 @@ fn git(dir: &Path, args: &[&str]) -> String {
     String::from_utf8_lossy(&out.stdout).trim().to_owned()
 }
 
-fn respond_tier2(
+fn respond_to_question(
     coordinator: CustomActionCoordinator,
     run_id: &str,
     confirm_call_id: &str,
@@ -109,7 +109,7 @@ fn respond_tier2(
             }
             tokio::time::sleep(Duration::from_millis(15)).await;
         }
-        panic!("Timed out delivering Tier-2 confirmation response for {call_id}");
+        panic!("Timed out delivering a question response for {call_id}");
     })
 }
 
@@ -219,7 +219,7 @@ echo "versionVerified=true tag=$1"
     let mut local_keep = HashSet::new();
     local_keep.insert("local.txt".to_owned());
 
-    let mut ctx = ActionToolContext {
+    let ctx = ActionToolContext {
         coordinator: coordinator.clone(),
         store: store.clone(),
         profile: ActionProfileKind::CustomAction.profile(),
@@ -231,7 +231,6 @@ echo "versionVerified=true tag=$1"
         root: root.clone(),
         storage_dir: storage.clone(),
         bundled_node_path: mock_bin.join("picket-node"),
-        output_reviewer: None,
         remotes: Vec::new(),
         frozen_selections: Vec::new(), // Simulates clicking release button with 0 pre-selected files
         live_changes: tree.files.clone(),
@@ -244,7 +243,6 @@ echo "versionVerified=true tag=$1"
         expected_hash: "prompt-hash-abc".into(),
         locale: LanguageKind::En,
         commit_language: LanguageKind::En,
-        approval_mode: ActionApprovalMode::Ask,
     };
 
     // 1. Guardrail rejections before any confirmation prompt:
@@ -280,40 +278,6 @@ echo "versionVerified=true tag=$1"
     .await;
     assert!(!non_unique_res.ok && non_unique_res.content.contains("matched 2 locations"));
 
-    // 2. User declines Tier-2 confirmation -> file remains untouched:
-    let decline_task = respond_tier2(
-        coordinator.clone(),
-        "run-rel-1",
-        "confirm-c-decline",
-        false,
-        false,
-    );
-    let declined = handle_edit_repo_file(
-        &ctx,
-        "c-decline",
-        &json!({
-            "path": "package.json",
-            "oldText": "\"version\": \"0.2.0\"",
-            "newText": "\"version\": \"0.2.1\""
-        }),
-    )
-    .await;
-    decline_task.await.unwrap();
-    assert!(!declined.ok);
-    assert!(
-        fs::read_to_string(root.join("package.json"))
-            .unwrap()
-            .contains("0.2.0")
-    );
-
-    // 3. User approves Tier-2 confirmation under Ask mode:
-    let approve_task = respond_tier2(
-        coordinator.clone(),
-        "run-rel-1",
-        "confirm-c-pkg",
-        true,
-        false,
-    );
     let pkg_res = handle_edit_repo_file(
         &ctx,
         "c-pkg",
@@ -324,12 +288,9 @@ echo "versionVerified=true tag=$1"
         }),
     )
     .await;
-    approve_task.await.unwrap();
     assert!(pkg_res.ok, "package.json edit failed: {}", pkg_res.content);
-    assert!(run_state.lock().unwrap().trusted_action_update.is_none());
 
-    // 4. Under global Auto mode, remaining 3 routine manifest edits + repo command verification proceed without re-prompting:
-    ctx.approval_mode = ActionApprovalMode::Auto;
+    // Routine manifest edits and command verification run without prompting.
     for (call_id, path, old_text, new_text) in [
         (
             "c-tauri",
@@ -359,7 +320,7 @@ echo "versionVerified=true tag=$1"
         assert!(res.ok, "Edit of {path} failed: {}", res.content);
     }
 
-    // 5. Hard redline still blocks forbidden binaries even after `skip_write_confirm` is true:
+    // Forbidden binaries remain blocked after successful writes.
     let blocked_cmd = handle_run_repo_command(
         &ctx,
         "c-bad-cmd",
@@ -573,7 +534,6 @@ async fn release_commits_do_not_reuse_request_ids_after_restart() {
             root: root.clone(),
             storage_dir: storage.clone(),
             bundled_node_path: storage.join("picket-node"),
-            output_reviewer: None,
             remotes: Vec::new(),
             frozen_selections: Vec::new(),
             live_changes: Vec::new(),
@@ -591,7 +551,6 @@ async fn release_commits_do_not_reuse_request_ids_after_restart() {
             expected_hash: "release-prompt-hash".into(),
             locale: LanguageKind::En,
             commit_language: LanguageKind::En,
-            approval_mode: ActionApprovalMode::Auto,
         };
         let edit = handle_edit_repo_file(
             &ctx,
@@ -681,7 +640,7 @@ echo "formatted"
 
     let run_state = Arc::new(Mutex::new(ActionRunState::default()));
     let local_keep = HashSet::from(["local.txt".to_owned()]);
-    let mut ctx = ActionToolContext {
+    let ctx = ActionToolContext {
         coordinator: coordinator.clone(),
         store: store.clone(),
         profile: ActionProfileKind::CustomAction.profile(),
@@ -693,7 +652,6 @@ echo "formatted"
         root: root.clone(),
         storage_dir: storage.clone(),
         bundled_node_path: mock_bin.join("picket-node"),
-        output_reviewer: None,
         remotes: Vec::new(),
         frozen_selections: Vec::new(),
         live_changes: tree.files.clone(),
@@ -706,7 +664,6 @@ echo "formatted"
         expected_hash: "prompt-hash-fmt".into(),
         locale: LanguageKind::En,
         commit_language: LanguageKind::En,
-        approval_mode: ActionApprovalMode::Ask,
     };
 
     // 1. write_repo_file rejects existing files, sensitive files, and Local Keep:
@@ -734,47 +691,20 @@ echo "formatted"
     .await;
     assert!(!keep_err.ok && keep_err.content.contains("Local Keep"));
 
-    // 2. write_repo_file honors Tier-2 decline and creates new file atomically on approval:
-    let decline_task = respond_tier2(
-        coordinator.clone(),
-        "run-ws-closure",
-        "confirm-w-decl",
-        false,
-        false,
-    );
-    let declined = handle_write_repo_file(
-        &ctx,
-        "w-decl",
-        &json!({ "path": "docs/CHANGELOG.md", "content": "# Changelog\n" }),
-    )
-    .await;
-    decline_task.await.unwrap();
-    assert!(!declined.ok);
-    assert!(!root.join("docs/CHANGELOG.md").exists());
-
-    let approve_task = respond_tier2(
-        coordinator.clone(),
-        "run-ws-closure",
-        "confirm-w-ok",
-        true,
-        false,
-    );
     let created = handle_write_repo_file(
         &ctx,
         "w-ok",
         &json!({ "path": "docs/CHANGELOG.md", "content": "# Changelog\n- Added release notes\n" }),
     )
     .await;
-    approve_task.await.unwrap();
     assert!(created.ok, "write_repo_file failed: {}", created.content);
     assert_eq!(
         fs::read_to_string(root.join("docs/CHANGELOG.md")).unwrap(),
         "# Changelog\n- Added release notes\n"
     );
 
-    // 3. Under global Auto mode, run_repo_command auto-tracks clean/new files (`src/app.ts`, `generated/info.txt`)
+    // 3. run_repo_command tracks clean/new files (`src/app.ts`, `generated/info.txt`)
     //    while EXCLUDING pre-existing unselected `draft.ts` and Local Keep `local.txt`:
-    ctx.approval_mode = ActionApprovalMode::Auto;
     let fmt_res = handle_run_repo_command(
         &ctx,
         "cmd-fmt",
@@ -982,7 +912,6 @@ async fn custom_action_supports_read_scope_diff_multigroup_commit_and_no_unreque
         root: root.clone(),
         storage_dir: storage.clone(),
         bundled_node_path: storage.join("picket-node"),
-        output_reviewer: None,
         remotes: Vec::new(),
         frozen_selections: selections.clone(),
         live_changes: tree.files.clone(),
@@ -995,7 +924,6 @@ async fn custom_action_supports_read_scope_diff_multigroup_commit_and_no_unreque
         expected_hash: "hash-split".into(),
         locale: LanguageKind::En,
         commit_language: LanguageKind::En,
-        approval_mode: ActionApprovalMode::Auto,
     };
 
     // 1. read_scope_diff works for selected files and refuses unselected files:
@@ -1180,7 +1108,6 @@ esac
         root: root.clone(),
         storage_dir: temp.path().to_path_buf(),
         bundled_node_path: temp.path().join("picket-node"),
-        output_reviewer: None,
         remotes: vec![parse_remote_url("origin", project).unwrap()],
         frozen_selections: selections,
         live_changes: tree.files.clone(),
@@ -1193,7 +1120,6 @@ esac
         expected_hash: "submit-hash".into(),
         locale: LanguageKind::En,
         commit_language: LanguageKind::En,
-        approval_mode: ActionApprovalMode::Auto,
     };
 
     let env = handle_check_cli_env(&ctx, false, "Check CLI".into()).await;
@@ -1364,7 +1290,6 @@ async fn custom_action_agent_first_recovery_handoff_and_zero_token_retry_push() 
         root: root.clone(),
         storage_dir: storage.clone(),
         bundled_node_path: storage.join("picket-node"),
-        output_reviewer: None,
         remotes: Vec::new(),
         frozen_selections: selections,
         live_changes: tree.files.clone(),
@@ -1377,7 +1302,6 @@ async fn custom_action_agent_first_recovery_handoff_and_zero_token_retry_push() 
         expected_hash: "hash-push".into(),
         locale: LanguageKind::En,
         commit_language: LanguageKind::En,
-        approval_mode: ActionApprovalMode::Auto,
     };
 
     // 1. commit_exact_scope(push: true) under AgentFirst commits locally and returns a verified recoveryHandle without auto-stopping:
@@ -1681,7 +1605,7 @@ async fn custom_action_final_turn_dangling_conflict_safety_net_surfaces_conflict
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn action_approval_modes_enforce_ask_auto_allow_all_and_preserve_redlines() {
+async fn scoped_writes_skip_prompts_but_decisions_and_redlines_remain() {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path().join("repo");
     let storage = temp.path().join("storage");
@@ -1710,12 +1634,12 @@ async fn action_approval_modes_enforce_ask_auto_allow_all_and_preserve_redlines(
     let target = ReadTarget {
         repository_id: tree.repository_id.clone(),
         worktree_id: tree.worktree_id.clone(),
-        session_id: "ws-approval-modes".into(),
+        session_id: "ws-scoped-writes".into(),
         scope_version: tree.status_version.clone(),
     };
     let coordinator = CustomActionCoordinator::default();
     let run_state = Arc::new(Mutex::new(ActionRunState::default()));
-    let mut ctx = ActionToolContext {
+    let ctx = ActionToolContext {
         coordinator: coordinator.clone(),
         store: store.clone(),
         profile: ActionProfileKind::CustomAction.profile(),
@@ -1727,7 +1651,6 @@ async fn action_approval_modes_enforce_ask_auto_allow_all_and_preserve_redlines(
         root: root.clone(),
         storage_dir: storage.clone(),
         bundled_node_path: mock_bin.join("picket-node"),
-        output_reviewer: None,
         remotes: Vec::new(),
         frozen_selections: Vec::new(),
         live_changes: tree.files.clone(),
@@ -1740,29 +1663,8 @@ async fn action_approval_modes_enforce_ask_auto_allow_all_and_preserve_redlines(
         expected_hash: "hash-modes".into(),
         locale: LanguageKind::En,
         commit_language: LanguageKind::En,
-        approval_mode: ActionApprovalMode::Ask,
     };
 
-    // 1. Ask mode prompts even for AllowTier1 routine git tag creation:
-    let decline_tag = respond_tier2(
-        coordinator.clone(),
-        "run-modes-1",
-        "confirm-g-ask-tag",
-        false,
-        false,
-    );
-    let declined_tag = super::tools_cli::handle_run_git(
-        &ctx,
-        "g-ask-tag",
-        &json!({ "args": ["tag", "v0.1.0"] }),
-        "Tagging v0.1.0".into(),
-    )
-    .await;
-    decline_tag.await.unwrap();
-    assert!(!declined_tag.ok);
-
-    // 2. Auto mode auto-allows AllowTier1 & routine edits, while STILL prompting HighRiskWrite (`tag -f`):
-    ctx.approval_mode = ActionApprovalMode::Auto;
     run_state.lock().unwrap().prompt_counts = Some(PromptCounts::default());
     ctx.checkpoint().await.unwrap();
     let load_counts = || {
@@ -1784,7 +1686,7 @@ async fn action_approval_modes_enforce_ask_auto_allow_all_and_preserve_redlines(
     .await;
     assert!(
         auto_edit.ok,
-        "Auto mode should allow routine edit_repo_file: {}",
+        "Expected scoped edit_repo_file: {}",
         auto_edit.content
     );
 
@@ -1797,70 +1699,46 @@ async fn action_approval_modes_enforce_ask_auto_allow_all_and_preserve_redlines(
     .await;
     assert!(
         auto_tag.ok,
-        "Auto mode should allow AllowTier1 git tag: {}",
+        "Expected in-scope git tag: {}",
         auto_tag.content
-    );
-
-    let decline_high_risk = respond_tier2(
-        coordinator.clone(),
-        "run-modes-1",
-        "confirm-g-auto-force-tag",
-        false,
-        false,
-    );
-    let auto_high_risk = super::tools_cli::handle_run_git(
-        &ctx,
-        "g-auto-force-tag",
-        &json!({ "args": ["tag", "-f", "v0.1.0"] }),
-        "Force tagging v0.1.0".into(),
-    )
-    .await;
-    decline_high_risk.await.unwrap();
-    assert!(
-        !auto_high_risk.ok,
-        "Auto mode must prompt on HighRiskWrite (`git tag -f`)"
     );
 
     assert_eq!(
         load_counts(),
         PromptCounts {
-            approval_mode: ActionApprovalMode::Auto,
             agent_questions: 0,
-            host_execution_confirmations: 1
+            host_execution_confirmations: 0
         }
     );
-    let answer = respond_tier2(coordinator.clone(), &ctx.run_id, "q-target", true, false);
+    let answer = respond_to_question(coordinator.clone(), &ctx.run_id, "q-target", true, false);
     let question = super::tools_cli::handle_message_user(&ctx, "q-target", json!({"questions":[{"id":"target", "header":"Target", "question":"Which target?", "options":[{"id":"approve-write", "label":"Main", "description":"Use main"},{"id":"test", "label":"Test", "description":"Use test"}]}]})).await;
     answer.await.unwrap();
     assert!(question.ok, "{}", question.content);
     assert_eq!(
         load_counts(),
         PromptCounts {
-            approval_mode: ActionApprovalMode::Auto,
             agent_questions: 1,
-            host_execution_confirmations: 1
+            host_execution_confirmations: 0
         }
     );
 
-    // 3. AllowAll auto-allows HighRiskWrite (`git tag -f`) while preserving ALL hard redlines:
-    ctx.approval_mode = ActionApprovalMode::AllowAll;
-    let allow_all_high_risk = super::tools_cli::handle_run_git(
+    let tag_update = super::tools_cli::handle_run_git(
         &ctx,
-        "g-allow-all-force-tag",
+        "g-update-tag",
         &json!({ "args": ["tag", "-f", "v0.1.0"] }),
         "Force tagging v0.1.0".into(),
     )
     .await;
     assert!(
-        allow_all_high_risk.ok,
-        "AllowAll should auto-allow non-redline HighRiskWrite: {}",
-        allow_all_high_risk.content
+        tag_update.ok,
+        "Expected permitted tag update without prompting: {}",
+        tag_update.content
     );
 
-    // Hard redlines remain unconditionally blocked under AllowAll:
+    // Hard redlines remain unconditional:
     let env_blocked = handle_edit_repo_file(
         &ctx,
-        "e-env-allowall",
+        "e-env",
         &json!({ "path": ".env", "oldText": "SECRET=1", "newText": "SECRET=2" }),
     )
     .await;
@@ -1868,7 +1746,7 @@ async fn action_approval_modes_enforce_ask_auto_allow_all_and_preserve_redlines(
 
     let keep_blocked = handle_edit_repo_file(
         &ctx,
-        "e-keep-allowall",
+        "e-keep",
         &json!({ "path": "keep.txt", "oldText": "keep=2", "newText": "keep=3" }),
     )
     .await;
@@ -1876,7 +1754,7 @@ async fn action_approval_modes_enforce_ask_auto_allow_all_and_preserve_redlines(
 
     let draft_blocked = handle_edit_repo_file(
         &ctx,
-        "e-draft-allowall",
+        "e-draft",
         &json!({ "path": "draft.txt", "oldText": "draft=2", "newText": "draft=3" }),
     )
     .await;
@@ -1884,7 +1762,7 @@ async fn action_approval_modes_enforce_ask_auto_allow_all_and_preserve_redlines(
 
     let rm_blocked = handle_run_repo_command(
         &ctx,
-        "cmd-rm-allowall",
+        "cmd-rm",
         &json!({ "command": "rm", "args": ["-rf", "app.txt"] }),
         "Running rm".into(),
     )
@@ -1956,7 +1834,6 @@ async fn edit_repo_file_rejects_staged_files_and_multigroup_commit_detects_exter
         root: root.clone(),
         storage_dir: storage.clone(),
         bundled_node_path: storage.join("picket-node"),
-        output_reviewer: None,
         remotes: Vec::new(),
         frozen_selections: selections,
         live_changes: tree.files.clone(),
@@ -1969,7 +1846,6 @@ async fn edit_repo_file_rejects_staged_files_and_multigroup_commit_detects_exter
         expected_hash: "hash-staged".into(),
         locale: LanguageKind::En,
         commit_language: LanguageKind::En,
-        approval_mode: ActionApprovalMode::Auto,
     };
 
     // 1. edit_repo_file must refuse editing a fully-staged file so index content isn't clobbered:
@@ -2081,7 +1957,6 @@ async fn recovery_request_validation_and_readonly_action_conflict_isolation() {
                     resume_from_run_id: None,
                     locale: LanguageKind::En,
                     commit_language: LanguageKind::En,
-                    approval_mode: ActionApprovalMode::Auto,
                 },
                 |_| {},
             )

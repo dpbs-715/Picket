@@ -719,7 +719,7 @@ exit 1
             ],
             &remotes
         ),
-        CommandDecision::AllowTier1
+        CommandDecision::Write
     );
 
     // Execute Issue #42 -> PR #101 -> merge PR #101 -> promotion PR #102 (v1.9.0 -> test) -> merge PR #102 -> close Issue #42:
@@ -866,7 +866,7 @@ exit 1
     ];
     assert!(matches!(
         classify_git_command(&delete_args),
-        CommandDecision::RequireConfirmTier2 { .. }
+        CommandDecision::Write
     ));
     let del_remote = exec_controlled_git(&repo, &delete_args, true, false)
         .await
@@ -1228,10 +1228,10 @@ fn phase3_policy_hardening_redlines() {
         CommandDecision::DenyRedline { .. }
     ));
 
-    // Worktree policy: list is Tier 0, remove --force is hard redline:
+    // Listing worktrees is read-only. Forced removal stays blocked.
     assert_eq!(
         classify_git_command(&["worktree".into(), "list".into(), "--porcelain".into()]),
-        CommandDecision::AllowTier0
+        CommandDecision::ReadOnly
     );
     assert!(matches!(
         classify_git_command(&[
@@ -1278,7 +1278,7 @@ fn phase3_policy_hardening_redlines() {
             format!("--force-with-lease=refs/heads/feat/ok:{sha}"),
             ":refs/heads/feat/ok".into()
         ]),
-        CommandDecision::RequireConfirmTier2 { .. }
+        CommandDecision::Write
     ));
 
     // GitHub `gh issue develop` and GitLab `glab mr approvers` / `glab api` cross-repo guards:
@@ -1300,7 +1300,7 @@ fn phase3_policy_hardening_redlines() {
             ],
             &gh_remotes
         ),
-        CommandDecision::AllowTier0
+        CommandDecision::ReadOnly
     );
     assert_eq!(
         classify_platform_cli_command(
@@ -1314,7 +1314,7 @@ fn phase3_policy_hardening_redlines() {
             ],
             &gh_remotes
         ),
-        CommandDecision::AllowTier1
+        CommandDecision::Write
     );
 
     let gl_remotes = vec![RemoteRepoIdentity {
@@ -1330,7 +1330,7 @@ fn phase3_policy_hardening_redlines() {
             &["mr".into(), "approvers".into(), "12".into()],
             &gl_remotes
         ),
-        CommandDecision::AllowTier0
+        CommandDecision::ReadOnly
     );
     assert_eq!(
         classify_platform_cli_command(
@@ -1338,7 +1338,7 @@ fn phase3_policy_hardening_redlines() {
             &["api".into(), "projects/:fullpath/merge_requests/12".into()],
             &gl_remotes
         ),
-        CommandDecision::AllowTier0
+        CommandDecision::ReadOnly
     );
     assert!(matches!(
         classify_platform_cli_command(

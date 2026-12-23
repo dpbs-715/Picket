@@ -51,7 +51,6 @@ async fn removing_an_open_repo_preserves_git_and_settings_and_never_restores_its
         revision,
         locale,
         theme: ThemeKind::System,
-        action_approval_mode: Default::default(),
         editor: EditorKind::Idea,
         default_commit_language: locale,
         repository_settings: vec![PersistedRepositorySettings {

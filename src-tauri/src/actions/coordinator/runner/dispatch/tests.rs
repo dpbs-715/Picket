@@ -13,20 +13,13 @@ async fn policy_pause_preserves_the_original_scope_problem_and_follow_up() {
         &ctx,
         PiToolName::ManageSubmitWorktree,
         &mut first,
-        false,
+        1,
         Instant::now(),
         "",
     );
     let mut second =
         PiToolExecutionResult::policy_rejection("use_commit_exact_scope", "raw output");
-    record_result(
-        &ctx,
-        PiToolName::RunGit,
-        &mut second,
-        false,
-        Instant::now(),
-        "",
-    );
+    record_result(&ctx, PiToolName::RunGit, &mut second, 2, Instant::now(), "");
     let message = second.details.as_ref().unwrap()["stopOnPolicyRejection"]
         .as_str()
         .unwrap();
@@ -48,6 +41,26 @@ async fn policy_pause_preserves_the_original_scope_problem_and_follow_up() {
             .description
             .contains("src/demo.ts")
     );
+}
+
+#[tokio::test]
+async fn distinct_policy_rejections_allow_diagnosis_but_identical_retries_stop() {
+    let (_temp, ctx) = context().await;
+    let ctx = Arc::new(ctx);
+    for (index, path) in ["one", "two", "two"].iter().enumerate() {
+        let result = dispatch(
+            ctx.clone(),
+            format!("try-{index}"),
+            PiToolName::RunGit,
+            json!({"args":["add", "--", path]}),
+        )
+        .await;
+        assert!(result.is_error);
+        assert_eq!(
+            result.details.unwrap()["stopOnPolicyRejection"].is_string(),
+            index == 2
+        );
+    }
 }
 
 #[tokio::test]

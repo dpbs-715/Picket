@@ -1,22 +1,20 @@
 //! Recognize the REST equivalent of adding one plain comment and bind it to a known remote.
 
 use super::{CommandDecision, classify_platform_cli_command};
-use crate::actions::types::{ActionApprovalMode, RemoteRepoIdentity};
+use crate::actions::types::RemoteRepoIdentity;
 
 pub(crate) fn prepare_platform_cli_command(
     cli: &str,
     args: Vec<String>,
     remotes: &[RemoteRepoIdentity],
-    mode: ActionApprovalMode,
     body_text: Option<&str>,
 ) -> (CommandDecision, Vec<String>) {
     let decision = classify_platform_cli_command(cli, &args, remotes);
-    if mode == ActionApprovalMode::Auto
-        && body_text.is_none()
-        && matches!(decision, CommandDecision::RequireConfirmTier2 { .. })
+    if body_text.is_none()
+        && matches!(decision, CommandDecision::Write)
         && let Some(scoped_args) = scoped_comment_args(cli, &args, remotes)
     {
-        return (CommandDecision::AllowTier1, scoped_args);
+        return (CommandDecision::Write, scoped_args);
     }
     (decision, args)
 }

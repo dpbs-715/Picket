@@ -1,9 +1,9 @@
 //! Controlled policy for `run_repo_command`:
 //! Discrete argv execution (zero shell interpolation), blocking shells, destructive/admin
 //! binaries, raw network transfer tools, and Picket-guarded CLIs (`git`/`gh`/`glab`/`brew`).
-//! Allowed repository commands are classified as writes and may require confirmation.
+//! Allowed repository commands run as writes inside the active checkout.
 
-use super::{CommandDecision, format_preview};
+use super::CommandDecision;
 use std::path::Path;
 
 const MAX_COMMAND_LEN: usize = 256;
@@ -208,10 +208,5 @@ pub fn classify_repo_command(command: &str, args: &[String]) -> CommandDecision 
         };
     }
 
-    let preview = format_preview(&clean, args);
-    CommandDecision::RequireConfirmTier2 {
-        reason: format!("Running local repository command `{clean}` requires confirmation."),
-        preview,
-        allow_dont_ask_again: true,
-    }
+    CommandDecision::Write
 }

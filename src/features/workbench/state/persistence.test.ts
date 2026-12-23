@@ -615,60 +615,18 @@ describe('Workbench cross-restart v2 persistence projection and hydration', () =
     });
   });
 
-  it('persists and cold-restores global actionApprovalMode (ask, auto, allowAll) and defaults legacy payloads to auto', () => {
-    let state = emptyWorkbench();
-    expect(state.actionApprovalMode).toBe('auto');
-
-    state = workbenchReducer(state, { type: 'actionApprovalMode', mode: 'ask' });
-    expect(state.actionApprovalMode).toBe('ask');
-    expect(state.settingsModified).toBe(true);
-
-    const saved = serializeWorkbenchPersistence(state, 4);
-    expect(saved.actionApprovalMode).toBe('ask');
-
-    const decoded = decodeWorkbenchRestoreReply({
-      protocolVersion: 2,
-      locale: saved.locale,
-      theme: saved.theme,
-      actionApprovalMode: saved.actionApprovalMode,
-      editor: saved.editor,
-      defaultCommitLanguage: saved.defaultCommitLanguage,
-      repositorySettings: saved.repositorySettings,
-      windowPreferences: saved.windowPreferences,
-      activeWorktreeId: saved.activeWorktreeId,
-      emptyPrompt: saved.emptyPrompt,
-      worktrees: saved.worktrees,
-      snapshots: [],
-      warning: null,
-    });
-    expect(decoded.actionApprovalMode).toBe('ask');
-    expect(workbenchReducer(emptyWorkbench(), { type: 'workbenchHydrated', restored: decoded }).actionApprovalMode).toBe('ask');
-
-    // Legacy payloads without actionApprovalMode default to 'auto':
-    const decodedLegacy = decodeWorkbenchRestoreReply({
-      protocolVersion: 2,
-      locale: 'en',
-      editor: 'idea',
-      activeWorktreeId: null,
-      emptyPrompt: '',
-      worktrees: [],
-      snapshots: [],
-      warning: null,
-    });
-    expect(decodedLegacy.actionApprovalMode).toBeUndefined();
-    expect(workbenchReducer(emptyWorkbench(), { type: 'workbenchHydrated', restored: decodedLegacy }).actionApprovalMode).toBe('auto');
-
-    // Invalid mode values are rejected by protocol decoder:
-    expect(() => decodeWorkbenchRestoreReply({
-      protocolVersion: 2,
-      locale: 'en',
-      actionApprovalMode: 'yolo',
-      editor: 'idea',
-      activeWorktreeId: null,
-      emptyPrompt: '',
-      worktrees: [],
-      snapshots: [],
-      warning: null,
-    })).toThrow(/protocol mismatch/i);
+  it('ignores retired approval preferences without losing drafts or persisting the setting again', () => {
+    for (const actionApprovalMode of ['ask', 'auto', 'allowAll', 'unknown', null, undefined]) {
+      const restored = decodeWorkbenchRestoreReply({
+        protocolVersion: 2, locale: 'en', editor: 'idea', activeWorktreeId: null,
+        emptyPrompt: 'preserve this', worktrees: [], snapshots: [], warning: null, actionApprovalMode,
+      });
+      expect(restored).not.toHaveProperty('actionApprovalMode');
+      const state = workbenchReducer(emptyWorkbench(), { type: 'workbenchHydrated', restored });
+      expect(state).not.toHaveProperty('actionApprovalMode');
+      const saved = serializeWorkbenchPersistence(state, 4);
+      expect(saved).toMatchObject({ emptyPrompt: 'preserve this' });
+      expect(saved).not.toHaveProperty('actionApprovalMode');
+    }
   });
 });

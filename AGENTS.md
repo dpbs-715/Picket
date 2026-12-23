@@ -14,6 +14,7 @@ Keep changes and tests with the owning feature. Reuse existing boundaries; keep 
 
 ## Agent-Led Custom Actions
 
+- First ask what concrete harm a restriction prevents. Remove needless barriers rather than adding a tool for each exception. Custom Actions run permitted in-scope writes directly, without a configurable approval mode. Keep genuine decisions and protected operations explicit; never infer authority from a historical cleanup receipt.
 - Before adding a scenario-specific branch, check whether the Agent received the relevant facts, has general tools to act on them, and can request the necessary user decision or authorization. Prefer fixing the missing capability or guidance over encoding a strategy for each Git error, file type, or business rule.
 - Let the Agent choose a strategy, explain trade-offs, ask about genuine ambiguity, and verify the outcome. Keep authorization, exact scope, validated writes, cancellation, and recovery evidence in Rust. Model output, skill text, and ordinary chat replies are not permission grants.
 - A failed tool is not necessarily a failed task. Return actionable, redacted facts and distinguish no change, confirmed effects, and uncertain results. Stop unsafe retries without losing the original blocker or verified progress. Reconcile against live state before continuing; never silently drop files or duplicate completed work.

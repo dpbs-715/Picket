@@ -5,7 +5,7 @@ export function createRunProjectShellTool(bridge: ToolBridge): AgentTool<any, Re
   return {
     name: 'run_project_shell',
     label: 'Run Isolated Shell',
-    description: 'Run an offline Bash text pipeline on explicitly named read-only project file copies or stdin. Action Approval controls whether Picket asks. Only system text commands and private temporary files are available; no network, Git CLI, project toolchain, or direct workspace writes. Results identify kept copies in localKeepInputs without widening write or commit scope. If stdoutTruncated or stderrTruncated is true, the result is partial; narrow the pipeline or return a count rather than relying on missing lines.',
+    description: 'Run an offline Bash text pipeline on explicitly named read-only project file copies or stdin. Only system text commands and private temporary files are available; no network, Git CLI, project toolchain, or direct workspace writes. Results identify kept copies in localKeepInputs without widening write or commit scope. If stdoutTruncated or stderrTruncated is true, the result is partial; narrow the pipeline or return a count rather than relying on missing lines.',
     parameters: {
       type: 'object', additionalProperties: false, required: ['script'],
       properties: {

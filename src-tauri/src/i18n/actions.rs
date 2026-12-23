@@ -96,34 +96,6 @@ pub const fn action_create_empty_request_error(locale: LanguageKind) -> &'static
     )
 }
 
-pub const fn action_tier2_header(locale: LanguageKind) -> &'static str {
-    tr(locale, "Run this command?", "要运行这条命令吗？")
-}
-
-pub const fn action_tier2_edit_header(locale: LanguageKind) -> &'static str {
-    tr(locale, "Edit this file?", "要修改这个文件吗？")
-}
-
-pub const fn action_tier2_create_header(locale: LanguageKind) -> &'static str {
-    tr(locale, "Create this file?", "要新建这个文件吗？")
-}
-
-pub fn action_write_command_details(
-    locale: LanguageKind,
-    directory: &str,
-    command: &str,
-    reason: Option<&str>,
-) -> String {
-    let target = match locale {
-        LanguageKind::En => format!("Working directory: {directory}\nCommand: {command}"),
-        LanguageKind::Zh => format!("工作目录：{directory}\n命令：{command}"),
-    };
-    match reason {
-        Some(reason) => format!("{target}\n{reason}"),
-        None => target,
-    }
-}
-
 pub fn action_write_file_details(locale: LanguageKind, directory: &str, path: &str) -> String {
     match locale {
         LanguageKind::En => format!("Working directory: {directory}\nFile: {path}"),
@@ -131,19 +103,7 @@ pub fn action_write_file_details(locale: LanguageKind, directory: &str, path: &s
     }
 }
 
-pub const fn action_tier2_approve_label(locale: LanguageKind) -> &'static str {
-    tr(locale, "Run command", "运行命令")
-}
-
-pub const fn action_tier2_edit_approve_label(locale: LanguageKind) -> &'static str {
-    tr(locale, "Apply edit", "修改文件")
-}
-
-pub const fn action_tier2_create_approve_label(locale: LanguageKind) -> &'static str {
-    tr(locale, "Create file", "新建文件")
-}
-
-pub const fn action_tier2_cancel_label(locale: LanguageKind) -> &'static str {
+pub const fn action_cancel_output_replacement(locale: LanguageKind) -> &'static str {
     tr(locale, "Skip this step", "跳过这一步")
 }
 
@@ -252,45 +212,6 @@ pub fn action_created_file_label(locale: LanguageKind, path: &str) -> String {
     match locale {
         LanguageKind::En => format!("Created {path}"),
         LanguageKind::Zh => format!("已新建 {path}"),
-    }
-}
-
-pub(crate) struct SubmitCleanupCopy {
-    pub title: &'static str,
-    pub confirmation: &'static str,
-    pub local: &'static str,
-    pub local_question: &'static str,
-    pub remote: &'static str,
-    pub remote_question: &'static str,
-    pub clean: &'static str,
-    pub delete: &'static str,
-    pub keep: &'static str,
-}
-
-pub(crate) fn submit_cleanup_copy(locale: LanguageKind) -> SubmitCleanupCopy {
-    match locale {
-        LanguageKind::En => SubmitCleanupCopy {
-            title: "Merged",
-            confirmation: "Waiting for cleanup confirmation",
-            local: "Local changes",
-            local_question: "Back up and clean verified duplicates? After merging back, Picket will fast-forward the original branch if safe, without rebasing or touching Local Keep edits.",
-            remote: "Remote branches",
-            remote_question: "Delete these merged development branches?",
-            clean: "Back up and clean",
-            delete: "Delete branches",
-            keep: "Keep",
-        },
-        LanguageKind::Zh => SubmitCleanupCopy {
-            title: "已合并",
-            confirmation: "等待清理确认",
-            local: "本地改动",
-            local_question: "是否备份并清理已核实的重复改动？合并回原分支后，Picket 会在安全时自动快进，不变基，也不改动本地保留文件。",
-            remote: "远端分支",
-            remote_question: "要删除这些已合并的开发分支吗？",
-            clean: "备份并清理",
-            delete: "删除分支",
-            keep: "保留",
-        },
     }
 }
 
@@ -502,14 +423,6 @@ pub(crate) fn action_workspace_revision_changed(locale: LanguageKind) -> &'stati
     )
 }
 
-pub(crate) fn action_output_review_denied(locale: LanguageKind) -> &'static str {
-    tr(
-        locale,
-        "The output overwrite conflicts with the task instructions. The file was not changed.",
-        "覆盖输出文件与本次任务的要求冲突。没有修改文件。",
-    )
-}
-
 pub(crate) fn action_replace_output_copy(locale: LanguageKind) -> (&'static str, &'static str) {
     match locale {
         LanguageKind::En => (
@@ -524,50 +437,11 @@ pub(crate) fn action_replace_output_copy(locale: LanguageKind) -> (&'static str,
 }
 
 #[cfg(target_os = "macos")]
-pub(crate) fn action_shell_confirmation(
-    locale: LanguageKind,
-) -> (&'static str, &'static str, &'static str, &'static str) {
-    match locale {
-        LanguageKind::En => (
-            "Allow isolated shell?",
-            "Run once",
-            "Runs offline on copies of the listed files. It cannot change the project or read other files.",
-            "Project files to copy:",
-        ),
-        LanguageKind::Zh => (
-            "允许在隔离环境运行命令？",
-            "仅运行这一次",
-            "命令只读取下列文件的副本，不联网，不能修改项目或读取其他文件。",
-            "要复制的项目文件：",
-        ),
-    }
-}
-
-#[cfg(target_os = "macos")]
-pub(crate) fn action_shell_local_keep_input(locale: LanguageKind) -> &'static str {
-    tr(locale, "Local Keep", "本地保留")
-}
-
-#[cfg(target_os = "macos")]
-pub(crate) fn action_shell_no_files(locale: LanguageKind) -> &'static str {
-    tr(locale, "None", "无")
-}
-
-#[cfg(target_os = "macos")]
 pub(crate) fn action_shell_unavailable(locale: LanguageKind) -> &'static str {
     tr(
         locale,
         "Picket cannot start an isolated shell for this worktree. No command was run.",
         "Picket 无法为当前工作树启动隔离环境，未执行命令。",
-    )
-}
-
-#[cfg(target_os = "macos")]
-pub(crate) fn action_shell_declined(locale: LanguageKind) -> &'static str {
-    tr(
-        locale,
-        "Isolated shell was not authorized; no command was run.",
-        "没有获得隔离执行授权，未执行命令。",
     )
 }
 

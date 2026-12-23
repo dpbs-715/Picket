@@ -42,7 +42,6 @@ interface Props {
   onClose(): void;
   onSave(action: CustomActionConfig, selectAsActive: boolean, syncTargetRepositoryIds: string[]): void;
   onDelete?(actionId: string): void;
-  onResetWriteTrust?(actionId: string): void;
   onGenerateWithPi?(
     requestId: string,
     userRequest: string,

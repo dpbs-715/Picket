@@ -126,7 +126,7 @@ export function createRunRepoCommandTool(
   return {
     name: 'run_repo_command',
     label: 'Run Local Repository Command',
-    description: 'Run a local executable inside the active worktree with discrete `command` and `args` (zero shell interpolation; never pass `&&`, `|`, redirects, or shell scripts). Picket handles command approval according to the selected mode. Permanently blocks shells (`sh`/`bash`/`zsh`), destructive/privileged/network binaries (`sudo`/`rm`/`mv`/`curl`/`wget`), and Picket-guarded CLIs (`git`/`gh`/`glab`/`brew`). Never copy files to an isolated submit worktree; use `manage_submit_worktree` for transfers. Falls back to bundled Node automatically when `command` is `node`.',
+    description: 'Run a local executable inside the active worktree with discrete `command` and `args` (zero shell interpolation; never pass `&&`, `|`, redirects, or shell scripts). Run only commands within the requested task. Permanently blocks shells (`sh`/`bash`/`zsh`), destructive/privileged/network binaries (`sudo`/`rm`/`mv`/`curl`/`wget`), and Picket-guarded CLIs (`git`/`gh`/`glab`/`brew`). Never copy files to an isolated submit worktree; use `manage_submit_worktree` for transfers. Falls back to bundled Node automatically when `command` is `node`.',
     parameters: {
       type: 'object',
       additionalProperties: false,

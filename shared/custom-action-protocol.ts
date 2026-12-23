@@ -2,7 +2,6 @@ import type {
   ActionActivity,
   ActionOutcome,
   ActionPhase,
-  ActionApprovalMode,
   ActionCommandReply,
   ActionProfileKind,
   ActionProgressEvent,
@@ -22,7 +21,6 @@ import type {
   SessionRecoveryAction,
   SessionRecoveryRequest,
   StartActionRequest,
-  TrustedActionUpdate,
 } from './generated';
 import {
   decodeMessageUserCard,
@@ -30,7 +28,6 @@ import {
 } from './message-user-protocol';
 import { decodeGitReadReply, GIT_READ_PROTOCOL_VERSION } from './git-read-protocol';
 import { isModelThinkingLevel } from './model-protocol';
-import { sha256Hex } from './sha256';
 import type { GitReadTarget, GitRepositorySnapshot } from './git-read-protocol';
 import {
   decodeWorkflowCommits,
@@ -49,13 +46,6 @@ export const CUSTOM_ACTION_PROTOCOL_VERSION = 1;
 export const BUILTIN_CPUSH_ACTION_ID = 'builtin:cpush';
 export const BUILTIN_PULL_REBASE_ACTION_ID = 'builtin:pull-rebase';
 
-export const ACTION_APPROVAL_MODES: readonly ActionApprovalMode[] = ['ask', 'auto', 'allowAll'];
-export const DEFAULT_ACTION_APPROVAL_MODE: ActionApprovalMode = 'auto';
-
-export function isActionApprovalMode(value: unknown): value is ActionApprovalMode {
-  return value === 'ask' || value === 'auto' || value === 'allowAll';
-}
-
 export const CUSTOM_ACTION_LIMITS = {
   maxPerRepo: 30,
   maxIdChars: 64,
@@ -72,7 +62,6 @@ export type ActionMessageKind = WorkflowMessageKind;
 
 export type {
   ActionActivity,
-  ActionApprovalMode,
   ActionCommandReply,
   ActionProfileKind,
   ActionProgressEvent,
@@ -92,7 +81,6 @@ export type {
   SessionRecoveryAction,
   SessionRecoveryRequest,
   StartActionRequest,
-  TrustedActionUpdate,
   WorkflowLink,
   WorkflowTimelineItem,
   WorkflowUiMessage,
@@ -128,20 +116,7 @@ export function normalizeCustomActionPrompt(prompt: string): string {
   return prompt.replace(/\r\n/g, '\n').trim();
 }
 
-export function computeCustomActionPromptHash(prompt: string): string {
-  return sha256Hex(normalizeCustomActionPrompt(prompt));
-}
-
-export function isCustomActionWriteTrusted(action: CustomActionConfig): boolean {
-  return Boolean(
-    action.skipWriteConfirm
-    && action.trustedPromptHash
-    && action.trustedPromptHash === computeCustomActionPromptHash(action.prompt),
-  );
-}
-
-// Only the definition may be copied across repositories, never the local write trust.
-export function sanitizeCustomActionDefinition(raw: CustomActionConfig): CustomActionConfig {
+export function sanitizeCustomActionConfig(raw: CustomActionConfig): CustomActionConfig {
   const id = raw.id.trim().slice(0, CUSTOM_ACTION_LIMITS.maxIdChars);
   const label = raw.label.trim().slice(0, CUSTOM_ACTION_LIMITS.maxLabelChars);
   const prompt = normalizeCustomActionPrompt(raw.prompt).slice(0, CUSTOM_ACTION_LIMITS.maxPromptChars);
@@ -155,14 +130,6 @@ export function sanitizeCustomActionDefinition(raw: CustomActionConfig): CustomA
     prompt,
     ...(isModelThinkingLevel(raw.thinkingLevel) ? { thinkingLevel: raw.thinkingLevel } : {}),
   };
-}
-
-export function sanitizeCustomActionConfig(raw: CustomActionConfig): CustomActionConfig {
-  const definition = sanitizeCustomActionDefinition(raw);
-  if (!raw.skipWriteConfirm || raw.trustedPromptHash !== computeCustomActionPromptHash(definition.prompt)) {
-    return definition;
-  }
-  return { ...definition, skipWriteConfirm: true, trustedPromptHash: raw.trustedPromptHash };
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -179,9 +146,7 @@ export function decodeCustomActionConfig(value: unknown): CustomActionConfig {
     || typeof value.label !== 'string' || !value.label.trim() || value.label.trim().length > CUSTOM_ACTION_LIMITS.maxLabelChars
     || typeof value.prompt !== 'string' || !value.prompt.trim() || value.prompt.trim().length > CUSTOM_ACTION_LIMITS.maxPromptChars
     || !(value.templateKey === undefined || value.templateKey === null || (typeof value.templateKey === 'string' && value.templateKey.trim().length <= CUSTOM_ACTION_LIMITS.maxIdChars))
-    || !(value.thinkingLevel === undefined || value.thinkingLevel === null || isModelThinkingLevel(value.thinkingLevel))
-    || !(value.skipWriteConfirm === undefined || value.skipWriteConfirm === null || typeof value.skipWriteConfirm === 'boolean')
-    || !(value.trustedPromptHash === undefined || value.trustedPromptHash === null || typeof value.trustedPromptHash === 'string')) {
+    || !(value.thinkingLevel === undefined || value.thinkingLevel === null || isModelThinkingLevel(value.thinkingLevel))) {
     throw new Error('Invalid custom action configuration.');
   }
   return sanitizeCustomActionConfig({
@@ -190,8 +155,6 @@ export function decodeCustomActionConfig(value: unknown): CustomActionConfig {
     label: value.label,
     prompt: value.prompt,
     ...(value.thinkingLevel != null ? { thinkingLevel: value.thinkingLevel } : {}),
-    ...(typeof value.skipWriteConfirm === 'boolean' ? { skipWriteConfirm: value.skipWriteConfirm } : {}),
-    ...(typeof value.trustedPromptHash === 'string' && value.trustedPromptHash ? { trustedPromptHash: value.trustedPromptHash } : {}),
   });
 }
 
@@ -204,21 +167,6 @@ function decodeOptionalSnapshot(raw: unknown): GitRepositorySnapshot | undefined
   });
   if (!decoded.snapshot) throw new Error('Invalid action repository snapshot.');
   return decoded.snapshot;
-}
-
-function decodeTrustedActionUpdate(raw: unknown): TrustedActionUpdate | undefined {
-  if (raw === undefined || raw === null) return undefined;
-  if (!isRecord(raw)
-    || typeof raw.repositoryId !== 'string' || !raw.repositoryId
-    || typeof raw.actionId !== 'string' || !raw.actionId
-    || typeof raw.trustedPromptHash !== 'string' || !raw.trustedPromptHash) {
-    throw new Error('Invalid trustedActionUpdate field.');
-  }
-  return {
-    repositoryId: raw.repositoryId,
-    actionId: raw.actionId,
-    trustedPromptHash: raw.trustedPromptHash,
-  };
 }
 
 function decodeOptionalUiMessage(raw: unknown): WorkflowUiMessage | null {
@@ -370,11 +318,9 @@ export function decodeActionProgressEvent(value: unknown): ActionProgressEvent {
     throw new Error('Action progress event protocol version mismatch.');
   }
   const repositorySnapshot = decodeOptionalSnapshot(value.repositorySnapshot);
-  const trustedActionUpdate = decodeTrustedActionUpdate(value.trustedActionUpdate);
   return {
     protocolVersion: ACTION_PROTOCOL_VERSION,
     session: decodeActionSessionSnapshot(value.session),
-    ...(trustedActionUpdate ? { trustedActionUpdate } : {}),
     ...(repositorySnapshot ? { repositorySnapshot } : {}),
   };
 }
@@ -387,13 +333,11 @@ export function decodeActionCommandReply(value: unknown): ActionCommandReply {
     throw new Error('Action command reply protocol mismatch.');
   }
   const repositorySnapshot = decodeOptionalSnapshot(value.repositorySnapshot);
-  const trustedActionUpdate = decodeTrustedActionUpdate(value.trustedActionUpdate);
   return {
     protocolVersion: ACTION_PROTOCOL_VERSION,
     kind: 'action',
     requestId: value.requestId,
     session: decodeActionSessionSnapshot(value.session),
-    ...(trustedActionUpdate ? { trustedActionUpdate } : {}),
     ...(repositorySnapshot ? { repositorySnapshot } : {}),
   };
 }

@@ -42,7 +42,6 @@ const MAX_DISCOVER_RUN_TOOL_CALLS = 12;
 
 const guardPolicies: Record<AgentExecutionProfileId, ToolLoopGuardPolicy> = {
   testConnection: { kind: 'none' },
-  reviewIgnoredOutput: { kind: 'fixed', maxCalls: 0 },
   cpush: { kind: 'adaptive', maxIdenticalConsecutive: 3, maxConsecutiveErrors: 6, runawayCeiling: 32 },
   resolveConflict: { kind: 'adaptive', maxIdenticalConsecutive: 3, maxConsecutiveErrors: 6, runawayCeiling: 64 },
   customAction: { kind: 'adaptive', ...CUSTOM_ACTION_GUARD_DEFAULTS },

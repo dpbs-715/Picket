@@ -148,38 +148,10 @@ export async function runSettingsUpdaterMotionChecks(harness: BrowserCheckHarnes
     'ActionFooter must disambiguate duplicate model display names across connections',
   );
 
-  // Opening Settings displays General -> Action Approval (Ask | Auto | Always Allow, default Auto)
-  // using a compact HelpTip icon instead of inline helper prose, and persists changes:
   await click('Settings');
-  const approvalAskBtn = document.querySelector<HTMLButtonElement>('[data-approval-option="ask"]');
-  const approvalAutoBtn = document.querySelector<HTMLButtonElement>('[data-approval-option="auto"]');
-  const approvalAllowAllBtn = document.querySelector<HTMLButtonElement>('[data-approval-option="allowAll"]');
-  const approvalHelpTip = document.querySelector<HTMLElement>('[aria-label="Action approval mode info"]');
-  assert(
-    !!approvalAskBtn && !!approvalAutoBtn && !!approvalAllowAllBtn
-      && approvalAutoBtn.getAttribute('aria-pressed') === 'true'
-      && approvalAllowAllBtn.textContent?.trim() === 'Always Allow'
-      && !document.querySelector('.settings-row-help')
-      && !!approvalHelpTip
-      && !document.querySelector('[data-slot="tooltip-content"][data-open]'),
-    'Settings -> General -> App must render 3-mode Action Approval control (Ask | Auto | Always Allow) with a hover HelpTip and no inline helper paragraph',
-  );
-  await clickElement(approvalAskBtn!);
-  await tick();
-  assert(
-    approvalAskBtn!.getAttribute('aria-pressed') === 'true'
-      && persistedPayloads.some((p) => p.actionApprovalMode === 'ask'),
-    'Selecting Ask in Action Approval must update aria-pressed and persist actionApprovalMode=ask',
-  );
-  await clickElement(approvalAllowAllBtn!);
-  await tick();
-  assert(
-    approvalAllowAllBtn!.getAttribute('aria-pressed') === 'true'
-      && persistedPayloads.some((p) => p.actionApprovalMode === 'allowAll'),
-    'Selecting Always Allow in Action Approval must update aria-pressed and persist actionApprovalMode=allowAll',
-  );
-  await clickElement(approvalAutoBtn!);
-  await tick();
+  assert(Boolean(document.querySelector('[data-setting-group="app-theme"]'))
+    && !document.querySelector('[data-setting-group="action-approval"], [data-approval-option]'),
+  'General settings should not offer an action approval switch');
 
   // A short content viewport makes both tab panels scroll even at the default window height.
   const settingsContent = document.querySelector<HTMLElement>('.settings-content')!;

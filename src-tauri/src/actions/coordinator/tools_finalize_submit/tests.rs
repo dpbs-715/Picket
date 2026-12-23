@@ -8,6 +8,7 @@ use crate::{
             SubmitWorktreeEntryState,
         },
         submit_worktree::sha256_hex,
+        types::*,
     },
     i18n::LanguageKind,
     models::store::ModelStore,
@@ -37,7 +38,7 @@ fn git(root: &Path, args: &[&str]) -> String {
 }
 
 #[tokio::test]
-async fn cleanup_follows_approval_mode_and_protects_local_drafts_and_advancing_branches() {
+async fn cleanup_runs_without_prompt_and_protects_drafts_and_advancing_branches() {
     let temp = tempfile::tempdir().unwrap();
     let root_dir = temp.path().join("repo");
     std::fs::create_dir(&root_dir).unwrap();
@@ -73,23 +74,26 @@ async fn cleanup_follows_approval_mode_and_protects_local_drafts_and_advancing_b
     let snapshot = store.open(root).await.unwrap();
     let tree = &snapshot.worktrees[0];
 
-    for (cancelled, advance_topic, allow_all) in [
-        (true, false, false),
-        (false, true, false),
-        (false, false, false),
-        (false, false, true),
-    ] {
-        let approval_mode = if allow_all {
-            ActionApprovalMode::AllowAll
-        } else {
-            ActionApprovalMode::Auto
-        };
+    for advance_topic in [true, false] {
         let coordinator = CustomActionCoordinator::default();
-        let run_id = format!("submit-{cancelled}-{advance_topic}-{allow_all}");
-        let on_question = coordinator.clone();
-        let reply_run = run_id.clone();
-        let reply_root = root.to_owned();
-        let approved_sha = sha.clone();
+        let run_id = format!("submit-{advance_topic}");
+        if advance_topic {
+            let advanced = git(
+                root,
+                &[
+                    "commit-tree",
+                    "topic^{tree}",
+                    "-p",
+                    &sha,
+                    "-m",
+                    "Concurrent commit",
+                ],
+            );
+            git(
+                root,
+                &["push", "origin", &format!("{advanced}:refs/heads/topic")],
+            );
+        }
         let run_state = Arc::new(Mutex::new(ActionRunState {
             submit_ledger: SubmitSessionLedger {
                 original_branch: Some("release".into()),
@@ -141,7 +145,6 @@ async fn cleanup_follows_approval_mode_and_protects_local_drafts_and_advancing_b
                 ..Default::default()
             },
             prompt_counts: Some(PromptCounts {
-                approval_mode,
                 ..Default::default()
             }),
             ..Default::default()
@@ -150,76 +153,8 @@ async fn cleanup_follows_approval_mode_and_protects_local_drafts_and_advancing_b
             coordinator,
             store: store.clone(),
             profile: ActionProfileKind::CustomAction.profile(),
-            emit: Arc::new(move |status, call, message, _| {
-                if status != crate::actions::types::ActionSessionStatus::NeedsDecision {
-                    return;
-                }
-                assert!(
-                    !allow_all,
-                    "Always Allow must run verified cleanup without a card"
-                );
-                let questionnaire = message.unwrap().questionnaire.unwrap();
-                assert_eq!(questionnaire.title.as_deref(), Some("Merged · test"));
-                let questions = questionnaire.questions.unwrap();
-                assert_eq!(
-                    (&questions[0].id[..], &questions[1].id[..]),
-                    (LOCAL, REMOTE)
-                );
-                assert!(questions[1].question.contains("origin/topic"));
-                assert!(
-                    questions
-                        .iter()
-                        .flat_map(|q| &q.options)
-                        .all(|option| option.preview.is_none())
-                );
-                if advance_topic {
-                    let advanced = git(
-                        &reply_root,
-                        &[
-                            "commit-tree",
-                            "topic^{tree}",
-                            "-p",
-                            &approved_sha,
-                            "-m",
-                            "Concurrent commit",
-                        ],
-                    );
-                    git(
-                        &reply_root,
-                        &["push", "origin", &format!("{advanced}:refs/heads/topic")],
-                    );
-                }
-                let answers = questions
-                    .into_iter()
-                    .enumerate()
-                    .map(|(index, question)| MessageUserAnswer {
-                        question_index: index,
-                        question_id: question.id,
-                        header: question.header,
-                        selected_option_ids: vec![if index == 0 {
-                            "keep".into()
-                        } else {
-                            APPROVE.into()
-                        }],
-                        selected_labels: Vec::new(),
-                        custom_text: None,
-                    })
-                    .collect();
-                on_question
-                    .respond_question(&RespondActionQuestionRequest {
-                        request_id: "response-cleanup".into(),
-                        run_id: reply_run.clone(),
-                        call_id: call.unwrap(),
-                        response: MessageUserResponse {
-                            cancelled,
-                            answers,
-                            unanswered: Vec::new(),
-                            global_note: None,
-                            dont_ask_again: None,
-                        },
-                        locale: LanguageKind::En,
-                    })
-                    .unwrap();
+            emit: Arc::new(|status, _, _, _| {
+                assert_ne!(status, ActionSessionStatus::NeedsDecision)
             }),
             raw_emit: Arc::new(|_| {}),
             run_state: Arc::clone(&run_state),
@@ -228,7 +163,6 @@ async fn cleanup_follows_approval_mode_and_protects_local_drafts_and_advancing_b
             root: root.to_owned(),
             storage_dir: root.join("storage"),
             bundled_node_path: root.join("picket-node"),
-            output_reviewer: None,
             remotes: vec![RemoteRepoIdentity {
                 remote: "origin".into(),
                 platform: "github",
@@ -252,17 +186,13 @@ async fn cleanup_follows_approval_mode_and_protects_local_drafts_and_advancing_b
             expected_hash: String::new(),
             locale: LanguageKind::En,
             commit_language: LanguageKind::En,
-            approval_mode,
         };
         let result = finalize_submit_cleanup(&ctx, "finish", "Cleanup".into()).await;
         assert!(result.ok && !result.is_error, "{}", result.content);
         let outcome: Value = serde_json::from_str(&result.content).unwrap();
         assert_eq!(outcome["available"], true, "{outcome}");
-        assert_eq!(outcome["cancelled"], cancelled);
-        if cancelled {
-            assert_eq!(outcome["remote"], "kept");
-            assert_eq!(outcome["remoteResults"], json!([]));
-        } else {
+        assert_eq!(outcome["cancelled"], false);
+        {
             assert_eq!(outcome["remote"], "attempted");
             assert_eq!(outcome["remoteResults"].as_array().unwrap().len(), 1);
             let branch = &outcome["remoteResults"][0];
@@ -271,7 +201,7 @@ async fn cleanup_follows_approval_mode_and_protects_local_drafts_and_advancing_b
             assert_eq!(branch["deleted"], !advance_topic);
             assert_eq!(branch["error"].is_string(), advance_topic);
         }
-        if allow_all {
+        {
             assert_eq!(
                 outcome["local"]["cleanedPaths"],
                 json!(["duplicate.txt"]),
@@ -284,12 +214,6 @@ async fn cleanup_follows_approval_mode_and_protects_local_drafts_and_advancing_b
             let saved = manifest["entries"][0]["worktreeCopyFile"].as_str().unwrap();
             assert_eq!(std::fs::read(backup.join(saved)).unwrap(), duplicate);
             assert!(!root.join("duplicate.txt").exists());
-        } else {
-            assert_eq!(outcome["local"], "kept");
-            assert_eq!(
-                std::fs::read(root.join("duplicate.txt")).unwrap(),
-                duplicate
-            );
         }
         assert_eq!(
             std::fs::read_to_string(root.join("draft.txt")).unwrap(),
@@ -302,18 +226,19 @@ async fn cleanup_follows_approval_mode_and_protects_local_drafts_and_advancing_b
                 .prompt_counts
                 .unwrap()
                 .host_execution_confirmations,
-            if allow_all { 0 } else { 1 }
+            0
         );
         assert_eq!(
             git(root, &["ls-remote", "origin", "refs/heads/topic"]).is_empty(),
-            !cancelled && !advance_topic
+            !advance_topic
         );
         let repeated = finalize_submit_cleanup(&ctx, "repeat", "Cleanup".into()).await;
         assert_eq!(
             serde_json::from_str::<Value>(&repeated.content).unwrap()["alreadyHandled"],
             true
         );
-        if !allow_all {
+        if advance_topic {
+            std::fs::write(root.join("duplicate.txt"), duplicate).unwrap();
             git(
                 &root.join("remote.git"),
                 &["update-ref", "refs/heads/topic", &sha],

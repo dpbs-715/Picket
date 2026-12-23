@@ -646,7 +646,7 @@ describe('Phase 2 Pi sidecar runCustomAction & generateCustomAction tool loops',
     });
   });
 
-  it('fences subsequent tool calls in the same turn after message_user returns stopAgent and injects approvalMode guidance', async () => {
+  it('fences subsequent tool calls in the same turn after message_user returns stopAgent and limits autonomy to authorized work', async () => {
     let seenSystemPrompt = '';
     const srv = await startMockOpenAiServer((body, callIndex) => {
       if (callIndex === 1) {
@@ -707,7 +707,6 @@ describe('Phase 2 Pi sidecar runCustomAction & generateCustomAction tool loops',
         localKeepPaths: [],
         locale: 'en',
         commitLanguage: 'en',
-        approvalMode: 'ask',
       },
       (event) => {
         events.push(event);
@@ -732,7 +731,7 @@ describe('Phase 2 Pi sidecar runCustomAction & generateCustomAction tool loops',
     );
 
     await runner.run();
-    expect(seenSystemPrompt).toContain('Host write-approval mode is `ask`');
+    expect(seenSystemPrompt).toContain('within the authorized scope');
     expect(executedTools).toEqual(['message_user']);
     const done = events.find((e) => e.type === 'customActionCompleted');
     expect(done).toMatchObject({

@@ -32,7 +32,7 @@ fn platform_repo_selector_matches_the_configured_web_instance() {
                 &vecs(&["mr", "list", "--repo", selector]),
                 std::slice::from_ref(&remote),
             ),
-            CommandDecision::AllowTier0
+            CommandDecision::ReadOnly
         );
     }
     for selector in [
@@ -56,78 +56,91 @@ fn platform_repo_selector_matches_the_configured_web_instance() {
 }
 
 #[test]
-fn git_policy_enforces_tier0_tier1_tier2_and_hard_redlines() {
-    // Tier 0 read-only:
+fn reflog_diagnostics_do_not_grant_reflog_writes() {
+    for args in [
+        vec!["reflog"],
+        vec!["reflog", "show", "feature", "--oneline", "-n", "5"],
+        vec!["reflog", "HEAD"],
+        vec!["reflog", "exists", "refs/heads/topic"],
+    ] {
+        assert_eq!(
+            classify_git_command(&vecs(&args)),
+            CommandDecision::ReadOnly
+        );
+    }
+    for args in [
+        vec!["reflog", "delete", "HEAD@{1}"],
+        vec!["reflog", "drop", "--all"],
+        vec!["reflog", "expire", "--all"],
+        vec!["reflog", "write"],
+        vec!["reflog", "show", "--output=local"],
+        vec!["reflog", "show", "--ext-diff"],
+    ] {
+        assert!(matches!(
+            classify_git_command(&vecs(&args)),
+            CommandDecision::DenyRedline { .. }
+        ));
+    }
+}
+
+#[test]
+fn git_policy_distinguishes_reads_writes_and_hard_redlines() {
+    // Inspection:
     assert_eq!(
         classify_git_command(&vecs(&["status", "--short"])),
-        CommandDecision::AllowTier0
+        CommandDecision::ReadOnly
     );
     assert_eq!(
         classify_git_command(&vecs(&["tag", "-l"])),
-        CommandDecision::AllowTier0
+        CommandDecision::ReadOnly
     );
     assert_eq!(
         classify_git_command(&vecs(&["branch", "--list"])),
-        CommandDecision::AllowTier0
+        CommandDecision::ReadOnly
     );
     assert_eq!(
         classify_git_command(&vecs(&["fetch", "origin"])),
-        CommandDecision::AllowTier0
+        CommandDecision::ReadOnly
     );
 
-    // Tier 1 routine writes:
+    // Routine writes:
     assert_eq!(
         classify_git_command(&vecs(&["tag", "v0.2.0"])),
-        CommandDecision::AllowTier1
+        CommandDecision::Write
     );
     assert_eq!(
         classify_git_command(&vecs(&["tag", "-a", "v0.2.0", "-m", "Release v0.2.0"])),
-        CommandDecision::AllowTier1
+        CommandDecision::Write
     );
     assert_eq!(
         classify_git_command(&vecs(&["push", "origin", "v0.2.0"])),
-        CommandDecision::AllowTier1
+        CommandDecision::Write
     );
     assert_eq!(
         classify_git_command(&vecs(&["switch", "-c", "feat/issue-42"])),
-        CommandDecision::AllowTier1
+        CommandDecision::Write
     );
 
-    // Tier 2 confirmations:
+    // Other permitted writes:
     assert!(matches!(
         classify_git_command(&vecs(&["tag", "-d", "v0.2.0"])),
-        CommandDecision::RequireConfirmTier2 {
-            allow_dont_ask_again: false,
-            ..
-        }
+        CommandDecision::Write
     ));
     assert!(matches!(
         classify_git_command(&vecs(&["branch", "-D", "feat/old"])),
-        CommandDecision::RequireConfirmTier2 {
-            allow_dont_ask_again: false,
-            ..
-        }
+        CommandDecision::Write
     ));
     assert!(matches!(
         classify_git_command(&vecs(&["push", "origin", "--delete", "feat/old"])),
-        CommandDecision::RequireConfirmTier2 {
-            allow_dont_ask_again: false,
-            ..
-        }
+        CommandDecision::Write
     ));
     assert!(matches!(
         classify_git_command(&vecs(&["tag", "-f", "v0.2.0"])),
-        CommandDecision::RequireConfirmTier2 {
-            allow_dont_ask_again: true,
-            ..
-        }
+        CommandDecision::Write
     ));
     assert!(matches!(
         classify_git_command(&vecs(&["revert", "HEAD"])),
-        CommandDecision::RequireConfirmTier2 {
-            allow_dont_ask_again: true,
-            ..
-        }
+        CommandDecision::Write
     ));
 
     // Permanent hard redlines:
@@ -171,10 +184,7 @@ fn git_policy_enforces_tier0_tier1_tier2_and_hard_redlines() {
             "origin",
             "feat/x"
         ])),
-        CommandDecision::RequireConfirmTier2 {
-            allow_dont_ask_again: false,
-            ..
-        }
+        CommandDecision::Write
     ));
     assert!(matches!(
         classify_git_command(&vecs(&["reset", "--hard", "HEAD~1"])),
@@ -218,21 +228,21 @@ fn platform_cli_policy_enforces_sha_guards_admin_block_and_repo_scope() {
     let remotes = sample_github_remotes();
     let valid_sha = "0123456789abcdef0123456789abcdef01234567";
 
-    // Tier 0 reads:
+    // Reads:
     assert_eq!(
         classify_platform_cli_command("gh", &vecs(&["pr", "view", "12"]), &remotes),
-        CommandDecision::AllowTier0
+        CommandDecision::ReadOnly
     );
     assert_eq!(
         classify_platform_cli_command("gh", &vecs(&["auth", "status"]), &remotes),
-        CommandDecision::AllowTier0
+        CommandDecision::ReadOnly
     );
     assert_eq!(
         classify_platform_cli_command("gh", &vecs(&["workflow", "view", "release.yml"]), &remotes),
-        CommandDecision::AllowTier0
+        CommandDecision::ReadOnly
     );
 
-    // Tier 1 writes with valid guard & matching repo:
+    // Writes with valid guard and matching repo:
     assert_eq!(
         classify_platform_cli_command(
             "gh",
@@ -248,7 +258,7 @@ fn platform_cli_policy_enforces_sha_guards_admin_block_and_repo_scope() {
             ]),
             &remotes
         ),
-        CommandDecision::AllowTier1
+        CommandDecision::Write
     );
     assert_eq!(
         classify_platform_cli_command(
@@ -256,7 +266,7 @@ fn platform_cli_policy_enforces_sha_guards_admin_block_and_repo_scope() {
             &vecs(&["mr", "approve", "9", "--sha", valid_sha]),
             &remotes
         ),
-        CommandDecision::AllowTier1
+        CommandDecision::Write
     );
     assert_eq!(
         classify_platform_cli_command(
@@ -264,7 +274,7 @@ fn platform_cli_policy_enforces_sha_guards_admin_block_and_repo_scope() {
             &vecs(&["mr", "merge", "9", "--sha", valid_sha]),
             &remotes
         ),
-        CommandDecision::AllowTier1
+        CommandDecision::Write
     );
 
     // Hard redlines:
@@ -328,8 +338,7 @@ fn platform_cli_policy_enforces_sha_guards_admin_block_and_repo_scope() {
 }
 
 #[test]
-fn repo_command_policy_blocks_redlines_and_requires_tier2_for_valid_commands() {
-    // Valid discrete-argv commands require Tier-2 preview confirmation with prompt-bound trust:
+fn repo_command_policy_blocks_redlines_and_allows_scoped_commands() {
     assert!(matches!(
         classify_repo_command(
             "node",
@@ -340,31 +349,19 @@ fn repo_command_policy_blocks_redlines_and_requires_tier2_for_valid_commands() {
                 "v0.2.1"
             ])
         ),
-        CommandDecision::RequireConfirmTier2 {
-            allow_dont_ask_again: true,
-            ..
-        }
+        CommandDecision::Write
     ));
     assert!(matches!(
         classify_repo_command("pnpm", &vecs(&["check"])),
-        CommandDecision::RequireConfirmTier2 {
-            allow_dont_ask_again: true,
-            ..
-        }
+        CommandDecision::Write
     ));
     assert!(matches!(
         classify_repo_command("python3.12", &vecs(&["-m", "pytest"])),
-        CommandDecision::RequireConfirmTier2 {
-            allow_dont_ask_again: true,
-            ..
-        }
+        CommandDecision::Write
     ));
     assert!(matches!(
         classify_repo_command("./scripts/verify.mjs", &vecs(&["--strict"])),
-        CommandDecision::RequireConfirmTier2 {
-            allow_dont_ask_again: true,
-            ..
-        }
+        CommandDecision::Write
     ));
 
     // Picket-dedicated CLIs are permanently redirected to their guarded tools:
@@ -466,8 +463,7 @@ fn repo_command_policy_blocks_redlines_and_requires_tier2_for_valid_commands() {
 }
 
 #[test]
-fn auto_prepares_only_scoped_plain_api_comments_as_routine_writes() {
-    use crate::actions::types::ActionApprovalMode::{AllowAll, Ask, Auto};
+fn scopes_plain_api_comments_to_the_configured_remote() {
     let github = sample_github_remotes();
     let github_path = "repos/dpbs-715/Picket/issues/42/comments";
     let gitlab = vec![RemoteRepoIdentity {
@@ -498,9 +494,8 @@ fn auto_prepares_only_scoped_plain_api_comments_as_routine_writes() {
             "-f",
             "body=First line\nSecond line",
         ]);
-        let (decision, scoped) =
-            prepare_platform_cli_command(cli, args.clone(), remotes, Auto, None);
-        assert_eq!(decision, CommandDecision::AllowTier1);
+        let (decision, scoped) = prepare_platform_cli_command(cli, args.clone(), remotes, None);
+        assert_eq!(decision, CommandDecision::Write);
         assert_eq!(
             scoped,
             vecs(&[
@@ -514,13 +509,11 @@ fn auto_prepares_only_scoped_plain_api_comments_as_routine_writes() {
                 "body=First line\nSecond line"
             ])
         );
-        for (mode, attached_body) in [(Ask, None), (AllowAll, None), (Auto, Some("attached"))] {
+        {
+            let attached_body = Some("attached");
             let (decision, original) =
-                prepare_platform_cli_command(cli, args.clone(), remotes, mode, attached_body);
-            assert!(matches!(
-                decision,
-                CommandDecision::RequireConfirmTier2 { .. }
-            ));
+                prepare_platform_cli_command(cli, args.clone(), remotes, attached_body);
+            assert!(matches!(decision, CommandDecision::Write));
             assert_eq!(original, args);
         }
     }
@@ -545,12 +538,8 @@ fn auto_prepares_only_scoped_plain_api_comments_as_routine_writes() {
         ]),
         vecs(&["api", github_path, "--input", "payload.json"]),
     ] {
-        let (decision, original) =
-            prepare_platform_cli_command("gh", args.clone(), &github, Auto, None);
-        assert!(matches!(
-            decision,
-            CommandDecision::RequireConfirmTier2 { .. }
-        ));
+        let (decision, original) = prepare_platform_cli_command("gh", args.clone(), &github, None);
+        assert!(matches!(decision, CommandDecision::Write));
         assert_eq!(original, args);
     }
     let (cross_repo, _) = prepare_platform_cli_command(
@@ -562,7 +551,6 @@ fn auto_prepares_only_scoped_plain_api_comments_as_routine_writes() {
             "body=hi",
         ]),
         &github,
-        Auto,
         None,
     );
     assert!(matches!(cross_repo, CommandDecision::DenyRedline { .. }));
@@ -575,11 +563,7 @@ fn auto_prepares_only_scoped_plain_api_comments_as_routine_writes() {
             "body=comment\n/close",
         ]),
         &gitlab,
-        Auto,
         None,
     );
-    assert!(matches!(
-        quick_action,
-        CommandDecision::RequireConfirmTier2 { .. }
-    ));
+    assert!(matches!(quick_action, CommandDecision::Write));
 }

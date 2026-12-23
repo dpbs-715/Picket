@@ -201,8 +201,8 @@ export async function runCustomActionsChecks(harness: BrowserCheckHarness) {
     const phase2QuestionResponses: Array<{ runId: string; callId: string; options: string[] }> = [];
     let resolvePendingGen: (() => void) | null = null;
     const rejectedReplies: string[] = [];
-    let resolvePendingTier2: (() => void) | null = null;
-    let holdTier2Completion = false;
+    let resolvePendingOutputDecision: (() => void) | null = null;
+    let holdOutputDecisionCompletion = false;
     const phase2State = fixture('typing');
     phase2State.worktrees[0].selectedIds = [];
     phase2State.worktrees[0].files = [];
@@ -268,9 +268,9 @@ export async function runCustomActionsChecks(harness: BrowserCheckHarness) {
         }
         if (request.callId === 'confirm-tc-1') {
           // Intentionally let the test assert the post-IPC loading state before releasing backend completion.
-          if (!holdTier2Completion) {
-            resolvePendingTier2?.();
-            resolvePendingTier2 = null;
+          if (!holdOutputDecisionCompletion) {
+            resolvePendingOutputDecision?.();
+            resolvePendingOutputDecision = null;
           }
         }
         return true;
@@ -278,7 +278,8 @@ export async function runCustomActionsChecks(harness: BrowserCheckHarness) {
       async execute(command) {
         phase2Cmds.push(command);
         if (command.kind === 'startAction' && command.profile === 'customAction' && command.action) {
-          const question = 'Working directory: /test-only/order-pay\nCommand: git tag --annotate v0.2.0';
+          assert(!('approvalMode' in command), 'Actions must not send a write preference');
+          const question = 'Working directory: /test-only/order-pay\nFile: reports/release.txt';
           phase2Sub.receive?.({
             type: 'actionProgress',
             progress: {
@@ -300,17 +301,17 @@ export async function runCustomActionsChecks(harness: BrowserCheckHarness) {
                 pendingCallId: 'confirm-tc-1',
                 summary: '',
                 message: {
-                  id: 'ask-tier2-1',
+                  id: 'ask-output-1',
                   kind: 'question',
-                  title: 'Run this command?',
+                  title: 'Replace ignored output?',
                   description: question,
                   questionnaire: {
                     questions: [{
                       id: 'confirm-write',
-                      header: 'Run this command?',
+                      header: 'Replace ignored output?',
                       question,
                       options: [
-                        { id: 'approve-write', label: 'Run command', description: '' },
+                        { id: 'approve-write', label: 'Replace ignored output', description: '' },
                         { id: 'cancel-write', label: 'Skip this step', description: '' },
                       ],
                     }],
@@ -328,7 +329,7 @@ export async function runCustomActionsChecks(harness: BrowserCheckHarness) {
             if (phase2QuestionResponses.some((r) => r.callId === 'confirm-tc-1')) {
               resolve();
             } else {
-              resolvePendingTier2 = resolve;
+              resolvePendingOutputDecision = resolve;
             }
           });
           return {
@@ -462,19 +463,19 @@ export async function runCustomActionsChecks(harness: BrowserCheckHarness) {
     await tick();
     assert(phase2Cmds.some((command) => command.kind === 'startAction' && command.action?.thinkingLevel === 'high'),
       'The selected thinking override must reach the custom action request');
-    assert(Boolean(document.querySelector('.message-expanded')), 'Tier-2 write confirmation should open in MessageDock');
+    assert(Boolean(document.querySelector('.message-expanded')), 'Ignored output replacement should open in MessageDock');
     const approveBtn = document.querySelector<HTMLButtonElement>('.d2-opt-btn[data-option-id="approve-write"]')!;
     const cancelOptBtn = document.querySelector<HTMLButtonElement>('.d2-opt-btn[data-option-id="cancel-write"]')!;
     const approvalShell = approveBtn.closest<HTMLElement>('.d2-opt-shell')!;
     const approvalPrompt = document.querySelector('.d2-question-prompt')!;
     assert(
       mainBtn.textContent?.trim() === 'View Request'
-        && approvalPrompt.textContent?.includes('Working directory: /test-only/order-pay\nCommand: git tag --annotate v0.2.0')
+        && approvalPrompt.textContent?.includes('Working directory: /test-only/order-pay\nFile: reports/release.txt')
         && !document.querySelector('.message-expanded .d2-preview-btn, .message-expanded .option-recommended-badge')
         && cancelOptBtn.textContent?.trim() === 'Skip this step',
-      'Native write approval must show its target before the choices, no preview or recommendation, and no C-Push label for a custom action',
+      'Ignored output replacement must show its target before the choices, no preview or recommendation, and no C-Push label for a custom action',
     );
-    holdTier2Completion = true;
+    holdOutputDecisionCompletion = true;
     await clickElement(approveBtn);
     await tick();
     assert(
@@ -492,10 +493,10 @@ export async function runCustomActionsChecks(harness: BrowserCheckHarness) {
       phase2QuestionResponses.filter((r) => r.callId === 'confirm-tc-1').length === 1,
       `Duplicate clicks during loading window must not send multiple responses: ${JSON.stringify(phase2QuestionResponses)}`,
     );
-    holdTier2Completion = false;
+    holdOutputDecisionCompletion = false;
     await act(async () => {
-      resolvePendingTier2?.();
-      resolvePendingTier2 = null;
+      resolvePendingOutputDecision?.();
+      resolvePendingOutputDecision = null;
     });
     await waitUntil(
       () => text().includes('Release Tag completed') && Boolean(document.querySelector('.d2-link-pill')),
@@ -503,7 +504,7 @@ export async function runCustomActionsChecks(harness: BrowserCheckHarness) {
     );
     assert(
       phase2QuestionResponses.some((r) => r.callId === 'confirm-tc-1' && r.options.join(',') === 'approve-write'),
-      `Expected Tier-2 approval response, got ${JSON.stringify(phase2QuestionResponses)}`,
+      `Expected output replacement response, got ${JSON.stringify(phase2QuestionResponses)}`,
     );
     await click('Dismiss completed notice');
 
@@ -783,7 +784,7 @@ export async function runCustomActionsChecks(harness: BrowserCheckHarness) {
       checks.push('Pinned Space-switch resilience: visibilitychange preserves Create with Pi session, Provider form & Collapse state, MessageDock questionnaire selections, + Prompt textarea, and instant occluded close');
     }
 
-    checks.push('Custom Actions: Full/Compact switching, draft creation, repository sync, prompt disclosure, and direct write approval with duplicate-click protection');
+    checks.push('Custom Actions: Full/Compact switching, draft creation, repository sync, prompt disclosure, and ignored output decision with duplicate-click protection');
 
     // Phase 3: Cold-restart restoration of interrupted submit session with preserved links + dismissal persistence:
     {

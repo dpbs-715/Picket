@@ -75,7 +75,6 @@ impl CustomActionCoordinator {
             let _ = on_progress(ActionProgressEvent {
                 protocol_version: ACTION_PROTOCOL_VERSION,
                 session: public.clone(),
-                trusted_action_update: None,
                 repository_snapshot: None,
             });
             return Ok(ActionCommandReply {
@@ -83,7 +82,6 @@ impl CustomActionCoordinator {
                 kind: "action",
                 request_id: request_id.to_owned(),
                 session: public,
-                trusted_action_update: None,
                 repository_snapshot: None,
             });
         }
@@ -176,7 +174,6 @@ impl CustomActionCoordinator {
             let _ = on_progress(ActionProgressEvent {
                 protocol_version: ACTION_PROTOCOL_VERSION,
                 session: session.to_public(),
-                trusted_action_update: None,
                 repository_snapshot: latest_snapshot.clone(),
             });
 
@@ -314,7 +311,6 @@ impl CustomActionCoordinator {
                     let _ = on_progress(ActionProgressEvent {
                         protocol_version: ACTION_PROTOCOL_VERSION,
                         session: public.clone(),
-                        trusted_action_update: None,
                         repository_snapshot: latest_snapshot.clone(),
                     });
                     return Ok(ActionCommandReply {
@@ -322,7 +318,6 @@ impl CustomActionCoordinator {
                         kind: "action",
                         request_id: request_id.to_owned(),
                         session: public,
-                        trusted_action_update: None,
                         repository_snapshot: latest_snapshot,
                     });
                 }
@@ -373,7 +368,6 @@ impl CustomActionCoordinator {
             let _ = on_progress(ActionProgressEvent {
                 protocol_version: ACTION_PROTOCOL_VERSION,
                 session: public.clone(),
-                trusted_action_update: None,
                 repository_snapshot: latest_snapshot.clone(),
             });
             return Ok(ActionCommandReply {
@@ -381,7 +375,6 @@ impl CustomActionCoordinator {
                 kind: "action",
                 request_id: request_id.to_owned(),
                 session: public,
-                trusted_action_update: None,
                 repository_snapshot: latest_snapshot,
             });
         }

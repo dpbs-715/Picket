@@ -1,6 +1,4 @@
-use super::{
-    CommandDecision, flag_value, format_preview, has_flag, has_short_flag_char, is_40_hex_sha,
-};
+use super::{CommandDecision, flag_value, has_flag, has_short_flag_char, is_40_hex_sha};
 use crate::actions::{cli_env::parse_remote_url, types::RemoteRepoIdentity};
 use tauri::Url;
 
@@ -68,13 +66,11 @@ pub fn classify_platform_cli_command(
         };
     }
 
-    let preview = format_preview(cli, args);
-
     // Block credential-exfiltrating auth commands permanently:
     if args.first().map(String::as_str) == Some("auth") {
         let sub = args.get(1).map(String::as_str).unwrap_or("");
         return match sub {
-            "status" => CommandDecision::AllowTier0,
+            "status" => CommandDecision::ReadOnly,
             "token" => CommandDecision::DenyRedline {
                 code: "forbidden_auth_token",
                 reason: format!(
@@ -102,13 +98,13 @@ pub fn classify_platform_cli_command(
         };
     }
 
-    // Version / help probes are Tier 0:
+    // Version / help probes are read-only:
     if args
         .iter()
         .any(|a| a == "--version" || a == "--help" || a == "-h")
         && !args.iter().any(|a| a == "merge" || a == "delete")
     {
-        return CommandDecision::AllowTier0;
+        return CommandDecision::ReadOnly;
     }
 
     let first = args[0].as_str();
@@ -162,27 +158,14 @@ pub fn classify_platform_cli_command(
             }
         }
         if method == "GET" {
-            return CommandDecision::AllowTier0;
+            return CommandDecision::ReadOnly;
         }
-        if method == "DELETE" {
-            return CommandDecision::RequireConfirmTier2 {
-                reason: format!(
-                    "Destructive `{cli} api -X DELETE` requires explicit user confirmation."
-                ),
-                preview,
-                allow_dont_ask_again: false,
-            };
-        }
-        return CommandDecision::RequireConfirmTier2 {
-            reason: format!("Mutating `{cli} api` request ({method}) requires confirmation."),
-            preview,
-            allow_dont_ask_again: true,
-        };
+        return CommandDecision::Write;
     }
 
     if cli == "gh" {
         return match (first, second) {
-            // Tier 0 read-only:
+            // Read-only:
             ("repo", "view")
             | ("issue", "list" | "view" | "status")
             | ("pr", "list" | "view" | "diff" | "checks" | "status")
@@ -191,9 +174,9 @@ pub fn classify_platform_cli_command(
             | ("release", "list" | "view")
             | ("run", "list" | "view")
             | ("workflow", "list" | "view")
-            | ("search", _) => CommandDecision::AllowTier0,
+            | ("search", _) => CommandDecision::ReadOnly,
 
-            // Tier 1 routine writes with permanent redline checks:
+            // A merge must target the reviewed commit.
             ("pr", "merge") => {
                 if has_flag(args, "--admin") {
                     return CommandDecision::DenyRedline {
@@ -214,51 +197,30 @@ pub fn classify_platform_cli_command(
                             .into(),
                     };
                 }
-                CommandDecision::AllowTier1
+                CommandDecision::Write
             }
             ("issue", "develop") => {
                 if has_flag(args, "--list") || has_short_flag_char(args, 'l') {
-                    CommandDecision::AllowTier0
+                    CommandDecision::ReadOnly
                 } else {
-                    CommandDecision::AllowTier1
+                    CommandDecision::Write
                 }
             }
-            ("issue", "create" | "comment" | "close" | "reopen" | "edit")
-            | ("pr", "create" | "comment" | "review" | "edit" | "ready")
-            | ("release", "create") => CommandDecision::AllowTier1,
-
-            // Tier 2 high-risk / destructive:
-            ("issue", "delete")
-            | ("pr", "close")
-            | ("release", "delete")
-            | ("repo", "delete" | "archive" | "edit") => CommandDecision::RequireConfirmTier2 {
-                reason: format!(
-                    "High-risk GitHub action `gh {first} {second}` requires explicit confirmation."
-                ),
-                preview,
-                allow_dont_ask_again: false,
-            },
-            _ => CommandDecision::RequireConfirmTier2 {
-                reason: format!(
-                    "Unconventional `gh {first} {second}` command requires confirmation."
-                ),
-                preview,
-                allow_dont_ask_again: true,
-            },
+            _ => CommandDecision::Write,
         };
     }
 
     // `glab` rules:
     match (first, second) {
-        // Tier 0 read-only:
+        // Read-only:
         ("repo", "view")
         | ("issue", "list" | "view")
         | ("mr", "list" | "view" | "diff" | "issues" | "approvers")
         | ("label", "list")
         | ("release", "list" | "view")
-        | ("ci", "status" | "view" | "list" | "get") => CommandDecision::AllowTier0,
+        | ("ci", "status" | "view" | "list" | "get") => CommandDecision::ReadOnly,
 
-        // Tier 1 routine writes with permanent SHA guard redlines:
+        // Both approvals and merges must target the reviewed commit.
         ("mr", "merge" | "approve") => {
             let Some(sha) = flag_value(args, &["--sha"]) else {
                 return CommandDecision::DenyRedline {
@@ -274,29 +236,8 @@ pub fn classify_platform_cli_command(
                     reason: "`--sha` must be a full 40-character commit SHA.".into(),
                 };
             }
-            CommandDecision::AllowTier1
+            CommandDecision::Write
         }
-        ("issue", "create" | "note" | "close" | "reopen" | "update")
-        | ("mr", "create" | "note" | "update" | "reopen")
-        | ("release", "create") => CommandDecision::AllowTier1,
-
-        // Tier 2 destructive:
-        ("issue", "delete")
-        | ("mr", "close" | "delete")
-        | ("release", "delete")
-        | ("repo", "delete" | "archive") => CommandDecision::RequireConfirmTier2 {
-            reason: format!(
-                "High-risk GitLab action `glab {first} {second}` requires explicit confirmation."
-            ),
-            preview,
-            allow_dont_ask_again: false,
-        },
-        _ => CommandDecision::RequireConfirmTier2 {
-            reason: format!(
-                "Unconventional `glab {first} {second}` command requires confirmation."
-            ),
-            preview,
-            allow_dont_ask_again: true,
-        },
+        _ => CommandDecision::Write,
     }
 }

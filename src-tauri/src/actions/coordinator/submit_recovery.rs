@@ -6,7 +6,7 @@ use super::{
     durability::StepError,
     submit_local,
     submit_sync::{apply_sync_notice, backup_note, retained_note},
-    tools_finalize_submit::{CleanupOutcome, LocalCleanup, finalize_cleanup},
+    tools_finalize_submit::{CleanupOutcome, finalize_cleanup},
     tools_submit::{WorktreeRemoval, remove_submit_worktree},
 };
 use crate::{
@@ -154,16 +154,6 @@ impl CustomActionCoordinator {
             .map_err(to_error)?;
         let snapshot = store.refresh_with_locale(&target, locale).await?;
         let local_keep_paths = snapshot.repository.local_keep_paths.into_iter().collect();
-        let original_mode = session
-            .prompt_counts
-            .map_or(ActionApprovalMode::Ask, |counts| counts.approval_mode);
-        let approval_mode = if original_mode == ActionApprovalMode::AllowAll {
-            self.approval_reader
-                .and_then(|read| read(storage_dir))
-                .unwrap_or(original_mode)
-        } else {
-            original_mode
-        };
         let state = Arc::new(Mutex::new(ActionRunState::resume_submit_cleanup(session)));
         let checking = copy::submit_cleanup_running(locale);
         let progress = cleanup_message(session, "progress", checking.into(), String::new(), None);
@@ -188,7 +178,6 @@ impl CustomActionCoordinator {
             root,
             storage_dir: storage_dir.into(),
             bundled_node_path: Default::default(),
-            output_reviewer: None,
             remotes: Vec::new(),
             frozen_selections: Vec::new(),
             live_changes: Vec::new(),
@@ -201,7 +190,6 @@ impl CustomActionCoordinator {
             expected_hash: session.action_prompt_hash.clone(),
             locale,
             commit_language: session.commit_language,
-            approval_mode,
         };
         (ctx.emit)(ActionSessionStatus::Running, None, None, None);
         let cleanup = clean_promoted_submission(&ctx, request_id, checking);
@@ -280,7 +268,6 @@ impl CustomActionCoordinator {
             kind: "action",
             request_id: request_id.into(),
             session: stored.to_public(),
-            trusted_action_update: None,
             repository_snapshot: store.refresh_with_locale(&ctx.target, locale).await.ok(),
         };
         if let Ok(mut state) = state.lock() {
@@ -306,18 +293,15 @@ async fn clean_promoted_submission(
         CleanupOutcome::Unavailable(reason)
         | CleanupOutcome::LocalFailed(reason)
         | CleanupOutcome::RemoteBlocked { reason, .. } => Err(StepError::Failed(reason)),
-        CleanupOutcome::Cancelled { .. } => Err(StepError::Failed(
-            copy::submit_cleanup_cancelled(ctx.locale).into(),
-        )),
-        CleanupOutcome::AlreadyHandled | CleanupOutcome::KeptRemote(_) => Ok(true),
-        CleanupOutcome::RemoteAttempted { local, branches } => {
+
+        CleanupOutcome::AlreadyHandled => Ok(true),
+        CleanupOutcome::RemoteAttempted { branches, .. } => {
             if !branches.iter().all(|branch| branch.confirmed()) {
                 return Err(StepError::Failed(
                     copy::submit_cleanup_unavailable(ctx.locale).into(),
                 ));
             }
-            let kept_branch = remove_remaining_worktrees(ctx, false).await?;
-            Ok(kept_branch || matches!(local, LocalCleanup::Kept))
+            remove_remaining_worktrees(ctx, false).await
         }
     }
 }

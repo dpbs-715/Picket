@@ -136,7 +136,6 @@ impl CustomActionCoordinator {
                 return Ok(Some(ActionProgressEvent {
                     protocol_version: ACTION_PROTOCOL_VERSION,
                     session: session.to_public(),
-                    trusted_action_update: None,
                     repository_snapshot: Some(local_snapshot),
                 }));
             }
@@ -319,7 +318,6 @@ impl CustomActionCoordinator {
         Ok(Some(ActionProgressEvent {
             protocol_version: ACTION_PROTOCOL_VERSION,
             session: session.to_public(),
-            trusted_action_update: None,
             repository_snapshot: Some(verified_snapshot),
         }))
     }
@@ -363,7 +361,6 @@ impl CustomActionCoordinator {
         Ok(ActionProgressEvent {
             protocol_version: ACTION_PROTOCOL_VERSION,
             session: session.to_public(),
-            trusted_action_update: None,
             repository_snapshot: snapshot,
         })
     }

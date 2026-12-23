@@ -42,7 +42,6 @@ async fn tool_settlement_is_bound_to_the_run_and_cannot_rewind_live_evidence() {
         kind: "action",
         request_id: ctx.request_id.clone(),
         session: session.to_public(),
-        trusted_action_update: None,
         repository_snapshot: None,
     };
     let rejects = |change: fn(&mut ActionCommandReply)| {

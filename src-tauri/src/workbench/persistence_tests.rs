@@ -1,6 +1,6 @@
 use super::{WorkbenchPersistence, persistence, types::*};
 use crate::{
-    actions::types::{ActionApprovalMode, PersistedCustomAction, compute_prompt_hash},
+    actions::types::PersistedCustomAction,
     i18n::LanguageKind,
     models::types::ModelThinkingLevel,
     repository::{
@@ -159,7 +159,6 @@ async fn persists_and_cold_restores_editor_repositories_and_per_worktree_prompts
     let initial = persistence.restore(storage.path(), &store).await.unwrap();
     assert_eq!(initial.protocol_version, 2);
     assert_eq!(initial.locale, LanguageKind::En);
-    assert_eq!(initial.action_approval_mode, ActionApprovalMode::Auto);
     assert_eq!(initial.editor, EditorKind::Idea);
     assert_eq!(initial.default_commit_language, LanguageKind::En);
     assert!(initial.repository_settings.is_empty());
@@ -196,7 +195,6 @@ async fn persists_and_cold_restores_editor_repositories_and_per_worktree_prompts
                 revision: 2,
                 locale: LanguageKind::Zh,
                 theme: ThemeKind::Light,
-                action_approval_mode: ActionApprovalMode::Ask,
                 editor: EditorKind::Cursor,
                 default_commit_language: LanguageKind::Zh,
                 repository_settings: vec![PersistedRepositorySettings {
@@ -264,7 +262,6 @@ async fn persists_and_cold_restores_editor_repositories_and_per_worktree_prompts
                 revision: 1,
                 locale: LanguageKind::En,
                 theme: ThemeKind::Dark,
-                action_approval_mode: ActionApprovalMode::AllowAll,
                 editor: EditorKind::Idea,
                 default_commit_language: LanguageKind::En,
                 repository_settings: vec![],
@@ -301,7 +298,6 @@ async fn persists_and_cold_restores_editor_repositories_and_per_worktree_prompts
     assert_eq!(restored.protocol_version, 2);
     assert_eq!(restored.locale, LanguageKind::Zh);
     assert_eq!(restored.theme, ThemeKind::Light);
-    assert_eq!(restored.action_approval_mode, ActionApprovalMode::Ask);
     assert_eq!(restored.navigation_usage, navigation_usage);
     assert_eq!(
         persistence::read_persisted_appearance(storage.path()).0,
@@ -376,7 +372,6 @@ async fn preserves_unavailable_repository_prompts_upgrades_v1_discarding_legacy_
                 revision: 1,
                 locale: LanguageKind::En,
                 theme: ThemeKind::System,
-                action_approval_mode: ActionApprovalMode::Auto,
                 editor: EditorKind::Webstorm,
                 default_commit_language: LanguageKind::Zh,
                 repository_settings: vec![PersistedRepositorySettings {
@@ -443,7 +438,6 @@ async fn preserves_unavailable_repository_prompts_upgrades_v1_discarding_legacy_
                 revision: 1,
                 locale: LanguageKind::Zh,
                 theme: ThemeKind::Dark,
-                action_approval_mode: ActionApprovalMode::Auto,
                 editor: EditorKind::Vscode,
                 default_commit_language: LanguageKind::En,
                 repository_settings: vec![],
@@ -492,7 +486,6 @@ async fn preserves_unavailable_repository_prompts_upgrades_v1_discarding_legacy_
                     revision: 2,
                     locale: LanguageKind::En,
                     theme: ThemeKind::System,
-                    action_approval_mode: ActionApprovalMode::Auto,
                     editor: EditorKind::Idea,
                     default_commit_language: LanguageKind::En,
                     repository_settings: vec![
@@ -539,7 +532,6 @@ async fn preserves_unavailable_repository_prompts_upgrades_v1_discarding_legacy_
                     revision: 3,
                     locale: LanguageKind::En,
                     theme: ThemeKind::System,
-                    action_approval_mode: ActionApprovalMode::Auto,
                     editor: EditorKind::Idea,
                     default_commit_language: LanguageKind::En,
                     repository_settings: vec![],
@@ -870,7 +862,7 @@ async fn persists_local_keep_by_canonical_common_dir_across_worktrees_restarts_a
 }
 
 #[tokio::test]
-async fn persists_custom_actions_cold_restores_and_invalidates_stale_write_trust() {
+async fn persists_custom_actions_without_legacy_write_preferences() {
     let fixture = Fixture::new().unwrap();
     let storage = tempfile::tempdir().unwrap();
     let store = RepositoryStore::default();
@@ -878,7 +870,6 @@ async fn persists_custom_actions_cold_restores_and_invalidates_stale_write_trust
     let opened = store.open(&fixture.root).await.unwrap();
 
     let trusted_prompt = "git tag v0.2.0 && git push origin v0.2.0";
-    let valid_hash = compute_prompt_hash(trusted_prompt);
 
     persistence
         .save(
@@ -889,7 +880,6 @@ async fn persists_custom_actions_cold_restores_and_invalidates_stale_write_trust
                 revision: 1,
                 locale: LanguageKind::En,
                 theme: ThemeKind::Dark,
-                action_approval_mode: ActionApprovalMode::AllowAll,
                 editor: EditorKind::Idea,
                 default_commit_language: LanguageKind::En,
                 repository_settings: vec![PersistedRepositorySettings {
@@ -904,8 +894,6 @@ async fn persists_custom_actions_cold_restores_and_invalidates_stale_write_trust
                             label: "Release Tag".into(),
                             prompt: trusted_prompt.into(),
                             thinking_level: Some(ModelThinkingLevel::Off),
-                            skip_write_confirm: Some(true),
-                            trusted_prompt_hash: Some(valid_hash.clone()),
                         },
                         PersistedCustomAction {
                             id: "act-edited".into(),
@@ -913,8 +901,6 @@ async fn persists_custom_actions_cold_restores_and_invalidates_stale_write_trust
                             label: "Edited Tag".into(),
                             prompt: "git tag v0.3.0 && git push origin v0.3.0".into(),
                             thinking_level: Some(ModelThinkingLevel::High),
-                            skip_write_confirm: Some(true),
-                            trusted_prompt_hash: Some(valid_hash),
                         },
                     ],
                     active_action_id: Some("act-trusted".into()),
@@ -956,10 +942,26 @@ async fn persists_custom_actions_cold_restores_and_invalidates_stale_write_trust
         .await
         .unwrap();
 
+    let path = storage.path().join("workbench-state.json");
+    let mut legacy: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    assert!(legacy.get("actionApprovalMode").is_none());
+    legacy["actionApprovalMode"] = serde_json::json!("ask");
+    legacy["repositorySettings"][0]["customActions"][0]["skipWriteConfirm"] =
+        serde_json::json!(true);
+    legacy["repositorySettings"][0]["customActions"][0]["trustedPromptHash"] =
+        serde_json::json!("old");
+    std::fs::write(&path, serde_json::to_vec(&legacy).unwrap()).unwrap();
     let restored = WorkbenchPersistence::default()
         .restore(storage.path(), &RepositoryStore::default())
         .await
         .unwrap();
+    assert!(
+        serde_json::to_value(&restored)
+            .unwrap()
+            .get("actionApprovalMode")
+            .is_none()
+    );
     assert_eq!(restored.repository_settings.len(), 1);
     let repo_cfg = &restored.repository_settings[0];
     assert_eq!(repo_cfg.active_action_id.as_deref(), Some("act-trusted"));
@@ -972,11 +974,9 @@ async fn persists_custom_actions_cold_restores_and_invalidates_stale_write_trust
         repo_cfg.custom_actions[1].thinking_level,
         Some(ModelThinkingLevel::High)
     );
-    assert_eq!(repo_cfg.custom_actions[0].skip_write_confirm, Some(true));
-    assert!(repo_cfg.custom_actions[0].trusted_prompt_hash.is_some());
-    // Edited prompt hash mismatch must automatically revoke skip_write_confirm:
-    assert_eq!(repo_cfg.custom_actions[1].skip_write_confirm, None);
-    assert_eq!(repo_cfg.custom_actions[1].trusted_prompt_hash, None);
+    assert_eq!(repo_cfg.custom_actions[0].prompt, trusted_prompt);
+    let config = serde_json::to_string(&repo_cfg.custom_actions).unwrap();
+    assert!(!config.contains("skipWriteConfirm") && !config.contains("trustedPromptHash"));
     assert_eq!(repo_cfg.run_commands.len(), 1);
     assert_eq!(repo_cfg.run_commands[0].group.as_deref(), Some("Desktop"));
     assert_eq!(

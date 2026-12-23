@@ -98,6 +98,68 @@ async fn resolve(
 }
 
 #[tokio::test]
+async fn isolated_git_commands_require_current_ownership_and_the_exact_transferred_scope() {
+    let (_dir, ctx, _) = setup("stop").await;
+    let index = fs::read(ctx.root.join(".git/index")).unwrap();
+    let result = call(
+        &ctx,
+        PiToolName::ManageSubmitWorktree,
+        json!({"op":"create", "groupId":"g", "branch":"feature", "fileIds":["@1","@2"]}),
+    )
+    .await;
+    let created: Value = serde_json::from_str(&result.content).unwrap();
+    let path = created["worktreePath"].as_str().unwrap();
+    let wt = Path::new(path);
+    let git_call = |args: Value| {
+        call(
+            &ctx,
+            PiToolName::RunGit,
+            json!({"worktreePath":path,"args":args}),
+        )
+    };
+    assert!(
+        git_call(json!(["reflog", "show", "feature", "-n", "1"]))
+            .await
+            .ok
+    );
+    for args in [
+        json!(["add", "."]),
+        json!(["add", "--", "partial.ts"]),
+        json!(["add", "--", "*.ts"]),
+        json!(["commit", "--amend", "-m", "test"]),
+    ] {
+        assert!(git_call(args).await.is_error);
+    }
+    assert!(
+        call(&ctx, PiToolName::RunGit, json!({"args":["add","auth.ts"]}))
+            .await
+            .is_error
+    );
+    assert!(git(wt, &["diff", "--cached", "--name-only"]).is_empty());
+    let first = git_call(json!(["add", "--", "auth.ts"])).await;
+    assert!(first.ok, "{}", first.content);
+    assert_eq!(git(wt, &["diff", "--cached", "--name-only"]), "auth.ts");
+    assert!(
+        git_call(json!(["commit", "-m", "incomplete"]))
+            .await
+            .is_error
+    );
+    assert!(git_call(json!(["add", "billing.ts"])).await.ok);
+    let commit = git_call(json!(["commit", "-m", "feat: selected changes"])).await;
+    assert!(commit.ok, "{}", commit.content);
+    assert_eq!(
+        ctx.stored().unwrap().commits[0].oid,
+        git(wt, &["rev-parse", "HEAD"])
+    );
+    assert_eq!(fs::read(ctx.root.join(".git/index")).unwrap(), index);
+    assert!(
+        git_call(json!(["commit", "-m", "duplicate"]))
+            .await
+            .is_error
+    );
+}
+
+#[tokio::test]
 async fn transfer_conflicts_require_one_host_decision_then_resume_the_exact_group() {
     let (_dir, ctx, prompts) = setup("agent-merge").await;
     let index = fs::read(ctx.root.join(".git/index")).unwrap();

@@ -1,13 +1,10 @@
 //! Unified runtime state, host-verified recovery handles, tool execution context,
-//! Tier-2 confirmation helper, and timeline formatters shared across all action profiles.
+//! Explicit user decisions and timeline formatters shared across all action profiles.
 
 mod live;
 use super::{CustomActionCoordinator, SessionAuthGrants};
 use crate::{
-    actions::{
-        cli_env::redact_sensitive_cli_output, profile::ExecutionProfile,
-        session_store::SubmitSessionLedger, types::*,
-    },
+    actions::{profile::ExecutionProfile, session_store::SubmitSessionLedger, types::*},
     i18n::{self, LanguageKind},
     pi_runtime::PiToolExecutionResult,
     repository::{
@@ -38,35 +35,7 @@ pub(super) type ProgressEmitFn = Arc<
 
 pub(super) type RawEventEmitFn = Arc<dyn Fn(ActionProgressEvent) + Send + Sync>;
 
-#[derive(Clone, Copy)]
-pub(super) enum WriteConfirmation<'a> {
-    Command {
-        directory: &'a Path,
-        command: &'a str,
-        reason: Option<&'a str>,
-    },
-    EditFile(&'a str),
-    CreateFile(&'a str),
-    ReplaceOutput(&'a str),
-    #[cfg(target_os = "macos")]
-    IsolatedShell {
-        script: &'a str,
-        input_files: &'a [String],
-        local_keep_inputs: &'a [&'a str],
-    },
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum Tier2RiskLevel {
-    /// Routine in-scope repository edits, local commands, and standard Git/platform CLI writes.
-    /// Prompted in `Ask`, auto-allowed in `Auto` and `AllowAll`.
-    RoutineWrite,
-    /// High-risk or unconventional Git/platform CLI writes (`RequireConfirmTier2`).
-    /// Prompted in `Ask` and `Auto`, auto-allowed in `AllowAll`.
-    HighRiskWrite,
-}
-
-/// Host-verified recovery snapshot issued ONLY when a real Git sync/push/rebase boundary occurs
+/// Host-verified recovery snapshot issued only on a real Git sync/push/rebase boundary.
 /// under `RecoveryHandoffPolicy::AgentFirst`. Validated on `handoff_to_recovery({ handleId })`
 /// so models can never fabricate fake recovery states.
 #[derive(Clone, Debug)]
@@ -108,16 +77,16 @@ pub(super) struct ActionRunState {
     pub(super) committed_file_order: Vec<String>,
     pub(super) action_edited_hashes: HashMap<String, String>,
     pub(super) committed_edited_paths: HashSet<String>,
-    pub(super) trusted_action_update: Option<TrustedActionUpdate>,
     pub(super) wrote_repo: bool,
     pub(super) submit_ledger: SubmitSessionLedger,
     pub(super) submit_cleanup_started: bool,
     // Resolution authority and text are never serialized or inherited by another run.
     pub(super) transfer_conflict: Option<super::tools_submit::TransferDecision>,
+    pub(super) live_transfers: HashMap<PathBuf, crate::actions::session_store::SubmitReviewBase>,
     // One run only. A persisted cleanup or a model checkpoint cannot authorize a branch write.
     pub(super) pending_upstream: Option<super::submit_sync::ApprovedUpstream>,
-    /// First redacted reason per policy; later attempts must not hide the original blocker.
-    pub(super) tool_policy_rejections: HashMap<String, String>,
+    /// Keep a fingerprint, not tool arguments or raw output. Different calls can hit the same policy.
+    pub(super) last_rejection: Option<(u64, String, String)>,
     pub(super) prompt_counts: Option<PromptCounts>,
     pub(super) branch: String,
     pub(super) initial_head: Option<String>,
@@ -230,14 +199,14 @@ impl ActionRunState {
             qa_confirmed: false,
             push_authorized: false,
             pending_upstream: None,
-            trusted_action_update: None,
             recovery_handles: HashMap::new(),
             next_recovery_seq: 0,
-            tool_policy_rejections: HashMap::new(),
+            last_rejection: None,
             committed_edited_paths: HashSet::new(),
             wrote_repo: false,
             submit_cleanup_started: false,
             transfer_conflict: None,
+            live_transfers: HashMap::new(),
         }
     }
 
@@ -260,7 +229,6 @@ pub(super) struct ActionToolContext {
     pub(super) root: PathBuf,
     pub(super) storage_dir: PathBuf,
     pub(super) bundled_node_path: PathBuf,
-    pub(super) output_reviewer: Option<super::output_review::OutputReviewer>,
     pub(super) remotes: Vec<RemoteRepoIdentity>,
     pub(super) frozen_selections: Vec<CommitSelection>,
     pub(super) live_changes: Vec<Change>,
@@ -273,7 +241,6 @@ pub(super) struct ActionToolContext {
     pub(super) expected_hash: String,
     pub(super) locale: LanguageKind,
     pub(super) commit_language: LanguageKind,
-    pub(super) approval_mode: ActionApprovalMode,
 }
 
 /// Borrowed by tool handlers, owned by the progress callback for the life of a run.
@@ -402,30 +369,13 @@ impl ActionToolContext {
         })
     }
 
-    pub(super) async fn confirm_write(
-        &self,
-        call_id: &str,
-        risk: Tier2RiskLevel,
-        operation: WriteConfirmation<'_>,
-        declined_error: &'static str,
-    ) -> Result<(), PiToolExecutionResult> {
-        match (self.approval_mode, risk) {
-            (ActionApprovalMode::AllowAll, _) => return Ok(()),
-            (ActionApprovalMode::Auto, Tier2RiskLevel::RoutineWrite) => return Ok(()),
-            (ActionApprovalMode::Auto, Tier2RiskLevel::HighRiskWrite)
-            | (ActionApprovalMode::Ask, _) => {}
-        }
-        self.confirm_explicit_write(call_id, operation, declined_error)
-            .await
-    }
-
     pub(super) async fn confirm_explicit_write(
         &self,
         call_id: &str,
-        operation: WriteConfirmation<'_>,
+        path: &str,
         declined_error: &'static str,
     ) -> Result<(), PiToolExecutionResult> {
-        let q = build_write_questionnaire(self.locale, &self.root, &self.action_label, operation);
+        let q = build_output_questionnaire(self.locale, &self.root, &self.action_label, path);
         let resp = self
             .request_host_confirmation(call_id, q)
             .await
@@ -503,76 +453,16 @@ impl ActionToolContext {
     }
 }
 
-fn build_write_questionnaire(
+fn build_output_questionnaire(
     locale: LanguageKind,
     root: &Path,
     action_label: &str,
-    operation: WriteConfirmation<'_>,
+    path: &str,
 ) -> MessageUserRequest {
-    let (header, question, approve_label) = match operation {
-        WriteConfirmation::Command {
-            directory,
-            command,
-            reason,
-        } => (
-            i18n::actions::action_tier2_header(locale),
-            i18n::actions::action_write_command_details(
-                locale,
-                &directory.to_string_lossy(),
-                &redact_sensitive_cli_output(command),
-                reason,
-            ),
-            i18n::actions::action_tier2_approve_label(locale),
-        ),
-        WriteConfirmation::EditFile(path) => (
-            i18n::actions::action_tier2_edit_header(locale),
-            i18n::actions::action_write_file_details(locale, &root.to_string_lossy(), path),
-            i18n::actions::action_tier2_edit_approve_label(locale),
-        ),
-        WriteConfirmation::CreateFile(path) => (
-            i18n::actions::action_tier2_create_header(locale),
-            i18n::actions::action_write_file_details(locale, &root.to_string_lossy(), path),
-            i18n::actions::action_tier2_create_approve_label(locale),
-        ),
-        WriteConfirmation::ReplaceOutput(path) => {
-            let (title, hint) = i18n::actions::action_replace_output_copy(locale);
-            let path_details =
-                i18n::actions::action_write_file_details(locale, &root.to_string_lossy(), path);
-            (title, format!("{path_details}\n\n{hint}"), title)
-        }
-        #[cfg(target_os = "macos")]
-        WriteConfirmation::IsolatedShell {
-            script,
-            input_files,
-            local_keep_inputs,
-        } => {
-            let (title, approve, scope, files) = i18n::actions::action_shell_confirmation(locale);
-            let input_paths = if input_files.is_empty() {
-                i18n::actions::action_shell_no_files(locale).to_owned()
-            } else {
-                input_files
-                    .iter()
-                    .map(|path| {
-                        let display = path.replace(char::is_control, "�");
-                        if local_keep_inputs.contains(&path.as_str()) {
-                            format!(
-                                "{display} ({})",
-                                i18n::actions::action_shell_local_keep_input(locale)
-                            )
-                        } else {
-                            display
-                        }
-                    })
-                    .collect::<Vec<_>>()
-                    .join("\n")
-            };
-            let question = format!(
-                "{scope}\n\n{files}\n{input_paths}\n\n{}",
-                redact_sensitive_cli_output(script)
-            );
-            (title, question, approve)
-        }
-    };
+    let (header, hint) = i18n::actions::action_replace_output_copy(locale);
+    let path_details =
+        i18n::actions::action_write_file_details(locale, &root.to_string_lossy(), path);
+    let question = format!("{path_details}\n\n{hint}");
     MessageUserRequest {
         title: Some(header.into()),
         subtitle: Some(action_label.to_owned()),
@@ -587,14 +477,14 @@ fn build_write_questionnaire(
             options: vec![
                 MessageQuestionOption {
                     id: "approve-write".into(),
-                    label: approve_label.into(),
+                    label: header.into(),
                     description: String::new(),
                     recommended: None,
                     preview: None,
                 },
                 MessageQuestionOption {
                     id: "cancel-write".into(),
-                    label: i18n::actions::action_tier2_cancel_label(locale).into(),
+                    label: i18n::actions::action_cancel_output_replacement(locale).into(),
                     description: String::new(),
                     recommended: None,
                     preview: None,
@@ -844,52 +734,6 @@ pub(super) fn format_tool_status_label(
 mod tests {
     use super::*;
     use serde_json::json;
-
-    #[test]
-    fn write_confirmation_names_the_target_without_previews_or_recommendations() {
-        let root = Path::new("/test/repo");
-        let command = build_write_questionnaire(
-            LanguageKind::En,
-            root,
-            "Release",
-            WriteConfirmation::Command {
-                directory: Path::new("/test/linked-worktree"),
-                command: "git tag -a v1.2.3 -m 'ghp_example_token'",
-                reason: None,
-            },
-        );
-        let question = &command.questions_slice()[0];
-        assert_eq!(
-            question.question,
-            "Working directory: /test/linked-worktree\nCommand: git tag -a v1.2.3 -m '[REDACTED]'"
-        );
-        assert_eq!(question.options[0].id, "approve-write");
-        assert_eq!(question.options[1].label, "Skip this step");
-        assert!(
-            question
-                .options
-                .iter()
-                .all(|option| option.preview.is_none() && option.recommended.is_none())
-        );
-
-        for operation in [
-            WriteConfirmation::EditFile("src/file.ts"),
-            WriteConfirmation::CreateFile("src/file.ts"),
-        ] {
-            let file = build_write_questionnaire(LanguageKind::En, root, "Release", operation);
-            let question = &file.questions_slice()[0];
-            assert_eq!(
-                question.question,
-                "Working directory: /test/repo\nFile: src/file.ts"
-            );
-            assert!(
-                question
-                    .options
-                    .iter()
-                    .all(|option| option.preview.is_none() && option.recommended.is_none())
-            );
-        }
-    }
 
     #[test]
     fn formats_second_level_platform_cli_and_git_subcommands() {

@@ -188,10 +188,10 @@ impl CustomActionCoordinator {
                                             .collect()
                                     })
                                     .unwrap_or_default();
-                                // Strictly Tier-0 read-only during Create button drafting!
-                                if classify_git_command(&raw_args) != CommandDecision::AllowTier0 {
+                                // Drafting an action never authorizes writes.
+                                if classify_git_command(&raw_args) != CommandDecision::ReadOnly {
                                     return PiToolExecutionResult::error(
-                                        "Create with Pi is strictly read-only; only Tier-0 Git inspection commands are allowed.",
+                                        "Create with Pi is strictly read-only; only Git inspection commands are allowed.",
                                     );
                                 }
                                 match exec_controlled_git(&root, &raw_args, false, true).await {

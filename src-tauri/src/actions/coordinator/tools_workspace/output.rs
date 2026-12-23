@@ -1,16 +1,12 @@
 //! One authorization path for writes to existing Git-ignored output files.
 
 use super::{
-    ActionToolContext, WorkspaceRevision, WriteConfirmation, edits, ensure_same_revision,
-    exec_controlled_git, live_porcelain_status_for_path, push_timeline_step,
-    resolve_editable_worktree_file, write_file_atomically,
+    ActionToolContext, WorkspaceRevision, edits, ensure_same_revision, exec_controlled_git,
+    live_porcelain_status_for_path, push_timeline_step, resolve_editable_worktree_file,
+    write_file_atomically,
 };
-use crate::{
-    actions::{coordinator::output_review::OutputDecision, types::ActionApprovalMode},
-    i18n,
-    pi_runtime::PiToolExecutionResult,
-    repository::read_tools::read_project_text,
-};
+use crate::i18n;
+use crate::{pi_runtime::PiToolExecutionResult, repository::read_tools::read_project_text};
 use serde_json::json;
 
 pub(super) async fn is_ignored(ctx: &ActionToolContext, path: &str) -> Result<bool, String> {
@@ -82,36 +78,12 @@ impl<'a> IgnoredOutput<'a> {
         call_id: &str,
         content: &str,
     ) -> Result<(), PiToolExecutionResult> {
-        let decision = if ctx.approval_mode == ActionApprovalMode::Auto {
-            match &ctx.output_reviewer {
-                Some(reviewer) => {
-                    reviewer
-                        .review(&ctx.run_id, call_id, self.path, ctx.locale)
-                        .await
-                }
-                None => OutputDecision::Confirm,
-            }
-        } else {
-            // Do not change the existing explicit approval for ignored outputs
-            // in Ask or Always Allow mode.
-            OutputDecision::Confirm
-        };
-        match decision {
-            OutputDecision::Allow => {}
-            OutputDecision::Confirm => {
-                ctx.confirm_explicit_write(
-                    call_id,
-                    WriteConfirmation::ReplaceOutput(self.path),
-                    "User did not authorize replacing the output file.",
-                )
-                .await?
-            }
-            OutputDecision::Deny => {
-                return Err(PiToolExecutionResult::error(
-                    i18n::actions::action_output_review_denied(ctx.locale),
-                ));
-            }
-        }
+        ctx.confirm_explicit_write(
+            call_id,
+            self.path,
+            "User did not authorize replacing the output file.",
+        )
+        .await?;
         verify_ignored_output(ctx, self.path)
             .await
             .map_err(PiToolExecutionResult::error)?;

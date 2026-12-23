@@ -4,7 +4,7 @@
 mod edits;
 mod output;
 
-use super::context::{ActionToolContext, Tier2RiskLevel, WriteConfirmation, push_timeline_step};
+use super::context::{ActionToolContext, push_timeline_step};
 use crate::{
     actions::{executor::exec_controlled_git, types::ActionSessionStatus},
     i18n,
@@ -139,7 +139,7 @@ async fn live_porcelain_status_for_path(root: &Path, path: &str) -> Result<Optio
     Ok(entry)
 }
 
-async fn workspace_revision(
+pub(super) async fn workspace_revision(
     ctx: &ActionToolContext,
     path: &str,
 ) -> Result<WorkspaceRevision, String> {
@@ -161,7 +161,7 @@ async fn workspace_revision(
     Ok(revision)
 }
 
-async fn ensure_same_revision(
+pub(super) async fn ensure_same_revision(
     ctx: &ActionToolContext,
     path: &str,
     expected: &WorkspaceRevision,
@@ -313,17 +313,6 @@ pub(super) async fn handle_edit_repo_file(
         Ok(prepared) => prepared,
         Err(err) => return PiToolExecutionResult::error(err),
     };
-    if let Err(err_result) = ctx
-        .confirm_write(
-            call_id,
-            Tier2RiskLevel::RoutineWrite,
-            WriteConfirmation::EditFile(&path),
-            "User declined to edit the repository file.",
-        )
-        .await
-    {
-        return err_result;
-    }
 
     // Recheck the approved checkout and file before applying the batch.
     if let Err(err) = ensure_same_revision(ctx, &path, &revision).await {
@@ -333,7 +322,7 @@ pub(super) async fn handle_edit_repo_file(
         Ok(status) if status == initial_status => {}
         Ok(_) => {
             return PiToolExecutionResult::error(format!(
-                "Git status for `{path}` changed while waiting for confirmation."
+                "Git status for `{path}` changed during edit preparation."
             ));
         }
         Err(err) => return PiToolExecutionResult::error(err),
@@ -348,7 +337,7 @@ pub(super) async fn handle_edit_repo_file(
     };
     if sha256_hex(&current_bytes) != original_hash {
         return PiToolExecutionResult::error(format!(
-            "Aborted editing `{path}` because the file changed on disk while waiting for confirmation."
+            "Aborted editing `{path}` because the file changed on disk during edit preparation."
         ));
     }
 
@@ -546,19 +535,7 @@ pub(super) async fn handle_write_repo_file(
         return PiToolExecutionResult::error(err);
     }
 
-    if let Err(err_result) = ctx
-        .confirm_write(
-            call_id,
-            Tier2RiskLevel::RoutineWrite,
-            WriteConfirmation::CreateFile(&path),
-            "User declined to create the repository file.",
-        )
-        .await
-    {
-        return err_result;
-    }
-
-    // Recheck the checkout and path after confirmation.
+    // Recheck immediately before the write.
     if let Err(err) = ensure_same_revision(ctx, &path, &revision).await {
         return PiToolExecutionResult::error(err);
     }

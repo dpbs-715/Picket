@@ -263,7 +263,6 @@ export function useWorkbenchCommands({
       ...(options?.resumeFromRunId ? { resumeFromRunId: options.resumeFromRunId } : {}),
       locale: state.locale,
       commitLanguage: activeCommitLanguage,
-      approvalMode: state.actionApprovalMode,
     });
   }
 
@@ -359,7 +358,6 @@ export function useWorkbenchCommands({
         extraPrompt: promptText,
         locale: state.locale,
         commitLanguage: activeCommitLanguage,
-        approvalMode: state.actionApprovalMode,
       });
     }
   }

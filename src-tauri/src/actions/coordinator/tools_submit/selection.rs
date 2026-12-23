@@ -1,9 +1,28 @@
 //! Selection checks shared by new transfers and authorized review fixes.
-use super::ActionToolContext;
+use super::{ActionToolContext, SubmitGroupCheckpoint, SubmitReviewBase};
 use crate::actions::{
     session_store::{SubmitPathPreflightSnapshot, SubmitWorktreeEntryState},
-    submit_worktree::{inspect_worktree_entry, verify_review_sources},
+    submit_worktree::{inspect_worktree_entry, verify_resolved_worktree, verify_review_sources},
 };
+
+pub(super) async fn verify_transferred_group(
+    ctx: &ActionToolContext,
+    group: &SubmitGroupCheckpoint,
+    base: &SubmitReviewBase,
+    path: &std::path::Path,
+) -> Result<(), String> {
+    if group.branch.as_ref() != Some(&base.branch)
+        || !group
+            .transferred_paths
+            .iter()
+            .eq(group.preflight_snapshots.iter().map(|snap| &snap.path))
+    {
+        return Err("The transfer no longer matches this submission group.".into());
+    }
+    verify_resolved_worktree(&ctx.root, path, base, &group.preflight_snapshots).await?;
+    check_selected_sources(ctx, &group.preflight_snapshots, false).await?;
+    Ok(())
+}
 
 pub(super) async fn check_selected_sources(
     ctx: &ActionToolContext,

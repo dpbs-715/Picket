@@ -550,7 +550,7 @@ impl PiSupervisor {
                                 i18n::pi::pi_unexpected_control_event(locale)));
                         }
                         // Host tool execution (including user approval) pauses the model budget.
-                        let non_interruptible = tool_name.finish_before_cancel();
+                        let non_interruptible = tool_name.finish_before_cancel(&args);
                         let tool_future = on_tool_call(call_id.clone(), tool_name, Value::Object(args));
                         tokio::pin!(tool_future);
                         let outcome = tokio::select! {

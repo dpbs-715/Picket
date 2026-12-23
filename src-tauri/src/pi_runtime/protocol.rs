@@ -1,6 +1,5 @@
 use super::PiToolName;
 use crate::{
-    actions::types::ActionApprovalMode,
     error::PiErrorCode,
     i18n::LanguageKind,
     models::types::{ModelTemperature, ModelThinkingLevel},
@@ -87,16 +86,6 @@ pub struct PiConflictFileSummary {
 
 #[derive(Clone, Debug, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct OutputReviewIntent {
-    pub action_prompt: String,
-    pub extra_prompt: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub follow_up_prompt: Option<String>,
-}
-
-#[derive(Clone, Debug, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS), ts(optional_fields))]
 #[serde(
     tag = "type",
     rename_all = "camelCase",
@@ -112,15 +101,6 @@ pub enum PiCommand {
         request_id: String,
         context: RequestContext,
         model: PiProviderSpec,
-        #[cfg_attr(test, ts(as = "Option<LanguageKind>", optional))]
-        locale: LanguageKind,
-    },
-    ReviewIgnoredOutput {
-        request_id: String,
-        context: RequestContext,
-        model: Box<PiProviderSpec>,
-        path: String,
-        intent: OutputReviewIntent,
         #[cfg_attr(test, ts(as = "Option<LanguageKind>", optional))]
         locale: LanguageKind,
     },
@@ -153,8 +133,6 @@ pub enum PiCommand {
         locale: LanguageKind,
         #[cfg_attr(test, ts(as = "Option<LanguageKind>", optional))]
         commit_language: LanguageKind,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        approval_mode: Option<ActionApprovalMode>,
         #[serde(skip_serializing_if = "Option::is_none")]
         previous_checkpoint: Option<String>,
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -208,7 +186,6 @@ impl PiCommand {
     pub const fn locale(&self) -> LanguageKind {
         match self {
             Self::TestConnection { locale, .. }
-            | Self::ReviewIgnoredOutput { locale, .. }
             | Self::RunCustomAction { locale, .. }
             | Self::GenerateCustomAction { locale, .. }
             | Self::DiscoverRunCommands { locale, .. } => *locale,

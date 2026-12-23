@@ -64,7 +64,6 @@ export const PI_RUNTIME = {
       "read_repo_file",
       "search_repo"
     ],
-    "reviewIgnoredOutput": [],
     "testConnection": []
   },
   "version": 1

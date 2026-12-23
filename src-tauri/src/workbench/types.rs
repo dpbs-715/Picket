@@ -1,8 +1,6 @@
 //! Workbench IPC and saved preferences. Repository paths and write tokens are never save inputs.
 use crate::{
-    actions::types::{
-        ActionApprovalMode, PersistedCustomAction, deserialize_approval_mode_or_default,
-    },
+    actions::types::PersistedCustomAction,
     i18n::{LanguageKind, deserialize_language_or_default},
     repository::types::{EditorKind, RepositorySnapshot},
 };
@@ -146,9 +144,6 @@ pub struct WorkbenchSaveRequest {
     #[serde(default, deserialize_with = "deserialize_theme_or_default")]
     #[cfg_attr(test, ts(as = "Option<ThemeKind>", optional))]
     pub theme: ThemeKind,
-    #[serde(default, deserialize_with = "deserialize_approval_mode_or_default")]
-    #[cfg_attr(test, ts(as = "Option<ActionApprovalMode>", optional))]
-    pub action_approval_mode: ActionApprovalMode,
     pub editor: EditorKind,
     #[serde(default, deserialize_with = "deserialize_language_or_default")]
     #[cfg_attr(test, ts(as = "Option<LanguageKind>", optional))]
@@ -182,8 +177,6 @@ pub struct WorkbenchRestoreReply {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub liquid_glass: Option<bool>,
-    #[cfg_attr(test, ts(as = "Option<ActionApprovalMode>", optional))]
-    pub action_approval_mode: ActionApprovalMode,
     pub editor: EditorKind,
     #[cfg_attr(test, ts(as = "Option<LanguageKind>", optional))]
     pub default_commit_language: LanguageKind,

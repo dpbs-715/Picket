@@ -1,7 +1,6 @@
 import {
   CUSTOM_ACTION_LIMITS,
-  DEFAULT_ACTION_APPROVAL_MODE,
-  sanitizeCustomActionDefinition,
+  sanitizeCustomActionConfig,
   type CustomActionConfig,
   type CustomActionSyncResult,
 } from '../../../../shared/custom-action-protocol';
@@ -99,7 +98,6 @@ export function emptyWorkbench(): WorkbenchState {
     activeModelId: null,
     locale: DEFAULT_APP_LOCALE,
     theme: DEFAULT_APP_THEME,
-    actionApprovalMode: DEFAULT_ACTION_APPROVAL_MODE,
     editor: 'idea',
     defaultCommitLanguage: DEFAULT_COMMIT_LANGUAGE,
     repositorySettings: {},
@@ -190,7 +188,7 @@ export function computeSyncCustomActionAcrossRepos(
   overwrite = false,
   targetRepositoryIds?: readonly string[],
 ): { repositorySettings: Record<string, RepositorySettings>; result: CustomActionSyncResult } {
-  const sanitized = sanitizeCustomActionDefinition(action);
+  const sanitized = sanitizeCustomActionConfig(action);
   const templateKey = sanitized.templateKey ?? sanitized.id;
   const normalizedLabel = sanitized.label.toLowerCase();
   const nextSettings: Record<string, RepositorySettings> = { ...state.repositorySettings };

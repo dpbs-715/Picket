@@ -201,7 +201,6 @@ fn project_saved(
         locale: saved.locale,
         theme: saved.theme,
         liquid_glass: None,
-        action_approval_mode: saved.action_approval_mode,
         editor: saved.editor,
         default_commit_language: saved.default_commit_language,
         repository_settings: settings,

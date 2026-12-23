@@ -2,10 +2,7 @@
 //! pre/post worktree diff tracking for safe commit closure via `commit_exact_scope`.
 
 use super::{
-    context::{
-        ActionToolContext, Tier2RiskLevel, WriteConfirmation, append_unique_links,
-        push_timeline_step,
-    },
+    context::{ActionToolContext, append_unique_links, push_timeline_step},
     tools_workspace::{MAX_EDIT_FILE_BYTES, sha256_hex},
 };
 use crate::{
@@ -90,7 +87,7 @@ fn command_failure(content: String, code: &str) -> PiToolExecutionResult {
 
 pub(super) async fn handle_run_repo_command(
     ctx: &ActionToolContext,
-    call_id: &str,
+    _call_id: &str,
     args: &Value,
     status_label: String,
 ) -> PiToolExecutionResult {
@@ -119,24 +116,7 @@ pub(super) async fn handle_run_repo_command(
                 format!("Blocked by Picket hard redline ({code}): {reason}"),
             );
         }
-        CommandDecision::AllowTier0 | CommandDecision::AllowTier1 => {}
-        CommandDecision::RequireConfirmTier2 { preview, .. } => {
-            if let Err(err_result) = ctx
-                .confirm_write(
-                    call_id,
-                    Tier2RiskLevel::RoutineWrite,
-                    WriteConfirmation::Command {
-                        directory: &ctx.root,
-                        command: &preview,
-                        reason: None,
-                    },
-                    "User declined to run the repository command.",
-                )
-                .await
-            {
-                return err_result;
-            }
-        }
+        CommandDecision::ReadOnly | CommandDecision::Write => {}
     }
 
     let canon_root = fs::canonicalize(&ctx.root).ok();

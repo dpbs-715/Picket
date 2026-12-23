@@ -71,8 +71,8 @@ export function createRunGitTool(bridge: ToolBridge, readOnlyOnly = false): Agen
     name: 'run_git',
     label: readOnlyOnly ? 'Run Read-Only Git Command' : 'Run Controlled Git Command',
     description: readOnlyOnly
-      ? 'Execute a read-only Tier-0 Git inspection command (such as `status`, `branch --list`, `tag -l`, `log -n 10 --oneline`, `remote -v`) with discrete arguments (no shell).'
-      : 'Execute a controlled Git command with discrete arguments (no shell). Enforces Picket\'s 3-tier policy and permanent redlines. Optionally pass `worktreePath` to run inside a Picket-owned isolated submit worktree. Use `commit_exact_scope` or `manage_submit_worktree` instead of raw `git add`/`git commit`.',
+      ? 'Execute a read-only Git inspection command (such as `status`, `branch --list`, `tag -l`, `log -n 10 --oneline`, `remote -v`) with discrete arguments (no shell).'
+      : 'Execute a controlled Git command with discrete arguments (no shell). Use `reflog show` for read-only history diagnostics. For the original checkout use `commit_exact_scope`. In a new Picket-owned transfer, pass `worktreePath` and use `manage_submit_worktree` or `add -- <exact transferred files>` then `commit -m <message>` for the entire verified group. Never stage unselected paths or discard drafts.',
     parameters: {
       type: 'object',
       additionalProperties: false,
@@ -99,9 +99,10 @@ export function createRunGitTool(bridge: ToolBridge, readOnlyOnly = false): Agen
       const args = Array.isArray(params?.args)
         ? params.args.filter((item: unknown): item is string => typeof item === 'string')
         : [];
-      if (args.length === 0) {
+      if (args.length === 0 || args.length !== params.args.length
+        || (params?.worktreePath !== undefined && (readOnlyOnly || typeof params.worktreePath !== 'string' || !params.worktreePath.trim()))) {
         return {
-          content: [{ type: 'text', text: 'Missing required non-empty `args` array.' }],
+          content: [{ type: 'text', text: 'Expected a non-empty Git argument list and a valid target checkout.' }],
           details: { args: [] },
           isError: true,
         };

@@ -1,12 +1,10 @@
 //! One host-authorized batch, owned by the current action. No transfer or source edit
 //! occurs until all blocks have answers and the original selection is verified again.
-use super::{
-    ActionToolContext, PiToolExecutionResult, SubmitGroupCheckpoint, SubmitReviewBase, selection,
-};
+use super::{ActionToolContext, PiToolExecutionResult, selection};
 use crate::{
     actions::{
         coordinator::conflict_flow::format_paginated_section,
-        submit_worktree::{PreparedTransfer, TransferConflict, verify_resolved_worktree},
+        submit_worktree::{PreparedTransfer, TransferConflict},
         types::{MessageQuestionItem, MessageQuestionOption, MessageTone, MessageUserRequest},
     },
     i18n::actions::submit::{insertion_copy, transfer_paused, transfer_question},
@@ -263,22 +261,4 @@ pub(in crate::actions::coordinator) async fn write(
         active.take().expect("batch just validated")
     };
     super::apply_transfer(ctx, batch.transfer, batch.title, label).await
-}
-
-pub(super) async fn verify_commit(
-    ctx: &ActionToolContext,
-    group: &SubmitGroupCheckpoint,
-    base: &SubmitReviewBase,
-    path: &std::path::Path,
-) -> Result<(), String> {
-    if group.branch.as_ref() != Some(&base.branch)
-        || !group
-            .transferred_paths
-            .iter()
-            .eq(group.preflight_snapshots.iter().map(|snap| &snap.path))
-    {
-        return Err("The resolved transfer no longer matches this submission group.".into());
-    }
-    selection::check_selected_sources(ctx, &group.preflight_snapshots, false).await?;
-    verify_resolved_worktree(&ctx.root, path, base, &group.preflight_snapshots).await
 }

@@ -1,11 +1,9 @@
 import {
-  computeCustomActionPromptHash,
   isMatchingActionTarget,
   type ActionCommandReply,
   type ActionProgressEvent,
   type ActionSessionSnapshot,
   type ActionSessionStatus,
-  type TrustedActionUpdate,
 } from '../../../../shared/custom-action-protocol';
 import type { GitRepositorySnapshot } from '../../../../shared/git-read-protocol';
 import { mergeSnapshot } from './snapshotMerge';
@@ -59,39 +57,8 @@ export function toActiveActionRun(
   };
 }
 
-function applyTrustedUpdate(state: WorkbenchState, update?: TrustedActionUpdate): WorkbenchState {
-  if (!update) return state;
-  const prev = state.repositorySettings[update.repositoryId];
-  const existing = prev?.customActions;
-  if (!existing?.length) return state;
-  let changed = false;
-  const nextActions = existing.map((item) => {
-    if (item.id !== update.actionId) return item;
-    if (computeCustomActionPromptHash(item.prompt) !== update.trustedPromptHash) return item;
-    changed = true;
-    return {
-      ...item,
-      skipWriteConfirm: true,
-      trustedPromptHash: update.trustedPromptHash,
-    };
-  });
-  if (!changed) return state;
-  return {
-    ...state,
-    repositorySettings: {
-      ...state.repositorySettings,
-      [update.repositoryId]: {
-        ...prev,
-        customActions: nextActions,
-      },
-    },
-    settingsModified: true,
-  };
-}
-
 export interface ApplyActionSnapshotOptions {
   repositorySnapshot?: GitRepositorySnapshot;
-  trustedActionUpdate?: TrustedActionUpdate;
   expandDockOnSettle?: boolean;
   suppressExpand?: boolean;
   isSettledReply?: boolean;
@@ -105,7 +72,6 @@ export function applyActionSnapshot(
 ): WorkbenchState {
   const {
     repositorySnapshot,
-    trustedActionUpdate,
     expandDockOnSettle,
     suppressExpand = false,
     isSettledReply = false,
@@ -139,12 +105,11 @@ export function applyActionSnapshot(
   const clearPrompt = session.profile === 'cpush' && session.status === 'done'
     && session.activity?.kind === 'done' && session.activity.clearPrompt;
 
-  let nextState = repositorySnapshot ? mergeSnapshot(state, repositorySnapshot, false) : state;
+  const nextState = repositorySnapshot ? mergeSnapshot(state, repositorySnapshot, false) : state;
   if (!nextState.worktrees.some((tree) => tree.repositoryId === session.repositoryId
     && tree.worktreeId === session.worktreeId && tree.sessionId === previousTree.sessionId
     && tree.readError?.kind !== 'notInitialized')) return nextState;
 
-  nextState = applyTrustedUpdate(nextState, trustedActionUpdate);
   const nextSessionStatus = toWorktreeSessionStatus(session.status);
 
   return {
@@ -199,7 +164,6 @@ export function finishActionCommand(
 ): WorkbenchState {
   return applyActionSnapshot(state, reply.session, {
     repositorySnapshot: reply.repositorySnapshot,
-    trustedActionUpdate: reply.trustedActionUpdate,
     expandDockOnSettle,
     suppressExpand,
     isSettledReply: true,
@@ -214,7 +178,6 @@ export function receiveActionProgress(
 ): WorkbenchState {
   return applyActionSnapshot(state, progress.session, {
     repositorySnapshot: progress.repositorySnapshot,
-    trustedActionUpdate: progress.trustedActionUpdate,
     suppressExpand,
     expectedRunId,
   });

@@ -118,7 +118,6 @@ async fn missing_remote_waits_then_binds_and_retries_only_the_approved_push() {
                 resume_from_run_id: None,
                 locale: LanguageKind::En,
                 commit_language: LanguageKind::En,
-                approval_mode: ActionApprovalMode::Auto,
             },
             |_| {},
         )

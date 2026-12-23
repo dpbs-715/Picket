@@ -25,7 +25,6 @@ fn derives_ts(meta: &Meta) -> bool {
 const DEFAULT_DECODERS: &[&str] = &[
     "deserialize_language_or_default",
     "deserialize_theme_or_default",
-    "deserialize_approval_mode_or_default",
 ];
 
 fn check_attribute(owner: &syn::Ident, attr: &Meta) -> syn::Result<()> {

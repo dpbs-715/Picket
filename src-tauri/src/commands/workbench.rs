@@ -213,7 +213,6 @@ impl ActionRoute {
             Ok(reply) => ActionProgressEvent {
                 protocol_version: reply.protocol_version,
                 session: reply.session.clone(),
-                trusted_action_update: reply.trusted_action_update.clone(),
                 repository_snapshot: reply.repository_snapshot.clone(),
             },
             Err(error) => {
@@ -246,7 +245,6 @@ impl ActionRoute {
                 ActionProgressEvent {
                     protocol_version: ACTION_PROTOCOL_VERSION,
                     session,
-                    trusted_action_update: None,
                     repository_snapshot: None,
                 }
             }
@@ -275,7 +273,6 @@ mod tests {
             kind: "action",
             request_id: "old-request".into(),
             session,
-            trusted_action_update: None,
             repository_snapshot: None,
         });
         route.finish(&result);

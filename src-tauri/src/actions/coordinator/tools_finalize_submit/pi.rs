@@ -18,7 +18,6 @@ pub(in crate::actions::coordinator) async fn finalize_submit_cleanup(
 
 fn local_body(local: LocalCleanup) -> Value {
     match local {
-        LocalCleanup::Kept => json!("kept"),
         LocalCleanup::AlreadyCleaned => json!("alreadyCleaned"),
         LocalCleanup::Cleaned(outcome) => json!(outcome),
     }
@@ -41,20 +40,11 @@ fn tool_body(result: CleanupOutcome) -> Value {
     match result {
         CleanupOutcome::Unavailable(reason) => json!({"available": false, "reason": reason}),
         CleanupOutcome::AlreadyHandled => json!({"available": true, "alreadyHandled": true}),
-        CleanupOutcome::Cancelled { previously_cleaned } => json!({
-            "available": true, "cancelled": true,
-            "local": if previously_cleaned { "alreadyCleaned" } else { "kept" },
-            "remote": "kept", "remoteResults": [],
-        }),
         CleanupOutcome::LocalFailed(reason) => json!({
             "available": true, "localError": reason, "remote": "kept",
         }),
         CleanupOutcome::RemoteBlocked { local, reason } => json!({
             "available": true, "local": local_body(local), "remote": "kept", "remoteError": reason,
-        }),
-        CleanupOutcome::KeptRemote(local) => json!({
-            "available": true, "cancelled": false, "local": local_body(local),
-            "remote": "kept", "remoteResults": [],
         }),
         CleanupOutcome::RemoteAttempted { local, branches } => json!({
             "available": true, "cancelled": false, "local": local_body(local),

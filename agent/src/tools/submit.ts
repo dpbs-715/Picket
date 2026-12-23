@@ -107,7 +107,7 @@ export function createFinalizeSubmitCleanupTool(bridge: ToolBridge): AgentTool<a
   return {
     name: 'finalize_submit_cleanup',
     label: 'Finish Submission Cleanup',
-    description: 'After verifying both merges, closing the associated Issues, and checking that the development branches have no other open requests or unintegrated work, use this once to let Picket confirm and execute verified local duplicate cleanup and exact-SHA remote branch deletion together. If available is false, no changes were made and the normal cleanup workflow still applies.',
+    description: 'After verifying both merges, closing the associated Issues, and checking that the development branches have no other open requests or unintegrated work, use this once to execute verified local duplicate cleanup and exact-SHA remote branch deletion together. If available is false, no changes were made and the normal cleanup workflow still applies.',
     parameters: { type: 'object', additionalProperties: false, properties: {} },
     executionMode: 'sequential',
     async execute(_toolCallId, _params, signal) {
@@ -121,19 +121,15 @@ export function createFinalizeSubmitCleanupTool(bridge: ToolBridge): AgentTool<a
   };
 }
 
-export function createCleanupSubmitDuplicatesTool(bridge: ToolBridge): AgentTool<any, { userConfirmed?: boolean }> {
+export function createCleanupSubmitDuplicatesTool(bridge: ToolBridge): AgentTool<any, { cleaned: boolean }> {
   return {
     name: 'cleanup_submit_duplicates',
     label: 'Backup & Clean Submitted Duplicates',
-    description: 'Back up and clean verified local duplicates from `submit` in the original checkout. For two named targets, wait for both merges to be verified and use `finalize_submit_cleanup` for combined cleanup. Omit userConfirmed for full cleanup: Picket handles confirmation and may fast-forward the original branch at completion after a verified merge back. A shared file requires all contributing groups and exact coverage at the live first merge target. Keeps unverifiable, partially staged or edited files and backs up verified paths before writing.',
+    description: 'Back up and clean verified local duplicates from `submit` in the original checkout. For two named targets, wait for both merges to be verified and use `finalize_submit_cleanup` for combined cleanup. After full cleanup Picket may fast-forward the original branch at completion after a verified merge back. A shared file requires all contributing groups and exact coverage at the live first merge target. Keeps unverifiable, partially staged or edited files and backs up verified paths before writing.',
     parameters: {
       type: 'object',
       additionalProperties: false,
       properties: {
-        userConfirmed: {
-          type: 'boolean',
-          description: 'Only for a groupIds subset outside Always Allow: set true after explicit approval via message_user. This never authorizes a branch update.',
-        },
         groupIds: {
           type: 'array',
           items: { type: 'string' },
@@ -143,16 +139,14 @@ export function createCleanupSubmitDuplicatesTool(bridge: ToolBridge): AgentTool
     },
     executionMode: 'sequential',
     async execute(_toolCallId, params, signal) {
-      const userConfirmed = typeof params?.userConfirmed === 'boolean' ? params.userConfirmed : undefined;
       const payload: Record<string, unknown> = {};
-      if (userConfirmed !== undefined) payload.userConfirmed = userConfirmed;
       if (Array.isArray(params?.groupIds)) {
         payload.groupIds = params.groupIds.filter((id: unknown): id is string => typeof id === 'string' && id.trim().length > 0);
       }
       const response = await bridge.invokeHostTool('cleanup_submit_duplicates', payload, signal);
       return {
         content: [{ type: 'text', text: response.content }],
-        details: { userConfirmed },
+        details: { cleaned: response.ok && !response.isError },
         isError: response.isError || !response.ok,
       };
     },

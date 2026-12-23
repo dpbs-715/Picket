@@ -3,22 +3,18 @@ use super::{
     push_timeline_step,
 };
 use crate::actions::{
-    coordinator::{
-        submit_sync::ApprovedUpstream,
-        tools_finalize_submit::{confirm_local_cleanup, verify_promotion},
-    },
+    coordinator::{submit_sync::ApprovedUpstream, tools_finalize_submit::verify_promotion},
     session_store::SubmitSessionLedger,
     submit_cleanup::{
         CleanupDuplicatesOutcome, CleanupEvidence, cleanup_verified_submit_duplicates,
     },
-    types::ActionApprovalMode,
 };
 use serde_json::Value;
 use std::{collections::HashSet, time::Instant};
 
 pub(in crate::actions::coordinator) async fn handle_cleanup_submit_duplicates(
     ctx: &ActionToolContext,
-    call_id: &str,
+    _call_id: &str,
     args: &Value,
     status_label: String,
 ) -> PiToolExecutionResult {
@@ -66,33 +62,15 @@ pub(in crate::actions::coordinator) async fn handle_cleanup_submit_duplicates(
             "Local cleanup is deferred. Verify and checkpoint both merges, then use finalize_submit_cleanup. Do not retry cleanup before promotion.",
         );
     }
+    let ledger = match super::recover_cleanup_receipts(ctx, ledger).await {
+        Ok(verified) => verified,
+        Err(reason) => return PiToolExecutionResult::error(reason),
+    };
     let upstream = if filter_ids.is_empty() {
         ApprovedUpstream::capture(ctx, &ledger).await
     } else {
         None
     };
-    if ctx.approval_mode != ActionApprovalMode::AllowAll {
-        if filter_ids.is_empty() {
-            // A model-supplied userConfirmed flag cannot authorize updating the branch.
-            match confirm_local_cleanup(ctx, call_id).await {
-                Ok(true) => {}
-                Ok(false) => {
-                    if let Ok(mut state) = ctx.run_state.lock() {
-                        state.submit_cleanup_started = true;
-                        state.pending_upstream = None;
-                    }
-                    return PiToolExecutionResult::error(
-                        "Local cleanup was declined. Keep the local changes and do not retry.",
-                    );
-                }
-                Err(error) => return PiToolExecutionResult::error(error),
-            }
-        } else if args.get("userConfirmed").and_then(Value::as_bool) != Some(true) {
-            return PiToolExecutionResult::error(
-                "Ask for approval before cleaning selected submit groups.",
-            );
-        }
-    }
     if ledger.requires_promotion()
         && let Err(reason) = verify_promotion(ctx, &ledger).await
     {

@@ -2,7 +2,7 @@
 
 mod macos;
 
-use super::context::{ActionToolContext, Tier2RiskLevel, WriteConfirmation};
+use super::context::ActionToolContext;
 use crate::{
     actions::{cli_env::redact_sensitive_cli_output, types::*},
     command_output::CommandOutput,
@@ -65,7 +65,7 @@ impl ShellRequest {
 
 pub(super) async fn handle_run_project_shell(
     ctx: &ActionToolContext,
-    call_id: &str,
+    _call_id: &str,
     args: Value,
 ) -> PiToolExecutionResult {
     if !macos::available() {
@@ -109,23 +109,6 @@ pub(super) async fn handle_run_project_shell(
             );
         }
         files.push((path.clone(), file.text));
-    }
-    // The approval mode changes only whether to ask. Execution is always offline,
-    // on read-only copies with scratch-only writes; there is no unrestricted retry.
-    if let Err(declined) = ctx
-        .confirm_write(
-            call_id,
-            Tier2RiskLevel::RoutineWrite,
-            WriteConfirmation::IsolatedShell {
-                script: &request.script,
-                input_files: &request.input_files,
-                local_keep_inputs: &local_keep_inputs,
-            },
-            copy::action_shell_declined(ctx.locale),
-        )
-        .await
-    {
-        return declined;
     }
     let label = copy::action_tool_status_label(ctx.locale, "run_project_shell", "");
     (ctx.emit)(

@@ -1,4 +1,3 @@
-import { DEFAULT_ACTION_APPROVAL_MODE } from '../../../../shared/custom-action-protocol';
 import { isValidRepoRelativePath } from '../../../../shared/git-read-protocol';
 import { DEFAULT_APP_LOCALE, DEFAULT_COMMIT_LANGUAGE } from '../../../../shared/language-protocol';
 import { DEFAULT_APP_THEME } from '../../../../shared/theme-protocol';
@@ -15,7 +14,6 @@ import type { EditorId, RepositorySettings, WorkbenchState, Worktree } from './t
 interface PersistenceInputs {
   locale: WorkbenchState['locale'];
   theme: WorkbenchState['theme'];
-  actionApprovalMode: WorkbenchState['actionApprovalMode'];
   editor: WorkbenchState['editor'];
   defaultCommitLanguage: WorkbenchState['defaultCommitLanguage'];
   repositorySettings: WorkbenchState['repositorySettings'];
@@ -50,7 +48,6 @@ export function resolvePersistenceKeys(
   const sameStructure = prev
     && prev.locale === state.locale
     && prev.theme === state.theme
-    && prev.actionApprovalMode === state.actionApprovalMode
     && prev.editor === state.editor
     && prev.defaultCommitLanguage === state.defaultCommitLanguage
     && prev.repositorySettings === state.repositorySettings
@@ -82,7 +79,6 @@ export function resolvePersistenceKeys(
   const structuralKey = sameStructure ? previous.structuralKey : JSON.stringify([
     state.locale,
     state.theme,
-    state.actionApprovalMode,
     state.editor,
     state.defaultCommitLanguage,
     state.repositorySettings,
@@ -96,7 +92,6 @@ export function resolvePersistenceKeys(
   const persistenceKey = {
     locale: state.locale,
     theme: state.theme,
-    actionApprovalMode: state.actionApprovalMode,
     editor: state.editor,
     defaultCommitLanguage: state.defaultCommitLanguage,
     repositorySettings: state.repositorySettings,
@@ -131,7 +126,6 @@ export function serializeWorkbenchPersistence(state: WorkbenchState, revision: n
     revision,
     locale: state.locale,
     theme: state.theme,
-    actionApprovalMode: state.actionApprovalMode,
     editor: state.editor,
     defaultCommitLanguage: state.defaultCommitLanguage,
     repositorySettings: Object.entries(state.repositorySettings).map(([repositoryId, cfg]) => ({
@@ -187,11 +181,9 @@ export function hydrateWorkbench(state: WorkbenchState, restored: WorkbenchResto
   }
   const restoredLocale = restored.locale ?? DEFAULT_APP_LOCALE;
   const restoredTheme = restored.theme ?? DEFAULT_APP_THEME;
-  const restoredApprovalMode = restored.actionApprovalMode ?? DEFAULT_ACTION_APPROVAL_MODE;
   const restoredDefaultCommitLang = restored.defaultCommitLanguage ?? DEFAULT_COMMIT_LANGUAGE;
   const locale = state.settingsModified ? state.locale : restoredLocale;
   const theme = state.settingsModified ? state.theme : restoredTheme;
-  const actionApprovalMode = state.settingsModified ? state.actionApprovalMode : restoredApprovalMode;
   const defaultCommitLanguage = state.settingsModified ? state.defaultCommitLanguage : restoredDefaultCommitLang;
   const desiredEditor = state.settingsModified ? state.editor : restored.editor;
   const effectiveEditor = resolveEditor(desiredEditor, null);
@@ -266,7 +258,6 @@ export function hydrateWorkbench(state: WorkbenchState, restored: WorkbenchResto
     locale,
     theme,
     liquidGlass: state.liquidGlass ?? restored.liquidGlass,
-    actionApprovalMode,
     editor: effectiveEditor,
     unavailableEditors: unavailableEditors.size ? unavailableEditors : undefined,
     defaultCommitLanguage,

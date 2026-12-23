@@ -126,7 +126,7 @@ describe('Phase 3 submit full-chain sidecar tools and resume checkpoint', () => 
     expect(systemPrompt).toContain('Never use `cp` or `mv`');
     expect(systemPrompt).toContain('finalize_submit_cleanup');
     expect(systemPrompt).toContain('Before removing a submitted branch or its isolated worktree');
-    expect(systemPrompt).toContain('cleanup_submit_duplicates({ userConfirmed: true })');
+    expect(systemPrompt).toContain('never split shared files');
     expect(systemPrompt).toContain('Never recreate a deleted branch');
     expect(systemPrompt).toContain('wait for both merges before local cleanup');
     expect(systemPrompt).toContain('never by editing or staging the original checkout');
@@ -160,19 +160,17 @@ describe('Phase 3 submit full-chain sidecar tools and resume checkpoint', () => 
     expect(systemPrompt).toContain('protected_branches');
   });
 
-  it('keeps approval modes distinct and avoids duplicate confirmations for custom instructions', () => {
-    for (const approvalMode of ['ask', 'auto', 'allowAll'] as const) {
-      const { systemPrompt, userPrompt } = buildCustomActionPrompts({
-        ...chineseSubmit, approvalMode, actionPrompt: 'Review the draft, fix the approved link, then submit it.',
-        extraPrompt: 'Use release then qa.',
-      }, new SkillRegistry());
-      expect(systemPrompt).toContain(`Host write-approval mode is \`${approvalMode}\``);
-      expect(systemPrompt).toContain('Do not ask again for a settled choice');
-      expect(systemPrompt).toContain('authorized edits to selected files');
-      expect(systemPrompt).toContain('submitPromote');
-      expect(userPrompt).toContain('Review the draft, fix the approved link, then submit it.');
-      expect(userPrompt).toContain('Use release then qa.');
-    }
+  it('executes scoped work without mode switches or duplicate confirmations', () => {
+    const { systemPrompt, userPrompt } = buildCustomActionPrompts({
+      ...chineseSubmit, actionPrompt: 'Review the draft, fix the approved link, then submit it.',
+      extraPrompt: 'Use release then qa.',
+    }, new SkillRegistry());
+    expect(systemPrompt).toContain('within the authorized scope');
+    expect(systemPrompt).toContain('Do not ask again for a settled choice');
+    expect(systemPrompt).toContain('authorized edits to selected files');
+    expect(systemPrompt).toContain('submitPromote');
+    expect(userPrompt).toContain('Review the draft, fix the approved link, then submit it.');
+    expect(userPrompt).toContain('Use release then qa.');
   });
 
   it('loads the bundled branch naming rule when previewing a Chinese submit', async () => {

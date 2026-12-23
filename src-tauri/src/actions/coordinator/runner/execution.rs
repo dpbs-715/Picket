@@ -11,16 +11,13 @@ use crate::{
                 ActionRunState, ActionToolContext, RawEventEmitFn, SessionPersistMeta,
                 push_timeline_step,
             },
-            output_review::OutputReviewer,
             session_helpers::scope_badge,
         },
         types::*,
     },
     error::AppError,
     i18n,
-    pi_runtime::{
-        CustomActionRunMode, OutputReviewIntent, PiCommand, PiPlanFileEntry, RequestContext,
-    },
+    pi_runtime::{CustomActionRunMode, PiCommand, PiPlanFileEntry, RequestContext},
     repository::ai_context::FrozenCPushFile,
 };
 use std::sync::{Arc, Mutex};
@@ -42,7 +39,7 @@ impl Run<'_> {
             )
             .await?;
         let checkpoint = std::mem::take(&mut prepared.checkpoint).prepare();
-        let (command, context, reviewer) = self.command(&prepared, checkpoint.summary);
+        let (command, context) = self.command(&prepared, checkpoint.summary);
         let state = self.initial_state(
             &mut prepared,
             checked,
@@ -50,7 +47,7 @@ impl Run<'_> {
             checkpoint.edited_hashes,
         );
         let key = std::mem::take(&mut prepared.model.api_key);
-        let ctx = self.tool_context(prepared, state, reviewer, raw_emit);
+        let ctx = self.tool_context(prepared, state, raw_emit);
         let initial = ctx.stored()?;
         self.coordinator
             .persist_session(self.storage_dir, &initial)
@@ -62,7 +59,6 @@ impl Run<'_> {
         (ctx.raw_emit)(ActionProgressEvent {
             protocol_version: ACTION_PROTOCOL_VERSION,
             session: initial.to_public(),
-            trusted_action_update: None,
             repository_snapshot: None,
         });
         drop(initial);
@@ -87,7 +83,7 @@ impl Run<'_> {
         &self,
         prepared: &Prepared,
         previous_checkpoint: Option<String>,
-    ) -> (PiCommand, RequestContext, Option<OutputReviewer>) {
+    ) -> (PiCommand, RequestContext) {
         let req = self.request;
         let scope = &prepared.scope;
         let context = RequestContext {
@@ -102,20 +98,6 @@ impl Run<'_> {
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .map(str::to_owned);
-        let reviewer =
-            (!self.is_cpush() && req.approval_mode == ActionApprovalMode::Auto).then(|| {
-                OutputReviewer {
-                    supervisor: self.supervisor.clone(),
-                    paths: self.paths.clone(),
-                    model: prepared.model.to_pi_spec(),
-                    context: context.clone(),
-                    intent: OutputReviewIntent {
-                        action_prompt: prepared.action.prompt.clone(),
-                        extra_prompt: req.extra_prompt.clone(),
-                        follow_up_prompt: follow_up_prompt.clone(),
-                    },
-                }
-            });
         let command = PiCommand::RunCustomAction {
             mode: self.is_cpush().then_some(CustomActionRunMode::Cpush),
             request_id: req.request_id.clone(),
@@ -138,12 +120,11 @@ impl Run<'_> {
             conflict_files: None,
             locale: req.locale,
             commit_language: req.commit_language,
-            approval_mode: (!self.is_cpush()).then_some(req.approval_mode),
             previous_checkpoint,
             follow_up_prompt,
             skill_overrides: prepared.skills.catalog_option(),
         };
-        (command, context, reviewer)
+        (command, context)
     }
 
     fn initial_state(
@@ -164,7 +145,6 @@ impl Run<'_> {
             action_edited_hashes: edited_hashes,
             submit_ledger: ledger,
             prompt_counts: (!self.is_cpush()).then_some(PromptCounts {
-                approval_mode: req.approval_mode,
                 ..Default::default()
             }),
             branch: std::mem::take(&mut prepared.scope.branch),
@@ -247,7 +227,6 @@ impl Run<'_> {
         &self,
         prepared: Prepared,
         state: ActionRunState,
-        output_reviewer: Option<OutputReviewer>,
         raw_emit: RawEventEmitFn,
     ) -> Arc<ActionToolContext> {
         let req = self.request;
@@ -280,7 +259,6 @@ impl Run<'_> {
             root: prepared.root,
             storage_dir: self.storage_dir.to_owned(),
             bundled_node_path: self.paths.node.clone(),
-            output_reviewer,
             remotes: prepared.remotes,
             frozen_selections: prepared.scope.selections,
             live_changes: prepared.scope.changes,
@@ -293,7 +271,6 @@ impl Run<'_> {
             expected_hash: prepared.action.hash,
             locale: req.locale,
             commit_language: req.commit_language,
-            approval_mode: req.approval_mode,
         })
     }
 }

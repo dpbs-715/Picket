@@ -74,12 +74,6 @@ impl ActionToolContext {
         &self,
         outcome: Result<PiTaskOutcome, AppError>,
     ) -> Result<ActionCommandReply, AppError> {
-        let trusted = self
-            .run_state
-            .lock()
-            .map_err(|_| AppError::internal("Action run state lock is unavailable"))?
-            .trusted_action_update
-            .clone();
         // A stopped tool loop cannot turn a pending transfer into a successful submission.
         let blocked = self.run_state.lock().ok().and_then(|state| {
             state
@@ -100,7 +94,7 @@ impl ActionToolContext {
                 .publish_outcome(&self.storage_dir, &mut session)
                 .await
                 .map_err(action_error)?;
-            return Ok(self.reply(&session, None, None));
+            return Ok(self.reply(&session, None));
         }
         let branch_notes = if matches!(outcome, Ok(PiTaskOutcome::CustomActionCompleted { .. })) {
             submit_local::finish_updates(self).await
@@ -130,14 +124,12 @@ impl ActionToolContext {
         {
             return Ok(reply);
         }
-        self.settle_custom(outcome, trusted, refreshed, branch_notes)
-            .await
+        self.settle_custom(outcome, refreshed, branch_notes).await
     }
 
     async fn settle_custom(
         &self,
         outcome: Result<PiTaskOutcome, AppError>,
-        trusted: Option<TrustedActionUpdate>,
         refreshed: Option<RepositorySnapshot>,
         branch_notes: Vec<String>,
     ) -> Result<ActionCommandReply, AppError> {
@@ -167,7 +159,7 @@ impl ActionToolContext {
                     .persist_session(&self.storage_dir, &session)
                     .await
                     .map_err(AppError::storage)?;
-                return Ok(self.reply(&session, trusted, refreshed));
+                return Ok(self.reply(&session, refreshed));
             }
             Err(err)
                 if err.is_model_wait_timeout() || err.code == AppErrorCode::ActionPolicyDenied =>
@@ -200,7 +192,7 @@ impl ActionToolContext {
                     .publish_outcome(&self.storage_dir, &mut session)
                     .await
                     .map_err(action_error)?;
-                return Ok(self.reply(&session, None, refreshed));
+                return Ok(self.reply(&session, refreshed));
             }
             unexpected => {
                 let error = match unexpected {
@@ -227,13 +219,12 @@ impl ActionToolContext {
             .publish_outcome(&self.storage_dir, &mut session)
             .await
             .map_err(action_error)?;
-        Ok(self.reply(&session, trusted, refreshed))
+        Ok(self.reply(&session, refreshed))
     }
 
     fn reply(
         &self,
         session: &StoredActionSession,
-        trusted_action_update: Option<TrustedActionUpdate>,
         repository_snapshot: Option<RepositorySnapshot>,
     ) -> ActionCommandReply {
         ActionCommandReply {
@@ -241,7 +232,6 @@ impl ActionToolContext {
             kind: "action",
             request_id: self.request_id.clone(),
             session: session.to_public(),
-            trusted_action_update,
             repository_snapshot,
         }
     }
@@ -314,7 +304,7 @@ impl ActionToolContext {
                 .publish_outcome(&self.storage_dir, &mut session)
                 .await
                 .map_err(action_error)?;
-            return Ok(self.reply(&session, None, None));
+            return Ok(self.reply(&session, None));
         } else {
             self.coordinator
                 .remove_session_in_memory(&self.target.worktree_id)
@@ -330,11 +320,10 @@ impl ActionToolContext {
             session.close();
             session.timeline.clear();
         }
-        let reply = self.reply(&session, None, snapshot);
+        let reply = self.reply(&session, snapshot);
         (self.raw_emit)(ActionProgressEvent {
             protocol_version: ACTION_PROTOCOL_VERSION,
             session: reply.session.clone(),
-            trusted_action_update: None,
             repository_snapshot: reply.repository_snapshot.clone(),
         });
         if cancelled {
@@ -489,10 +478,6 @@ impl CustomActionCoordinator {
             .map(|u| u.display.as_str())
             .unwrap_or_else(|| i18n::repository::remote_branch_fallback(locale));
         let mut session = build_stored()?;
-        let trusted = run_state
-            .lock()
-            .ok()
-            .and_then(|st| st.trusted_action_update.clone());
         enter_conflict_state(
             &mut session,
             conflict,
@@ -505,7 +490,6 @@ impl CustomActionCoordinator {
         raw_emit(ActionProgressEvent {
             protocol_version: ACTION_PROTOCOL_VERSION,
             session: public.clone(),
-            trusted_action_update: trusted.clone(),
             repository_snapshot: Some(snapshot.clone()),
         });
         Some(ActionCommandReply {
@@ -513,7 +497,6 @@ impl CustomActionCoordinator {
             kind: "action",
             request_id: request_id.to_owned(),
             session: public,
-            trusted_action_update: trusted,
             repository_snapshot: Some(snapshot),
         })
     }

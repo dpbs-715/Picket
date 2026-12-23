@@ -235,7 +235,6 @@ pub(super) async fn commit(
             (ctx.raw_emit)(ActionProgressEvent {
                 protocol_version: ACTION_PROTOCOL_VERSION,
                 session: stored.to_public(),
-                trusted_action_update: None,
                 repository_snapshot: None,
             });
 

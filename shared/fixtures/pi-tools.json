@@ -1,7 +1,6 @@
 {
   "profiles": {
     "testConnection": [],
-    "reviewIgnoredOutput": [],
     "cpush": ["read_skill_override_doc", "commit_exact_scope", "message_user", "read_scope_diff", "read_repo_file", "search_repo"],
     "generateAction": ["read_skill_override_doc", "check_cli_env", "run_git", "read_repo_file", "search_repo", "message_user"],
     "discoverRunCommands": ["read_repo_file", "search_repo"],

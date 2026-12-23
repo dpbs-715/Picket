@@ -1,7 +1,3 @@
-import {
-  ACTION_APPROVAL_MODES,
-  type ActionApprovalMode,
-} from '../../../shared/custom-action-protocol';
 import type { AppLocale, CommitLanguage } from '../../../shared/language-protocol';
 import { APP_THEMES, type AppTheme } from '../../../shared/theme-protocol';
 import type { UpdateStateSnapshot } from '../../../shared/update-protocol';
@@ -11,7 +7,7 @@ import { Badge } from '../../ui/shadcn/badge';
 import { EmptyDescription } from '../../ui/shadcn/empty';
 import { Switch } from '../../ui/shadcn/switch';
 import { ToggleGroup, ToggleGroupItem } from '../../ui/shadcn/toggle-group';
-import { HelpTip, Icon } from '../../ui/controls';
+import { Icon } from '../../ui/controls';
 import { editors, type EditorId } from '../workbench/state/workbench';
 import { UpdatesSection } from './UpdatesSection';
 import type { LiquidGlassSetting } from './useLiquidGlass';
@@ -20,7 +16,6 @@ interface GeneralSectionProps {
   locale: AppLocale;
   theme: AppTheme;
   liquidGlass: LiquidGlassSetting;
-  actionApprovalMode: ActionApprovalMode;
   repositoryName?: string;
   editor: EditorId;
   unavailableEditor?: EditorId;
@@ -28,7 +23,6 @@ interface GeneralSectionProps {
   installedEditors?: EditorId[];
   onLocale(locale: AppLocale): void;
   onTheme(theme: AppTheme): void;
-  onActionApprovalMode(mode: ActionApprovalMode): void;
   onEditor(editor: EditorId): void;
   onCommitLanguage(commitLanguage: CommitLanguage): void;
   updateState?: UpdateStateSnapshot;
@@ -131,25 +125,6 @@ export function GeneralSection(props: GeneralSectionProps) {
             )}
           </>
         )}
-
-        <div className="settings-row-item">
-          <span className="settings-row-label">
-            <span>{t.settings.actionApproval}</span>
-            <HelpTip
-              align="start"
-              label={t.settings.actionApprovalTipLabel}
-              text={t.settings.actionApprovalHelp}
-            />
-          </span>
-          <ToggleGroup className="segmented-control" data-setting-group="action-approval" aria-label={t.settings.actionApproval}
-            value={props.actionApprovalMode} onValueChange={props.onActionApprovalMode}>
-            {ACTION_APPROVAL_MODES.map((option) => (
-              <ToggleGroupItem key={option} value={option} data-approval-option={option}>
-                {t.settings.actionApprovalOptions[option]}
-              </ToggleGroupItem>
-            ))}
-          </ToggleGroup>
-        </div>
 
         {props.updateState && (
           <UpdatesSection

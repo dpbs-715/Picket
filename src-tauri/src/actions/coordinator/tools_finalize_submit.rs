@@ -1,4 +1,4 @@
-//! One host-owned decision card for cleanup after a verified two-stage submission.
+//! Verify both destinations and clean only proven duplicates and exact development refs.
 
 mod pi;
 pub(super) use pi::finalize_submit_cleanup;
@@ -18,15 +18,10 @@ use crate::{
         session_store::SubmitSessionLedger,
         submit_cleanup::CleanupDuplicatesOutcome,
         submit_worktree::parse_worktree_list,
-        types::*,
     },
-    i18n::actions::{action_tool_status_label, submit_cleanup_copy},
+    i18n::actions::action_tool_status_label,
 };
-use std::{collections::BTreeMap, time::Instant};
-
-const LOCAL: &str = "clean-local-duplicates";
-const REMOTE: &str = "delete-remote-branches";
-const APPROVE: &str = "approve";
+use std::collections::BTreeMap;
 
 #[cfg(test)]
 mod tests;
@@ -35,15 +30,11 @@ mod tests;
 pub(super) enum CleanupOutcome {
     Unavailable(String),
     AlreadyHandled,
-    Cancelled {
-        previously_cleaned: bool,
-    },
     LocalFailed(String),
     RemoteBlocked {
         local: LocalCleanup,
         reason: String,
     },
-    KeptRemote(LocalCleanup),
     RemoteAttempted {
         local: LocalCleanup,
         branches: Vec<BranchCleanup>,
@@ -52,7 +43,6 @@ pub(super) enum CleanupOutcome {
 
 #[derive(Debug)]
 pub(super) enum LocalCleanup {
-    Kept,
     AlreadyCleaned,
     Cleaned(CleanupDuplicatesOutcome),
 }
@@ -284,10 +274,7 @@ async fn verify_promoted_branches(
             remote.clone(),
             format!(":{remote_ref}"),
         ];
-        if !matches!(
-            classify_git_command(&args),
-            CommandDecision::RequireConfirmTier2 { .. }
-        ) {
+        if !matches!(classify_git_command(&args), CommandDecision::Write) {
             return Err("The recorded development branch or commit is invalid.".into());
         }
         deletions.push(BranchDeletion {
@@ -338,126 +325,9 @@ async fn push_destination(ctx: &ActionToolContext, remote: &str) -> Option<Strin
     (out.success && destination.lines().count() == 1).then(|| destination.to_owned())
 }
 
-fn cleanup_question(
-    id: &str,
-    header: &str,
-    question: &str,
-    approve_label: &str,
-    keep_label: &str,
-) -> MessageQuestionItem {
-    MessageQuestionItem {
-        id: id.into(),
-        header: header.into(),
-        question: question.into(),
-        options: vec![
-            MessageQuestionOption {
-                id: APPROVE.into(),
-                label: approve_label.into(),
-                description: String::new(),
-                recommended: None,
-                preview: None,
-            },
-            MessageQuestionOption {
-                id: "keep".into(),
-                label: keep_label.into(),
-                description: String::new(),
-                recommended: None,
-                preview: None,
-            },
-        ],
-        multi_select: None,
-    }
-}
-
-fn approved(response: &MessageUserResponse, question_id: &str) -> bool {
-    !response.cancelled
-        && response.answers.iter().any(|answer| {
-            answer.question_id == question_id && answer.selected_option_ids == [APPROVE]
-        })
-}
-
-pub(super) async fn confirm_local_cleanup(
-    ctx: &ActionToolContext,
-    call_id: &str,
-) -> Result<bool, String> {
-    let copy = submit_cleanup_copy(ctx.locale);
-    let question = MessageUserRequest {
-        title: Some(copy.local.into()),
-        subtitle: None,
-        tone: Some(MessageTone::Warning),
-        blocks: None,
-        links: None,
-        questions: Some(vec![cleanup_question(
-            LOCAL,
-            copy.local,
-            copy.local_question,
-            copy.clean,
-            copy.keep,
-        )]),
-        context: None,
-    };
-    let response = ctx.request_host_confirmation(call_id, question).await?;
-    Ok(approved(&response, LOCAL))
-}
-
-async fn ask_cleanup(
-    ctx: &ActionToolContext,
-    call_id: &str,
-    target: &str,
-    offer_local: bool,
-    deletions: &[BranchDeletion],
-) -> Result<MessageUserResponse, String> {
-    let copy = submit_cleanup_copy(ctx.locale);
-    let mut questions = Vec::new();
-    if offer_local {
-        questions.push(cleanup_question(
-            LOCAL,
-            copy.local,
-            copy.local_question,
-            copy.clean,
-            copy.keep,
-        ));
-    }
-    let targets = deletions
-        .iter()
-        .map(|d| format!("{}/{}", d.remote, d.branch))
-        .collect::<Vec<_>>()
-        .join("\n");
-    questions.push(cleanup_question(
-        REMOTE,
-        copy.remote,
-        &format!("{}\n{targets}", copy.remote_question),
-        copy.delete,
-        copy.keep,
-    ));
-    let question = MessageUserRequest {
-        title: Some(format!("{} · {target}", copy.title)),
-        subtitle: None,
-        tone: Some(MessageTone::Warning),
-        blocks: None,
-        links: None,
-        questions: Some(questions),
-        context: None,
-    };
-    let started = Instant::now();
-    let response = ctx.request_host_confirmation(call_id, question).await?;
-    if let Ok(mut state) = ctx.run_state.lock() {
-        push_timeline_step(
-            &mut state.timeline,
-            "done",
-            format!(
-                "{} · {} ms",
-                copy.confirmation,
-                started.elapsed().as_millis()
-            ),
-        );
-    }
-    Ok(response)
-}
-
 pub(super) async fn finalize_cleanup(
     ctx: &ActionToolContext,
-    call_id: &str,
+    _call_id: &str,
     status_label: String,
 ) -> Result<CleanupOutcome, StepError> {
     let lock_error = |_| StepError::Failed("Action run state lock is unavailable.".into());
@@ -467,6 +337,10 @@ pub(super) async fn finalize_cleanup(
             return Ok(CleanupOutcome::AlreadyHandled);
         }
         state.submit_ledger.clone()
+    };
+    let ledger = match super::tools_submit::recover_cleanup_receipts(ctx, ledger).await {
+        Ok(verified) => verified,
+        Err(reason) => return Ok(CleanupOutcome::Unavailable(reason)),
     };
     let Some(promotion) = ledger.recorded_promotion() else {
         return Ok(CleanupOutcome::Unavailable(
@@ -500,41 +374,16 @@ pub(super) async fn finalize_cleanup(
         if state.submit_cleanup_started {
             return Ok(CleanupOutcome::AlreadyHandled);
         }
+        if !state.running() || state.submit_ledger != ledger {
+            return Ok(CleanupOutcome::Unavailable(
+                "Submission changed during verification.".into(),
+            ));
+        }
         state.submit_cleanup_started = true;
     }
 
-    let offer_local = ledger.cleanup.is_none();
-    let upstream = ApprovedUpstream::capture(ctx, &ledger).await;
-    let require_approval = ctx.approval_mode != ActionApprovalMode::AllowAll;
-    let (clean_local, delete_remote) = if !require_approval {
-        (offer_local, true)
-    } else {
-        let response = ask_cleanup(
-            ctx,
-            call_id,
-            &promotion.target_branch,
-            offer_local,
-            &deletions,
-        )
-        .await?;
-        if response.cancelled {
-            return Ok(CleanupOutcome::Cancelled {
-                previously_cleaned: !offer_local,
-            });
-        }
-        (
-            offer_local && approved(&response, LOCAL),
-            approved(&response, REMOTE),
-        )
-    };
-
-    if require_approval
-        && (clean_local || delete_remote)
-        && let Err(reason) = verify_promotion(ctx, &ledger).await
-    {
-        return Ok(CleanupOutcome::Unavailable(reason));
-    }
-    let local = if clean_local {
+    let local = if ledger.cleanup.is_none() {
+        let upstream = ApprovedUpstream::capture(ctx, &ledger).await;
         // The shared local operation checks both frozen and current Local Keep paths.
         let label = action_tool_status_label(ctx.locale, "cleanup_submit_duplicates", "");
         match clean_approved_groups(ctx, &ledger, Default::default(), upstream, label).await {
@@ -542,13 +391,11 @@ pub(super) async fn finalize_cleanup(
             Err(StepError::Failed(reason)) => return Ok(CleanupOutcome::LocalFailed(reason)),
             Err(error @ StepError::Checkpoint(_)) => return Err(error),
         }
-    } else if offer_local {
-        LocalCleanup::Kept
     } else {
         LocalCleanup::AlreadyCleaned
     };
 
-    let outcome = if delete_remote {
+    let outcome = {
         for (remote, before) in &destinations {
             if push_destination(ctx, remote).await.as_ref() != Some(before) {
                 if let Ok(mut state) = ctx.run_state.lock() {
@@ -573,8 +420,6 @@ pub(super) async fn finalize_cleanup(
             record_promoted_groups(ctx, &ledger).await?;
         }
         CleanupOutcome::RemoteAttempted { local, branches }
-    } else {
-        CleanupOutcome::KeptRemote(local)
     };
 
     if let Ok(mut state) = ctx.run_state.lock()

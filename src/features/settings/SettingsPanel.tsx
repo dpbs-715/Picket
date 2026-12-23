@@ -1,5 +1,4 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import type { ActionApprovalMode } from '../../../shared/custom-action-protocol';
 import type { AppLocale, CommitLanguage } from '../../../shared/language-protocol';
 import type { SkillsStateSnapshot } from '../../../shared/skills-protocol';
 import type { AppTheme } from '../../../shared/theme-protocol';
@@ -23,7 +22,6 @@ interface Props {
   locale: AppLocale;
   theme: AppTheme;
   liquidGlass: LiquidGlassSetting;
-  actionApprovalMode: ActionApprovalMode;
   repositoryName?: string;
   editor: EditorId;
   unavailableEditor?: EditorId;
@@ -35,7 +33,6 @@ interface Props {
   covered: boolean;
   onLocale(locale: AppLocale): void;
   onTheme(theme: AppTheme): void;
-  onActionApprovalMode(mode: ActionApprovalMode): void;
   onEditor(editor: EditorId): void;
   onCommitLanguage(commitLanguage: CommitLanguage): void;
   onSelectModel(id: string): void;
@@ -156,7 +153,6 @@ export function SettingsPanel(props: Props) {
               locale={props.locale}
               theme={props.theme}
               liquidGlass={props.liquidGlass}
-              actionApprovalMode={props.actionApprovalMode}
               repositoryName={props.repositoryName}
               editor={props.editor}
               unavailableEditor={props.unavailableEditor}
@@ -164,7 +160,6 @@ export function SettingsPanel(props: Props) {
               installedEditors={props.installedEditors}
               onLocale={props.onLocale}
               onTheme={props.onTheme}
-              onActionApprovalMode={props.onActionApprovalMode}
               onEditor={props.onEditor}
               onCommitLanguage={props.onCommitLanguage}
               updateState={props.updateState}

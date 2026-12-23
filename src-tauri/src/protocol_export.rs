@@ -18,14 +18,14 @@ use crate::{
             MessageUserCard, MessageUserRequest, MessageUserResponse,
         },
         types::{
-            ActionApprovalMode, ActionCommandReply, ActionProfileKind, ActionProgressEvent,
-            ActionSessionSnapshot, ActionSessionStatus, CPushLandedCommit, CPushQaItem,
-            CustomActionDraft, DismissSessionDoneRequest, GenerateCustomActionProgressEvent,
+            ActionCommandReply, ActionProfileKind, ActionProgressEvent, ActionSessionSnapshot,
+            ActionSessionStatus, CPushLandedCommit, CPushQaItem, CustomActionDraft,
+            DismissSessionDoneRequest, GenerateCustomActionProgressEvent,
             GenerateCustomActionReply, GenerateCustomActionRequest, OpenActionLinkRequest,
             ReconcileSessionRequest, RespondActionQuestionRequest, SessionRecoveryAction,
-            SessionRecoveryRequest, StartActionRequest, TrustedActionUpdate, WorkflowLink,
-            WorkflowMessageCommitSummary, WorkflowMessageFileChip, WorkflowMessageOption,
-            WorkflowMessageProgress, WorkflowTimelineItem, WorkflowUiMessage,
+            SessionRecoveryRequest, StartActionRequest, WorkflowLink, WorkflowMessageCommitSummary,
+            WorkflowMessageFileChip, WorkflowMessageOption, WorkflowMessageProgress,
+            WorkflowTimelineItem, WorkflowUiMessage,
         },
     },
     error::{AppError, AppErrorCode, ErrorCategory},
@@ -110,7 +110,6 @@ fn export_pi_runtime(dir: &Path) {
             "generateAction": GENERATE_ACTION_TOOLS,
             "discoverRunCommands": DISCOVER_RUN_TOOLS,
             "testConnection": [],
-            "reviewIgnoredOutput": [],
         },
     });
     let json = serde_json::to_string_pretty(&contract).unwrap();
@@ -258,7 +257,6 @@ fn export_all_bindings(dir: &Path) {
     MessageUserRequest::export_all(&cfg).unwrap();
     MessageUserAnswer::export_all(&cfg).unwrap();
     MessageUserResponse::export_all(&cfg).unwrap();
-    ActionApprovalMode::export_all(&cfg).unwrap();
     ActionProfileKind::export_all(&cfg).unwrap();
     ActionSessionStatus::export_all(&cfg).unwrap();
     CPushQaItem::export_all(&cfg).unwrap();
@@ -270,7 +268,6 @@ fn export_all_bindings(dir: &Path) {
     WorkflowMessageCommitSummary::export_all(&cfg).unwrap();
     WorkflowMessageProgress::export_all(&cfg).unwrap();
     WorkflowUiMessage::export_all(&cfg).unwrap();
-    TrustedActionUpdate::export_all(&cfg).unwrap();
     CustomActionDraft::export_all(&cfg).unwrap();
     StartActionRequest::export_all(&cfg).unwrap();
     RespondActionQuestionRequest::export_all(&cfg).unwrap();
