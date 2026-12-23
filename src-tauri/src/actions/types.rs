@@ -364,6 +364,10 @@ pub struct ActionSessionSnapshot {
     pub action_id: String,
     pub action_label: String,
     pub profile: ActionProfileKind,
+    // User-entered instructions for this run, never the action definition or agent context.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub extra_prompt: Option<String>,
     pub frozen_scope_version: String,
     pub model_id: String,
     pub frozen_file_ids: Vec<String>,
@@ -538,6 +542,9 @@ impl StoredActionSession {
             action_id: self.action_id.clone(),
             action_label: self.action_label.clone(),
             profile: self.profile,
+            extra_prompt: (self.profile != ActionProfileKind::PullRebase
+                && !self.prompt.trim().is_empty())
+            .then(|| self.prompt.clone()),
             frozen_scope_version: self.frozen_scope_version.clone(),
             model_id: self.model_id.clone(),
             frozen_file_ids: self

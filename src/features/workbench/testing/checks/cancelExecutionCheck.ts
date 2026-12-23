@@ -1,7 +1,7 @@
 import { act } from 'react';
 import { disconnectedBackend } from '../backend';
 import { fixture } from '../fixtures';
-import { assert, clickElement, type BrowserCheckHarness } from './harness';
+import { assert, click, clickElement, type BrowserCheckHarness } from './harness';
 
 export async function checkCancelExecution({ mount, waitUntil, checks }: BrowserCheckHarness) {
   const state = { ...fixture('typing'), liquidGlass: true };
@@ -9,6 +9,9 @@ export async function checkCancelExecution({ mount, waitUntil, checks }: Browser
   state.repositorySettings[state.worktrees[0].repositoryId] = {
     editor: 'idea', commitLanguage: 'en', activeActionId: action.id, customActions: [action],
   };
+  const original = 'Check only the selected files.\nFocus on the retry logic.\nDo not change any files.';
+  state.worktrees[0].prompt.text = original;
+  const starts: string[] = [];
   const cancellations: string[] = [];
   let activeId: string | undefined;
   let finish!: () => void;
@@ -17,6 +20,7 @@ export async function checkCancelExecution({ mount, waitUntil, checks }: Browser
     ...disconnectedBackend,
     async execute(command) {
       if (command.kind !== 'startAction') return;
+      starts.push(command.extraPrompt);
       activeId = command.requestId;
       await running;
       return {
@@ -35,6 +39,9 @@ export async function checkCancelExecution({ mount, waitUntil, checks }: Browser
     },
   });
   await clickElement(document.querySelector<HTMLButtonElement>('.action-split-main')!);
+  assert(starts[0] === original && !document.querySelector('.prompt-footer-toggle, .run-instructions')
+    && document.querySelector<HTMLTextAreaElement>('.prompt-textarea')?.readOnly,
+    'An unconfirmed start locks the editor without claiming the instructions were received');
   const actions = document.querySelector('.message-expanded [data-slot="message-dock-actions"]');
   const cancel = actions?.querySelector<HTMLButtonElement>('.d2-cancel-btn');
   assert(actions && activeId && cancel && !cancel.disabled, 'A running action must offer Cancel in the action slot');
@@ -54,5 +61,20 @@ export async function checkCancelExecution({ mount, waitUntil, checks }: Browser
   assert(cancellations.length === 2 && cancellations[1] === activeId && cancel.disabled && cancel.getAttribute('aria-busy') === 'true', 'Accepted cancellation must remain pending and ignore duplicate clicks until settlement');
   await act(async () => { finish(); });
   await waitUntil(() => !document.querySelector('.message-expanded .d2-cancel-btn'), 'cancelled-action-settled');
-  checks.push('MessageDock Cancel reaches the active run while busy, permits retry on rejection, and ignores duplicate clicks until settlement');
+  assert(!!document.querySelector('.prompt-footer-toggle:not(.has-text)') && !document.querySelector('.prompt-textarea'),
+    'Cancellation must not automatically refill the next draft');
+  await clickElement(document.querySelector<HTMLButtonElement>('.message-collapsed')!);
+  const body = document.querySelector<HTMLElement>('.run-instructions-text')!;
+  assert(body.textContent === original && body.scrollHeight > body.clientHeight && !body.isContentEditable,
+    'The stopped task must display read-only instructions clamped to two lines');
+  await click('Show full instructions');
+  assert(body.scrollHeight === body.clientHeight, 'Expanding must reveal every line');
+  await click('Collapse instructions');
+  await click('Reuse');
+  const editor = document.querySelector<HTMLTextAreaElement>('.prompt-textarea');
+  assert(editor?.value === original && document.activeElement === editor && starts.length === 1,
+    'Reuse must focus and fill the draft without resubmitting the action');
+  await clickElement(document.querySelector<HTMLButtonElement>('.message-collapsed')!);
+  assert(!document.querySelector('.run-instructions .d2-skipped-toggle'), 'Reuse must never overwrite an existing draft');
+  checks.push('MessageDock Cancel deduplicates requests, preserves read-only instructions and supports explicit reuse without resubmission');
 }

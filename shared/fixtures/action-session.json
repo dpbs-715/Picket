@@ -5,6 +5,7 @@
   "sessionId": "sess-orders-1",
   "actionId": "act-submit",
   "actionLabel": "Submit -> main",
+  "extraPrompt": "Keep the release notes separate.",
   "profile": "customAction",
   "frozenScopeVersion": "sv-101",
   "modelId": "model-claude-sonnet",

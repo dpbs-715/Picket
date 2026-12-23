@@ -205,12 +205,15 @@ export async function runTrayThemeTransitionsChecks(harness: BrowserCheckHarness
       sent?.kind === 'startAction'
         && sent.followUpPrompt === 'Create CHANGELOG.md and push v0.2.2'
         && sent.resumeFromRunId === 'run-prev-42'
+        && sent.extraPrompt === ''
         && sent.action?.id === 'act-release',
       `Follow-up submission did not forward followUpPrompt and resumeFromRunId: ${JSON.stringify(sent)}`,
     );
     assert(text().includes('Committed and pushed follow-up changes.'), 'Follow-up completion message did not render in MessageDock');
     await click('Dismiss completed notice');
     assert(!document.querySelector('.message-expanded') && !document.querySelector('.message-collapsed'), 'Clicking header × must dismiss settled follow-up action card');
+    assert(document.querySelector<HTMLTextAreaElement>('.prompt-textarea')?.value === followUpState.worktrees[0].prompt.text,
+      'An in-place follow-up must neither send nor clear the next draft');
     checks.push('Custom Action in-place follow-up steering in MessageDock forwards followUpPrompt & resumeFromRunId and dismisses cleanly');
   }
 

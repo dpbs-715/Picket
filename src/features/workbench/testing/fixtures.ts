@@ -14,7 +14,7 @@ export function sampleFiles(): Change[] {
   ];
 }
 
-export function releaseQuestion(): Message {
+export function releaseQuestion(): Message & { kind: 'question' } {
   return {
     id: 'release-question',
     kind: 'question',

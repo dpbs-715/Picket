@@ -21,6 +21,7 @@ export interface CommonMessages {
     resolved: string;
     pushFailed: string;
     done: string;
+    stopped: string;
     error: string;
   };
   primaryActions: {
@@ -74,6 +75,7 @@ export const commonEn: CommonMessages = {
     resolved: 'Ready to Push',
     pushFailed: 'Push Failed',
     done: 'Completed',
+    stopped: 'Stopped',
     error: 'Action Needed',
   },
   primaryActions: {
@@ -127,6 +129,7 @@ export const commonZh: CommonMessages = {
     resolved: '待推送',
     pushFailed: '推送失败',
     done: '已完成',
+    stopped: '已停止',
     error: '需要处理',
   },
   primaryActions: {

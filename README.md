@@ -50,7 +50,7 @@ Use **Custom Actions** for recurring Git tasks, or switch to **Run** to manage l
 
 ### 1. Exact-Scope C-Push & Git Safety
 
-- **One-click C-Push**: Analyzes only checked files, groups cohesive changes into Conventional Commits with concise messages, and pushes — pausing only when a real decision is needed. Add one-off constraints (such as *"commit locally without pushing"*) via the prompt icon beside **C-Push**.
+- **One-click C-Push**: Analyzes only checked files, groups cohesive changes into Conventional Commits with concise messages, and pushes — pausing only when a real decision is needed. Use the icon beside **C-Push** to add one-off instructions such as *"commit locally without pushing"*.
 - **Zero `.git/index` pollution**: Checkboxes control commit scope without silently running `git add` or `git reset`. Partially staged files commit only their staged hunks; unselected staged files and unstaged IDE drafts remain byte-for-byte intact.
 - **Local Keep**: Move machine-local edits (such as `.env.local`) into **Local Keep** to exclude them from **Select All**, commits, and reviews across every worktree of the repository — without touching `.gitignore`, `.git/info/exclude`, or index flags.
 - **Branches, worktrees & submodules**: Switch repositories and branches with usage-based ranking, search local/remote branches and linked worktrees, create or remove worktrees, merge locally, and select submodule version updates independently of `.gitmodules`. **Fetch Updates** runs immediately for a single remote or as soon as you choose one of several remotes. The branch menu stays open and the cloud icon turns into a spinner until the fetch finishes.
@@ -58,6 +58,7 @@ Use **Custom Actions** for recurring Git tasks, or switch to **Run** to manage l
 
 ### 2. Custom Actions, Code Review & Git Skills
 
+- **Extra instructions**: C-Push and Custom Actions lock the editor when you click the button. If the task cannot start, your draft stays editable. Once it starts, the instructions move to the Message Sheet, where you can expand or copy them. They stay with the task through retries, not with the next run. After a failure or cancellation, **Reuse** fills an empty editor without starting another task.
 - **Interactive Message Sheet**: Follow **C-Push**, **Custom Actions**, and **Pull & Rebase** in one place. Jump directly from code review findings to your IDE, open Issue/PR/MR links in your browser, or ask follow-up questions in place.
 - **Review checks**: Picket asks the agent to prefer existing tests, batch related checks, and reuse results only when the reviewed inputs match. The timeline shows the reported purpose of project commands and explains recognized failures, including permission errors, without displaying inline scripts or raw output. In long runs it keeps the most recent 30 steps and gives earlier failures priority in the remaining 30 slots.
 - **Reusable Custom Actions**: Switch actions from the footer in Full or Compact Mode — even on a clean working tree. Write actions yourself or draft them with Picket, then sync them across selected repositories. Use natural language or a skill command. The agent can carry an authorized edit or formatter result into an isolated submission without asking you to select the file again. Later edits outside the action are not part of that approval.

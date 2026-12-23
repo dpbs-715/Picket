@@ -76,7 +76,7 @@ describe('M5 remote sync, push-failure preservation, manual merge reconciliation
     }
   });
 
-  it('preserves user prompt during pushFailed retry state and clears prompt only after Retry Push succeeds (R02)', () => {
+  it('keeps instructions on the run, not the draft, across push failure and Retry Push (R02)', () => {
     let state = openedWorkbench();
     state = workbenchReducer(state, { type: 'prompt', worktreeId: 'pay-tree', text: 'split lockfile separately' });
     const tree = state.worktrees.find((w) => w.worktreeId === 'pay-tree')!;
@@ -115,8 +115,8 @@ describe('M5 remote sync, push-failure preservation, manual merge reconciliation
     expect(failedTree.sessionStatus).toBe('pushFailed');
     expect(primaryAction(failedTree, true).label).toBe('View Push Failure');
     expect(failedTree.dockExpanded).toBe(true);
-    // Prompt MUST remain intact while pushFailed is retryable:
-    expect(failedTree.prompt.text).toBe('split lockfile separately');
+    expect(failedTree.prompt.text).toBe('');
+    expect(failedTree.activeRun?.extraPrompt).toBe('split lockfile separately');
     expect(failedTree.activeRun?.profile).toBe('cpush');
     expect(failedTree.activeRun?.commits).toHaveLength(1);
     expect(orderedMessages(failedTree.messages)[0].title).toBe('Committed locally, push failed');
@@ -145,6 +145,7 @@ describe('M5 remote sync, push-failure preservation, manual merge reconciliation
     const doneTree = state.worktrees.find((w) => w.worktreeId === 'pay-tree')!;
     expect(doneTree.sessionStatus).toBe('done');
     expect(doneTree.prompt.text).toBe('');
+    expect(doneTree.activeRun?.extraPrompt).toBe('split lockfile separately');
     expect(doneTree.remote).toEqual({ kind: 'tracked', branch: 'origin/feat/pay', ahead: 0, behind: 0, localOnly: false });
   });
 

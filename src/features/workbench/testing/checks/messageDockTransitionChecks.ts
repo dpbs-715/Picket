@@ -169,14 +169,13 @@ async function checkCPushCompletion(harness: BrowserCheckHarness, locale: AppLoc
   assert(document.querySelector('[data-changes-empty="clean"]'), 'C-Push fixture must show a clean worktree while pushing');
   assert(
     document.querySelector('.changes-pending-push')?.textContent === t.header.basedOnLocalRecords(t.header.commitsToPush(1))
-      && !footer.querySelector('.action-split-toggle'),
+      && !footer.querySelector('.action-split-toggle, .prompt-footer-toggle'),
     'While pushing, show the pending commit count and keep the action menu closed',
   );
   const heights = [changesPanel.getBoundingClientRect().height];
   const readLayout = () => ({
     badgeTop: document.querySelector('.empty-badge.success')!.getBoundingClientRect().top,
     titleTop: document.querySelector('.empty-title')!.getBoundingClientRect().top,
-    promptLeft: document.querySelector('.prompt-footer-toggle')!.getBoundingClientRect().left,
     actionLeft: document.querySelector('.primary-button-group')!.getBoundingClientRect().left,
     actionIconLeft: document.querySelector('.action-split-main .icon')!.getBoundingClientRect().left,
   });
@@ -194,7 +193,8 @@ async function checkCPushCompletion(harness: BrowserCheckHarness, locale: AppLoc
 
   assert(
     !document.querySelector('.changes-pending-push')
-      && footer.querySelector<HTMLButtonElement>('.action-split-toggle')?.disabled === false,
+      && footer.querySelector<HTMLButtonElement>('.action-split-toggle')?.disabled === false
+      && !!footer.querySelector('.prompt-footer-toggle:not(.has-text)'),
     'After pushing, clear the pending commit count and restore the action menu',
   );
   assert(

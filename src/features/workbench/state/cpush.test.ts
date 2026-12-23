@@ -110,8 +110,7 @@ describe('M4 C-Push session state, scope freezing, and recovery isolation', () =
     expect(orderedMessages(payWaiting.messages)[0].title).toBe('Include release notes in this commit?');
   });
 
-  it('clears unchanged prompt after C-Push succeeds and preserves mid-run prompt edits', () => {
-    // Case A: Prompt untouched during C-Push -> cleared when push succeeds (`status: 'done'`):
+  it('consumes instructions even if commits stay local and never clears a newer draft', () => {
     let stateA = openedWorkbench();
     stateA = workbenchReducer(stateA, { type: 'prompt', worktreeId: 'pay-tree', text: 'split lockfile separately' });
     const treeA = stateA.worktrees.find((w) => w.worktreeId === 'pay-tree')!;
@@ -140,7 +139,8 @@ describe('M4 C-Push session state, scope freezing, and recovery isolation', () =
         }),
       },
     });
-    expect(kept.worktrees[0].prompt.text).toBe('split lockfile separately');
+    expect(kept.worktrees[0].prompt.text).toBe('');
+    expect(kept.worktrees[0].activeRun?.extraPrompt).toBe('split lockfile separately');
     const snapDoneA = repositoryReply('done-a', 2).snapshot!;
     stateA = workbenchReducer(stateA, {
       type: 'actionSettled',
@@ -163,7 +163,7 @@ describe('M4 C-Push session state, scope freezing, and recovery isolation', () =
     });
     expect(stateA.worktrees.find((w) => w.worktreeId === 'pay-tree')!.prompt.text).toBe('');
 
-    // Case B: User edits prompt mid-run -> preserved on completion!
+    // A replacement draft must not be consumed by an older reply.
     let state = openedWorkbench();
     state = workbenchReducer(state, { type: 'prompt', worktreeId: 'pay-tree', text: 'initial extra instruction' });
     const tree = state.worktrees.find((w) => w.worktreeId === 'pay-tree')!;
@@ -181,7 +181,8 @@ describe('M4 C-Push session state, scope freezing, and recovery isolation', () =
       modelId: 'model-1',
       expandDock: false,
     });
-    state = workbenchReducer(state, { type: 'prompt', worktreeId: 'pay-tree', text: 'extra instruction for next C-Push' });
+    state = { ...state, worktrees: state.worktrees.map((item) => item.worktreeId === tree.worktreeId
+      ? { ...item, prompt: { text: 'extra instruction for next C-Push', revision: item.prompt.revision + 1 } } : item) };
 
     const snapAfter = repositoryReply('after-cpush', 2).snapshot!;
     snapAfter.worktrees[0].files = snapAfter.worktrees[0].files.filter((f) => f.id !== 'retry');
@@ -215,7 +216,7 @@ describe('M4 C-Push session state, scope freezing, and recovery isolation', () =
     const tree = snapshot.worktrees[0];
     tree.gitMetadataId = 'checkout-id';
     const failed = makeCPushSession({
-      gitMetadataId: tree.gitMetadataId, status: 'pushFailed', committedFileIds: ['order'],
+      gitMetadataId: tree.gitMetadataId, status: 'pushFailed', extraPrompt: 'Original push instructions', committedFileIds: ['order'],
       commits: [{ oid: 'approved', shortOid: 'approved', branch: tree.branch, title: 'feat: first commit', fileIds: ['order'] }],
       message: { id: 'push-failed', kind: 'pushFailed', title: 'Push failed', description: 'Retry the existing commit.' },
     });
@@ -227,6 +228,7 @@ describe('M4 C-Push session state, scope freezing, and recovery isolation', () =
       }],
     }) });
     expect(state.worktrees[0].activeRun?.promptRevisionAtStart).toBeUndefined();
+    expect(state.worktrees[0].activeRun?.extraPrompt).toBe('Original push instructions');
     const later = repositoryReply('retry', 2).snapshot!;
     later.worktrees[0].gitMetadataId = tree.gitMetadataId;
     later.worktrees[0].files[0].contentVersion = 'a-later-edit';

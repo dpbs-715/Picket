@@ -273,7 +273,7 @@ export function applyCommandError(
       type: 'actionStartFailed',
       worktreeId: command.target.worktreeId,
       runId: command.requestId,
-      ...(command.profile === 'customAction' ? { message } : {}),
+      message,
     });
   }
   if (command.kind === 'runRecovery' && command.action.kind === 'pullRebase') {

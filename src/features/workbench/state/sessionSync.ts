@@ -30,7 +30,7 @@ export function toActiveActionRun(
   session: ActionSessionSnapshot,
   fallbackSessionId: string,
   fallbackScopeVersion: string,
-  promptRevisionAtStart?: number,
+  extraPrompt = session.extraPrompt,
 ): ActiveActionRun {
   return {
     profile: session.profile,
@@ -45,7 +45,7 @@ export function toActiveActionRun(
       scopeVersion: session.frozenScopeVersion || fallbackScopeVersion,
     },
     frozenFileIds: session.frozenFileIds,
-    promptRevisionAtStart,
+    extraPrompt,
     modelId: session.modelId,
     ...(session.pendingCallId ? { pendingCallId: session.pendingCallId } : {}),
     timeline: session.timeline,
@@ -101,9 +101,12 @@ export function applyActionSnapshot(
   }
   if (previousTree.closedRunId === session.runId) return state;
 
-  const promptRevAtStart = previousRun?.runId === session.runId ? previousRun.promptRevisionAtStart : undefined;
-  const clearPrompt = session.profile === 'cpush' && session.status === 'done'
-    && session.activity?.kind === 'done' && session.activity.clearPrompt;
+  // The optimistic start locks editing. Only the first matching host snapshot consumes
+  // the submitted draft. Recovery, follow-ups and restored runs have no draft revision.
+  const submitted = sameRun && previousRun.promptRevisionAtStart === previousTree.prompt.revision
+    ? previousTree.prompt : undefined;
+  const extraPrompt = session.extraPrompt ?? (sameRun ? previousRun.extraPrompt : undefined)
+    ?? (submitted?.text.trim() ? submitted.text : undefined);
 
   const nextState = repositorySnapshot ? mergeSnapshot(state, repositorySnapshot, false) : state;
   if (!nextState.worktrees.some((tree) => tree.repositoryId === session.repositoryId
@@ -119,7 +122,16 @@ export function applyActionSnapshot(
         return tree;
       }
       const nextMessages: Message[] = session.message ? [session.message] : [];
-      const nextPrompt = clearPrompt && !tree.readError && tree.prompt.revision === promptRevAtStart
+      // A stopped C-Push without commits returns idle; cancelled actions may have no card.
+      if (!nextMessages.length && extraPrompt && nextSessionStatus === 'idle') {
+        const stopped = session.status === 'idle' || session.status === 'cancelled';
+        nextMessages.push({
+          id: `result-${session.runId}`, kind: stopped ? 'stopped' : 'error',
+          title: session.actionLabel, description: stopped ? '' : session.summary,
+        });
+      }
+      const nextPrompt = submitted?.text && tree.prompt.revision === submitted.revision
+        && (!session.extraPrompt || session.extraPrompt === submitted.text)
         ? { text: '', revision: tree.prompt.revision + 1 }
         : tree.prompt;
       const shouldAutoExpandLiveQuestion = session.status === 'needsDecision'
@@ -138,9 +150,7 @@ export function applyActionSnapshot(
             ? true
             : tree.dockExpanded;
 
-      const keepActiveRun = session.status !== 'idle'
-        && session.status !== 'cancelled'
-        && !(session.status === 'failed' && !session.message);
+      const keepActiveRun = nextSessionStatus !== 'idle' || nextMessages.length > 0;
       return {
         ...tree,
         sessionStatus: nextSessionStatus,
@@ -149,7 +159,7 @@ export function applyActionSnapshot(
         messages: nextMessages,
         prompt: nextPrompt,
         activeRun: keepActiveRun
-          ? toActiveActionRun(session, tree.sessionId, tree.scopeVersion, promptRevAtStart)
+          ? toActiveActionRun(session, tree.sessionId, tree.scopeVersion, extraPrompt)
           : undefined,
       };
     }),

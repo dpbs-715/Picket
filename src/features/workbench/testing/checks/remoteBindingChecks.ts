@@ -277,14 +277,11 @@ export async function runRemoteBindingChecks({ mount, checks, waitUntil, nextRea
   await mount(noRemote(), backend, createControlledWindow().controller);
   await click(t.primaryActions.cPush);
   await click(t.dock.collapseMessage);
-  const prompt = document.querySelector<HTMLTextAreaElement>('.prompt-textarea');
-  assert(prompt, 'The fixture needs an existing prompt draft');
-  await act(async () => { prompt.focus(); });
-  type(prompt, 'new draft while C-Push runs');
-  prompt.setSelectionRange(3, 5);
+  const collapsed = document.querySelector<HTMLButtonElement>('.message-collapsed')!;
+  await act(async () => { collapsed.focus(); });
   await settleStart();
-  assert(!form() && document.activeElement === prompt && prompt.value === 'new draft while C-Push runs'
-    && prompt.selectionStart === 3 && prompt.selectionEnd === 5, 'Binding must not reopen the sheet or steal focus from an active editor');
+  assert(!form() && document.activeElement === collapsed && !document.querySelector('.prompt-textarea, .prompt-footer-toggle'),
+    'Binding must not reopen the collapsed sheet, steal focus, or expose the submitted draft');
 
   await mount(noRemote(), backend, createControlledWindow().controller);
   await click(t.primaryActions.cPush);
@@ -293,9 +290,15 @@ export async function runRemoteBindingChecks({ mount, checks, waitUntil, nextRea
     .find((item) => item.textContent?.includes('picket-cli'));
   assert(otherRepo, 'The fixture needs another repository to switch to');
   await clickElement(otherRepo);
+  const prompt = document.querySelector<HTMLTextAreaElement>('.prompt-textarea')!;
+  await act(async () => { prompt.focus(); });
+  type(prompt, 'new draft in another repository');
+  prompt.setSelectionRange(3, 5);
   await settleStart();
-  assert(!form() && document.querySelector('.repository-button')?.textContent?.includes('picket-cli'),
-    'A late binding decision must not open over another repository');
+  assert(!form() && document.querySelector('.repository-button')?.textContent?.includes('picket-cli')
+    && document.activeElement === prompt && prompt.value === 'new draft in another repository'
+    && prompt.selectionStart === 3 && prompt.selectionEnd === 5,
+    'A late binding decision must not open over another repository or disturb its active editor');
 
   const compact = createControlledWindow();
   await mount(noRemote('compact'), backend, compact.controller);

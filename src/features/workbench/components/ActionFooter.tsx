@@ -10,7 +10,7 @@ import {
 import { Popover } from '../../../ui/shadcn/popover';
 import { formatModelDisplayLabel } from '../../settings/modelProviders';
 import type { ModelConfiguration, ProviderConnection } from '../../settings/modelProviders';
-import { primaryAction } from '../state/workbench';
+import { isPromptLocked, primaryAction } from '../state/workbench';
 import type { Worktree } from '../state/workbench';
 import { CustomActionMenuLabel } from './CustomActionMenuLabel';
 
@@ -118,17 +118,19 @@ export function ActionFooter(props: Props) {
       </div>
       {props.notice}
       <div className="footer-right">
-        <Button
-          className={`prompt-footer-toggle ${props.promptOpen ? 'is-open' : ''} ${props.hasPromptText ? 'has-text' : ''}`}
-          aria-expanded={props.promptOpen}
-          aria-controls={props.promptOpen ? props.promptPanelId : undefined}
-          aria-label={props.hasPromptText ? t.commit.promptActiveToggle : t.commit.promptToggle}
-          tooltip={props.hasPromptText ? t.commit.promptActiveTooltip : t.commit.promptTooltip}
-          onClick={props.onTogglePrompt}
-        >
-          <Icon name="promptNote" />
-          {props.hasPromptText && <span className="prompt-dot prompt-footer-dot" aria-hidden="true" />}
-        </Button>
+        {!isPromptLocked(worktree) && (
+          <Button
+            className={`prompt-footer-toggle ${props.promptOpen ? 'is-open' : ''} ${props.hasPromptText ? 'has-text' : ''}`}
+            aria-expanded={props.promptOpen}
+            aria-controls={props.promptOpen ? props.promptPanelId : undefined}
+            aria-label={props.hasPromptText ? t.commit.promptActiveToggle : t.commit.promptToggle}
+            tooltip={props.hasPromptText ? t.commit.promptActiveTooltip : t.commit.promptTooltip}
+            onClick={props.onTogglePrompt}
+          >
+            <Icon name="promptNote" />
+            {props.hasPromptText && <span className="prompt-dot prompt-footer-dot" aria-hidden="true" />}
+          </Button>
+        )}
         <div className="menu-anchor action-anchor">
           <DropdownMenu modal={false} open={actionMenuOpen && showSplitToggle} onOpenChange={setActionMenuOpen}>
             <ButtonGroup className={`primary-button-group ${useCPushLayout ? 'is-cpush' : ''} ${action.disabled && worktree?.readError ? 'is-worktree-blocked' : ''} ${action.resume ? `resume-button-group resume-${worktree?.sessionStatus ?? 'running'}` : ''}`}>

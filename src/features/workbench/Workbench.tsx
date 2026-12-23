@@ -44,6 +44,7 @@ import {
   effectiveEditorFor,
   emptyWorkbench,
   isActiveSession,
+  isPromptLocked,
   runCommandsFor,
   runSharedEnvFor,
   targetOf,
@@ -97,10 +98,12 @@ export function Workbench({
   const repository = state.repositories.find((item) => item.id === worktree?.repositoryId);
   const viewKey = worktree?.worktreeId ?? 'empty';
   const promptText = worktree ? worktree.prompt.text : state.emptyPrompt;
-  const showPromptBox = promptOpen || promptText.length > 0;
+  const promptLocked = isPromptLocked(worktree);
+  const pendingDraft = promptLocked && worktree?.activeRun?.promptRevisionAtStart !== undefined;
+  const showPromptBox = (!promptLocked || pendingDraft) && (promptOpen || promptText.length > 0);
 
   useLayoutEffect(() => {
-    if (prevPromptViewKeyRef.current !== null && prevPromptViewKeyRef.current !== viewKey) {
+    if ((promptLocked && !pendingDraft) || (prevPromptViewKeyRef.current !== null && prevPromptViewKeyRef.current !== viewKey)) {
       prevPromptViewKeyRef.current = viewKey;
       prevPromptTextRef.current = promptText;
       setPromptOpen(false);
@@ -114,9 +117,10 @@ export function Workbench({
       }
     }
     prevPromptTextRef.current = promptText;
-  }, [promptText, viewKey]);
+  }, [pendingDraft, promptLocked, promptText, viewKey]);
 
   function handleTogglePrompt() {
+    if (promptLocked) return;
     if (hasExpandedDock) {
       repositoryClone.hide();
       remoteBinding.closeManual();
@@ -607,6 +611,7 @@ export function Workbench({
                     worktree={worktree}
                     viewKey={viewKey}
                     promptText={promptText}
+                    promptLocked={promptLocked}
                     showPromptBox={showPromptBox}
                     promptPanelId={promptPanelId}
                     activeCustomAction={activeCustomAction}
@@ -654,6 +659,10 @@ export function Workbench({
                           const dismissRunId = worktree.activeRun?.runId;
                           dispatch({ type: 'dismissMessage', worktreeId: worktree.worktreeId, messageId: message.id });
                           void actions.dismissSessionDone?.(dismissTarget, dismissRunId, message.id, state.locale).catch(() => {});
+                        }}
+                        onReusePrompt={(runId) => {
+                          promptFocusRequestedRef.current = true;
+                          dispatch({ type: 'reusePrompt', worktreeId: worktree.worktreeId, runId });
                         }}
                         onReply={(messageId, text) => dispatch({ type: 'reply', worktreeId: worktree.worktreeId, messageId, text })}
                         onRespond={commands.respond}

@@ -602,7 +602,7 @@ export async function runRepositoryAndWorkflowChecks(harness: BrowserCheckHarnes
   assert(!document.querySelector('.message-expanded') && !document.querySelector('.message-collapsed'), 'Top-right dismiss icon must dismiss rich card cleanly');
   checks.push('API key redaction, Direction 2 MessageDock with all 7 safe blocks, clean-tree findings/files IDE jump, collapsible code/trace, and header dismissal');
 
-  // 17. M4 C-Push frozen scope, background question non-interruption, step pause/retry, and Q&A log:
+  // 17. M4 C-Push frozen scope and instructions, step pause/retry, and Q&A log:
   const cPushSub: { receive?: (event: WorkbenchEvent) => void } = {};
   const cPushCmds: WorkbenchCommand[] = [];
   const cPushState = fixture('typing');
@@ -681,9 +681,9 @@ export async function runRepositoryAndWorkflowChecks(harness: BrowserCheckHarnes
   assert(cPushCmds.length === 1 && cPushCmds[0].kind === 'startAction' && cPushCmds[0].profile === 'cpush' && cPushCmds[0].selections?.length === 4, 'C-Push omitted per-file commitTokens');
   const startedCmd = cPushCmds[0];
   await click('Collapse Message');
-  const m4Editor = document.querySelector<HTMLTextAreaElement>('.prompt-textarea')!;
-  m4Editor.focus();
-  type(m4Editor, 'Next C-Push instruction typed mid-run'); await tick();
+  assert(!document.querySelector('.prompt-footer-toggle') && document.querySelector<HTMLTextAreaElement>('.prompt-textarea')?.readOnly
+    && document.querySelector<HTMLButtonElement>('.prompt-box .icon-button')?.disabled, 'A draft awaiting confirmation must be locked');
+  const instructions = () => document.querySelector('.run-instructions-text')?.textContent;
   await act(async () => { document.querySelector<HTMLInputElement>('[aria-label="Select pnpm-lock.yaml"]')!.click(); });
   await act(async () => {
     const question = releaseQuestion();
@@ -705,7 +705,9 @@ export async function runRepositoryAndWorkflowChecks(harness: BrowserCheckHarnes
       },
     } });
   });
-  assert(document.activeElement === m4Editor && !document.querySelector('.message-expanded') && m4Editor.value === 'Next C-Push instruction typed mid-run', 'C-Push background question stole focus or auto-expanded');
+  assert(instructions() === startedCmd.extraPrompt && !document.querySelector('.prompt-textarea, .prompt-footer-toggle'),
+    'The question must show the frozen instructions without reopening the editor');
+  await click('Collapse Message');
   assert(button('View Request'), 'needsDecision status did not sync to the footer details button');
   await click('View Request');
   assert(cPushCmds.length === 1 && !!document.querySelector('.message-expanded'), 'Clicking resume button must expand dock rather than starting a second C-Push');
@@ -722,8 +724,10 @@ export async function runRepositoryAndWorkflowChecks(harness: BrowserCheckHarnes
     && firstRespond.runId === startedCmd.requestId && firstRespond.target.scopeVersion === startedCmd.target.scopeVersion,
     'Mid-run checkbox toggle mutated frozen C-Push target');
   assert(text().includes('Completed 2 local split commits') && text().includes('b84d120') && !!document.querySelector('[aria-label="Session Q&A log"]'), 'Retrying remaining steps did not finish or omitted Q&A log');
-  assert(m4Editor.value === 'Next C-Push instruction typed mid-run', 'C-Push completion wiped prompt edited mid-run');
-  checks.push('M4 C-Push scope freeze, non-interrupting question, partial-step retry, and Q&A log');
+  assert(instructions() === startedCmd.extraPrompt && !!document.querySelector('.prompt-footer-toggle:not(.has-text)')
+    && !document.querySelector('.prompt-textarea, .run-instructions .d2-skipped-toggle'),
+    'Retry must preserve the read-only original on success without refilling the editor or offering reuse');
+  checks.push('M4 C-Push scope and instruction freeze, live question, partial-step retry, and Q&A log');
 
   // 18. M5 Pull & Rebase, C-Push push-failure prompt preservation + retry-push-only, manual IDE merge, and focus reconciliation:
   const m5Sub: { receive?: (event: WorkbenchEvent) => void } = {};
@@ -905,7 +909,8 @@ export async function runRepositoryAndWorkflowChecks(harness: BrowserCheckHarnes
   m5Prompt.blur();
   await click('C-Push');
   assert(text().includes('Committed locally, push failed') && text().includes('c9012ab') && button('Retry Push'), 'Push failure did not surface preserved local commit or Retry Push');
-  assert(document.querySelector<HTMLTextAreaElement>('.prompt-textarea')?.value === 'keep staged hunk atomic', 'Push failure must preserve extra instructions while Retry Push is pending');
+  assert(instructions() === 'keep staged hunk atomic' && !document.querySelector('.prompt-textarea, .prompt-footer-toggle'),
+    'Push failure must retain the instructions on the task, not in the draft');
   const cPushCmdCountBeforeRetry = m5Cmds.filter((c) => c.kind === 'startAction').length;
   const retryPushCommands = () => m5Cmds.filter((c) => c.kind === 'runRecovery' && c.action.kind === 'retryPush').length;
   await click('Collapse Message');
@@ -921,6 +926,7 @@ export async function runRepositoryAndWorkflowChecks(harness: BrowserCheckHarnes
       && m5Cmds.filter((c) => c.kind === 'startAction').length === cPushCmdCountBeforeRetry
       && text().includes('1 commit pushed to mirror/feat/pay')
       && text().includes('↑ 0')
+      && instructions() === 'keep staged hunk atomic'
       && !document.querySelector('.prompt-textarea'),
     'Retrying push duplicated C-Push, failed to clear ahead count, or failed to clear/collapse extra instructions after push succeeded',
   );

@@ -113,6 +113,9 @@ describe('Cross-language TS <-> Rust protocol golden contracts', () => {
     const raw = readFixture('action-session.json');
     const decoded = decodeActionSessionSnapshot(raw);
     expect(decoded.runId).toBe('run-contract-action-1');
+    expect(decoded.extraPrompt).toBe('Keep the release notes separate.');
+    expect(() => decodeActionSessionSnapshot({ ...decoded, extraPrompt: 42 })).toThrow();
+    expect(decodeActionSessionSnapshot({ ...decoded, extraPrompt: undefined }).extraPrompt).toBeUndefined();
     expect(decoded.profile).toBe('customAction');
     expect(decoded.status).toBe('done');
     expect(decoded.activity).toEqual({ kind: 'done', outcome: 'completed', clearPrompt: false });

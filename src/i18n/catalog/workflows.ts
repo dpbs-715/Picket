@@ -7,6 +7,10 @@ export interface WorkflowMessages {
     hidePromptLabel: string;
     clearPromptLabel: string;
     promptLabel: string;
+    reusePrompt: string;
+    copyPromptFailed: string;
+    expandPrompt: string;
+    collapsePrompt: string;
     promptPlaceholder: string;
     configureModelButton: string;
   };
@@ -88,6 +92,10 @@ export const workflowsEn: WorkflowMessages = {
     hidePromptLabel: 'Hide Extra Instructions',
     clearPromptLabel: 'Clear Extra Instructions',
     promptLabel: 'Extra instructions',
+    reusePrompt: 'Reuse',
+    copyPromptFailed: 'Could not copy the instructions.',
+    expandPrompt: 'Show full instructions',
+    collapsePrompt: 'Collapse instructions',
     promptPlaceholder: 'Optional instructions, e.g. split lockfile separately…',
     configureModelButton: 'Configure Model',
   },
@@ -97,7 +105,7 @@ export const workflowsEn: WorkflowMessages = {
     switchBackCPush: 'C-Push',
     expandActionPreview: (label) => `Show action prompt: ${label}`,
     collapseActionPreview: (label) => `Hide action prompt: ${label}`,
-    previewContextHint: 'Runs with current branch, checked files, and optional + Prompt instructions.',
+    previewContextHint: 'Runs with the current branch, checked files, and optional extra instructions.',
     newModalTitle: 'New Custom Action',
     editModalTitle: 'Edit Custom Action',
     manageModalTitle: 'Manage Actions',
@@ -176,13 +184,17 @@ export const workflowsEn: WorkflowMessages = {
 
 export const workflowsZh: WorkflowMessages = {
   commit: {
-    promptToggle: '+ 提示词',
-    promptActiveToggle: '提示词',
-    promptTooltip: '补充提示词（可选）',
-    promptActiveTooltip: '已填写补充提示词（点击聚焦）',
-    hidePromptLabel: '收起扩展提示词',
-    clearPromptLabel: '清空扩展提示词',
-    promptLabel: '扩展提示词',
+    promptToggle: '+ 补充要求',
+    promptActiveToggle: '补充要求',
+    promptTooltip: '添加本次补充要求',
+    promptActiveTooltip: '编辑本次补充要求',
+    hidePromptLabel: '收起补充要求',
+    clearPromptLabel: '清空补充要求',
+    promptLabel: '补充要求',
+    reusePrompt: '重新使用',
+    copyPromptFailed: '无法复制补充要求。',
+    expandPrompt: '展开补充要求',
+    collapsePrompt: '收起补充要求',
     promptPlaceholder: '补充要求（可选），如：lock 文件单独提交…',
     configureModelButton: '配置模型',
   },
@@ -192,7 +204,7 @@ export const workflowsZh: WorkflowMessages = {
     switchBackCPush: '切回 C-Push',
     expandActionPreview: (label) => `展开按钮指令：${label}`,
     collapseActionPreview: (label) => `收起按钮指令：${label}`,
-    previewContextHint: '点击主按钮将自动附带当前分支、已选文件范围以及可选的 + 提示词。',
+    previewContextHint: '点击主按钮将自动附带当前分支、已选文件范围和本次补充要求。',
     newModalTitle: '新建自定义按钮',
     editModalTitle: '编辑自定义按钮',
     manageModalTitle: '管理自定义按钮',

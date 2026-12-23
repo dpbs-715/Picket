@@ -394,6 +394,7 @@ impl CustomActionCoordinator {
                     action_id: BUILTIN_PULL_REBASE_ACTION_ID.into(),
                     action_label: "Pull & Rebase".into(),
                     profile: ActionProfileKind::PullRebase,
+                    extra_prompt: None,
                     frozen_scope_version: request.target.scope_version.clone(),
                     model_id: request.model_id.clone().unwrap_or_default(),
                     frozen_file_ids: Vec::new(),

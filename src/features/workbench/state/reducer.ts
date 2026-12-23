@@ -21,7 +21,9 @@ import {
   effectiveCommitLanguageFor,
   effectiveEditorFor,
   isActiveSession,
+  isPromptLocked,
   localKeepPathsFor,
+  reusablePrompt,
 } from './selectors';
 import type { Message, WorkbenchAction, WorkbenchState, Worktree } from './types';
 
@@ -54,9 +56,14 @@ function reduceWorktreeLocal(worktree: Worktree, action: WorkbenchAction): Workt
       return updateWorktreeSelection(worktree, selectedIds);
     }
     case 'prompt':
-      return { ...worktree, prompt: { text: action.text, revision: worktree.prompt.revision + 1 } };
     case 'clearPrompt':
-      return { ...worktree, prompt: { text: '', revision: worktree.prompt.revision + 1 } };
+      if (isPromptLocked(worktree)) return worktree;
+      return { ...worktree, prompt: { text: action.type === 'prompt' ? action.text : '', revision: worktree.prompt.revision + 1 } };
+    case 'reusePrompt': {
+      const text = reusablePrompt(worktree);
+      if (!text || worktree.activeRun?.runId !== action.runId) return worktree;
+      return { ...worktree, prompt: { text, revision: worktree.prompt.revision + 1 }, dockExpanded: false };
+    }
     case 'dock':
       return { ...worktree, dockExpanded: action.expanded };
     case 'dismissMessage': {
@@ -140,7 +147,7 @@ export function workbenchReducer(state: WorkbenchState, action: WorkbenchAction)
             actionLabel: action.actionLabel,
             frozenTarget: action.frozenTarget,
             frozenFileIds: action.frozenFileIds,
-            promptRevisionAtStart: tree.prompt.revision,
+            promptRevisionAtStart: action.followUp ? undefined : tree.prompt.revision,
             modelId: action.modelId,
             timeline: isCPush
               ? [
@@ -172,7 +179,7 @@ export function workbenchReducer(state: WorkbenchState, action: WorkbenchAction)
         ) {
           return tree;
         }
-        const errorMsg: Message | undefined = tree.activeRun.profile === 'customAction' && action.message
+        const errorMsg: Message | undefined = (tree.activeRun.profile === 'customAction' || tree.activeRun.extraPrompt) && action.message
           ? {
               id: `error-${action.runId}`,
               kind: 'error',
@@ -184,11 +191,12 @@ export function workbenchReducer(state: WorkbenchState, action: WorkbenchAction)
           ...tree,
           sessionStatus: 'idle',
           closedRunId: action.runId,
-          dockExpanded: errorMsg ? tree.dockExpanded : false,
+          dockExpanded: !!errorMsg && tree.dockExpanded && !(tree.activeRun.promptRevisionAtStart !== undefined && tree.prompt.text),
           messages: errorMsg ? [errorMsg] : [],
           activeRun: errorMsg
             ? {
                 ...tree.activeRun,
+                promptRevisionAtStart: undefined,
                 pendingCallId: undefined,
               }
             : undefined,
@@ -411,6 +419,7 @@ export function workbenchReducer(state: WorkbenchState, action: WorkbenchAction)
         : worktree),
     };
   }
+  if (action.type === 'reusePrompt' && state.activeWorktreeId !== action.worktreeId) return state;
   if ((action.type === 'prompt' || action.type === 'clearPrompt') && action.worktreeId === null) {
     return { ...state, emptyPrompt: action.type === 'prompt' ? action.text : '' };
   }

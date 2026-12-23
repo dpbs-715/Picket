@@ -1,5 +1,38 @@
 .worktree-message-dock:not([hidden]) { display: contents; }
 
+.d2-scroll .run-instructions {
+  flex: none;
+  min-width: 0;
+  padding: 0 2px 9px;
+  border-bottom: 1px solid var(--line-subtle);
+}
+.run-instructions-head {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--text-muted);
+  font-size: 11px;
+}
+.run-instructions-head > .icon { width: 13px; height: 13px; }
+.run-instructions-head > span:first-of-type { margin-inline-end: auto; }
+.run-instructions-head .d2-ibtn { width: 22px; height: 22px; }
+.run-instructions-text {
+  margin: 2px 0 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-body);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.run-instructions-text[data-expanded="false"] {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+
 .d2-sheet .d2-form-content {
   flex: 1 1 0;
   min-block-size: 0;

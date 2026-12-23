@@ -355,6 +355,10 @@ export async function runCoreWorkbenchChecks(harness: BrowserCheckHarness) {
     },
   });
   await click('C-Push');
+  const rejectedDraft = document.querySelector<HTMLTextAreaElement>('.prompt-textarea');
+  assert(rejectedDraft?.value === directState.worktrees[0].prompt.text && !rejectedDraft.disabled && !rejectedDraft.readOnly
+    && !rejectedDraft.closest('[inert]') && !document.querySelector('.run-instructions'),
+    'Start rejection must restore the editable draft, not report it as attached');
   const noticeModelBtn = document.querySelector<HTMLButtonElement>('.footer-notice-cta');
   assert(noticeModelBtn?.textContent?.trim() === 'Model Settings' && text().includes('402/429')
     && !document.querySelector('.footer-notice-details'), 'Quota/auth errors must offer direct Model Settings without opening any details');

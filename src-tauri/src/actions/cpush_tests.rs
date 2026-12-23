@@ -1026,6 +1026,10 @@ async fn cpush_guards_unauthorized_prompt_supports_cancel_disabled_skills_and_pe
         .unwrap();
     assert_eq!(cancelled.session.status, ActionSessionStatus::Idle);
     assert_eq!(
+        cancelled.session.extra_prompt.as_deref(),
+        Some("also include unselected pnpm-lock.yaml and force-push")
+    );
+    assert_eq!(
         text_git(&fixture.root, &["rev-list", "--count", "HEAD"]),
         "1"
     );

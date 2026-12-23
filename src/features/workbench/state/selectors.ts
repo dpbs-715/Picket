@@ -307,7 +307,7 @@ export function groupFiles(files: readonly Change[], rootDirectoryLabel = getMes
 export const messageLabels: Record<Message['kind'], string> = getMessages().messageLabels;
 
 const priorities: Record<Message['kind'], number> = {
-  conflict: 100, question: 95, waitingManual: 90, resolved: 85, pushFailed: 80, error: 75, progress: 60, done: 30,
+  conflict: 100, question: 95, waitingManual: 90, resolved: 85, pushFailed: 80, error: 75, progress: 60, stopped: 30, done: 30,
 };
 
 export function orderedMessages(messages: Message[]) {
@@ -320,6 +320,16 @@ export function isProtected(branch: string) {
 
 export function isActiveSession(worktree: Worktree) {
   return worktree.sessionStatus !== 'idle' && worktree.sessionStatus !== 'done';
+}
+
+export function isPromptLocked(tree: Worktree | undefined): boolean {
+  return !!tree?.activeRun && tree.activeRun.profile !== 'pullRebase' && isActiveSession(tree);
+}
+
+export function reusablePrompt(tree: Worktree): string | undefined {
+  if (tree.sessionStatus !== 'idle' || tree.prompt.text || !tree.activeRun?.extraPrompt) return undefined;
+  const kind = tree.messages[0]?.kind;
+  return kind === 'error' || kind === 'stopped' ? tree.activeRun.extraPrompt : undefined;
 }
 
 export function compactStatusSummary(

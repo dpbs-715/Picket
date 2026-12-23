@@ -565,7 +565,7 @@ describe('Workbench cross-restart v2 persistence projection and hydration', () =
     expect(resolvePersistenceKeys(afterTick, first)).toBe(first);
 
     // Persisted changes (prompt text or file selection) produce a fresh key:
-    const afterPrompt = workbenchReducer(afterTick, { type: 'prompt', worktreeId: 'pay-tree', text: 'extra note' });
+    const afterPrompt = workbenchReducer(base, { type: 'prompt', worktreeId: 'pay-tree', text: 'extra note' });
     const promptKeys = resolvePersistenceKeys(afterPrompt, first);
     expect(promptKeys).not.toBe(first);
     expect(promptKeys.persistenceKey).not.toBe(first.persistenceKey);

@@ -179,8 +179,8 @@ export const desktopEn: DesktopMessages = {
 
 export const desktopZh: DesktopMessages = {
   desktop: {
-    disconnectedModelOrCPush: '当前环境未连接桌面模型或 C-Push 服务，此操作尚未接入浏览器预览；提示词和选择已保留。',
-    disconnectedGit: '当前环境未连接桌面 Git 服务，此操作尚未接入浏览器预览；不会提交、推送或修改仓库，提示词和选择已保留。',
+    disconnectedModelOrCPush: '当前环境未连接桌面模型或 C-Push 服务，此操作尚未接入浏览器预览；补充要求和选择已保留。',
+    disconnectedGit: '当前环境未连接桌面 Git 服务，此操作尚未接入浏览器预览；不会提交、推送或修改仓库，补充要求和选择已保留。',
     disconnectedTestModel: '当前环境未连接桌面模型服务，未发送连接请求；输入已保留。',
     disconnectedSaveModel: '当前环境未连接桌面凭据服务，没有保存配置或密钥；输入已保留。',
     disconnectedRevealModelKey: '当前环境未连接系统身份验证与本地凭据服务，无法显示密钥。',
@@ -196,7 +196,7 @@ export const desktopZh: DesktopMessages = {
     modelSelectMismatch: '模型切换回执不匹配，请重新选择模型。',
     modelDeleteFailed: '模型删除未生效，请刷新设置后重试。',
     modelRevealMismatch: '显示密钥回执的模型标识不匹配，已忽略该回执。',
-    missingCPushScopeTokens: '缺少 Rust 签发的文件范围凭证，请刷新变更状态后再发起 C-Push；提示词与选择已保留。',
+    missingCPushScopeTokens: '缺少 Rust 签发的文件范围凭证，请刷新变更状态后再发起 C-Push；补充要求与选择已保留。',
     missingCPushRunId: '缺少当前 C-Push 会话标识，请刷新后在消息栏重试。',
     invalidLineNumber: '跳转行号无效，行号必须从 1 开始。',
     editorReplyMismatch: '编辑器联动结果的目标或请求身份不匹配，已忽略该回执。',

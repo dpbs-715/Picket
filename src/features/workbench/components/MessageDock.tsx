@@ -7,7 +7,7 @@ import { Badge } from '../../../ui/shadcn/badge';
 import { Button } from '../../../ui/shadcn/button';
 import { Progress } from '../../../ui/shadcn/progress';
 import type { RemoteBindingPanel } from '../hooks/useRemoteBinding';
-import { orderedMessages } from '../state/workbench';
+import { orderedMessages, reusablePrompt } from '../state/workbench';
 import type { Message, Worktree } from '../state/workbench';
 import { MessageDockBody } from './MessageDockBody';
 import { MessageLinkContext, type MessageLinkRoute } from './MessageLink';
@@ -24,6 +24,7 @@ interface Props extends MessageDockResizeControls {
   focusRemoteAddress?: boolean;
   onExpanded(expanded: boolean): void;
   onDismiss?(message: Message): void;
+  onReusePrompt?(runId: string): void;
   onReply(messageId: string, text: string): void;
   onRespond(
     message: Message,
@@ -97,7 +98,7 @@ export function MessageDock(props: Props) {
   const canDismiss = Boolean(
     primary
     && !isQuestionnaire
-    && (primary.kind === 'done' || (primary.kind === 'error' && !primary.options?.length)),
+    && (primary.kind === 'done' || primary.kind === 'stopped' || (primary.kind === 'error' && !primary.options?.length)),
   );
 
   const [detailsOpen, setDetailsOpen] = useState(false);
@@ -270,6 +271,7 @@ export function MessageDock(props: Props) {
               <span className="status-dot" />
               <span className="message-status">{t.messageLabels[primary.kind]}</span>
               <span className="truncate">{displayTitle}{primary.scope ? ` · ${primary.scope}` : ''}</span>
+              {activeRun?.extraPrompt && <Icon name="promptNote" />}
               {!!secondary.length && <Badge className="dynamic-count">+{secondary.length}</Badge>}
               <Icon name="up" />
             </Button>
@@ -326,6 +328,8 @@ export function MessageDock(props: Props) {
                 {primary && <MessageDockBody
                   primary={primary}
                   secondary={secondary}
+                  run={activeRun}
+                  onReusePrompt={reusablePrompt(props.worktree) ? props.onReusePrompt : undefined}
                   scrollRef={scrollRef}
                   editorShort={props.editorShort}
                   hasCardBlocks={hasCardBlocks}

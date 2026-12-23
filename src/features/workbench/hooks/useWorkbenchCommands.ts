@@ -237,8 +237,10 @@ export function useWorkbenchCommands({
       ? selected.map((file) => ({ fileId: file.id, commitToken: file.commitToken! }))
       : undefined;
     const expandDock = options?.forceExpandDock ?? (!isEditingCommitInput() && !compactMode);
+    const followUp = !!options?.followUpPrompt;
     dispatch({
       type: 'actionStarted',
+      followUp,
       worktreeId: worktree.worktreeId,
       profile: 'customAction',
       runId: requestId,
@@ -258,7 +260,7 @@ export function useWorkbenchCommands({
       fileIds,
       selections,
       modelId: model.id,
-      extraPrompt: promptText,
+      extraPrompt: followUp ? '' : promptText,
       ...(options?.followUpPrompt ? { followUpPrompt: options.followUpPrompt } : {}),
       ...(options?.resumeFromRunId ? { resumeFromRunId: options.resumeFromRunId } : {}),
       locale: state.locale,

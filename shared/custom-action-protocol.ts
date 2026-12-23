@@ -242,6 +242,7 @@ export function decodeActionSessionSnapshot(value: unknown): ActionSessionSnapsh
     || typeof value.actionId !== 'string' || !value.actionId
     || typeof value.actionLabel !== 'string'
     || !VALID_PROFILES.includes(value.profile as ActionProfileKind)
+    || (value.extraPrompt !== undefined && (typeof value.extraPrompt !== 'string' || value.profile === 'pullRebase'))
     || typeof value.frozenScopeVersion !== 'string'
     || typeof value.modelId !== 'string'
     || !isStringArray(value.frozenFileIds)
@@ -293,6 +294,7 @@ export function decodeActionSessionSnapshot(value: unknown): ActionSessionSnapsh
     actionId: value.actionId,
     actionLabel: value.actionLabel,
     profile: value.profile as ActionProfileKind,
+    ...(typeof value.extraPrompt === 'string' && value.extraPrompt.trim() ? { extraPrompt: value.extraPrompt } : {}),
     frozenScopeVersion: value.frozenScopeVersion,
     modelId: value.modelId,
     frozenFileIds: value.frozenFileIds,

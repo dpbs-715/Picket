@@ -9,13 +9,16 @@ import { Icon } from '../../../ui/controls';
 import { Badge } from '../../../ui/shadcn/badge';
 import { Button } from '../../../ui/shadcn/button';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../../../ui/shadcn/collapsible';
-import type { Message } from '../state/workbench';
+import type { ActiveActionRun, Message } from '../state/workbench';
+import { RunInstructions } from './RunInstructions';
 import { MessageBlocks } from './MessageBlocks';
 import { MessageLink } from './MessageLink';
 
 interface MessageDockBodyProps {
   primary: Message;
   secondary: Message[];
+  run?: Pick<ActiveActionRun, 'runId' | 'extraPrompt'>;
+  onReusePrompt?(runId: string): void;
   scrollRef: RefObject<HTMLDivElement | null>;
   editorShort: string;
   hasCardBlocks: boolean;
@@ -70,6 +73,8 @@ function TraceDetails({
 export function MessageDockBody({
   primary,
   secondary,
+  run,
+  onReusePrompt,
   scrollRef,
   editorShort,
   hasCardBlocks,
@@ -97,6 +102,10 @@ export function MessageDockBody({
         onScrollStickChange(el.scrollHeight - el.scrollTop - el.clientHeight <= 24);
       }}
     >
+      {run?.extraPrompt && (
+        <RunInstructions key={run.runId} text={run.extraPrompt}
+          onReuse={onReusePrompt && (() => onReusePrompt(run.runId))} />
+      )}
       {hasCardBlocks && primary.card?.blocks && (
         <MessageBlocks
           blocks={primary.card.blocks}

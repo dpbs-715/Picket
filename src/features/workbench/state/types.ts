@@ -47,7 +47,7 @@ export interface Change {
 
 export interface Message {
   id: string;
-  kind: 'progress' | 'question' | 'conflict' | 'waitingManual' | 'resolved' | 'pushFailed' | 'done' | 'error';
+  kind: 'progress' | 'question' | 'conflict' | 'waitingManual' | 'resolved' | 'pushFailed' | 'done' | 'error' | 'stopped';
   title: string;
   description: string;
   scope?: string;
@@ -68,7 +68,9 @@ export interface ActiveActionRun {
   actionLabel: string;
   frozenTarget: Target;
   frozenFileIds: string[];
+  /** Only present until the host acknowledges a new run using the footer draft. */
   promptRevisionAtStart?: number;
+  extraPrompt?: string;
   modelId: string;
   pendingCallId?: string;
   timeline: WorkflowTimelineItem[];
@@ -206,6 +208,7 @@ export type WorkbenchAction =
   | { type: 'workbenchRepositoriesRestored'; batch: WorkbenchRepositoryBatch }
   | {
       type: 'actionStarted';
+      followUp?: boolean;
       worktreeId: string;
       profile: ActionProfileKind;
       runId: string;
@@ -258,6 +261,7 @@ export type WorkbenchAction =
   | { type: 'selectFiles'; worktreeId: string; fileIds: string[] }
   | { type: 'prompt'; worktreeId: string | null; text: string }
   | { type: 'clearPrompt'; worktreeId: string | null }
+  | { type: 'reusePrompt'; worktreeId: string; runId: string }
   | { type: 'dock'; worktreeId: string; expanded: boolean }
   | { type: 'dismissMessage'; worktreeId: string; messageId: string }
   | { type: 'reply'; worktreeId: string; messageId: string; text: string }

@@ -13,6 +13,7 @@ interface Props {
   worktree: Worktree | undefined;
   viewKey: string;
   promptText: string;
+  promptLocked: boolean;
   showPromptBox: boolean;
   promptPanelId: string;
   activeCustomAction: CustomActionConfig | undefined;
@@ -29,6 +30,7 @@ export function ActionContextStrip({
   worktree,
   viewKey,
   promptText,
+  promptLocked,
   showPromptBox,
   promptPanelId,
   activeCustomAction,
@@ -116,12 +118,14 @@ export function ActionContextStrip({
                 aria-label={t.commit.promptLabel}
                 rows={2}
                 value={promptText}
+                readOnly={promptLocked}
                 onChange={(event) => dispatch({ type: 'prompt', worktreeId: worktree?.worktreeId ?? null, text: event.target.value })}
                 placeholder={t.commit.promptPlaceholder}
                 spellCheck={false}
               />
               <IconButton
                 icon="close"
+                disabled={promptLocked}
                 label={promptText ? t.commit.clearPromptLabel : t.commit.hidePromptLabel}
                 onClick={() => {
                   if (promptText) {

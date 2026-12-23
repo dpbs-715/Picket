@@ -213,11 +213,11 @@ function ChecklistStatusIcon({ status }: { status: MessageChecklistItem['status'
   }
 }
 
-function CopyCodeButton({ content }: { content: string }) {
+export function MessageCopyButton({ content, failureLabel }: { content: string; failureLabel?: string }) {
   const { t: { dock } } = useI18n();
   const [status, setStatus] = useState<'copying' | 'copied' | 'failed'>();
   const copying = useRef(false);
-  const feedback = status === 'copied' ? dock.copiedCode : status === 'failed' ? dock.copyCodeFailed : '';
+  const feedback = status === 'copied' ? dock.copiedCode : status === 'failed' ? failureLabel ?? dock.copyCodeFailed : '';
 
   useEffect(() => {
     if (!feedback) return;
@@ -430,7 +430,7 @@ export function MessageBlocks({ blocks, editorShort, onOpenRepoPath }: Props) {
                     <Icon name={open ? 'up' : 'down'} />
                   </CollapsibleTrigger>
                 </ButtonTooltip>
-                <CopyCodeButton key={block.content} content={block.content} />
+                <MessageCopyButton key={block.content} content={block.content} />
               </div>
               <CollapsibleContent render={<pre />} className="d2-pre mono scroll-area">
                 <code>{block.content}</code>
