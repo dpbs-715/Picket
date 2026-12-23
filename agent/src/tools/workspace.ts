@@ -1,6 +1,7 @@
 import type { AgentTool } from '@earendil-works/pi-agent-core';
 import { PI_RUNTIME } from '../../../shared/generated/PiRuntime';
 import type { ToolBridge } from './bridge';
+import { outputSelection } from './command-output';
 
 export function createEditRepoFileTool(
   bridge: ToolBridge,
@@ -132,6 +133,7 @@ export function createRunRepoCommandTool(
       additionalProperties: false,
       required: ['command'],
       properties: {
+        output: outputSelection,
         command: {
           type: 'string',
           description: 'Bare executable name on PATH (e.g. `node`, `pnpm`, `cargo`, `python3`) or a `./`-relative worktree executable.',
@@ -168,6 +170,7 @@ export function createRunRepoCommandTool(
         };
       }
       const payload: Record<string, unknown> = { command, args };
+      if (params.output) payload.output = params.output;
       if (PI_RUNTIME.repoCommandPurposes.includes(params?.purpose)) payload.purpose = params.purpose;
       if (typeof params?.timeoutSecs === 'number' && Number.isFinite(params.timeoutSecs)) {
         payload.timeoutSecs = Math.min(180, Math.max(5, Math.trunc(params.timeoutSecs)));

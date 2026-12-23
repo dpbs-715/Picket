@@ -85,6 +85,7 @@ const CUSTOM_ACTION_TOOLS: &[PiToolName] = &[
     RunRepoCommand,
     #[cfg(target_os = "macos")]
     RunProjectShell,
+    ReadCommandOutput,
     CommitExactScope,
     SyncAndPush,
     HandoffToRecovery,
@@ -111,6 +112,7 @@ pub(crate) const GENERATE_ACTION_TOOLS: &[PiToolName] = &[
     ReadSkillOverrideDoc,
     CheckCliEnv,
     RunGit,
+    ReadCommandOutput,
     ReadRepoFile,
     SearchRepo,
     MessageUser,

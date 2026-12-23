@@ -32,6 +32,7 @@ export const PI_RUNTIME = {
       "write_repo_file",
       "run_repo_command",
       "run_project_shell",
+      "read_command_output",
       "commit_exact_scope",
       "sync_and_push",
       "handoff_to_recovery",
@@ -54,6 +55,7 @@ export const PI_RUNTIME = {
       "read_skill_override_doc",
       "check_cli_env",
       "run_git",
+      "read_command_output",
       "read_repo_file",
       "search_repo",
       "message_user"

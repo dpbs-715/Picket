@@ -19,6 +19,34 @@ pub(crate) struct CommandOutput {
     pub stdin: io::Result<()>,
     pub stdout: io::Result<Vec<u8>>,
     pub stderr: io::Result<Vec<u8>>,
+    pub stdout_bytes: u64,
+    pub stderr_bytes: u64,
+}
+
+// Machine consumers use a prefix plus their existing overflow sentinel. Tool
+// output keeps both ends if the per-stream history budget is exhausted.
+#[derive(Clone, Copy)]
+enum Retention {
+    Prefix(u64),
+    HeadTail(u64),
+}
+
+pub(crate) const TOOL_STREAM_BYTES: u64 = 8 * 1024 * 1024;
+
+pub(crate) async fn capture_tool_output(
+    command: Command,
+    deadline: Duration,
+) -> Result<CommandOutput, CaptureError> {
+    Box::pin(capture(
+        command,
+        None,
+        Retention::HeadTail(TOOL_STREAM_BYTES),
+        deadline,
+        std::future::pending(),
+        CaptureScope::Child,
+        None,
+    ))
+    .await
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -46,7 +74,7 @@ pub(crate) fn capture_command_output<'a>(
     Box::pin(capture(
         command,
         input,
-        output_limit,
+        Retention::Prefix(output_limit),
         deadline,
         cancel,
         CaptureScope::Child,
@@ -66,7 +94,7 @@ pub(crate) fn stream_command_stdout<'a>(
     Box::pin(capture(
         command,
         None,
-        stderr_limit,
+        Retention::Prefix(stderr_limit),
         deadline,
         cancel,
         CaptureScope::Child,
@@ -85,7 +113,7 @@ pub(crate) fn capture_isolated_session_output<'a>(
     Box::pin(capture(
         command,
         input,
-        output_limit,
+        Retention::HeadTail(output_limit),
         deadline,
         std::future::pending(),
         CaptureScope::Session,
@@ -103,7 +131,7 @@ enum CaptureScope {
 async fn capture(
     mut command: Command,
     input: Option<&[u8]>,
-    output_limit: u64,
+    retention: Retention,
     deadline: Duration,
     cancel: impl Future<Output = ()>,
     scope: CaptureScope,
@@ -137,21 +165,23 @@ async fn capture(
     };
     let read_stdout = async move {
         let Some(sink) = stdout_sink else {
-            return read_capped(stdout, output_limit).await;
+            return read_pipe(stdout, retention).await;
         };
         let mut stdout = stdout.ok_or_else(|| io::Error::other("stdout is unavailable"))?;
+        let mut total = 0;
         let mut buffer = vec![0; 64 * 1024];
         loop {
             let count = stdout.read(&mut buffer).await?;
             if count == 0 {
-                return Ok(Vec::new());
+                return Ok((Vec::new(), total));
             }
+            total += count as u64;
             sink.send(buffer[..count].to_vec())
                 .await
                 .map_err(|_| io::Error::other("stdout consumer stopped"))?;
         }
     };
-    let io = async { tokio::join!(write, read_stdout, read_capped(stderr, output_limit)) };
+    let io = async { tokio::join!(write, read_stdout, read_pipe(stderr, retention)) };
     let mut child_exited = false;
     let collect = async {
         tokio::pin!(io);
@@ -173,8 +203,10 @@ async fn capture(
         Ok(CommandOutput {
             status,
             stdin,
-            stdout,
-            stderr,
+            stdout_bytes: stdout.as_ref().map_or(0, |(_, n)| *n),
+            stderr_bytes: stderr.as_ref().map_or(0, |(_, n)| *n),
+            stdout: stdout.map(|(bytes, _)| bytes),
+            stderr: stderr.map(|(bytes, _)| bytes),
         })
     };
     let result = tokio::select! {
@@ -195,11 +227,56 @@ async fn capture(
     result
 }
 
-async fn read_capped(stream: Option<impl AsyncRead + Unpin>, limit: u64) -> io::Result<Vec<u8>> {
-    let stream = stream.ok_or_else(|| io::Error::other("output pipe is unavailable"))?;
+/// A storage limit is never a reason to close a running child's pipe. Continue
+/// draining to EOF under the enclosing deadline, even when retaining no bytes.
+pub(crate) async fn drain_prefix(
+    stream: impl AsyncRead + Unpin,
+    limit: u64,
+) -> io::Result<Vec<u8>> {
+    read_pipe(Some(stream), Retention::Prefix(limit))
+        .await
+        .map(|(bytes, _)| bytes)
+}
+
+async fn read_pipe(
+    stream: Option<impl AsyncRead + Unpin>,
+    retention: Retention,
+) -> io::Result<(Vec<u8>, u64)> {
+    let mut stream = stream.ok_or_else(|| io::Error::other("output pipe is unavailable"))?;
+    let limit = match retention {
+        Retention::Prefix(n) | Retention::HeadTail(n) => n,
+    };
     let mut bytes = Vec::new();
-    stream.take(limit).read_to_end(&mut bytes).await?;
-    Ok(bytes)
+    (&mut stream).take(limit).read_to_end(&mut bytes).await?;
+    let mut total = bytes.len() as u64;
+    if total < limit {
+        return Ok((bytes, total));
+    }
+    let mid = bytes.len() / 2;
+    let tail = &mut bytes[mid..];
+    let mut cursor = 0;
+    let mut chunk = vec![0; 32 * 1024];
+    loop {
+        let n = stream.read(&mut chunk).await?;
+        if n == 0 {
+            break;
+        }
+        total += n as u64;
+        if matches!(retention, Retention::Prefix(_)) || tail.is_empty() {
+            continue;
+        }
+        if n >= tail.len() {
+            tail.copy_from_slice(&chunk[n - tail.len()..n]);
+            cursor = 0;
+        } else {
+            let first = n.min(tail.len() - cursor);
+            tail[cursor..cursor + first].copy_from_slice(&chunk[..first]);
+            tail[..n - first].copy_from_slice(&chunk[first..n]);
+            cursor = (cursor + n) % tail.len();
+        }
+    }
+    tail.rotate_left(cursor);
+    Ok((bytes, total))
 }
 
 #[cfg(test)]
@@ -232,6 +309,38 @@ mod tests {
         assert_eq!(output.status.code(), Some(7));
         assert_eq!(output.stdout.unwrap(), b"stdout");
         assert_eq!(output.stderr.unwrap(), b"stderr");
+    }
+
+    #[tokio::test]
+    async fn head_tail_retention_counts_every_byte_after_wraparound() {
+        for len in [0, 3, 10, 11, 99_999, 300_001] {
+            let data: Vec<u8> = (0..len).map(|i| (i % 251) as u8).collect();
+            for cap in [0, 1, 10, 11, 82_001] {
+                let (kept, bytes) =
+                    read_pipe(Some(data.as_slice()), Retention::HeadTail(cap as u64))
+                        .await
+                        .unwrap();
+                assert_eq!(bytes, len as u64);
+                let n = len.min(cap);
+                assert_eq!(kept, [&data[..n / 2], &data[len - (n - n / 2)..]].concat());
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn full_pipes_do_not_change_the_exit_code_or_stop_side_effects() {
+        let output = capture_command_output(
+            shell("set -e; head -c 1000000 /dev/zero; head -c 1000000 /dev/zero >&2; exit 17"),
+            None,
+            32,
+            Duration::from_secs(5),
+            pending(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(output.status.code(), Some(17));
+        assert_eq!(output.stdout.unwrap(), vec![0; 32]);
+        assert_eq!(output.stderr.unwrap(), vec![0; 32]);
     }
 
     #[tokio::test]

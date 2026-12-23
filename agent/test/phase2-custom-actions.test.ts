@@ -196,6 +196,44 @@ describe('Phase 2 Pi sidecar runCustomAction & generateCustomAction tool loops',
     });
   });
 
+  it('can request independent output slices in one turn after a failed command without rerunning it', async () => {
+    const turns: string[] = [];
+    const srv = await startMockOpenAiServer((body, index) => {
+      turns.push(JSON.stringify(body.messages));
+      if (index === 1) return { toolCalls: [
+        { id: 'check', name: 'run_repo_command', arguments: { command: 'check', output: { tail: 10 } } },
+      ] };
+      if (index === 2) return { toolCalls: [
+        { id: 'match', name: 'read_command_output', arguments: { outputId: 'cmd-8', search: 'failure', context: 1 } },
+        { id: 'err', name: 'read_command_output', arguments: { outputId: 'cmd-8', stream: 'stderr', tail: 5 } },
+      ] };
+      return { text: JSON.stringify({ summary: 'Inspected both streams', links: [] }) };
+    });
+    closers.push(srv.close);
+    const calls: string[] = [];
+    const runner = createTaskRunner({
+      type: 'runCustomAction', requestId: 'read-history',
+      context: { repositoryId: 'r', worktreeId: 'w', sessionId: 's', scopeVersion: 'v' },
+      model: { provider: 'openai', apiFormat: 'openai-completions', modelId: 'mock-model', baseUrl: srv.url, apiKey: 'mock' },
+      branch: 'main', detached: false, remoteBranches: [], actionLabel: 'Check', actionPrompt: 'Check this project',
+      extraPrompt: '', selectedFiles: [], unselectedPaths: [], localKeepPaths: [], locale: 'en', commitLanguage: 'en',
+    }, (event) => {
+      if (event.type !== 'toolCall') return;
+      calls.push(event.toolName);
+      const check = event.toolName === 'run_repo_command';
+      queueMicrotask(() => runner.deliverToolResult?.({
+        type: 'toolResult', requestId: event.requestId, callId: event.callId, ok: !check, isError: check,
+        content: check ? 'exitCode: 1 · outputId: cmd-8' : event.args.search ? 'matched failure' : 'diagnostic tail',
+      }));
+    });
+    await runner.run();
+    expect(calls).toEqual(['run_repo_command', 'read_command_output', 'read_command_output']);
+    expect(turns).toHaveLength(3);
+    expect(turns[1]).toContain('outputId: cmd-8');
+    expect(turns[2]).toContain('matched failure');
+    expect(turns[2]).toContain('diagnostic tail');
+  });
+
   it('drafts a structured custom action button via Create with Pi (read-only inspection + ask_user_question)', async () => {
     let generatorSystemPrompt = '';
     const srv = await startMockOpenAiServer((body, callIndex) => {
@@ -376,6 +414,9 @@ describe('Phase 2 Pi sidecar runCustomAction & generateCustomAction tool loops',
     expect(seenSystemPrompt).toContain('prefer focused existing tests');
     expect(seenSystemPrompt).toContain('only for verified equivalent inputs');
     expect(seenSystemPrompt).toContain('Batch related cases');
+    expect(seenSystemPrompt).toContain('independent inspections together in one turn');
+    expect(seenSystemPrompt).toContain('read_command_output');
+    expect(seenSystemPrompt).toContain('Rerun when new evidence is needed');
     expect(seenSystemPrompt).toContain('Report failed, skipped or unavailable checks');
     expect(toolCalls.map((tc) => tc.name)).toEqual([
       'edit_repo_file',

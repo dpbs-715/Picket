@@ -60,6 +60,7 @@ pub(super) enum RecoveryHandlePayload {
 pub(super) struct ActionRunState {
     pub(super) git_metadata_id: Option<String>,
     pub(super) cli_env: Option<CliEnvSnapshot>,
+    pub(super) outputs: super::command_output::OutputHistory,
     pub(super) live: LiveRun,
     pub(super) running_phase: Option<ActionPhase>,
     pub(super) message: Option<WorkflowUiMessage>,
@@ -85,6 +86,7 @@ pub(super) struct ActionRunState {
     pub(super) live_transfers: HashMap<PathBuf, crate::actions::session_store::SubmitReviewBase>,
     // One run only. A persisted cleanup or a model checkpoint cannot authorize a branch write.
     pub(super) pending_upstream: Option<super::submit_sync::ApprovedUpstream>,
+    pub(super) local_branch_notes: Vec<String>,
     /// Keep a fingerprint, not tool arguments or raw output. Different calls can hit the same policy.
     pub(super) last_rejection: Option<(u64, String, String)>,
     pub(super) prompt_counts: Option<PromptCounts>,
@@ -194,11 +196,13 @@ impl ActionRunState {
 
             // Exhaustive by design: new run fields must choose a restore policy.
             cli_env: None,
+            outputs: Default::default(),
             message: None,
             published_card: None,
             qa_confirmed: false,
             push_authorized: false,
             pending_upstream: None,
+            local_branch_notes: Vec::new(),
             recovery_handles: HashMap::new(),
             next_recovery_seq: 0,
             last_rejection: None,

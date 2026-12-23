@@ -43,9 +43,11 @@ function normalizeValue(value: unknown, depth = 0): unknown {
 
 export function stableToolCallSignature(toolName: string, args: unknown): string {
   try {
-    // A different timeline label does not make this a different command.
-    if (toolName === 'run_repo_command' && args && typeof args === 'object' && 'purpose' in args) {
-      const { purpose: _purpose, ...command } = args;
+    // Display options do not change the command that actually runs.
+    if (args && typeof args === 'object' && ['run_repo_command', 'run_git', 'run_platform_cli', 'run_project_shell'].includes(toolName)) {
+      const command = { ...args } as Record<string, unknown>;
+      delete command.output;
+      if (toolName === 'run_repo_command') delete command.purpose;
       args = command;
     }
     return `${toolName}:${JSON.stringify(normalizeValue(args))}`;

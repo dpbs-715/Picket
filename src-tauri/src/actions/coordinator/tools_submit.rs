@@ -28,7 +28,7 @@ use crate::{
             RemoveSubmitWorktreeResult, commit_in_isolated_worktree, parse_worktree_list,
             prepare_transfer, remove_verified_submit_worktree,
         },
-        types::{ActionSessionStatus, CPushLandedCommit, CustomActionLink},
+        types::{ActionPhase, ActionSessionStatus, CPushLandedCommit, CustomActionLink},
     },
     pi_runtime::PiToolExecutionResult,
 };
@@ -515,18 +515,22 @@ pub(super) async fn remove_submit_worktree(
         )
     })?;
     let proof = super::submit_local::prepare_removal(ctx, &ledger, &group, &request).await?;
-    let defer_branch = proof.is_some() && request.delete_local_branch;
+    let recovering = ctx
+        .run_state
+        .lock()
+        .is_ok_and(|state| state.running_phase == Some(ActionPhase::SubmitCleanup));
+    if group.worktree_removed && proof.is_none() && request.delete_local_branch {
+        return Err(StepError::Failed("This worktree was already removed. No pending branch deletion was found. Inspect the live branch; do not delete a recreated ref.".into()));
+    }
     let mut removed = remove_verified_submit_worktree(
         &ctx.root,
         &group,
         request.expected_head_sha,
-        request.delete_local_branch && !defer_branch,
+        request.delete_local_branch && proof.is_none(),
         proof.as_ref(),
     )
     .await?;
-    if defer_branch {
-        removed.branch_note = Some("Picket will check the local branch after the original branch update. Do not retry or delete it separately.".into());
-    }
+    let mut group = group;
     {
         let mut st = ctx
             .run_state
@@ -535,15 +539,18 @@ pub(super) async fn remove_submit_worktree(
         st.wrote_repo = true;
         if let Some(existing) = st.submit_ledger.groups.iter_mut().find(|g| **g == group) {
             existing.worktree_removed = true;
-            if proof.is_some() && !defer_branch {
-                st.submit_ledger
-                    .pending_local_cleanup
-                    .remove(&group.group_id);
-            }
+            group.worktree_removed = true;
         }
         push_timeline_step(&mut st.timeline, "done", status_label);
     }
     checkpoint_cleanup(ctx).await?;
+    if let Some(pending) = proof.filter(|p| p.delete_branch == Some(true) && !recovering) {
+        match super::submit_local::finish_requested_branch(ctx, &group, &pending).await {
+            Ok(_) => removed.branch_deleted = true,
+            Err(reason) => removed.branch_note = Some(reason),
+        }
+        ctx.save_checkpoint().await?;
+    }
     Ok(removed)
 }
 

@@ -2,6 +2,7 @@ mod maven;
 
 use super::inspect::run_git_bytes;
 use crate::actions::{
+    cli_env::redact_sensitive_cli_output,
     policy::is_40_hex_sha,
     session_store::{PendingLocalCleanup, SubmitGroupCheckpoint},
 };
@@ -287,7 +288,7 @@ pub async fn remove_verified_submit_worktree(
     })
 }
 
-async fn local_branch_tip(root: &Path, branch: &str) -> Result<Option<String>, String> {
+pub(crate) async fn local_branch_tip(root: &Path, branch: &str) -> Result<Option<String>, String> {
     let name = format!("refs/heads/{branch}");
     let (ok, out, err) = run_git_bytes(
         root,
@@ -351,24 +352,33 @@ pub(crate) async fn try_safe_delete_local_branch(
         );
     }
     // Safe merged-only delete (`-d`, NEVER `-D`):
-    let refusal =
-        match run_git_bytes(original_root, &["branch", "-d", "--", branch], false, true).await {
-            Ok((true, _, _)) => None,
-            Ok((false, _, _)) => (!delete_using_verified_merge_target(
-                original_root,
-                group,
-                branch,
-                &tip,
-                verified_promotion,
-            )
-            .await)
-                .then(|| {
-                    format!(
-                        "Kept local branch `{branch}` because safe `git branch -d` refused removal."
-                    )
-                }),
-            Err(err) => Some(err),
-        };
+    let refusal = match run_git_bytes(original_root, &["branch", "-d", "--", branch], false, true)
+        .await
+    {
+        Ok((true, _, _)) => None,
+        Ok((false, _, err)) => (!delete_using_verified_merge_target(
+            original_root,
+            group,
+            branch,
+            &tip,
+            verified_promotion,
+        )
+        .await)
+            .then(|| {
+                let detail: String = err
+                    .lines()
+                    .next()
+                    .unwrap_or_default()
+                    .chars()
+                    .take(350)
+                    .collect();
+                format!(
+                    "Kept local branch `{branch}` because safe `git branch -d` refused removal. {}",
+                    redact_sensitive_cli_output(&detail)
+                )
+            }),
+        Err(err) => Some(err),
+    };
     match local_branch_tip(original_root, branch).await {
         Ok(None) => (true, None),
         Ok(Some(_)) => (
@@ -390,13 +400,16 @@ async fn delete_using_verified_merge_target(
         return false;
     };
     let base = base.strip_prefix("refs/remotes/").unwrap_or(base);
-    let Some(target) = base
-        .strip_prefix(remote)
-        .and_then(|base| base.strip_prefix('/'))
+    let Some(target) = verified_promotion
+        .map(|proof| proof.source.as_str())
+        .or_else(|| {
+            base.strip_prefix(remote)
+                .and_then(|base| base.strip_prefix('/'))
+        })
     else {
         return false;
     };
-    if target.is_empty()
+    if !group.matches_merge_target(remote, target)
         || target == branch
         || group.pr_state.as_deref() != Some("merged")
         || !group.issue_closed

@@ -238,10 +238,10 @@ pub(super) async fn handle_run_repo_command(
                 return error;
             }
 
-            let mut body = format!(
-                "exitCode: {:?}\nstdout:\n{}\nstderr:\n{}",
-                out.exit_code, out.stdout, out.stderr
-            );
+            let mut body = ctx
+                .outputs()
+                .preview(&out, args.get("output"))
+                .cli_text(&out);
             if !tracked_paths.is_empty() {
                 body.push_str(&format!(
                     "\nmodifiedPaths (tracked for commit_exact_scope): {:?}",

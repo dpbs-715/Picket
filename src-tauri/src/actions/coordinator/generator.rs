@@ -7,7 +7,7 @@ use super::{
 use crate::{
     actions::{
         cli_env::check_cli_env,
-        executor::exec_controlled_git,
+        executor::exec_agent_git,
         policy::{CommandDecision, classify_git_command},
         profile::GENERATE_ACTION_TOOLS,
         types::*,
@@ -109,6 +109,7 @@ impl CustomActionCoordinator {
         let store_clone = store.clone();
         let target_clone = request.target.clone();
         let run_id_clone = run_id.clone();
+        let outputs = super::command_output::OutputHistory::default();
 
         let outcome = supervisor
             .run_task_with_tools(
@@ -128,6 +129,7 @@ impl CustomActionCoordinator {
                     let grants = Arc::clone(&grants);
                     let cb = Arc::clone(&progress_cb);
                     let run_id = run_id_clone.clone();
+                    let outputs = outputs.clone();
                     async move {
                         if !GENERATE_ACTION_TOOLS.contains(&tool_name) {
                             return PiToolExecutionResult::error(format!("Tool `{tool_name}` is not available in Create with Picket read-only mode."));
@@ -194,21 +196,12 @@ impl CustomActionCoordinator {
                                         "Create with Pi is strictly read-only; only Git inspection commands are allowed.",
                                     );
                                 }
-                                match exec_controlled_git(&root, &raw_args, false, true).await {
-                                    Ok(out) => {
-                                        let body = format!(
-                                            "exitCode: {:?}\nstdout:\n{}\nstderr:\n{}",
-                                            out.exit_code, out.stdout, out.stderr
-                                        );
-                                        if out.success {
-                                            PiToolExecutionResult::success(body)
-                                        } else {
-                                            PiToolExecutionResult::error(body)
-                                        }
-                                    }
+                                match exec_agent_git(&root, &raw_args, false, true).await {
+                                    Ok(out) => outputs.cli_result(&out, &args),
                                     Err(err) => PiToolExecutionResult::error(err),
                                 }
                             }
+                            PiToolName::ReadCommandOutput => outputs.read(args),
                             PiToolName::MessageUser => {
                                 let req = match MessageUserRequest::parse_and_validate(args) {
                                     Ok(valid) => valid,

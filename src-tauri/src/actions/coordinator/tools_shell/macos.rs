@@ -7,7 +7,6 @@ use tokio::process::Command;
 const SANDBOX_EXEC: &str = "/usr/bin/sandbox-exec";
 const POLICY: &str = include_str!("policy.sb");
 const SHELL_TIMEOUT: Duration = Duration::from_secs(12);
-pub(super) const SHELL_OUTPUT_LIMIT: u64 = 64 * 1024;
 
 pub(super) fn available() -> bool {
     Path::new(SANDBOX_EXEC).is_file() && Path::new("/bin/bash").is_file()
@@ -83,7 +82,7 @@ pub(super) async fn execute(
     capture_isolated_session_output(
         command,
         stdin.map(str::as_bytes),
-        SHELL_OUTPUT_LIMIT + 1,
+        crate::command_output::TOOL_STREAM_BYTES,
         SHELL_TIMEOUT,
     )
     .await

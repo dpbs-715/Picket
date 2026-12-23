@@ -29,8 +29,20 @@ async fn split_submission() -> (tempfile::TempDir, ActionToolContext, String) {
 }
 
 async fn prepare_submission(maven: bool) -> (tempfile::TempDir, ActionToolContext, String) {
+    prepare_submission_on("main", "origin/main", maven).await
+}
+
+async fn prepare_submission_on(
+    branch: &str,
+    base: &str,
+    maven: bool,
+) -> (tempfile::TempDir, ActionToolContext, String) {
     let (dir, bare, root) = setup_repo_with_bare_remote();
     let root = root.canonicalize().unwrap();
+    if branch != "main" {
+        git(&root, &["switch", "-c", branch]);
+        git(&root, &["push", "-u", "origin", branch]);
+    }
     if maven {
         fs::create_dir(root.join("api")).unwrap();
         fs::write(root.join("api/pom.xml"), "<project/>\n").unwrap();
@@ -41,7 +53,7 @@ async fn prepare_submission(maven: bool) -> (tempfile::TempDir, ActionToolContex
         .unwrap();
         git(&root, &["add", "--", "api/pom.xml", ".gitignore"]);
         git(&root, &["commit", "-m", "Add a Maven module"]);
-        git(&root, &["push", "origin", "main"]);
+        git(&root, &["push", "origin", branch]);
     }
     fs::write(root.join(PATH), COMBINED).unwrap();
     fs::write(root.join("keep.env"), "staged\n").unwrap();
@@ -115,7 +127,7 @@ async fn prepare_submission(maven: bool) -> (tempfile::TempDir, ActionToolContex
     for (id, slice) in [("first", FIRST), ("second", SECOND)] {
         let args = json!({
             "op": "create", "groupId": id, "branch": id,
-            "baseRef": "origin/main", "fileIds": ["@1"]
+            "baseRef": base, "fileIds": ["@1"]
         });
         let create = handle_manage_submit_worktree(&ctx, &args, "create".into()).await;
         assert!(create.ok, "{}", create.content);
@@ -144,17 +156,31 @@ async fn prepare_submission(maven: bool) -> (tempfile::TempDir, ActionToolContex
     let peer = dir.path().join("peer");
     git(
         &root,
-        &["clone", bare.to_str().unwrap(), peer.to_str().unwrap()],
+        &[
+            "clone",
+            "--branch",
+            branch,
+            bare.to_str().unwrap(),
+            peer.to_str().unwrap(),
+        ],
     );
     for name in ["origin/first", "origin/second"] {
         git(&peer, &["merge", "--no-ff", "-m", "Merge topic", name]);
     }
     let merged = git(&peer, &["rev-parse", "HEAD"]);
-    git(&peer, &["push", "origin", "main", "main:refs/heads/test"]);
+    git(
+        &peer,
+        &[
+            "push",
+            "origin",
+            branch,
+            &format!("{branch}:refs/heads/test"),
+        ],
+    );
     {
         let mut state = ctx.run_state.lock().unwrap();
         let ledger = &mut state.submit_ledger;
-        ledger.first_target = Some("main".into());
+        ledger.first_target = Some(branch.into());
         ledger.final_target = Some("test".into());
         ledger.workflow_kind = "submitPromote".into();
         for group in &mut ledger.groups {
@@ -163,7 +189,7 @@ async fn prepare_submission(maven: bool) -> (tempfile::TempDir, ActionToolContex
             group.pr_url = Some(format!("https://example.test/merge/{}", group.group_id));
         }
         ledger.promotion = Some(SubmitPromotionCheckpoint {
-            source_branch: "main".into(),
+            source_branch: branch.into(),
             target_branch: "test".into(),
             pr_url: None,
             pr_number: Some("3".into()),
@@ -172,6 +198,10 @@ async fn prepare_submission(maven: bool) -> (tempfile::TempDir, ActionToolContex
         });
     }
     (dir, ctx, merged)
+}
+
+async fn fast_forward(ctx: &ActionToolContext) -> crate::pi_runtime::PiToolExecutionResult {
+    local_cleanup::agent_git(ctx, &["merge", "--ff-only", "refs/remotes/origin/main"]).await
 }
 
 fn completed() -> Result<PiTaskOutcome, AppError> {
@@ -211,6 +241,7 @@ async fn submit_cleanup_reconciles_both_slices_once_then_fast_forwards_with_loca
         COMBINED
     );
     assert_eq!(git(root, &["rev-parse", "HEAD"]), old);
+    assert!(fast_forward(&ctx).await.ok);
     let done = ctx.settle(completed()).await.unwrap();
     assert!(
         done.session.summary.contains("Fast-forwarded main"),
@@ -573,6 +604,8 @@ async fn submit_cleanup_does_not_follow_a_retargeted_remote() {
         &ctx.root,
         &["remote", "set-url", "origin", replacement.to_str().unwrap()],
     );
+    let rejected = fast_forward(&ctx).await;
+    assert!(rejected.is_error && rejected.content.contains("no matching upstream"));
     let done = ctx.settle(completed()).await.unwrap();
     assert!(
         done.session.summary.contains("no matching upstream"),
@@ -603,13 +636,15 @@ async fn fast_forward_readback_failure_is_not_a_skip() {
     let old = git(&ctx.root, &["rev-parse", "HEAD"]);
     let reply = handle_cleanup_submit_duplicates(&ctx, "clean", &json!({}), "cleanup".into()).await;
     assert!(reply.ok);
-    let done = crate::repository::local_git::AFTER_FAST_FORWARD
+    let sync = crate::repository::local_git::AFTER_FAST_FORWARD
         .scope(
             Box::new(|| Err("simulated readback failure".into())),
-            ctx.settle(completed()),
+            fast_forward(&ctx),
         )
-        .await
-        .unwrap();
+        .await;
+    assert!(sync.is_error && sync.content.contains("unverified"));
+    assert!(fast_forward(&ctx).await.is_error);
+    let done = ctx.settle(completed()).await.unwrap();
     assert_ne!(old, merged);
     assert_eq!(git(&ctx.root, &["rev-parse", "HEAD"]), merged);
     let stored = session_store::load_all_sessions(&ctx.storage_dir).remove(0);
@@ -668,17 +703,18 @@ async fn fast_forward_after_failed_final_save_is_observed_but_never_replayed() {
     let before_save = dir.path().join("before-final-save");
     let storage = ctx.storage_dir.clone();
     let saved = before_save.clone();
-    let done = crate::repository::local_git::AFTER_FAST_FORWARD
+    let sync = crate::repository::local_git::AFTER_FAST_FORWARD
         .scope(
             Box::new(move || {
                 fs::rename(&storage, &saved).unwrap();
                 fs::write(&storage, "blocked").unwrap();
                 Ok(())
             }),
-            ctx.settle(completed()),
+            fast_forward(&ctx),
         )
-        .await
-        .unwrap();
+        .await;
+    assert!(sync.is_checkpoint_failure());
+    let done = ctx.settle(completed()).await.unwrap();
     assert!(done.session.summary.contains("Fast-forwarded main"));
     assert!(
         done.session
@@ -750,6 +786,8 @@ async fn submit_cleanup_reports_a_draft_arriving_before_fast_forward() {
     let reply = handle_cleanup_submit_duplicates(&ctx, "clean", &json!({}), "cleanup".into()).await;
     assert!(reply.ok && ctx.run_state.lock().unwrap().pending_upstream.is_some());
     fs::write(ctx.root.join("new.txt"), "late draft").unwrap();
+    let blocked = fast_forward(&ctx).await;
+    assert!(blocked.is_error && blocked.content.contains("outside Local Keep"));
     let done = ctx.settle(completed()).await.unwrap();
     assert!(done.session.summary.contains("outside Local Keep"));
     assert_eq!(git(&ctx.root, &["rev-parse", "HEAD"]), old);

@@ -188,7 +188,7 @@ impl RecordedMergeRequest<'_> {
         .await
         .ok()
         .and_then(Result::ok)
-        .filter(|out| out.success)
+        .filter(|out| out.success && !out.stats.stdout_incomplete)
         .ok_or(UnverifiedGitLabMr::Lookup(iid))?;
         let live: LiveMergeRequest =
             serde_json::from_str(&output.stdout).map_err(|_| UnverifiedGitLabMr::Lookup(iid))?;

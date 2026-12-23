@@ -65,7 +65,24 @@ pub(super) async fn dispatch(
         );
     let mut fingerprint = DefaultHasher::new();
     tool_name.hash(&mut fingerprint);
-    args.hash(&mut fingerprint);
+    // A view change is not a different attempted write. Match the Pi loop guard.
+    if matches!(
+        tool_name,
+        PiToolName::RunGit
+            | PiToolName::RunPlatformCli
+            | PiToolName::RunRepoCommand
+            | PiToolName::RunProjectShell
+    ) && let Some(fields) = args.as_object()
+    {
+        for (key, value) in fields {
+            if key != "output" && !(tool_name == PiToolName::RunRepoCommand && key == "purpose") {
+                key.hash(&mut fingerprint);
+                value.hash(&mut fingerprint);
+            }
+        }
+    } else {
+        args.hash(&mut fingerprint);
+    }
     let started = Instant::now();
     let started_at = crate::time::now_utc_iso();
     if track {
@@ -107,6 +124,7 @@ async fn invoke(
         }
         PiToolName::InstallPlatformCli => tools_cli::handle_install_platform_cli(ctx, &args).await,
         PiToolName::MessageUser => tools_cli::handle_message_user(ctx, call_id, args).await,
+        PiToolName::ReadCommandOutput => ctx.outputs().read(args),
         PiToolName::RunGit => tools_cli::handle_run_git(ctx, call_id, &args, label).await,
         PiToolName::RunPlatformCli => {
             tools_cli::handle_run_platform_cli(ctx, call_id, &args, label).await

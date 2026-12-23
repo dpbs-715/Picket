@@ -1,5 +1,5 @@
-//! Local cleanup after a verified promotion. Removing a worktree and deleting
-//! its branch are separate effects; only the former can finish before sync.
+//! Local cleanup after a verified promotion. Live requests and explicit recovery
+//! share branch checks; removing a worktree never proves its branch was deleted.
 use super::{
     context::{ActionToolContext, push_timeline_step},
     durability::StepError,
@@ -10,7 +10,9 @@ use crate::{
     actions::{
         cli_env::redact_sensitive_cli_output,
         session_store::{PendingLocalCleanup, SubmitGroupCheckpoint, SubmitSessionLedger},
-        submit_worktree::{isolated_submit_dir, run_git_bytes, try_safe_delete_local_branch},
+        submit_worktree::{
+            isolated_submit_dir, local_branch_tip, run_git_bytes, try_safe_delete_local_branch,
+        },
         types::{ActionPhase, StoredActionSession},
     },
     i18n::actions::{self as copy, submit},
@@ -96,6 +98,7 @@ pub(super) async fn record_promoted_groups(
                     source: promotion.source_branch.clone(),
                     target: promotion.target_branch.clone(),
                     delete_branch: None,
+                    branch_blocker: None,
                 },
             );
         }
@@ -135,8 +138,13 @@ pub(super) async fn prepare_removal(
     {
         return Err(unavailable(ctx));
     }
+    if group.worktree_removed && !request.delete_local_branch && pending.delete_branch == Some(true)
+    {
+        return Err(unavailable(ctx));
+    }
     if pending.delete_branch != Some(request.delete_local_branch) {
         pending.delete_branch = Some(request.delete_local_branch);
+        pending.branch_blocker = None;
         {
             let mut state = ctx.run_state.lock().map_err(|_| unavailable(ctx))?;
             if !state.running() || &state.submit_ledger != ledger {
@@ -168,14 +176,16 @@ pub(super) async fn verify_remaining_groups(
         if !pending.matches(&ctx.run_id, ledger, group) {
             return Err(unavailable(ctx));
         }
-        verify_live_target(ctx, &pending.remote, &pending.target, &pending.head).await?;
+        if !group.worktree_removed || pending.delete_branch == Some(true) {
+            verify_live_target(ctx, &pending.remote, &pending.target, &pending.head).await?;
+        }
     }
     Ok(())
 }
 
-/// Settlement owns the one-shot fast-forward. Only after it has decided the
-/// outcome can Git safely use the original checkout for `branch -d`.
-pub(super) async fn finish_updates(ctx: &ActionToolContext) -> Vec<String> {
+/// Only the user's explicit, model-free Continue Cleanup can finish pending work
+/// after the live loop. A prior cleanup receipt never grants another fast-forward.
+pub(super) async fn resume_updates(ctx: &ActionToolContext) -> Vec<String> {
     ctx.finish_upstream_update().await;
     let ledger = {
         let Ok(state) = ctx.run_state.lock() else {
@@ -205,24 +215,8 @@ pub(super) async fn finish_updates(ctx: &ActionToolContext) -> Vec<String> {
             }
             break;
         }
-        let result = finish_branch(ctx, &ledger, group, pending).await;
-        let Ok(mut state) = ctx.run_state.lock() else {
-            break;
-        };
-        match result {
-            Ok(()) => {
-                state.submit_ledger.pending_local_cleanup.remove(id);
-                let note = submit::branch_absent(ctx.locale, &pending.branch);
-                push_timeline_step(&mut state.timeline, "done", note.clone());
-                notes.push(note);
-            }
-            Err(reason) => {
-                push_timeline_step(
-                    &mut state.timeline,
-                    "failed",
-                    redact_sensitive_cli_output(&reason),
-                );
-            }
+        if let Ok(note) = finish_requested_branch(ctx, group, pending).await {
+            notes.push(note);
         }
     }
     notes
@@ -245,17 +239,62 @@ async fn checkpoint_pending_branches(ctx: &ActionToolContext) -> Result<(), Stri
         .await
 }
 
+pub(super) async fn finish_requested_branch(
+    ctx: &ActionToolContext,
+    group: &SubmitGroupCheckpoint,
+    pending: &PendingLocalCleanup,
+) -> Result<String, String> {
+    let result = finish_branch(ctx, group, pending).await;
+    let mut state = ctx
+        .run_state
+        .lock()
+        .map_err(|_| "Action state is unavailable")?;
+    if state
+        .submit_ledger
+        .pending_local_cleanup
+        .get(&group.group_id)
+        != Some(pending)
+    {
+        return Err(submit::branch_pending(ctx.locale, &pending.branch));
+    }
+    match result {
+        Ok(()) => {
+            state
+                .submit_ledger
+                .pending_local_cleanup
+                .remove(&group.group_id);
+            let note = submit::branch_absent(ctx.locale, &pending.branch);
+            push_timeline_step(&mut state.timeline, "done", note.clone());
+            state.local_branch_notes.push(note.clone());
+            Ok(note)
+        }
+        Err(reason) => {
+            let reason = redact_sensitive_cli_output(&reason);
+            if let Some(record) = state
+                .submit_ledger
+                .pending_local_cleanup
+                .get_mut(&group.group_id)
+            {
+                record.branch_blocker = Some(reason.clone());
+            }
+            push_timeline_step(&mut state.timeline, "failed", reason.clone());
+            Err(reason)
+        }
+    }
+}
+
 async fn finish_branch(
     ctx: &ActionToolContext,
-    ledger: &SubmitSessionLedger,
     group: &SubmitGroupCheckpoint,
     pending: &PendingLocalCleanup,
 ) -> Result<(), String> {
     let refused = || submit::branch_pending(ctx.locale, &pending.branch);
     let (root, metadata) = ctx.store.worktree_checkout(&ctx.target, ctx.locale).await?;
-    let resumed = {
+    let (resumed, sync) = {
         let state = ctx.run_state.lock().map_err(|_| refused())?;
-        if root != ctx.root
+        if !group.worktree_removed
+            || pending.delete_branch != Some(true)
+            || root != ctx.root
             || state.git_metadata_id.as_ref() != Some(&metadata)
             || !state.may_finish_update()
             || !pending.matches(&ctx.run_id, &state.submit_ledger, group)
@@ -272,7 +311,14 @@ async fn finish_branch(
         {
             return Err(refused());
         }
-        state.running_phase == Some(ActionPhase::SubmitCleanup)
+        (
+            state.running_phase == Some(ActionPhase::SubmitCleanup),
+            state
+                .submit_ledger
+                .cleanup
+                .as_ref()
+                .and_then(|c| c.sync.clone()),
+        )
     };
     if Path::new(&pending.worktree_path)
         .try_exists()
@@ -280,8 +326,36 @@ async fn finish_branch(
     {
         return Err(refused());
     }
-    let sync = ledger.cleanup.as_ref().and_then(|c| c.sync.as_ref());
-    if let Some(sync) = sync {
+    match local_branch_tip(&root, &pending.branch).await? {
+        None => return Ok(()),
+        Some(tip) if tip != pending.head => {
+            return Err(submit::changed_tip(
+                ctx.locale,
+                &pending.branch,
+                &pending.head,
+                &tip,
+            ));
+        }
+        Some(_) => {}
+    }
+    if let Some(reference) = ctx.fast_forward_ref()
+        && !run_git_bytes(
+            &root,
+            &["merge-base", "--is-ancestor", &pending.head, "HEAD"],
+            false,
+            true,
+        )
+        .await?
+        .0
+    {
+        return Err(submit::checkout_behind(
+            ctx.locale,
+            &pending.branch,
+            &pending.head,
+            &reference,
+        ));
+    }
+    if let Some(sync) = &sync {
         // A failed or uncertain sync cannot trigger automatic deletion. An explicit
         // continuation re-verifies the promotion and the current original branch.
         let original = format!("refs/heads/{}", pending.source);
@@ -306,6 +380,15 @@ async fn finish_branch(
     if ctx
         .coordinator
         .request_cancelled(&ctx.run_id, &ctx.request_id)
+        || !ctx.run_state.lock().is_ok_and(|state| {
+            state.may_finish_update()
+                && state
+                    .submit_ledger
+                    .pending_local_cleanup
+                    .get(&group.group_id)
+                    == Some(pending)
+                && state.submit_ledger.groups.contains(group)
+        })
     {
         return Err(refused());
     }
@@ -328,7 +411,14 @@ pub(super) fn pending_note(session: &StoredActionSession) -> Option<String> {
             .iter()
             .any(|g| &g.group_id == id && g.worktree_removed)
         {
-            reasons.push(submit::branch_pending(session.locale, &pending.branch));
+            if pending.delete_branch == Some(true) {
+                reasons.push(
+                    pending
+                        .branch_blocker
+                        .clone()
+                        .unwrap_or_else(|| submit::branch_pending(session.locale, &pending.branch)),
+                );
+            }
         } else {
             reasons.push(submit::worktree_pending(session.locale, &pending.branch));
         }

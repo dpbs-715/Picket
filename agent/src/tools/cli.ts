@@ -1,5 +1,6 @@
 import type { AgentTool } from '@earendil-works/pi-agent-core';
 import type { ToolBridge } from './bridge';
+import { outputSelection } from './command-output';
 
 export function createCheckCliEnvTool(bridge: ToolBridge): AgentTool<any, { checked: boolean }> {
   return {
@@ -72,12 +73,13 @@ export function createRunGitTool(bridge: ToolBridge, readOnlyOnly = false): Agen
     label: readOnlyOnly ? 'Run Read-Only Git Command' : 'Run Controlled Git Command',
     description: readOnlyOnly
       ? 'Execute a read-only Git inspection command (such as `status`, `branch --list`, `tag -l`, `log -n 10 --oneline`, `remote -v`) with discrete arguments (no shell).'
-      : 'Execute a controlled Git command with discrete arguments (no shell). Use `reflog show` for read-only history diagnostics. For the original checkout use `commit_exact_scope`. In a new Picket-owned transfer, pass `worktreePath` and use `manage_submit_worktree` or `add -- <exact transferred files>` then `commit -m <message>` for the entire verified group. Never stage unselected paths or discard drafts.',
+      : 'Execute a controlled Git command with discrete arguments (no shell). Use `reflog show` for read-only history diagnostics. For the original checkout use `commit_exact_scope`. In a new Picket-owned transfer, pass `worktreePath` and use `manage_submit_worktree` or `add -- <exact transferred files>` then `commit -m <message>` for the entire verified group. Never stage unselected paths or discard drafts. During submit cleanup use the returned fastForwardRef for merge --ff-only, worktree remove with the exact owned path, or branch -d with the verified branch. Inspect each result; only request the remaining effects.',
     parameters: {
       type: 'object',
       additionalProperties: false,
       required: ['args'],
       properties: {
+        output: outputSelection,
         args: {
           type: 'array',
           minItems: 1,
@@ -112,6 +114,7 @@ export function createRunGitTool(bridge: ToolBridge, readOnlyOnly = false): Agen
         : undefined;
       const payload: Record<string, unknown> = {
         args,
+        ...(params.output ? { output: params.output } : {}),
         ...(worktreePath ? { worktreePath } : {}),
       };
       const response = await bridge.invokeHostTool('run_git', payload, signal);
@@ -160,6 +163,7 @@ export function createRunPlatformCliTool(bridge: ToolBridge): AgentTool<any, { c
       additionalProperties: false,
       required: ['cli'],
       properties: {
+        output: outputSelection,
         cli: {
           type: 'string',
           enum: ['gh', 'glab'],
@@ -215,6 +219,7 @@ export function createRunPlatformCliTool(bridge: ToolBridge): AgentTool<any, { c
         };
       }
       const payload: Record<string, unknown> = { cli, args };
+      if (params.output) payload.output = params.output;
       if (typeof params?.bodyText === 'string') payload.bodyText = params.bodyText;
       if (typeof params?.bodyFlag === 'string') payload.bodyFlag = params.bodyFlag;
       const response = await bridge.invokeHostTool('run_platform_cli', payload, signal);

@@ -76,9 +76,14 @@ pub(in crate::actions::coordinator) async fn handle_cleanup_submit_duplicates(
     {
         return PiToolExecutionResult::error(reason);
     }
-    cleanup_tool_reply(
-        clean_approved_groups(ctx, &ledger, filter_ids, upstream, status_label).await,
-    )
+    let outcome = clean_approved_groups(ctx, &ledger, filter_ids, upstream, status_label).await;
+    cleanup_tool_reply(outcome.map(|result| {
+        let mut body = serde_json::json!(result);
+        if let Some(reference) = ctx.fast_forward_ref() {
+            body["fastForwardRef"] = Value::String(reference);
+        }
+        body
+    }))
 }
 
 pub(in crate::actions::coordinator) async fn clean_approved_groups(

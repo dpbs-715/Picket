@@ -5,6 +5,7 @@
 //! tool-driven conflict resolution on a single `StoredActionSession` state machine.
 
 mod checkpoint;
+mod command_output;
 mod command_trace;
 mod conflict_flow;
 mod context;
@@ -19,6 +20,7 @@ mod remote_binding;
 mod runner;
 pub(super) mod session_helpers;
 mod sessions;
+mod submit_git;
 mod submit_local;
 pub(super) mod submit_recovery;
 mod submit_sync;

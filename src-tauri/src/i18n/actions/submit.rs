@@ -185,6 +185,38 @@ pub(crate) fn branch_absent(locale: LanguageKind, branch: &str) -> String {
     }
 }
 
+pub(crate) fn checkout_behind(
+    locale: LanguageKind,
+    branch: &str,
+    head: &str,
+    upstream: &str,
+) -> String {
+    match locale {
+        LanguageKind::En => format!(
+            "Worktree removed. Local HEAD does not contain {branch} ({head:.10}). Check whether it can fast-forward to {upstream} before deleting the branch."
+        ),
+        LanguageKind::Zh => format!(
+            "临时工作树已移除。本地当前分支还不包含 {branch} 的提交 {head:.10}。请先核对能否快进到 {upstream}，再清理开发分支。"
+        ),
+    }
+}
+
+pub(crate) fn changed_tip(
+    locale: LanguageKind,
+    branch: &str,
+    expected: &str,
+    actual: &str,
+) -> String {
+    match locale {
+        LanguageKind::En => format!(
+            "Kept local branch {branch}: expected {expected:.10}, found {actual:.10}. Check the new commits before continuing."
+        ),
+        LanguageKind::Zh => format!(
+            "已保留本地分支 {branch}：原提交为 {expected:.10}，当前为 {actual:.10}。请先检查分支上的新改动。"
+        ),
+    }
+}
+
 pub(crate) fn branch_pending(locale: LanguageKind, branch: &str) -> String {
     match locale {
         LanguageKind::En => format!(

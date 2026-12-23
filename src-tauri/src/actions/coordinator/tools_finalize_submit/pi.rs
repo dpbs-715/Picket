@@ -2,7 +2,7 @@
 use super::{
     ActionToolContext, BranchCleanup, BranchOutcome, CleanupOutcome, LocalCleanup, finalize_cleanup,
 };
-use crate::{actions::coordinator::tools_cli::cli_output_text, pi_runtime::PiToolExecutionResult};
+use crate::pi_runtime::PiToolExecutionResult;
 use serde_json::{Value, json};
 
 pub(in crate::actions::coordinator) async fn finalize_submit_cleanup(
@@ -11,7 +11,13 @@ pub(in crate::actions::coordinator) async fn finalize_submit_cleanup(
     status_label: String,
 ) -> PiToolExecutionResult {
     match finalize_cleanup(ctx, call_id, status_label).await {
-        Ok(result) => PiToolExecutionResult::success(tool_body(result).to_string()),
+        Ok(result) => {
+            let mut body = tool_body(ctx, result);
+            if let Some(reference) = ctx.fast_forward_ref() {
+                body["fastForwardRef"] = json!(reference);
+            }
+            PiToolExecutionResult::success(body.to_string())
+        }
         Err(error) => error.into(),
     }
 }
@@ -23,20 +29,22 @@ fn local_body(local: LocalCleanup) -> Value {
     }
 }
 
-fn branch_body(result: BranchCleanup) -> Value {
+fn branch_body(ctx: &ActionToolContext, result: BranchCleanup) -> Value {
     let mut entry =
         json!({"remote": result.remote, "branch": result.branch, "deleted": result.confirmed()});
     // The existing tool omits `error` for an absent ref and sends null for a successful push.
     match result.outcome {
         BranchOutcome::AlreadyAbsent => {}
         BranchOutcome::Deleted => entry["error"] = Value::Null,
-        BranchOutcome::Rejected(out) => entry["error"] = Value::String(cli_output_text(&out)),
+        BranchOutcome::Rejected(out) => {
+            entry["error"] = Value::String(ctx.outputs().preview(&out, None).cli_text(&out))
+        }
         BranchOutcome::Unconfirmed(reason) => entry["error"] = Value::String(reason),
     }
     entry
 }
 
-fn tool_body(result: CleanupOutcome) -> Value {
+fn tool_body(ctx: &ActionToolContext, result: CleanupOutcome) -> Value {
     match result {
         CleanupOutcome::Unavailable(reason) => json!({"available": false, "reason": reason}),
         CleanupOutcome::AlreadyHandled => json!({"available": true, "alreadyHandled": true}),
@@ -48,7 +56,7 @@ fn tool_body(result: CleanupOutcome) -> Value {
         }),
         CleanupOutcome::RemoteAttempted { local, branches } => json!({
             "available": true, "cancelled": false, "local": local_body(local),
-            "remote": "attempted", "remoteResults": branches.into_iter().map(branch_body).collect::<Vec<_>>(),
+            "remote": "attempted", "remoteResults": branches.into_iter().map(|branch| branch_body(ctx, branch)).collect::<Vec<_>>(),
         }),
     }
 }

@@ -115,11 +115,7 @@ async fn merged_target_proof(
         .pr_state
         .as_deref()
         .is_some_and(|s| s.eq_ignore_ascii_case("merged"))
-        || group.remote.is_none()
-        || !group
-            .base_ref
-            .as_deref()
-            .is_some_and(|r| r.strip_prefix("refs/remotes/").unwrap_or(r) == base)
+        || !group.matches_merge_target(remote, target)
     {
         return Err(
             "The recorded merged request, remote and worktree base must agree on the first target."

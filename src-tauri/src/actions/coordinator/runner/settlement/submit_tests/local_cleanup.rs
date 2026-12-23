@@ -26,6 +26,155 @@ async fn remove(
     .await
 }
 
+pub(super) async fn agent_git(
+    ctx: &ActionToolContext,
+    args: &[&str],
+) -> crate::pi_runtime::PiToolExecutionResult {
+    crate::actions::coordinator::tools_cli::handle_run_git(
+        ctx,
+        "agent-git",
+        &json!({"args": args}),
+        "Git".into(),
+    )
+    .await
+}
+
+#[tokio::test]
+async fn agent_cleanup_short_base_ref_reports_a_blocker_and_recovers_in_the_same_run() {
+    let (dir, ctx, merged) = prepare_submission_on("v1.9.0", "v1.9.0", false).await;
+    let before = git(&ctx.root, &["rev-parse", "HEAD"]);
+    let result = finalize_submit_cleanup(&ctx, "finish", "Finish".into()).await;
+    let body: Value = serde_json::from_str(&result.content).unwrap();
+    assert_eq!(
+        body["fastForwardRef"], "refs/remotes/origin/v1.9.0",
+        "{body}"
+    );
+    assert_eq!(body["local"]["cleanedPaths"], json!([PATH]));
+    let first = remove(&ctx, "first", true).await;
+    let removal: Value = serde_json::from_str(&first.content).unwrap();
+    assert_eq!(removal["removed"], true);
+    assert_eq!(removal["branchDeleted"], false);
+    assert!(
+        removal["branchNote"]
+            .as_str()
+            .unwrap()
+            .contains("origin/v1.9.0")
+    );
+    assert!(branch_exists(&ctx, "first"));
+    let wrong = agent_git(&ctx, &["merge", "--ff-only", "origin/test"]).await;
+    assert!(wrong.is_error);
+    assert_eq!(git(&ctx.root, &["rev-parse", "HEAD"]), before);
+    let sync = agent_git(&ctx, &["merge", "--ff-only", "origin/v1.9.0"]).await;
+    assert!(
+        sync.ok && sync.content.contains(&merged),
+        "{}",
+        sync.content
+    );
+    assert_eq!(git(&ctx.root, &["rev-parse", "HEAD"]), merged);
+    assert!(
+        branch_exists(&ctx, "first"),
+        "sync must not delete branches"
+    );
+    let deleted = agent_git(&ctx, &["branch", "-d", "--", "first"]).await;
+    assert!(
+        deleted.ok && !branch_exists(&ctx, "first"),
+        "{}",
+        deleted.content
+    );
+    let second = remove(&ctx, "second", true).await;
+    assert_eq!(
+        serde_json::from_str::<Value>(&second.content).unwrap()["branchDeleted"],
+        true
+    );
+    assert!(!branch_exists(&ctx, "second"));
+    let saved = session_store::load_all_sessions(&ctx.storage_dir).remove(0);
+    assert!(saved.submit_ledger.pending_local_cleanup.is_empty());
+    assert!(matches!(
+        saved.submit_ledger.cleanup.unwrap().sync,
+        Some(SubmitBranchSync::FastForwarded { .. })
+    ));
+    let bare = dir.path().join("remote.git");
+    git(&bare, &["update-ref", "refs/heads/first", &merged]);
+    git(&ctx.root, &["branch", "first", &merged]);
+    assert!(agent_git(&ctx, &["branch", "-d", "first"]).await.is_error);
+    assert!(remove(&ctx, "first", true).await.is_error);
+    assert!(
+        agent_git(&ctx, &["merge", "--ff-only", "origin/v1.9.0"])
+            .await
+            .is_error
+    );
+    let done = ctx.settle(completed()).await.unwrap();
+    assert_eq!(done.session.status, ActionSessionStatus::Done);
+    assert_eq!(git(&bare, &["rev-parse", "refs/heads/first"]), merged);
+    assert!(branch_exists(&ctx, "first"));
+    assert_eq!(git(&ctx.root, &["show", ":keep.env"]), "staged");
+    assert_eq!(
+        fs::read_to_string(ctx.root.join("keep.env")).unwrap(),
+        "local draft\n"
+    );
+}
+
+#[tokio::test]
+async fn agent_cleanup_no_writes_at_settlement_and_no_force_or_stale_branch_deletion() {
+    let (_dir, ctx, _) = split_submission().await;
+    let old = git(&ctx.root, &["rev-parse", "HEAD"]);
+    git(&ctx.root, &["branch", "--unset-upstream", "first"]);
+    finalize(&ctx).await;
+    assert!(remove(&ctx, "first", true).await.ok);
+    assert!(remove(&ctx, "second", false).await.ok);
+    git(&ctx.root, &["update-ref", "refs/heads/first", &old]);
+    for flag in ["-D", "-d"] {
+        assert!(agent_git(&ctx, &["branch", flag, "first"]).await.is_error);
+    }
+    let done = ctx.settle(completed()).await.unwrap();
+    assert_eq!(done.session.status, ActionSessionStatus::NeedsDecision);
+    assert_eq!(git(&ctx.root, &["rev-parse", "HEAD"]), old);
+    assert_eq!(git(&ctx.root, &["rev-parse", "first"]), old);
+    assert!(
+        done.session.summary.contains(&old[..10]),
+        "{}",
+        done.session.summary
+    );
+    assert!(branch_exists(&ctx, "second"));
+}
+
+#[tokio::test]
+async fn agent_cleanup_git_worktree_removal_preserves_ownership_dirty_files_and_separate_intent() {
+    let (_dir, ctx, _) = split_submission().await;
+    finalize(&ctx).await;
+    let ledger = ctx.stored().unwrap().submit_ledger;
+    let path = ledger.groups[0].worktree_path.as_deref().unwrap();
+    let dirty = Path::new(path).join("later.txt");
+    fs::write(&dirty, "keep this").unwrap();
+    for args in [
+        vec!["worktree", "remove", ctx.root.to_str().unwrap()],
+        vec!["worktree", "remove", "--force", path],
+        vec!["worktree", "remove", path],
+        vec!["branch", "-d", "first"],
+    ] {
+        assert!(agent_git(&ctx, &args).await.is_error);
+        assert_eq!(fs::read_to_string(&dirty).unwrap(), "keep this");
+    }
+    fs::remove_file(&dirty).unwrap();
+    let removed = agent_git(&ctx, &["worktree", "remove", "--", path]).await;
+    assert!(
+        removed.ok && !Path::new(path).exists(),
+        "{}",
+        removed.content
+    );
+    assert!(branch_exists(&ctx, "first"));
+    assert!(fast_forward(&ctx).await.ok);
+    assert!(branch_exists(&ctx, "first"));
+    assert!(agent_git(&ctx, &["branch", "-d", "first"]).await.ok);
+    assert!(!branch_exists(&ctx, "first"));
+    assert!(remove(&ctx, "second", false).await.ok);
+    assert_eq!(
+        ctx.settle(completed()).await.unwrap().session.status,
+        ActionSessionStatus::Done
+    );
+    assert!(branch_exists(&ctx, "second"));
+}
+
 fn branch_exists(ctx: &ActionToolContext, branch: &str) -> bool {
     !git(&ctx.root, &["branch", "--list", branch]).is_empty()
 }
@@ -39,6 +188,8 @@ async fn submit_local_cleanup_deletes_only_requested_branches_after_fast_forward
     assert!(remove(&ctx, "second", false).await.ok);
     assert!(branch_exists(&ctx, "first"));
     assert_ne!(git(&ctx.root, &["rev-parse", "HEAD"]), merged);
+    assert!(fast_forward(&ctx).await.ok);
+    assert!(agent_git(&ctx, &["branch", "-d", "first"]).await.ok);
     ctx.run_state.lock().unwrap().published_card = Some(MessageUserCard {
         title: "Two MRs merged".into(),
         subtitle: Some("Closed both issues".into()),
@@ -62,6 +213,7 @@ async fn submit_local_cleanup_deletes_only_requested_branches_after_fast_forward
 async fn submit_local_cleanup_cancellation_does_not_run_deferred_deletion() {
     let (_dir, ctx, _) = split_submission().await;
     let original = git(&ctx.root, &["rev-parse", "HEAD"]);
+    git(&ctx.root, &["branch", "--unset-upstream", "first"]);
     finalize(&ctx).await;
     assert!(remove(&ctx, "first", true).await.ok);
     let cancelled = ctx.settle(Ok(PiTaskOutcome::Cancelled)).await.unwrap();
@@ -77,22 +229,26 @@ async fn submit_local_cleanup_cancellation_does_not_run_deferred_deletion() {
 #[tokio::test]
 async fn submit_local_cleanup_stops_if_sync_cannot_be_checkpointed() {
     let (dir, ctx, merged) = split_submission().await;
+    for branch in ["first", "second"] {
+        git(&ctx.root, &["branch", "--unset-upstream", branch]);
+    }
     finalize(&ctx).await;
     assert!(remove(&ctx, "first", true).await.ok);
     assert!(remove(&ctx, "second", true).await.ok);
     let storage = ctx.storage_dir.join(session_store::ACTION_SESSIONS_FILE);
     let backup = dir.path().join("last-checkpoint");
-    let reply = crate::repository::local_git::AFTER_FAST_FORWARD
+    let sync = crate::repository::local_git::AFTER_FAST_FORWARD
         .scope(
             Box::new(move || {
                 fs::rename(&storage, &backup).unwrap();
                 fs::create_dir(&storage).unwrap();
                 Ok(())
             }),
-            ctx.settle(completed()),
+            fast_forward(&ctx),
         )
-        .await
-        .unwrap();
+        .await;
+    assert!(sync.is_checkpoint_failure());
+    let reply = ctx.settle(completed()).await.unwrap();
     assert_eq!(git(&ctx.root, &["rev-parse", "HEAD"]), merged);
     assert!(branch_exists(&ctx, "first") && branch_exists(&ctx, "second"));
     assert_eq!(reply.session.status, ActionSessionStatus::NeedsDecision);
@@ -107,16 +263,19 @@ async fn submit_local_cleanup_stops_if_sync_cannot_be_checkpointed() {
 #[tokio::test]
 async fn submit_local_cleanup_unverified_sync_does_not_delete_or_replay() {
     let (_dir, ctx, merged) = split_submission().await;
+    git(&ctx.root, &["branch", "--unset-upstream", "first"]);
     finalize(&ctx).await;
     assert!(remove(&ctx, "first", true).await.ok);
     assert!(remove(&ctx, "second", false).await.ok);
-    let reply = crate::repository::local_git::AFTER_FAST_FORWARD
+    let sync = crate::repository::local_git::AFTER_FAST_FORWARD
         .scope(
             Box::new(|| Err("readback failed".into())),
-            ctx.settle(completed()),
+            fast_forward(&ctx),
         )
-        .await
-        .unwrap();
+        .await;
+    assert!(sync.is_error && sync.content.contains("unverified"));
+    assert!(agent_git(&ctx, &["branch", "-d", "first"]).await.is_error);
+    let reply = ctx.settle(completed()).await.unwrap();
     assert_eq!(reply.session.status, ActionSessionStatus::NeedsDecision);
     assert!(reply.session.summary.contains("could not be verified"));
     assert!(branch_exists(&ctx, "first"));
@@ -195,6 +354,7 @@ async fn submit_local_cleanup_only_accepts_ignored_outputs_of_tracked_maven_modu
         &["update-index", "--no-assume-unchanged", "billing.ts"],
     );
     git(tree, &["restore", "--", "billing.ts"]);
+    assert!(fast_forward(&ctx).await.ok);
     let reply = remove(&ctx, "first", true).await;
     assert!(reply.ok && !reply.is_error, "{}", reply.content);
     assert!(!tree.exists());
@@ -208,6 +368,7 @@ async fn submit_local_cleanup_only_accepts_ignored_outputs_of_tracked_maven_modu
 async fn submit_local_cleanup_blocked_worktree_overrides_success_and_resumes_only_local_work() {
     let (dir, ctx, merged) = prepare_submission(true).await;
     finalize(&ctx).await;
+    assert!(fast_forward(&ctx).await.ok);
     let groups = ctx.stored().unwrap().submit_ledger.groups;
     let tree = Path::new(groups[0].worktree_path.as_ref().unwrap());
     fs::write(tree.join(".env"), "private").unwrap();

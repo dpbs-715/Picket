@@ -60,6 +60,15 @@ describe('Pi Agent tool loop guard', () => {
     expect(await guard.beforeToolCall(pivot)).toBeUndefined();
   });
 
+  it('keeps command identity independent of preview size but distinguishes output pages', () => {
+    for (const name of ['run_git', 'run_platform_cli', 'run_project_shell', 'run_repo_command']) {
+      const args = { args: ['inspect'] };
+      expect(stableToolCallSignature(name, { ...args, output: { tail: 10 } })).toBe(stableToolCallSignature(name, args));
+    }
+    expect(stableToolCallSignature('read_command_output', { outputId: 'cmd-1', offset: 1 }))
+      .not.toBe(stableToolCallSignature('read_command_output', { outputId: 'cmd-1', offset: 101 }));
+  });
+
   it('does not reset the identical-command guard when only the display purpose changes', async () => {
     const guard = createToolLoopGuard({ kind: 'adaptive', ...CUSTOM_ACTION_GUARD_DEFAULTS })!;
     const run = (purpose?: string) => makeCall('run_repo_command', {

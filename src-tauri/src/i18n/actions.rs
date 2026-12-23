@@ -457,6 +457,8 @@ pub fn action_tool_status_label(locale: LanguageKind, tool_name: &str, detail: &
         (LanguageKind::Zh, "run_platform_cli") => format!("执行 {detail}"),
         (LanguageKind::En, "run_repo_command") => format!("Running {detail}"),
         (LanguageKind::Zh, "run_repo_command") => format!("执行 {detail}"),
+        (LanguageKind::En, "read_command_output") => "Reading command output".into(),
+        (LanguageKind::Zh, "read_command_output") => "读取命令输出".into(),
         (LanguageKind::En, "run_project_shell") => "Running isolated shell".into(),
         (LanguageKind::Zh, "run_project_shell") => "在隔离环境运行命令".into(),
         (LanguageKind::En, "edit_repo_file") => format!("Editing {detail}"),

@@ -1,6 +1,9 @@
 //! A cleanup grant belongs to one run and one set of submitted commits. It is not a
 //! general-purpose pull permission and is never reconstructed from a checkpoint.
-use super::context::{ActionToolContext, push_timeline_step};
+use super::{
+    context::{ActionRunState, ActionToolContext, push_timeline_step},
+    durability::StepError,
+};
 use crate::{
     actions::{
         cli_env::redact_sensitive_cli_output,
@@ -53,16 +56,10 @@ impl SubmissionSource {
             .as_ref()
             .or_else(|| ledger.promotion.as_ref().map(|p| &p.source_branch))?;
         let remote = ledger.groups.first()?.remote.as_ref()?;
-        let base = format!("{remote}/{branch}");
         if target != branch
             || branch == "HEAD"
             || ledger.groups.iter().any(|group| {
-                group.remote.as_ref() != Some(remote)
-                    || group.preflight_snapshots.is_empty()
-                    || group
-                        .base_ref
-                        .as_deref()
-                        .is_none_or(|r| r.strip_prefix("refs/remotes/").unwrap_or(r) != base)
+                group.preflight_snapshots.is_empty() || !group.matches_merge_target(remote, target)
             })
         {
             return None;
@@ -79,8 +76,21 @@ impl SubmissionSource {
         })
     }
 
-    fn merged(&self, ledger: &SubmitSessionLedger) -> bool {
-        if Self::for_cleanup(ledger).as_ref() != Some(self)
+    fn matches(&self, state: &ActionRunState) -> bool {
+        let ledger = &state.submit_ledger;
+        if state.branch != self.branch
+            || state.initial_head.as_ref() != Some(&self.head)
+            || !ledger
+                .cleanup
+                .as_ref()
+                .is_some_and(|c| c.sync.is_none() && c.retained_paths.is_empty())
+            || !ledger.groups.iter().all(|group| {
+                state.commits.iter().any(|committed| {
+                    Some(&committed.oid) == group.verified_head_sha.as_ref()
+                        && Some(&committed.branch) == group.branch.as_ref()
+                })
+            })
+            || Self::for_cleanup(ledger).as_ref() != Some(self)
             || !ledger
                 .groups
                 .iter()
@@ -125,7 +135,43 @@ impl ActionToolContext {
             .map_err(|_| failed())
     }
 
-    // Run after successful completion only, while still holding the original action's write lease.
+    pub(super) fn fast_forward_ref(&self) -> Option<String> {
+        let state = self.run_state.lock().ok()?;
+        let source = &state.pending_upstream.as_ref()?.source;
+        (state.running() && source.matches(&state))
+            .then(|| format!("refs/remotes/{}/{}", source.remote, source.branch))
+    }
+
+    // Both the live Git command and explicit native recovery use the same one-shot grant.
+    pub(super) async fn request_fast_forward(&self, requested: &str) -> Result<String, StepError> {
+        let Some(reference) = self.fast_forward_ref() else {
+            return Err(StepError::Failed("No pending fast-forward for this run. Inspect HEAD, the upstream and the cleanup receipt; do not replay a completed or uncertain update.".into()));
+        };
+        if requested != reference && Some(requested) != reference.strip_prefix("refs/remotes/") {
+            return Err(StepError::Failed(format!(
+                "The verified upstream is `{reference}`, not the requested target. No update was attempted."
+            )));
+        }
+        self.finish_upstream_update().await;
+        let sync = self
+            .run_state
+            .lock()
+            .ok()
+            .and_then(|state| state.submit_ledger.cleanup.as_ref()?.sync.clone())
+            .ok_or_else(|| {
+                StepError::Failed(
+                    "The submission changed or was cancelled. No fast-forward was confirmed."
+                        .into(),
+                )
+            })?;
+        self.save_checkpoint().await?;
+        let receipt = serde_json::to_string(&sync).map_err(|e| StepError::Failed(e.to_string()))?;
+        if sync.is_warning() {
+            return Err(StepError::Failed(receipt));
+        }
+        Ok(receipt)
+    }
+
     pub(super) async fn finish_upstream_update(&self) {
         let (approved, address_hash, metadata, ledger) = {
             let Ok(mut state) = self.run_state.lock() else {
@@ -138,22 +184,7 @@ impl ActionToolContext {
             else {
                 return;
             };
-            if !state.may_finish_update()
-                || state.branch != approved.branch
-                || state.initial_head.as_ref() != Some(&approved.head)
-                || !approved.merged(&state.submit_ledger)
-                || !state.submit_ledger.groups.iter().all(|group| {
-                    state.commits.iter().any(|committed| {
-                        Some(&committed.oid) == group.verified_head_sha.as_ref()
-                            && Some(&committed.branch) == group.branch.as_ref()
-                    })
-                })
-                || !state
-                    .submit_ledger
-                    .cleanup
-                    .as_ref()
-                    .is_some_and(|c| c.sync.is_none() && c.retained_paths.is_empty())
-            {
+            if !state.may_finish_update() || !approved.matches(&state) {
                 return;
             }
             (

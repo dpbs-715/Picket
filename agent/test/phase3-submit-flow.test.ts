@@ -132,6 +132,9 @@ describe('Phase 3 submit full-chain sidecar tools and resume checkpoint', () => 
     expect(systemPrompt).toContain('never by editing or staging the original checkout');
     expect(systemPrompt).toContain('Never promise that a pull will clear it');
     expect(systemPrompt).toContain('Do not pull, rebase or stash as a cleanup step');
+    expect(systemPrompt).toContain('merge --ff-only <fastForwardRef>');
+    expect(systemPrompt).toContain('branchDeleted');
+    expect(systemPrompt).not.toContain('Picket handles eligible fast-forwards');
     expect(systemPrompt).toContain('Write Git commit subjects & `- ` bullets in Chinese');
     expect(systemPrompt).toContain('record_action_checkpoint');
     expect(userPrompt).toContain('<previous_session_checkpoint>');
@@ -211,7 +214,7 @@ describe('Phase 3 submit full-chain sidecar tools and resume checkpoint', () => 
   });
 
   it('executes a full submit two-stage promotion workflow tool loop end-to-end', async () => {
-    const srv = await startMockOpenAiServer((_body, callIndex) => {
+    const srv = await startMockOpenAiServer((body, callIndex) => {
       switch (callIndex) {
         case 1:
           return {
@@ -360,6 +363,13 @@ describe('Phase 3 submit full-chain sidecar tools and resume checkpoint', () => 
               },
             }],
           };
+        case 11:
+          if (!JSON.stringify(body.messages).includes('local branch still present')) return { text: 'Missing branch outcome' };
+          return { toolCalls: [{ id: 'inspect', name: 'run_git', arguments: { args: ['status', '--short', '--branch'] } }] };
+        case 12:
+          return { toolCalls: [{ id: 'advance', name: 'run_git', arguments: { args: ['merge', '--ff-only', 'refs/remotes/origin/v1.9.0'] } }] };
+        case 13:
+          return { toolCalls: [{ id: 'delete', name: 'run_git', arguments: { args: ['branch', '-d', 'fix/issue-42-auth'] } }] };
         default:
           return {
             text: JSON.stringify({
@@ -390,7 +400,7 @@ describe('Phase 3 submit full-chain sidecar tools and resume checkpoint', () => 
           baseUrl: srv.url,
           apiKey: 'sk-mock',
         },
-        branch: 'main',
+        branch: 'v1.9.0',
         detached: false,
         remoteBranches: ['origin/main', 'origin/v1.9.0', 'origin/test'],
         actionLabel: 'Submit -> v1.9.0 -> test',
@@ -421,8 +431,10 @@ describe('Phase 3 submit full-chain sidecar tools and resume checkpoint', () => 
               callId: event.callId,
               ok: true,
               content: JSON.stringify(event.toolName === 'finalize_submit_cleanup'
-                ? { available: true, local: 'kept', remote: 'attempted', remoteResults: [{ deleted: true }] }
-                : { ok: true, oid: HEAD_SHA }),
+                ? { available: true, fastForwardRef: 'refs/remotes/origin/v1.9.0', remote: 'attempted', remoteResults: [{ deleted: true }] }
+                : event.toolName === 'manage_submit_worktree' && event.args.op === 'remove'
+                  ? { removed: true, branchDeleted: false, branchNote: 'local branch still present' }
+                  : { ok: true, oid: HEAD_SHA }),
             });
           });
         }
@@ -444,6 +456,10 @@ describe('Phase 3 submit full-chain sidecar tools and resume checkpoint', () => 
       'record_action_checkpoint',
       'finalize_submit_cleanup',
       'manage_submit_worktree',
+      'run_git', 'run_git', 'run_git',
+    ]);
+    expect(hostTools.slice(-3).map((tool) => tool.args.args)).toEqual([
+      ['status', '--short', '--branch'], ['merge', '--ff-only', 'refs/remotes/origin/v1.9.0'], ['branch', '-d', 'fix/issue-42-auth'],
     ]);
     expect(hostTools[1].args).toMatchObject({ op: 'create', groupId: 'group-1', fileIds: ['f-auth'] });
     expect(hostTools[9].args).toMatchObject({ group: { issueClosed: true }, promotion: { prState: 'merged' } });

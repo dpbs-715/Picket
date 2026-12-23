@@ -38,14 +38,15 @@ impl CustomActionCoordinator {
         request_id: &str,
         snapshot: Option<RepositorySnapshot>,
     ) -> Result<ActionCommandReply, String> {
-        let reason = i18n::actions::checkpoint_save_failed(session.locale);
+        let mut reason = i18n::actions::checkpoint_save_failed(session.locale).to_owned();
         session.fail();
-        session.summary = reason.into();
+        super::submit_sync::apply_sync_notice(session, &mut reason);
+        session.summary = reason.clone();
         session.message = Some(WorkflowUiMessage {
             id: format!("checkpoint-failed-{}", session.run_id),
             kind: "error".into(),
             title: session.action_label.clone(),
-            description: reason.into(),
+            description: reason.clone(),
             scope: None,
             files: None,
             commits: (!session.commits.is_empty()).then(|| summarize_commits(&session.commits)),
@@ -55,6 +56,9 @@ impl CustomActionCoordinator {
             questionnaire: None,
             progress: None,
         });
+        if !session.submit_ledger.pending_local_cleanup.is_empty() {
+            super::submit_recovery::offer_submit_cleanup(session, &reason);
+        }
         self.save_session_in_memory(session)?;
         Ok(ActionCommandReply {
             protocol_version: ACTION_PROTOCOL_VERSION,

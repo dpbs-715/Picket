@@ -107,6 +107,7 @@ mod tests {
     #[test]
     fn cli_timeline_names_the_unknown_flag_without_saving_its_value_or_stderr() {
         let result = Ok(ControlledCliOutput {
+            stats: Default::default(),
             success: false,
             exit_code: Some(1),
             stdout: String::new(),

@@ -27,10 +27,10 @@ pub(crate) use inspect::{
     inspect_index_stage_entry, inspect_worktree_entry, run_git_bytes, sha256_hex,
     validate_repo_relative_path,
 };
-pub(crate) use remove::try_safe_delete_local_branch;
 pub use remove::{
     RemoveSubmitWorktreeResult, parse_worktree_list, remove_verified_submit_worktree,
 };
+pub(crate) use remove::{local_branch_tip, try_safe_delete_local_branch};
 pub(crate) use reuse::{
     ReviewTransfer, verify_resolved_worktree, verify_review_sources, verify_review_worktree,
 };

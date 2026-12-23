@@ -213,6 +213,9 @@ pub struct PendingLocalCleanup {
     pub target: String,
     // None until the remove tool runs. A worktree-only request must stay worktree-only.
     pub delete_branch: Option<bool>,
+    // Last checked local blocker, for display only. Never used to authorize a write.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch_blocker: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -237,6 +240,22 @@ pub struct SubmitSessionLedger {
     pub cleanup: Option<SubmitCleanupRecord>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub pending_local_cleanup: BTreeMap<String, PendingLocalCleanup>,
+}
+
+impl SubmitGroupCheckpoint {
+    // The target and named remote come from the submission, never by guessing from
+    // a short Git revision. Callers must still prove coverage against the live ref.
+    pub(crate) fn matches_merge_target(&self, remote: &str, target: &str) -> bool {
+        self.remote.as_deref() == Some(remote)
+            && !remote.is_empty()
+            && !target.is_empty()
+            && self.base_ref.as_deref().is_some_and(|base| {
+                base == target
+                    || base.strip_prefix("refs/heads/") == Some(target)
+                    || base.strip_prefix("refs/remotes/").unwrap_or(base)
+                        == format!("{remote}/{target}")
+            })
+    }
 }
 
 impl SubmitSessionLedger {

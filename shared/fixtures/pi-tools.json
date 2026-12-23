@@ -2,12 +2,12 @@
   "profiles": {
     "testConnection": [],
     "cpush": ["read_skill_override_doc", "commit_exact_scope", "message_user", "read_scope_diff", "read_repo_file", "search_repo"],
-    "generateAction": ["read_skill_override_doc", "check_cli_env", "run_git", "read_repo_file", "search_repo", "message_user"],
+    "generateAction": ["read_skill_override_doc", "check_cli_env", "run_git", "read_command_output", "read_repo_file", "search_repo", "message_user"],
     "discoverRunCommands": ["read_repo_file", "search_repo"],
     "resolveConflict": ["read_conflict_file", "write_conflict_resolution", "read_repo_file", "search_repo"],
     "customAction": [
       "read_skill_override_doc", "check_cli_env", "install_platform_cli", "run_git", "run_platform_cli",
-      "edit_repo_file", "write_repo_file", "run_repo_command", "run_project_shell", "commit_exact_scope",
+      "edit_repo_file", "write_repo_file", "run_repo_command", "run_project_shell", "read_command_output", "commit_exact_scope",
       "sync_and_push", "handoff_to_recovery", "manage_submit_worktree", "read_conflict_file", "write_conflict_resolution", "cleanup_submit_duplicates",
       "finalize_submit_cleanup", "record_action_checkpoint", "read_scope_diff", "read_repo_file", "search_repo", "message_user"
     ]
@@ -21,12 +21,13 @@
     "check_cli_env": { "refresh": true },
     "install_platform_cli": { "tool": "gh" },
     "message_user": { "title": "Review", "blocks": [{ "type": "markdown", "content": "One finding" }] },
-    "run_git": { "args": ["status", "--short"] },
-    "run_platform_cli": { "cli": "gh", "args": ["pr", "list"] },
+    "run_git": { "args": ["status", "--short"], "output": { "head": 5, "tail": 20 } },
+    "run_platform_cli": { "cli": "gh", "args": ["pr", "list"], "output": { "offset": 4, "limit": 2 } },
+    "read_command_output": { "outputId": "cmd-1", "search": "example", "context": 2, "stream": "stderr" },
     "edit_repo_file": { "path": "src/main.ts", "edits": [{ "oldText": "before", "newText": "after" }] },
     "write_repo_file": { "path": "report.md", "content": "Report", "replaceOutput": true },
-    "run_repo_command": { "command": "pnpm", "args": ["test"], "purpose": "test", "timeoutSecs": 30 },
-    "run_project_shell": { "script": "wc -l", "stdinText": "text\n" },
+    "run_repo_command": { "command": "pnpm", "args": ["test"], "purpose": "test", "timeoutSecs": 30, "output": { "tail": 50 } },
+    "run_project_shell": { "script": "wc -l", "stdinText": "text\n", "output": { "stream": "stdout" } },
     "commit_exact_scope": { "groups": [{ "id": "group-1", "fileIds": ["@1"], "message": "test: exercise bridge" }], "push": false },
     "sync_and_push": { "mode": "pullRebase" },
     "handoff_to_recovery": { "handleId": "handle-1" },

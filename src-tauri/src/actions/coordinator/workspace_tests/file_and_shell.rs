@@ -262,6 +262,13 @@ async fn isolated_shell_marks_a_successful_but_incomplete_log() {
     assert_eq!(output["stdoutTruncated"], true);
     assert_eq!(output["stderrTruncated"], false);
     assert_eq!(output["stderr"].as_str().unwrap().trim(), "status");
+    let reread = ctx
+        .outputs()
+        .read(json!({"outputId":output["outputId"],"offset":1600,"limit":1,"stream":"stdout"}));
+    let page: serde_json::Value = serde_json::from_str(&reread.content).unwrap();
+    assert_eq!(page["stdout"]["text"], "sample\n");
+    assert_eq!(page["stdout"]["historyIncomplete"], false);
+    assert!(page.get("stderr").is_none());
 }
 
 #[cfg(target_os = "macos")]

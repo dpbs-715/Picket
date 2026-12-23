@@ -11,7 +11,7 @@ use super::{
 use crate::{
     actions::{
         cli_env::{check_cli_env_for_remotes, glab_auth_host, install_platform_cli},
-        executor::{ControlledCliOutput, exec_controlled_git, exec_controlled_platform_cli},
+        executor::{ControlledCliOutput, exec_agent_git, exec_controlled_platform_cli},
         policy::{CommandDecision, classify_git_command, prepare_platform_cli_command},
         profile::ActionProfileKind,
         session_store::{self, SubmitSessionLedger},
@@ -651,25 +651,15 @@ pub(super) async fn handle_run_git(
         CommandDecision::ReadOnly => true,
         CommandDecision::Write => false,
     };
-    match execute_action_git(ctx, &effective_cwd, &raw_args, is_read_only, status_label).await {
-        Ok(output) => cli_tool_result(&output),
-        Err(error) => error.into(),
+    if !is_read_only
+        && let Some(result) =
+            super::submit_git::route(ctx, &effective_cwd, &raw_args, &status_label).await
+    {
+        return result;
     }
-}
-
-pub(super) fn cli_output_text(out: &ControlledCliOutput) -> String {
-    format!(
-        "exitCode: {:?}\nstdout:\n{}\nstderr:\n{}",
-        out.exit_code, out.stdout, out.stderr
-    )
-}
-
-fn cli_tool_result(out: &ControlledCliOutput) -> PiToolExecutionResult {
-    let body = cli_output_text(out);
-    if out.success {
-        PiToolExecutionResult::success(body)
-    } else {
-        PiToolExecutionResult::error(body)
+    match execute_action_git(ctx, &effective_cwd, &raw_args, is_read_only, status_label).await {
+        Ok(output) => ctx.outputs().cli_result(&output, args),
+        Err(error) => error.into(),
     }
 }
 
@@ -684,7 +674,7 @@ pub(super) async fn execute_action_git(
         .iter()
         .any(|a| matches!(a.as_str(), "fetch" | "push" | "pull" | "ls-remote"));
     let started = Instant::now();
-    let result = exec_controlled_git(cwd, raw_args, allow_remote, is_read_only).await;
+    let result = exec_agent_git(cwd, raw_args, allow_remote, is_read_only).await;
     let status_label = cli_result_label(ctx.locale, &status_label, started, &result);
     match result {
         Ok(out) => {
@@ -766,6 +756,11 @@ fn cached_glab_auth_output(snapshot: &CliEnvSnapshot, host: &str) -> Option<Cont
     Some(ControlledCliOutput {
         success,
         exit_code: success.then_some(0),
+        stats: crate::actions::executor::OutputStats {
+            stdout_bytes: stdout.len() as u64,
+            stderr_bytes: stderr.len() as u64,
+            ..Default::default()
+        },
         stdout,
         stderr,
         extracted_links: Vec::new(),
@@ -849,7 +844,7 @@ pub(super) async fn handle_run_platform_cli(
             {
                 return error;
             }
-            cli_tool_result(&out)
+            ctx.outputs().cli_result(&out, args)
         }
         Err(err) => {
             if let Ok(mut st) = ctx.run_state.lock() {

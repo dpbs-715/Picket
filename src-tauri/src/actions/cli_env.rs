@@ -14,7 +14,7 @@ use std::{
 };
 use tauri::Url;
 use tokio::{
-    io::{AsyncBufReadExt, AsyncReadExt, BufReader},
+    io::{AsyncBufReadExt, BufReader},
     process::Command,
 };
 
@@ -102,17 +102,18 @@ pub fn redact_sensitive_cli_output(raw: &str) -> String {
             out.push('\n');
         }
         let lower = line.to_ascii_lowercase();
-        if (lower.contains("token:")
+        let sensitive = lower.contains("token:")
             || lower.contains("oauth_token")
             || lower.contains("authorization:")
-            || lower.contains("x-api-key"))
-            && let Some((prefix, _)) = line.split_once(':')
-        {
-            out.push_str(prefix);
-            out.push_str(": [REDACTED]");
-            continue;
-        }
-        let mut scrubbed = line.to_owned();
+            || lower.contains("x-api-key");
+        let line = if sensitive {
+            line.find([':', '=']).map_or("", |end| &line[..=end])
+        } else {
+            line
+        };
+        // Scrub before previewing or retaining output. Build a replacement only
+        // for lines that actually contain a match, without repeated in-place shifts.
+        let mut scrubbed = std::borrow::Cow::Borrowed(line);
         for prefix in [
             "gho_",
             "ghp_",
@@ -125,17 +126,43 @@ pub fn redact_sensitive_cli_output(raw: &str) -> String {
             "glrt-",
             "sk-",
         ] {
-            while let Some(pos) = scrubbed.find(prefix) {
-                let tail = &scrubbed[pos..];
-                let end_rel = tail
+            if !scrubbed.contains(prefix) {
+                continue;
+            }
+            let mut clean = String::new();
+            let mut remaining = scrubbed.as_ref();
+            while let Some((before, tail)) = remaining.split_once(prefix) {
+                clean.push_str(before);
+                clean.push_str("[REDACTED]");
+                let end = tail
                     .find(|ch: char| {
                         ch.is_whitespace() || matches!(ch, '"' | '\'' | ',' | ';' | ')' | ']')
                     })
                     .unwrap_or(tail.len());
-                scrubbed.replace_range(pos..pos + end_rel, "[REDACTED]");
+                remaining = &tail[end..];
             }
+            clean.push_str(remaining);
+            scrubbed = std::borrow::Cow::Owned(clean);
         }
-        out.push_str(&scrubbed);
+        let mut rest = scrubbed.as_ref();
+        while let Some((prefix, after)) = rest.split_once("://") {
+            out.push_str(prefix);
+            out.push_str("://");
+            let authority = after
+                .split(|ch: char| ch.is_whitespace() || matches!(ch, '/' | '?' | '#'))
+                .next()
+                .unwrap_or_default();
+            rest = if let Some(at) = authority.rfind('@') {
+                out.push_str("[REDACTED]");
+                &after[at..]
+            } else {
+                after
+            };
+        }
+        out.push_str(rest);
+        if sensitive {
+            out.push_str(" [REDACTED]");
+        }
     }
     out
 }
@@ -525,8 +552,9 @@ where
 
     let mut out_lines = BufReader::new(stdout).lines();
     let read_errors = async move {
-        let mut buf = Vec::new();
-        let _ = stderr.take(MAX_PROBE_OUTPUT).read_to_end(&mut buf).await;
+        let buf = crate::command_output::drain_prefix(stderr, MAX_PROBE_OUTPUT)
+            .await
+            .unwrap_or_default();
         redact_sensitive_cli_output(&String::from_utf8_lossy(&buf))
     };
     let mut recent_lines: Vec<String> = Vec::new();
@@ -649,6 +677,13 @@ mod tests {
         assert!(!scrubbed.contains("gho_secretToken123456"));
         assert!(!scrubbed.contains("glpat-abcdef9999"));
         assert!(scrubbed.contains("[REDACTED]"));
+        let urls = redact_sensitive_cli_output(
+            "https://user:private@example.test/a http://foo:private@host/b\noauth_token=private",
+        );
+        assert!(!urls.contains("private"));
+        assert!(urls.contains("example.test/a") && urls.contains("host/b"));
+        let repeated = redact_sensitive_cli_output(&"gho_example ".repeat(10_000));
+        assert_eq!(repeated.matches("[REDACTED]").count(), 10_000);
     }
 
     #[tokio::test]

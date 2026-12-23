@@ -33,6 +33,7 @@ impl TransferDecision {
                 PiToolName::ReadConflictFile
                     | PiToolName::WriteConflictResolution
                     | PiToolName::ReadRepoFile
+                    | PiToolName::ReadCommandOutput
                     | PiToolName::SearchRepo
                     | PiToolName::ReadScopeDiff
                     | PiToolName::ReadSkillOverrideDoc

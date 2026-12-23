@@ -7,7 +7,7 @@ use super::{
     policy::validate_repo_command_target,
     types::CustomActionLink,
 };
-use crate::command_output::{CaptureError, capture_command_output};
+use crate::command_output::{CaptureError, CommandOutput, capture_tool_output};
 use std::{
     ffi::OsStr,
     fs,
@@ -15,7 +15,7 @@ use std::{
     os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     process::Stdio,
-    time::Duration,
+    time::{Duration, Instant},
 };
 use tempfile::NamedTempFile;
 use tokio::process::Command;
@@ -24,8 +24,23 @@ const CLI_EXEC_TIMEOUT: Duration = Duration::from_secs(60);
 const DEFAULT_REPO_CMD_TIMEOUT_SECS: u64 = 90;
 const MIN_REPO_CMD_TIMEOUT_SECS: u64 = 5;
 const MAX_REPO_CMD_TIMEOUT_SECS: u64 = 180;
-const MAX_CLI_OUTPUT_BYTES: u64 = 64 * 1024;
-const MAX_RETURNED_CHARS: usize = 24_000;
+
+#[derive(Clone, Debug, Default)]
+pub(crate) struct OutputStats {
+    pub stdout_bytes: u64,
+    pub stderr_bytes: u64,
+    pub duration_ms: u128,
+    pub stdout_incomplete: bool,
+    pub stderr_incomplete: bool,
+}
+
+/// Exact, private Git evidence. This type cannot be passed to any Agent preview.
+pub(crate) struct GitEvidence {
+    pub success: bool,
+    pub exit_code: Option<i32>,
+    pub stdout: String,
+    pub stderr: String,
+}
 
 #[derive(Clone, Debug)]
 pub struct ControlledCliOutput {
@@ -34,12 +49,19 @@ pub struct ControlledCliOutput {
     pub stdout: String,
     pub stderr: String,
     pub extracted_links: Vec<CustomActionLink>,
+    pub(crate) stats: OutputStats,
 }
 
 pub fn extract_platform_links(text: &str) -> Vec<CustomActionLink> {
     let mut links = Vec::new();
     let mut seen = std::collections::HashSet::new();
+    // Automatically published links are persisted. Large tool histories must
+    // not turn a command listing into an unbounded session or expose URL credentials.
+    let mut link_bytes_left = 24_000;
     for token in text.split_whitespace() {
+        if token.len() > link_bytes_left {
+            continue;
+        }
         let cleaned = token.trim_matches(|ch: char| {
             matches!(
                 ch,
@@ -47,6 +69,13 @@ pub fn extract_platform_links(text: &str) -> Vec<CustomActionLink> {
             )
         });
         if !(cleaned.starts_with("https://") || cleaned.starts_with("http://")) {
+            continue;
+        }
+        if cleaned
+            .split_once("://")
+            .and_then(|(_, rest)| rest.split(['/', '?', '#']).next())
+            .is_some_and(|host| host.contains('@'))
+        {
             continue;
         }
         let lower = cleaned.to_ascii_lowercase();
@@ -96,6 +125,7 @@ pub fn extract_platform_links(text: &str) -> Vec<CustomActionLink> {
             continue;
         };
         if seen.insert(cleaned.to_owned()) {
+            link_bytes_left -= cleaned.len();
             links.push(CustomActionLink {
                 label,
                 url: cleaned.to_owned(),
@@ -105,20 +135,52 @@ pub fn extract_platform_links(text: &str) -> Vec<CustomActionLink> {
     links
 }
 
-fn truncate_text(raw: String) -> String {
-    if raw.chars().count() <= MAX_RETURNED_CHARS {
-        return raw;
-    }
-    let head: String = raw.chars().take(MAX_RETURNED_CHARS).collect();
-    format!("{head}\n… (output truncated)")
-}
-
-pub async fn exec_controlled_git(
+/// Machine readers must never parse a display preview as complete Git evidence.
+pub(crate) async fn exec_controlled_git(
     worktree_root: &Path,
     args: &[String],
     allow_remote_protocol: bool,
     read_only: bool,
+) -> Result<GitEvidence, String> {
+    let cmd = git_command(worktree_root, args, allow_remote_protocol, read_only);
+    let output = run_child_bounded(cmd, "git", CLI_EXEC_TIMEOUT).await?;
+    let bytes = output
+        .stdout
+        .map_err(|e| format!("Cannot read Git stdout: {e}"))?;
+    if bytes.len() as u64 != output.stdout_bytes {
+        return Err("Git output exceeded the capture budget; refusing incomplete evidence.".into());
+    }
+    let err = output
+        .stderr
+        .map_err(|e| format!("Cannot read Git stderr: {e}"))?;
+    Ok(GitEvidence {
+        success: output.status.success(),
+        exit_code: output.status.code(),
+        stdout: String::from_utf8(bytes).map_err(|_| "Git output is not valid UTF-8.")?,
+        stderr: redacted_stream(&err, output.stderr_bytes),
+    })
+}
+
+pub(crate) async fn exec_agent_git(
+    root: &Path,
+    args: &[String],
+    allow_remote: bool,
+    read_only: bool,
 ) -> Result<ControlledCliOutput, String> {
+    run_agent_command(
+        git_command(root, args, allow_remote, read_only),
+        "git",
+        CLI_EXEC_TIMEOUT,
+    )
+    .await
+}
+
+fn git_command(
+    worktree_root: &Path,
+    args: &[String],
+    allow_remote_protocol: bool,
+    read_only: bool,
+) -> Command {
     let mut cmd = Command::new("/usr/bin/git");
     cmd.current_dir(worktree_root)
         .args(["--no-pager", "--no-optional-locks", "-c", "color.ui=false"])
@@ -142,8 +204,7 @@ pub async fn exec_controlled_git(
             },
         );
     cmd.args(args);
-
-    run_child_bounded(cmd, "git", CLI_EXEC_TIMEOUT).await
+    cmd
 }
 
 fn glab_body_value_flag(args: &[String]) -> Option<&'static str> {
@@ -229,7 +290,7 @@ pub async fn exec_controlled_platform_cli(
         .stderr(Stdio::piped())
         .kill_on_drop(true);
 
-    run_child_bounded(cmd, cli, CLI_EXEC_TIMEOUT).await
+    run_agent_command(cmd, cli, CLI_EXEC_TIMEOUT).await
 }
 
 fn is_executable_regular_file(path: &Path) -> bool {
@@ -363,17 +424,27 @@ pub async fn exec_controlled_repo_command(
         .stderr(Stdio::piped())
         .kill_on_drop(true);
 
-    run_child_bounded(cmd, &clean, clamped_timeout)
+    run_agent_command(cmd, &clean, clamped_timeout)
         .await
         .map_err(RepoCommandError::Execution)
+}
+
+async fn run_agent_command(
+    cmd: Command,
+    label: &str,
+    timeout: Duration,
+) -> Result<ControlledCliOutput, String> {
+    let started = Instant::now();
+    let output = run_child_bounded(cmd, label, timeout).await?;
+    agent_output(output, label, started.elapsed())
 }
 
 async fn run_child_bounded(
     cmd: Command,
     label: &str,
     timeout: Duration,
-) -> Result<ControlledCliOutput, String> {
-    let output = capture_command_output(cmd, None, MAX_CLI_OUTPUT_BYTES, timeout, std::future::pending())
+) -> Result<CommandOutput, String> {
+    capture_tool_output(cmd, timeout)
         .await
         .map_err(|error| match error {
             CaptureError::Spawn(err) => format!("Failed to start `{label}`: {err}"),
@@ -381,7 +452,32 @@ async fn run_child_bounded(
             CaptureError::Cancelled => format!("`{label}` command was cancelled."),
             CaptureError::TimedOut => format!("`{label}` command timed out after {} seconds. Verify its result before retrying.", timeout.as_secs()),
             CaptureError::DrainTimedOut => format!("`{label}` command timed out while collecting output after the process exited. Verify its result before retrying."),
-        })?;
+        })
+}
+
+fn redacted_stream(bytes: &[u8], total: u64) -> String {
+    if bytes.len() as u64 == total {
+        return redact_sensitive_cli_output(&String::from_utf8_lossy(bytes));
+    }
+    // Never concatenate raw fragments, or reveal the continuation of a secret
+    // whose prefix was evicted. Restart tail redaction at a line boundary.
+    let (head, tail) = bytes.split_at(bytes.len() / 2);
+    let tail = tail
+        .iter()
+        .position(|&b| b == b'\n')
+        .map_or(&[][..], |pos| &tail[pos + 1..]);
+    format!(
+        "{}\n… [middle not retained] …\n{}",
+        redact_sensitive_cli_output(&String::from_utf8_lossy(head)),
+        redact_sensitive_cli_output(&String::from_utf8_lossy(tail))
+    )
+}
+
+pub(crate) fn agent_output(
+    output: CommandOutput,
+    label: &str,
+    duration: Duration,
+) -> Result<ControlledCliOutput, String> {
     let status = output.status;
     let out_bytes = output
         .stdout
@@ -389,12 +485,8 @@ async fn run_child_bounded(
     let err_bytes = output
         .stderr
         .map_err(|err| format!("Cannot read `{label}` stderr: {err}"))?;
-    let stdout_str = truncate_text(redact_sensitive_cli_output(&String::from_utf8_lossy(
-        &out_bytes,
-    )));
-    let stderr_str = truncate_text(redact_sensitive_cli_output(&String::from_utf8_lossy(
-        &err_bytes,
-    )));
+    let stdout_str = redacted_stream(&out_bytes, output.stdout_bytes);
+    let stderr_str = redacted_stream(&err_bytes, output.stderr_bytes);
     let mut extracted_links = extract_platform_links(&stdout_str);
     for link in extract_platform_links(&stderr_str) {
         if !extracted_links
@@ -410,6 +502,13 @@ async fn run_child_bounded(
         stdout: stdout_str,
         stderr: stderr_str,
         extracted_links,
+        stats: OutputStats {
+            stdout_bytes: output.stdout_bytes,
+            stderr_bytes: output.stderr_bytes,
+            duration_ms: duration.as_millis(),
+            stdout_incomplete: output.stdout_bytes != out_bytes.len() as u64,
+            stderr_incomplete: output.stderr_bytes != err_bytes.len() as u64,
+        },
     })
 }
 
@@ -417,6 +516,18 @@ async fn run_child_bounded(
 mod tests {
     use super::*;
     use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn command_output_never_exposes_partial_credentials_when_the_stream_wraps() {
+        let head = "Authorization: first";
+        let tail = "sensitive-tail\nEND!!";
+        assert_eq!(head.len(), tail.len());
+        let text = redacted_stream(format!("{head}{tail}").as_bytes(), 100_000);
+        assert!(
+            text.contains("[REDACTED]") && text.contains("not retained") && text.ends_with("END!!")
+        );
+        assert!(!text.contains("sensitive-tail") && !text.contains("first"));
+    }
 
     #[test]
     fn extracts_issue_pr_mr_and_release_links() {

@@ -63,7 +63,7 @@ export function createManageSubmitWorktreeTool(bridge: ToolBridge): AgentTool<an
         },
         deleteLocalBranch: {
           type: 'boolean',
-          description: 'If true in `remove`, safely run `git branch -d <branch>` (never `-D`) after the worktree is removed.',
+          description: 'Request safe local deletion after removal. Check branchDeleted and branchNote: a removed worktree does not imply a deleted branch. Inspect blockers with run_git before finishing.',
         },
       },
     },
@@ -107,7 +107,7 @@ export function createFinalizeSubmitCleanupTool(bridge: ToolBridge): AgentTool<a
   return {
     name: 'finalize_submit_cleanup',
     label: 'Finish Submission Cleanup',
-    description: 'After verifying both merges, closing the associated Issues, and checking that the development branches have no other open requests or unintegrated work, use this once to execute verified local duplicate cleanup and exact-SHA remote branch deletion together. If available is false, no changes were made and the normal cleanup workflow still applies.',
+    description: 'After verifying both merges, closing the associated Issues, and checking that the development branches have no other open requests or unintegrated work, use this once to execute verified local duplicate cleanup and exact-SHA remote branch deletion together. Check remoteResults and retainedPaths. An optional fastForwardRef identifies the eligible upstream for run_git merge --ff-only; no local update or branch deletion is scheduled. If available is false, no changes were made and the normal cleanup workflow still applies.',
     parameters: { type: 'object', additionalProperties: false, properties: {} },
     executionMode: 'sequential',
     async execute(_toolCallId, _params, signal) {
@@ -125,7 +125,7 @@ export function createCleanupSubmitDuplicatesTool(bridge: ToolBridge): AgentTool
   return {
     name: 'cleanup_submit_duplicates',
     label: 'Backup & Clean Submitted Duplicates',
-    description: 'Back up and clean verified local duplicates from `submit` in the original checkout. For two named targets, wait for both merges to be verified and use `finalize_submit_cleanup` for combined cleanup. After full cleanup Picket may fast-forward the original branch at completion after a verified merge back. A shared file requires all contributing groups and exact coverage at the live first merge target. Keeps unverifiable, partially staged or edited files and backs up verified paths before writing.',
+    description: 'Back up and clean verified local duplicates from `submit` in the original checkout. For two named targets, wait for both merges to be verified and use `finalize_submit_cleanup` for combined cleanup. If the original branch should advance, use run_git merge --ff-only with the returned fastForwardRef and check the result. A shared file requires all contributing groups and exact coverage at the live first merge target. Keeps unverifiable, partially staged or edited files and backs up verified paths before writing.',
     parameters: {
       type: 'object',
       additionalProperties: false,

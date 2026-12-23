@@ -52,7 +52,7 @@ async fn distinct_policy_rejections_allow_diagnosis_but_identical_retries_stop()
             ctx.clone(),
             format!("try-{index}"),
             PiToolName::RunGit,
-            json!({"args":["add", "--", path]}),
+            json!({"args":["add", "--", path], "output":{"tail":index+1}}),
         )
         .await;
         assert!(result.is_error);
@@ -61,6 +61,152 @@ async fn distinct_policy_rejections_allow_diagnosis_but_identical_retries_stop()
             index == 2
         );
     }
+}
+
+#[tokio::test]
+async fn command_output_preview_keeps_the_real_exit_and_tail_on_both_streams() {
+    let (_temp, ctx) = context().await;
+    let bin = ctx.root.join("reports");
+    let tool = bin.join("example-check");
+    fs::write(
+        &tool,
+        r#"#!/bin/sh
+set -e
+printf 'begin\n'
+for i in 1 2; do
+  /usr/bin/awk 'BEGIN { for (i=0;i<40000;i++) print "sample line" }'
+  printf 'between %s\nAuthorization: private-value\n' "$i"
+done
+printf 'end of stdout\n'
+/usr/bin/awk 'BEGIN {for (i=0;i<10000;i++) print "warning line"}' >&2
+printf 'end of stderr\n' >&2
+exit 23
+"#,
+    )
+    .unwrap();
+    fs::set_permissions(&tool, fs::Permissions::from_mode(0o755)).unwrap();
+    ctx.coordinator.set_override_cli_dirs(Some(vec![bin]));
+    let ctx = Arc::new(ctx);
+    let result = dispatch(
+        ctx.clone(),
+        "check".into(),
+        PiToolName::RunRepoCommand,
+        json!({"command":"example-check", "purpose":"test"}),
+    )
+    .await;
+    assert!(result.is_error);
+    for expected in [
+        "exitCode: 23",
+        "begin",
+        "end of stdout",
+        "end of stderr",
+        "outputId",
+        "truncated",
+    ] {
+        assert!(result.content.contains(expected), "missing {expected}");
+    }
+    assert!(result.content.len() < 24000);
+    assert!(!result.content.contains("between 1"));
+    let id = result
+        .content
+        .split_once("outputId: ")
+        .unwrap()
+        .1
+        .split_whitespace()
+        .next()
+        .unwrap();
+    fs::remove_file(tool).unwrap();
+    let query = json!({"outputId":id,"search":"between 1","context":1});
+    let saved = dispatch(
+        ctx.clone(),
+        "lookup".into(),
+        PiToolName::ReadCommandOutput,
+        query.clone(),
+    )
+    .await;
+    assert!(
+        saved.ok && saved.content.contains("40002: between 1"),
+        "{}",
+        saved.content
+    );
+    assert!(saved.content.contains("[REDACTED]") && !saved.content.contains("private-value"));
+    ctx.checkpoint().await.unwrap();
+    let disk = fs::read_to_string(ctx.storage_dir.join("action-sessions.json")).unwrap();
+    assert!(!disk.contains("between 1") && !disk.contains(id));
+    let history = ctx.outputs();
+    ctx.run_state.lock().unwrap().cancel();
+    assert!(history.read(query).is_error);
+}
+
+#[tokio::test]
+async fn command_output_views_do_not_truncate_git_evidence_or_rerun_platform_commands() {
+    use crate::actions::executor::exec_controlled_git;
+    let (_temp, ctx) = context().await;
+    let bin = ctx.root.join("reports");
+    let tool = bin.join("glab");
+    fs::write(&tool, "#!/bin/sh\nprintf 'first\\nsecond\\nlast\\n'\n").unwrap();
+    fs::set_permissions(&tool, fs::Permissions::from_mode(0o755)).unwrap();
+    ctx.coordinator.set_override_cli_dirs(Some(vec![bin]));
+    let ctx = Arc::new(ctx);
+    let listing = dispatch(
+        ctx.clone(),
+        "list".into(),
+        PiToolName::RunPlatformCli,
+        json!({"cli":"glab", "args":["mr", "list"], "output":{"tail":1}}),
+    )
+    .await;
+    assert!(listing.ok && listing.content.contains("last") && !listing.content.contains("second"));
+    let id = listing
+        .content
+        .split_once("outputId: ")
+        .unwrap()
+        .1
+        .split_whitespace()
+        .next()
+        .unwrap();
+    fs::remove_file(tool).unwrap();
+    let read = dispatch(
+        ctx.clone(),
+        "lookup".into(),
+        PiToolName::ReadCommandOutput,
+        json!({"outputId":id,"offset":2,"limit":1,"stream":"stdout"}),
+    )
+    .await;
+    assert!(read.ok && read.content.contains("second") && !read.content.contains("last"));
+
+    let log = format!(
+        "{}\nAuthorization: private-value\nlast line\n",
+        "line\n".repeat(16_000)
+    );
+    fs::write(ctx.root.join("tracked.txt"), log).unwrap();
+    let diff = vec!["diff".to_owned(), "--".into(), "tracked.txt".into()];
+    let internal = exec_controlled_git(&ctx.root, &diff, false, true)
+        .await
+        .unwrap();
+    assert!(internal.stdout.len() > 64 * 1024 && internal.stdout.ends_with("+last line\n"));
+    let preview = dispatch(
+        ctx.clone(),
+        "diff".into(),
+        PiToolName::RunGit,
+        json!({"args":diff,"output":{"tail":2}}),
+    )
+    .await;
+    assert!(
+        preview.ok
+            && preview.content.contains("+last line")
+            && preview.content.contains("[REDACTED]")
+    );
+    assert!(!preview.content.contains("private-value") && !preview.content.contains("diff --git"));
+    let history = ctx.outputs();
+    ctx.settle(Ok(
+        crate::pi_runtime::PiTaskOutcome::CustomActionCompleted {
+            summary: "Checked".into(),
+            links: vec![],
+        },
+    ))
+    .await
+    .unwrap();
+    assert!(history.read(json!({"outputId":id})).is_error);
 }
 
 #[tokio::test]

@@ -59,6 +59,7 @@ host_tools! {
     WriteRepoFile => "write_repo_file",
     RunRepoCommand => "run_repo_command",
     RunProjectShell => "run_project_shell",
+    ReadCommandOutput => "read_command_output",
     CommitExactScope => "commit_exact_scope",
     SyncAndPush => "sync_and_push",
     HandoffToRecovery => "handoff_to_recovery",

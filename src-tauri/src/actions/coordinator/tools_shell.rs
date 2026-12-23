@@ -4,21 +4,19 @@ mod macos;
 
 use super::context::ActionToolContext;
 use crate::{
-    actions::{cli_env::redact_sensitive_cli_output, types::*},
-    command_output::CommandOutput,
+    actions::{executor::agent_output, types::*},
     i18n::actions as copy,
     pi_runtime::PiToolExecutionResult,
     repository::read_tools::{read_project_text_with_local_keep, validate_safe_repo_path},
 };
 use serde::Deserialize;
-use serde_json::{Value, json};
-use std::collections::HashSet;
+use serde_json::Value;
+use std::{collections::HashSet, time::Instant};
 
 const MAX_SCRIPT_BYTES: usize = 8192;
 const MAX_INPUT_FILES: usize = 16;
 const MAX_INPUT_BYTES: usize = 8 * 1024 * 1024;
 const MAX_STDIN_BYTES: usize = 32 * 1024;
-const MAX_OUTPUT_CHARS: usize = 16_000;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -27,6 +25,7 @@ struct ShellRequest {
     #[serde(default)]
     input_files: Vec<String>,
     stdin_text: Option<String>,
+    output: Option<Value>,
 }
 
 impl ShellRequest {
@@ -135,43 +134,19 @@ pub(super) async fn handle_run_project_shell(
         None,
     );
 
-    match macos::execute(&request.script, request.stdin_text.as_deref(), &files).await {
-        Ok(output) => shell_result(output, &local_keep_inputs),
-        Err(error) => PiToolExecutionResult::error(error),
-    }
-}
-
-fn format_stream(stream: std::io::Result<Vec<u8>>) -> Result<(String, bool), String> {
-    let mut bytes = stream.map_err(|err| format!("Cannot read isolated shell output: {err}"))?;
-    let capture_limit = macos::SHELL_OUTPUT_LIMIT as usize;
-    let capture_truncated = bytes.len() > capture_limit;
-    bytes.truncate(capture_limit);
-    let redacted = redact_sensitive_cli_output(&String::from_utf8_lossy(&bytes));
-    let mut chars = redacted.chars();
-    let text = chars.by_ref().take(MAX_OUTPUT_CHARS).collect::<String>();
-    Ok((text, capture_truncated || chars.next().is_some()))
-}
-
-fn shell_result(output: CommandOutput, local_keep_inputs: &[&str]) -> PiToolExecutionResult {
-    let (stdout, stdout_truncated) = match format_stream(output.stdout) {
-        Ok(stream) => stream,
-        Err(err) => return PiToolExecutionResult::error(err),
+    let started = Instant::now();
+    let out = match macos::execute(&request.script, request.stdin_text.as_deref(), &files)
+        .await
+        .and_then(|output| agent_output(output, "isolated shell", started.elapsed()))
+    {
+        Ok(out) => out,
+        Err(error) => return PiToolExecutionResult::error(error),
     };
-    let (stderr, stderr_truncated) = match format_stream(output.stderr) {
-        Ok(stream) => stream,
-        Err(err) => return PiToolExecutionResult::error(err),
-    };
-    let result = json!({
-        "exitCode": output.status.code(),
-        "stdout": stdout,
-        "stderr": stderr,
-        "stdoutTruncated": stdout_truncated,
-        "stderrTruncated": stderr_truncated,
-        "localKeepInputs": local_keep_inputs,
-        "projectModified": false,
-    })
-    .to_string();
-    if output.status.success() {
+    let result = ctx
+        .outputs()
+        .preview(&out, request.output.as_ref())
+        .shell_json(&out, &local_keep_inputs);
+    if out.success {
         PiToolExecutionResult::success(result)
     } else {
         PiToolExecutionResult::error(result)

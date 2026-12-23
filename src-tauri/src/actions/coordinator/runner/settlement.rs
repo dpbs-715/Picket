@@ -96,11 +96,14 @@ impl ActionToolContext {
                 .map_err(action_error)?;
             return Ok(self.reply(&session, None));
         }
-        let branch_notes = if matches!(outcome, Ok(PiTaskOutcome::CustomActionCompleted { .. })) {
-            submit_local::finish_updates(self).await
-        } else {
-            Vec::new()
-        };
+        // Closing the model loop reports receipts only. Never start a Git write after
+        // the Agent has lost the opportunity to inspect its outcome.
+        let branch_notes = self
+            .run_state
+            .lock()
+            .map_err(|_| AppError::internal("Action run state lock is unavailable"))?
+            .local_branch_notes
+            .clone();
         let refreshed = self
             .store
             .refresh_with_locale(&self.target, self.locale)

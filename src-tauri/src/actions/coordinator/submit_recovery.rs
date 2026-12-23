@@ -219,7 +219,7 @@ impl CustomActionCoordinator {
             }
         };
         let branch_notes = if result.is_ok() {
-            submit_local::finish_updates(&ctx).await
+            submit_local::resume_updates(&ctx).await
         } else {
             Vec::new()
         };

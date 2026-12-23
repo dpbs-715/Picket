@@ -149,6 +149,7 @@ mod tests {
     #[test]
     fn recognized_failures_use_fixed_messages_and_unknown_output_stays_private() {
         let mut out = ControlledCliOutput {
+            stats: Default::default(),
             success: false,
             exit_code: Some(1),
             stdout: "0:0 warning File ignored because no matching configuration was supplied"

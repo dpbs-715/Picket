@@ -1,4 +1,5 @@
 export { ToolBridge } from './bridge';
+export { createReadCommandOutputTool } from './command-output';
 export {
   createReadRepoFileTool,
   createReadScopeDiffTool,
