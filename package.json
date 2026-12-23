@@ -1,6 +1,6 @@
 {
   "name": "picket",
-  "version": "0.5.17",
+  "version": "0.5.18",
   "private": true,
   "type": "module",
   "packageManager": "pnpm@10.28.1",
