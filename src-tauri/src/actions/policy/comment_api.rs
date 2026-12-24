@@ -1,6 +1,6 @@
 //! Recognize the REST equivalent of adding one plain comment and bind it to a known remote.
 
-use super::{CommandDecision, classify_platform_cli_command};
+use super::{CommandDecision, platform::classify_platform_request};
 use crate::actions::types::RemoteRepoIdentity;
 
 pub(crate) fn prepare_platform_cli_command(
@@ -9,7 +9,7 @@ pub(crate) fn prepare_platform_cli_command(
     remotes: &[RemoteRepoIdentity],
     body_text: Option<&str>,
 ) -> (CommandDecision, Vec<String>) {
-    let decision = classify_platform_cli_command(cli, &args, remotes);
+    let decision = classify_platform_request(cli, &args, remotes, body_text.is_some());
     if body_text.is_none()
         && matches!(decision, CommandDecision::Write)
         && let Some(scoped_args) = scoped_comment_args(cli, &args, remotes)

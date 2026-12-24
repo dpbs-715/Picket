@@ -17,6 +17,34 @@ fn sample(text: &str) -> ControlledCliOutput {
 }
 
 #[test]
+fn output_lookup_requires_a_failed_command_and_available_omitted_text() {
+    let history = OutputHistory::default();
+    let mut out = sample("one\ntwo");
+    let args = json!({"output":{"stream":"stdout"}});
+    let failed = history.cli_result(&out, &args);
+    assert!(failed.content.contains("read_command_output: "));
+    assert!(failed.content.contains("\"stream\":\"stderr\""));
+    assert!(
+        !history
+            .cli_result(&out, &json!({}))
+            .content
+            .contains("read_command_output")
+    );
+    out.success = true;
+    assert!(
+        !history
+            .cli_result(&out, &args)
+            .content
+            .contains("read_command_output")
+    );
+    history.close();
+    out.success = false;
+    let unavailable = history.cli_result(&out, &args);
+    assert!(unavailable.content.contains("history unavailable"));
+    assert!(!unavailable.content.contains("read_command_output"));
+}
+
+#[test]
 fn one_capture_supports_streams_ranges_merged_search_context_and_full_unicode_pages() {
     let history = OutputHistory::default();
     let source = format!(

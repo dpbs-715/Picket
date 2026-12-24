@@ -64,6 +64,49 @@ async fn distinct_policy_rejections_allow_diagnosis_but_identical_retries_stop()
 }
 
 #[tokio::test]
+async fn sha_guard_help_is_distinct_from_a_merge_in_the_timeline() {
+    let (_temp, ctx) = context().await;
+    let bin = ctx.root.join("reports");
+    let tool = bin.join("glab");
+    fs::write(
+        &tool,
+        "#!/bin/sh\n[ \"$*\" = 'mr merge --help' ] && echo --sha\n",
+    )
+    .unwrap();
+    fs::set_permissions(&tool, fs::Permissions::from_mode(0o755)).unwrap();
+    ctx.coordinator.set_override_cli_dirs(Some(vec![bin]));
+    let ctx = Arc::new(ctx);
+    let help = dispatch(
+        ctx.clone(),
+        "help".into(),
+        PiToolName::RunPlatformCli,
+        json!({"cli":"glab", "args":["mr", "merge", "--help"]}),
+    )
+    .await;
+    assert!(
+        help.ok && help.content.contains("--sha"),
+        "{}",
+        help.content
+    );
+    let merge = dispatch(
+        ctx.clone(),
+        "merge".into(),
+        PiToolName::RunPlatformCli,
+        json!({"cli":"glab", "args":["mr", "merge", "42"]}),
+    )
+    .await;
+    assert_eq!(
+        merge.details.unwrap()["policyCode"],
+        "missing_head_sha_guard"
+    );
+    let state = ctx.run_state.lock().unwrap();
+    assert_eq!(state.timeline[0].state, "done");
+    assert!(state.timeline[0].label.contains("glab mr merge --help"));
+    assert_eq!(state.timeline[1].state, "failed");
+    assert!(state.timeline[1].label.contains("glab mr merge 42"));
+}
+
+#[tokio::test]
 async fn command_output_preview_keeps_the_real_exit_and_tail_on_both_streams() {
     let (_temp, ctx) = context().await;
     let bin = ctx.root.join("reports");
@@ -254,6 +297,7 @@ async fn project_command_trace_keeps_purpose_and_diagnosis_without_script_or_out
     let label = steps[0]["label"].as_str().unwrap();
     assert!(label.starts_with("执行 node -e · 模拟场景 · exit 1 · "));
     assert!(label.contains("找不到模块"));
+    assert!(!result.content.contains("read_command_output"));
 
     let blocked = dispatch(
         ctx,
@@ -263,4 +307,48 @@ async fn project_command_trace_keeps_purpose_and_diagnosis_without_script_or_out
     )
     .await;
     assert!(blocked.is_error && blocked.content.contains("hard redline"));
+}
+
+#[tokio::test]
+async fn command_failure_points_to_the_hidden_diagnostic_without_persisting_it() {
+    let (_temp, mut ctx) = context().await;
+    ctx.locale = i18n::LanguageKind::Zh;
+    let bin = ctx.root.join("reports");
+    let tool = bin.join("node");
+    fs::write(
+        &tool,
+        "#!/bin/sh\nprintf '%s\\n' 'TAP version 13' '# Error [ERR_MODULE_NOT_FOUND]: Cannot find module /private/path' 'not ok 1'\nexit 1\n",
+    )
+    .unwrap();
+    fs::set_permissions(&tool, fs::Permissions::from_mode(0o755)).unwrap();
+    ctx.coordinator.set_override_cli_dirs(Some(vec![bin]));
+    let ctx = Arc::new(ctx);
+    let result = dispatch(
+        ctx.clone(),
+        "test".into(),
+        PiToolName::RunRepoCommand,
+        json!({"command":"node", "args":["--test"], "output":{"tail":1}}),
+    )
+    .await;
+    assert!(result.is_error && !result.content.contains("/private/path"));
+    let hint = result
+        .content
+        .lines()
+        .find_map(|line| line.strip_prefix("read_command_output: "));
+    let query: Value = serde_json::from_str(hint.expect("missing output lookup")).unwrap();
+    assert_eq!(query["stream"], "stdout");
+    assert_eq!(query["offset"], 2);
+    fs::remove_file(tool).unwrap();
+    let read = dispatch(
+        ctx.clone(),
+        "read".into(),
+        PiToolName::ReadCommandOutput,
+        query,
+    )
+    .await;
+    assert!(read.ok && read.content.contains("/private/path"));
+    ctx.checkpoint().await.unwrap();
+    let saved = fs::read_to_string(ctx.storage_dir.join("action-sessions.json")).unwrap();
+    assert!(saved.contains("ERR_MODULE_NOT_FOUND"));
+    assert!(!saved.contains("/private/path") && !saved.contains("cmd-"));
 }

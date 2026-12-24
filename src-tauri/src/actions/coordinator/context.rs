@@ -676,7 +676,9 @@ fn format_platform_cli_detail(cli: &str, raw_args: &[&str]) -> String {
                 parts.push("--help".into());
             } else if !second.starts_with('-') {
                 parts.push(truncate_timeline_text(second, 24));
-                if let Some(&third) = raw_args.get(2)
+                if matches!(raw_args, [_, _, "--help" | "-h"]) {
+                    parts.push("--help".into());
+                } else if let Some(&third) = raw_args.get(2)
                     && is_short_identifier_token(third)
                 {
                     parts.push(truncate_timeline_text(third, 18));

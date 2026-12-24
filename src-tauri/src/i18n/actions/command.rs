@@ -36,6 +36,31 @@ pub(crate) fn failure(locale: LanguageKind, code: &str) -> &'static str {
             "Module not found. Check dependencies and import paths in this worktree.",
             "找不到模块，请检查当前工作树的依赖和导入路径。",
         ),
+        "localModuleNotFound" => tr(
+            locale,
+            "Node.js could not find a local module. Check the working directory and file path.",
+            "Node.js 找不到本地模块，请检查执行目录和文件路径。",
+        ),
+        "importNotFound" => tr(
+            locale,
+            "Node.js could not resolve an import (ERR_MODULE_NOT_FOUND). Check the package, path and file extension.",
+            "Node.js 无法解析导入（ERR_MODULE_NOT_FOUND），请检查依赖、路径和文件扩展名。",
+        ),
+        "unexpectedDependency" => tr(
+            locale,
+            "A test encountered an unexpected dependency. Check its imports and mocks.",
+            "测试遇到未预期的依赖，请检查导入和模拟依赖。",
+        ),
+        "unknownLintRule" => tr(
+            locale,
+            "Unrecognized lint rule. Check the configuration and installed plugins.",
+            "检查工具无法识别规则，请核对配置和已安装的插件。",
+        ),
+        "prettierMismatch" => tr(
+            locale,
+            "Prettier found formatting differences.",
+            "Prettier 检查发现格式差异。",
+        ),
         "eslintUnmatchedConfig" => tr(
             locale,
             "ESLint skipped files with no matching configuration and exceeded the warning limit.",

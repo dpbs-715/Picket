@@ -238,10 +238,15 @@ pub(super) async fn handle_run_repo_command(
                 return error;
             }
 
+            let diagnostic = if out.success {
+                None
+            } else {
+                super::command_trace::diagnose(&out)
+            };
             let mut body = ctx
                 .outputs()
                 .preview(&out, args.get("output"))
-                .cli_text(&out);
+                .cli_text(&out, diagnostic.as_ref());
             if !tracked_paths.is_empty() {
                 body.push_str(&format!(
                     "\nmodifiedPaths (tracked for commit_exact_scope): {:?}",
@@ -250,8 +255,8 @@ pub(super) async fn handle_run_repo_command(
             }
             if out.success {
                 PiToolExecutionResult::success(body)
-            } else if let Some(code) = super::command_trace::failure_code(&out) {
-                command_failure(body, code)
+            } else if let Some(diagnostic) = diagnostic {
+                command_failure(body, diagnostic.code)
             } else {
                 PiToolExecutionResult::error(body)
             }

@@ -224,6 +224,57 @@ fn git_policy_distinguishes_reads_writes_and_hard_redlines() {
 }
 
 #[test]
+fn sha_guard_only_exempts_standalone_help() {
+    for (cli, resource, action) in [
+        ("glab", "mr", "merge"),
+        ("glab", "mr", "approve"),
+        ("gh", "pr", "merge"),
+    ] {
+        let classify = |extra: &[&str], body| {
+            let mut args = vecs(&[resource, action]);
+            args.extend(vecs(extra));
+            prepare_platform_cli_command(cli, args, &[], body).0
+        };
+        for flag in ["--help", "-h"] {
+            assert_eq!(classify(&[flag], None), CommandDecision::ReadOnly);
+            for decision in [
+                classify(&["42", flag], None),
+                classify(&[flag, "--yes"], None),
+                classify(&["--", flag], None),
+                classify(&[flag], Some("not a probe")),
+            ] {
+                assert!(matches!(
+                    decision,
+                    CommandDecision::DenyRedline {
+                        code: "missing_head_sha_guard",
+                        ..
+                    }
+                ));
+            }
+        }
+        assert!(matches!(
+            classify(&["--repo", "other/repo", "--help"], None),
+            CommandDecision::DenyRedline {
+                code: "cross_repo_mismatch",
+                ..
+            }
+        ));
+        let guard = if cli == "gh" {
+            "--match-head-commit"
+        } else {
+            "--sha"
+        };
+        assert!(matches!(
+            classify(&["42", guard, "abcd", "--help"], None),
+            CommandDecision::DenyRedline {
+                code: "invalid_head_sha_guard",
+                ..
+            }
+        ));
+    }
+}
+
+#[test]
 fn platform_cli_policy_enforces_sha_guards_admin_block_and_repo_scope() {
     let remotes = sample_github_remotes();
     let valid_sha = "0123456789abcdef0123456789abcdef01234567";

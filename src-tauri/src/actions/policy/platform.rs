@@ -47,6 +47,50 @@ pub fn classify_platform_cli_command(
     args: &[String],
     allowed_repos: &[RemoteRepoIdentity],
 ) -> CommandDecision {
+    classify_platform_request(cli, args, allowed_repos, false)
+}
+
+fn reviewed_head_decision(
+    cli: &str,
+    args: &[String],
+    guard: &str,
+    has_body: bool,
+) -> CommandDecision {
+    // Only the standalone subcommand help form is a probe. A flag value, target,
+    // separator or body appended by the executor must never disable the guard.
+    if !has_body && args.len() == 3 && matches!(args[2].as_str(), "--help" | "-h") {
+        return CommandDecision::ReadOnly;
+    }
+    if cli == "gh" && has_flag(args, "--admin") {
+        return CommandDecision::DenyRedline {
+            code: "forbidden_admin_merge",
+            reason: "`gh pr merge --admin` is permanently blocked; never bypass branch protection or required checks.".into(),
+        };
+    }
+    let Some(sha) = flag_value(args, &[guard]) else {
+        return CommandDecision::DenyRedline {
+            code: "missing_head_sha_guard",
+            reason: format!(
+                "`{cli} {} {}` MUST include `{guard} <40-char-head-sha>` to avoid approving or merging unreviewed commits.",
+                args[0], args[1]
+            ),
+        };
+    };
+    if !is_40_hex_sha(sha.trim()) {
+        return CommandDecision::DenyRedline {
+            code: "invalid_head_sha_guard",
+            reason: format!("`{guard}` must be a full 40-character commit SHA."),
+        };
+    }
+    CommandDecision::Write
+}
+
+pub(super) fn classify_platform_request(
+    cli: &str,
+    args: &[String],
+    allowed_repos: &[RemoteRepoIdentity],
+    has_body: bool,
+) -> CommandDecision {
     if cli != "gh" && cli != "glab" {
         return CommandDecision::DenyRedline {
             code: "unsupported_cli",
@@ -98,6 +142,18 @@ pub fn classify_platform_cli_command(
         };
     }
 
+    let first = args[0].as_str();
+    let second = args.get(1).map(String::as_str).unwrap_or("");
+    match (cli, first, second) {
+        ("gh", "pr", "merge") => {
+            return reviewed_head_decision(cli, args, "--match-head-commit", has_body);
+        }
+        ("glab", "mr", "merge" | "approve") => {
+            return reviewed_head_decision(cli, args, "--sha", has_body);
+        }
+        _ => {}
+    }
+
     // Version / help probes are read-only:
     if args
         .iter()
@@ -106,9 +162,6 @@ pub fn classify_platform_cli_command(
     {
         return CommandDecision::ReadOnly;
     }
-
-    let first = args[0].as_str();
-    let second = args.get(1).map(String::as_str).unwrap_or("");
 
     // `api` endpoint inspection:
     if first == "api" {
@@ -176,29 +229,6 @@ pub fn classify_platform_cli_command(
             | ("workflow", "list" | "view")
             | ("search", _) => CommandDecision::ReadOnly,
 
-            // A merge must target the reviewed commit.
-            ("pr", "merge") => {
-                if has_flag(args, "--admin") {
-                    return CommandDecision::DenyRedline {
-                        code: "forbidden_admin_merge",
-                        reason: "`gh pr merge --admin` is permanently blocked; never bypass branch protection or required checks.".into(),
-                    };
-                }
-                let Some(sha) = flag_value(args, &["--match-head-commit"]) else {
-                    return CommandDecision::DenyRedline {
-                        code: "missing_head_sha_guard",
-                        reason: "`gh pr merge` MUST include `--match-head-commit <40-char-head-sha>` to guard against merging unreviewed new commits.".into(),
-                    };
-                };
-                if !is_40_hex_sha(sha.trim()) {
-                    return CommandDecision::DenyRedline {
-                        code: "invalid_head_sha_guard",
-                        reason: "`--match-head-commit` must be a full 40-character commit SHA."
-                            .into(),
-                    };
-                }
-                CommandDecision::Write
-            }
             ("issue", "develop") => {
                 if has_flag(args, "--list") || has_short_flag_char(args, 'l') {
                     CommandDecision::ReadOnly
@@ -220,24 +250,6 @@ pub fn classify_platform_cli_command(
         | ("release", "list" | "view")
         | ("ci", "status" | "view" | "list" | "get") => CommandDecision::ReadOnly,
 
-        // Both approvals and merges must target the reviewed commit.
-        ("mr", "merge" | "approve") => {
-            let Some(sha) = flag_value(args, &["--sha"]) else {
-                return CommandDecision::DenyRedline {
-                    code: "missing_head_sha_guard",
-                    reason: format!(
-                        "`glab mr {second}` MUST include `--sha <40-char-head-sha>` to guard against approving or merging unreviewed commits."
-                    ),
-                };
-            };
-            if !is_40_hex_sha(sha.trim()) {
-                return CommandDecision::DenyRedline {
-                    code: "invalid_head_sha_guard",
-                    reason: "`--sha` must be a full 40-character commit SHA.".into(),
-                };
-            }
-            CommandDecision::Write
-        }
         _ => CommandDecision::Write,
     }
 }

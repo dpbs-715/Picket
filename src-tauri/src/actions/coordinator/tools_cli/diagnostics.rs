@@ -6,13 +6,27 @@ use crate::{
 };
 use std::time::Instant;
 
+// Keep only a well-formed error status, never the URL or server response.
+fn http_error_status(stderr: &str) -> Option<u16> {
+    stderr
+        .split_whitespace()
+        .zip(stderr.split_whitespace().skip(1))
+        .find_map(|(prefix, value)| {
+            if !prefix.trim_start_matches('(').eq_ignore_ascii_case("HTTP") {
+                return None;
+            }
+            let digits = value.trim_end_matches([')', ':', '.', ',']);
+            let status = digits.parse::<u16>().ok()?;
+            (digits.len() == 3 && (400..600).contains(&status)).then_some(status)
+        })
+}
+
 fn cli_failure_category(stderr: &str) -> Option<&'static str> {
     let stderr = stderr.to_ascii_lowercase();
     [
         ("unknown flag", "unsupported_flag"),
         ("authentication failed", "authentication_failed"),
         ("permission denied", "permission_denied"),
-        ("http 403", "http_forbidden"),
         ("403 forbidden", "http_forbidden"),
         ("could not resolve host", "host_resolution_failed"),
         ("no such host", "host_resolution_failed"),
@@ -64,11 +78,16 @@ pub(super) fn cli_result_label(
         }
         Err(err) => (err.as_str(), Some("execution_error")),
     };
-    if let Some(reason) = cli_failure_category(stderr).or(default_failure) {
-        if matches!(reason, "permission_denied" | "http_forbidden") {
-            if reason == "http_forbidden" {
-                label.push_str(" · HTTP 403");
-            }
+    let category = cli_failure_category(stderr);
+    let status = http_error_status(stderr).or((category == Some("http_forbidden")).then_some(403));
+    if let Some(status) = status {
+        label.push_str(&format!(" · HTTP {status}"));
+        if status == 403 {
+            label.push_str(" · ");
+            label.push_str(i18n::actions::cli_permission_denied(locale));
+        }
+    } else if let Some(reason) = category.or(default_failure) {
+        if reason == "permission_denied" {
             label.push_str(" · ");
             label.push_str(i18n::actions::cli_permission_denied(locale));
         } else {
@@ -102,6 +121,25 @@ mod tests {
             assert!(!label.contains("private"));
         }
         assert_eq!(cli_failure_category("Unrelated issue #403"), None);
+    }
+
+    #[test]
+    fn http_diagnosis_keeps_only_the_status_not_the_server_message() {
+        for (text, expected) in [
+            ("glab: private (HTTP 404)", "HTTP 404"),
+            ("HTTP 502 Bad Gateway: private", "HTTP 502"),
+            ("Issue #404: private", "execution_error"),
+            ("HTTP 4030 private", "execution_error"),
+        ] {
+            let label = cli_result_label(
+                LanguageKind::En,
+                "glab api",
+                Instant::now(),
+                &Err(text.into()),
+            );
+            assert!(label.ends_with(expected), "{label}");
+            assert!(!label.contains("private"));
+        }
     }
 
     #[test]

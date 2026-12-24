@@ -4,7 +4,7 @@
 mod tests;
 mod view;
 
-use super::context::ActionToolContext;
+use super::{command_trace::Diagnostic, context::ActionToolContext};
 use crate::{actions::executor::ControlledCliOutput, pi_runtime::PiToolExecutionResult};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -180,7 +180,7 @@ impl OutputHistory {
         out: &ControlledCliOutput,
         args: &Value,
     ) -> PiToolExecutionResult {
-        let body = self.preview(out, args.get("output")).cli_text(out);
+        let body = self.preview(out, args.get("output")).cli_text(out, None);
         if out.success {
             PiToolExecutionResult::success(body)
         } else {
@@ -205,7 +205,31 @@ pub(super) struct Preview {
 }
 
 impl Preview {
-    pub(super) fn cli_text(&self, out: &ControlledCliOutput) -> String {
+    fn failure_lookup(&self, diagnostic: Option<&Diagnostic>) -> Option<Value> {
+        let id = self.id.as_ref()?;
+        let stream = match (self.stdout.truncated, self.stderr.truncated) {
+            (false, false) => return None,
+            (true, false) => "stdout",
+            (false, true) => "stderr",
+            (true, true) => "both",
+        };
+        if let Some(d) = diagnostic {
+            if stream != "both" && stream != d.stream {
+                return None;
+            }
+            const DIAGNOSTIC_LINES: usize = 8;
+            return Some(
+                json!({"outputId":id, "stream":d.stream, "offset":d.line, "limit":DIAGNOSTIC_LINES}),
+            );
+        }
+        Some(json!({"outputId":id, "stream":stream}))
+    }
+
+    pub(super) fn cli_text(
+        &self,
+        out: &ControlledCliOutput,
+        diagnostic: Option<&Diagnostic>,
+    ) -> String {
         let stats = &out.stats;
         let incomplete = stats.stdout_incomplete || stats.stderr_incomplete;
         let truncated = self.stdout.truncated || self.stderr.truncated || incomplete;
@@ -221,8 +245,20 @@ impl Preview {
         } else {
             ""
         };
+        let mut hints = String::new();
+        if !out.success {
+            if let Some(d) = diagnostic {
+                hints.push_str(&format!(
+                    "\ndiagnostic: {} ({} line {})",
+                    d.code, d.stream, d.line
+                ));
+            }
+            if let Some(query) = self.failure_lookup(diagnostic) {
+                hints.push_str(&format!("\nread_command_output: {query}"));
+            }
+        }
         format!(
-            "exitCode: {} · {} ms{history} · truncated: {truncated}{partial}\nstdoutBytes: {} · stderrBytes: {}\nstdout:\n{}\nstderr:\n{}",
+            "exitCode: {} · {} ms{history} · truncated: {truncated}{partial}{hints}\nstdoutBytes: {} · stderrBytes: {}\nstdout:\n{}\nstderr:\n{}",
             out.exit_code
                 .map_or_else(|| "unavailable".into(), |code| code.to_string()),
             stats.duration_ms,

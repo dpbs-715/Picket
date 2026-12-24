@@ -416,6 +416,8 @@ describe('Phase 2 Pi sidecar runCustomAction & generateCustomAction tool loops',
     expect(seenSystemPrompt).toContain('Batch related cases');
     expect(seenSystemPrompt).toContain('independent inspections together in one turn');
     expect(seenSystemPrompt).toContain('read_command_output');
+    expect(seenSystemPrompt).toContain('before retrying a failed command');
+    expect(seenSystemPrompt).toContain('supportsHeadShaGuard');
     expect(seenSystemPrompt).toContain('Rerun when new evidence is needed');
     expect(seenSystemPrompt).toContain('Report failed, skipped or unavailable checks');
     expect(toolCalls.map((tc) => tc.name)).toEqual([

@@ -1125,6 +1125,7 @@ esac
     let env = handle_check_cli_env(&ctx, false, "Check CLI".into()).await;
     let probe: serde_json::Value = serde_json::from_str(&env.content).unwrap();
     assert_eq!(probe["glab"]["authenticated"], true);
+    assert_eq!(probe["glab"]["supportsHeadShaGuard"], true);
     for args in [
         json!(["auth", "status"]),
         json!(["auth", "status", "--hostname", "gitlab.example.test:8807"]),

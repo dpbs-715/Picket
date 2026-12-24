@@ -37,7 +37,7 @@ fn branch_body(ctx: &ActionToolContext, result: BranchCleanup) -> Value {
         BranchOutcome::AlreadyAbsent => {}
         BranchOutcome::Deleted => entry["error"] = Value::Null,
         BranchOutcome::Rejected(out) => {
-            entry["error"] = Value::String(ctx.outputs().preview(&out, None).cli_text(&out))
+            entry["error"] = Value::String(ctx.outputs().preview(&out, None).cli_text(&out, None))
         }
         BranchOutcome::Unconfirmed(reason) => entry["error"] = Value::String(reason),
     }
