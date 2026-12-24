@@ -332,6 +332,106 @@ async fn create_workspace_and_merge_use_the_exact_remote_tip_offline() {
     );
 }
 
+#[tokio::test]
+async fn activation_fetch_only_advances_the_current_tracking_ref_and_reports_offline_status() {
+    use crate::repository::types::Remote;
+    let (_folder, root) = fixture();
+    let publisher = publish(&root);
+    add_remote(&root, "mirror");
+    git(&root, &["fetch", "origin", "test"]).unwrap();
+    git(&root, &["branch", "--set-upstream-to=origin/test"]).unwrap();
+    git(&root, &["branch", "-m", "local-name"]).unwrap();
+    git(&publisher, &["push", "origin", "HEAD:test"]).unwrap();
+    fs::write(root.join("draft"), "staged\nsecond\n").unwrap();
+    git(&root, &["add", "--", "draft"]).unwrap();
+    fs::write(root.join("draft"), "staged\nunstaged\n").unwrap();
+    let index = fs::read(root.join(".git/index")).unwrap();
+    let head = text(&root, &["rev-parse", "HEAD"]);
+    let store = RepositoryStore::default();
+    let opened = store.open(&root).await.unwrap();
+    let activation = |upstream: &str| {
+        serde_json::from_value::<LocalGitOperation>(serde_json::json!({
+            "kind":"fetchUpstream", "upstream":upstream
+        }))
+        .unwrap()
+    };
+    assert!(
+        apply(&store, &opened, "wrong", activation("mirror/test"))
+            .await
+            .is_err()
+    );
+    git(
+        &root,
+        &["config", "--add", "remote.origin.fetch", "^refs/heads/te*"],
+    )
+    .unwrap();
+    assert!(
+        apply(&store, &opened, "excluded", activation("origin/test"))
+            .await
+            .is_err()
+    );
+    assert_eq!(text(&root, &["rev-parse", "origin/test"]), head);
+    git(
+        &root,
+        &["config", "--unset-all", "remote.origin.fetch", "^\\^"],
+    )
+    .unwrap();
+    let fresh = apply(&store, &opened, "activate", activation("origin/test"))
+        .await
+        .unwrap()
+        .snapshot;
+    assert!(matches!(
+        fresh.worktrees[0].remote,
+        Remote::Tracked {
+            ahead: 0,
+            behind: 1,
+            local_only: false,
+            ..
+        }
+    ));
+    assert_eq!(
+        text(
+            &root,
+            &["for-each-ref", "--format=%(refname)", "refs/remotes"]
+        ),
+        "refs/remotes/origin/test"
+    );
+    assert_eq!(text(&root, &["rev-parse", "HEAD"]), head);
+    assert_eq!(fs::read(root.join(".git/index")).unwrap(), index);
+    assert_eq!(fs::read(root.join("draft")).unwrap(), b"staged\nunstaged\n");
+    assert!(
+        apply(&store, &opened, "stale", activation("origin/test"))
+            .await
+            .is_err()
+    );
+    let mut sibling = store
+        .branch_upstream_spec(&root, "local-name")
+        .await
+        .unwrap()
+        .unwrap();
+    sibling.remote_branch = "another".into();
+    assert!(!store.is_upstream_verified(&fresh.repository.id, &sibling));
+    let remote = root.parent().unwrap().join("origin.git");
+    fs::rename(&remote, remote.with_extension("offline")).unwrap();
+    assert!(
+        apply(&store, &fresh, "offline", activation("origin/test"))
+            .await
+            .is_err()
+    );
+    let offline = store
+        .refresh(&request(&fresh, "read", fetch()).target)
+        .await
+        .unwrap();
+    assert!(matches!(
+        offline.worktrees[0].remote,
+        Remote::Tracked {
+            behind: 1,
+            local_only: true,
+            ..
+        }
+    ));
+}
+
 async fn accept_candidate(_: String) -> Result<()> {
     Ok(())
 }

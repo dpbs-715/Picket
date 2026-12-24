@@ -205,12 +205,14 @@ export function workbenchReducer(state: WorkbenchState, action: WorkbenchAction)
     };
   }
   if (action.type === 'repositoryBranchStarted') {
+    // Background fetch owns the write slot, never navigation or focus.
+    const navigationRevision = action.background ? undefined : state.navigationRevision + 1;
     return {
       ...state,
-      navigationRevision: state.navigationRevision + 1,
+      navigationRevision: navigationRevision ?? state.navigationRevision,
       repositoryBranches: {
         ...state.repositoryBranches,
-        [action.repositoryId]: { requestId: action.requestId, navigationRevision: state.navigationRevision + 1, fetching: !!action.fetching },
+        [action.repositoryId]: { requestId: action.requestId, navigationRevision, fetching: !!action.fetching },
       },
     };
   }

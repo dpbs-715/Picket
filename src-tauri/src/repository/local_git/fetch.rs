@@ -1,14 +1,33 @@
 use super::{LocalGitOutcome, Operation, REF_HOOKS};
 use crate::{
     i18n::repository::local_git::{Text, message},
-    repository::{Result, parse},
+    repository::{Result, parse, remote::tracking_destination},
 };
 
+pub(super) enum Scope<'a> {
+    Remote,
+    Branch(&'a str),
+    Activation(&'a str),
+}
+
 impl Operation<'_> {
+    pub(super) async fn fetch_upstream(&self, expected: &str) -> Result<LocalGitOutcome> {
+        let spec = self
+            .store
+            .branch_upstream_spec(&self.root, &self.before.branch)
+            .await?
+            .filter(|spec| {
+                spec.display == expected && spec.tracking_ref == format!("refs/remotes/{expected}")
+            })
+            .ok_or_else(|| message(self.locale(), Text::FetchScope))?;
+        self.fetch_remote(&spec.remote, Scope::Activation(&spec.remote_branch))
+            .await
+    }
+
     pub(super) async fn fetch_remote(
         &self,
         remote: &str,
-        only_branch: Option<&str>,
+        scope: Scope<'_>,
     ) -> Result<LocalGitOutcome> {
         let locale = self.locale();
         let unavailable = || message(locale, Text::FetchRemoteUnavailable);
@@ -60,6 +79,13 @@ impl Operation<'_> {
         }
         let configured = parse::utf8_with_locale(&config.bytes, locale)?;
         let specs = branch_fetch_specs(&configured, &namespace).ok_or_else(unsafe_scope)?;
+        // A negative refspec can make Git report success without updating any ref.
+        if let Scope::Activation(branch) = scope
+            && tracking_destination(&format!("refs/heads/{branch}"), &configured)
+                != Some(format!("{namespace}{branch}"))
+        {
+            return Err(unsafe_scope().into());
+        }
         let symbolic = self
             .reader
             .text(
@@ -105,7 +131,7 @@ impl Operation<'_> {
         ];
         let mut args = args.to_vec();
         let refspec;
-        if let Some(branch) = only_branch {
+        if let Scope::Branch(branch) | Scope::Activation(branch) = scope {
             // An automatic update must fetch exactly the configured upstream. A deleted
             // branch must fail the fetch rather than leave a stale tip eligible to merge.
             self.store.validate_branch_name(&self.root, branch).await?;
@@ -130,15 +156,25 @@ impl Operation<'_> {
             args.push("^refs/heads/HEAD");
         }
         // Network errors may print a configured URL. Do not copy raw stderr into the UI.
-        let output = self.reader.remote(&self.root, &args).await;
+        let output = if matches!(scope, Scope::Activation(_)) {
+            self.reader.background_fetch(&self.root, &args).await
+        } else {
+            self.reader.remote(&self.root, &args).await
+        };
         if !output.is_ok_and(|output| output.success) {
             self.store
                 .clear_remote_verified(&self.target.repository_id, remote);
             return Err(failed().into());
         }
-        if only_branch.is_none() {
-            self.store
-                .mark_remote_verified(&self.target.repository_id, remote);
+        match scope {
+            Scope::Remote => self
+                .store
+                .mark_remote_verified(&self.target.repository_id, remote),
+            Scope::Activation(branch) => {
+                self.store
+                    .mark_upstream_verified(&self.target.repository_id, remote, branch)
+            }
+            Scope::Branch(_) => {}
         }
         Ok(LocalGitOutcome::Completed)
     }

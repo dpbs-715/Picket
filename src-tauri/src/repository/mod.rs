@@ -84,7 +84,7 @@ struct StoreInner {
     commit_requests: Mutex<BoundedSet<String>>,
     cloning: clone::CloneOperations,
     local_git: local_git::LocalGitState,
-    verified_remotes: Mutex<HashSet<(String, String)>>,
+    verified_remotes: Mutex<HashMap<(String, String), remote::VerifiedRefs>>,
     local_keep: Mutex<HashMap<PathBuf, BTreeSet<String>>>,
     offline_local_keep: Mutex<HashMap<String, Vec<String>>>,
 }

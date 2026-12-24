@@ -208,6 +208,7 @@ export function applyCommandReply(
       return true;
     }
     const op = command.operation;
+    if (op.kind === 'fetchUpstream') return true;
     const message = reply.outcome === 'alreadyMerged' ? copy.alreadyMerged
       : op.kind === 'createBranch' ? copy.branchCreated(op.name)
       : op.kind === 'deleteBranch' ? copy.branchDeleted(op.tip.name)
@@ -298,7 +299,9 @@ export function applyCommandError(
   if (command.kind === 'localGit') {
     dispatch({ type: 'repositoryBranchFailed', repositoryId: command.target.repositoryId, requestId: command.requestId });
     if (backend.repositoryReadsAvailable) triggerRefresh(command.target);
-    if (!ctx.showInlineError) notify(message, targetKey, { tone: 'warning', title: getMessages(latestState.current.locale).localGit.failure });
+    if (command.operation.kind !== 'fetchUpstream' && !ctx.showInlineError) {
+      notify(message, targetKey, { tone: 'warning', title: getMessages(latestState.current.locale).localGit.failure });
+    }
     return;
   }
   if (command.kind === 'setLocalKeep' && backend.repositoryReadsAvailable) {

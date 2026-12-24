@@ -1,4 +1,4 @@
-use super::{ConflictedFileSummary, RebasedCommitSummary, UpstreamSpec};
+use super::{ConflictedFileSummary, RebasedCommitSummary, UpstreamSpec, VerifiedRefs};
 use crate::{
     i18n::{self, LanguageKind},
     repository::{RepositoryStore, Result, hash, parse, runner::GitOutput},
@@ -63,26 +63,43 @@ pub(super) fn validate_remote_name(remote: &str) -> Result<()> {
 }
 
 impl RepositoryStore {
-    pub(in crate::repository) fn is_remote_verified(
+    pub(in crate::repository) fn is_upstream_verified(
+        &self,
+        repository_id: &str,
+        spec: &UpstreamSpec,
+    ) -> bool {
+        self.inner.verified_remotes.lock().is_ok_and(|verified| {
+            match verified.get(&(repository_id.to_owned(), spec.remote.clone())) {
+                Some(VerifiedRefs::Remote) => true,
+                Some(VerifiedRefs::Branches(branches)) => branches.contains(&spec.remote_branch),
+                None => false,
+            }
+        })
+    }
+
+    pub(in crate::repository) fn mark_upstream_verified(
         &self,
         repository_id: &str,
         remote: &str,
-    ) -> bool {
-        if remote.is_empty() {
-            return false;
+        branch: &str,
+    ) {
+        if let Ok(mut verified) = self.inner.verified_remotes.lock()
+            && let VerifiedRefs::Branches(branches) = verified
+                .entry((repository_id.into(), remote.into()))
+                .or_insert_with(|| VerifiedRefs::Branches(Default::default()))
+        {
+            branches.insert(branch.into());
         }
-        self.inner
-            .verified_remotes
-            .lock()
-            .map(|set| set.contains(&(repository_id.to_owned(), remote.to_owned())))
-            .unwrap_or(false)
     }
 
     pub(in crate::repository) fn mark_remote_verified(&self, repository_id: &str, remote: &str) {
         if !remote.is_empty()
             && let Ok(mut set) = self.inner.verified_remotes.lock()
         {
-            set.insert((repository_id.to_owned(), remote.to_owned()));
+            set.insert(
+                (repository_id.to_owned(), remote.to_owned()),
+                VerifiedRefs::Remote,
+            );
         }
     }
 

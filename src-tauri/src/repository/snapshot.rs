@@ -288,7 +288,7 @@ impl RepositoryStore {
                     != Some(&git_metadata_id)
             });
         if replaced && let Ok(mut verified) = self.inner.verified_remotes.lock() {
-            verified.retain(|(repository, _)| repository != &repository_id);
+            verified.retain(|(repository, _), _| repository != &repository_id);
         }
         let active_id = identity("wt", root);
         let keep_set = self.resolve_keep_set_for_common(&common)?;

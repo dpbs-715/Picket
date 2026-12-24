@@ -413,7 +413,7 @@ async fn remote_branch_tip(
 
 /// Resolve the one explicit branch against its configured fetch refspecs. Skip
 /// exclusions and ambiguous destinations rather than inventing a tracking ref.
-fn tracking_destination(branch: &str, mappings: &str) -> Option<String> {
+pub(in crate::repository) fn tracking_destination(branch: &str, mappings: &str) -> Option<String> {
     fn substitute<'a>(pattern: &str, branch: &'a str) -> Option<&'a str> {
         match pattern.split_once('*') {
             Some((prefix, suffix)) => branch.strip_prefix(prefix)?.strip_suffix(suffix),

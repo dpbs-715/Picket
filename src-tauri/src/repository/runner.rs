@@ -77,6 +77,7 @@ enum ExecutionMode<'a> {
     Write,
     Hook,
     Remote,
+    BackgroundFetch,
     PinnedRemote {
         name: &'a str,
         marker: &'a str,
@@ -311,6 +312,15 @@ impl GitReader {
             .await
             .map_err(Into::into)
     }
+    pub(super) async fn background_fetch(
+        &self,
+        root: &Path,
+        args: &[&str],
+    ) -> Result<GitOutput, String> {
+        self.execute(root, args, ExecutionMode::BackgroundFetch, None, None)
+            .await
+            .map_err(Into::into)
+    }
     /// Use the approved address in this invocation, without re-reading a mutable remote alias.
     /// Git expands the one-use URL marker once. An explicit push URL also skips pushInsteadOf.
     /// Neither the on-disk remote nor an insteadOf rule for the real address can redirect it.
@@ -447,6 +457,7 @@ impl GitReader {
         }
         let allow_protocol = match mode {
             ExecutionMode::Remote
+            | ExecutionMode::BackgroundFetch
             | ExecutionMode::PinnedRemote {
                 address: PinnedAddress::Configured(_),
                 ..
@@ -491,7 +502,21 @@ impl GitReader {
         if let Some(index) = index {
             command.env("GIT_INDEX_FILE", index);
         }
-        let timeout_secs = if is_remote { 30 } else { 15 };
+        let timeout_secs = if matches!(mode, ExecutionMode::BackgroundFetch) {
+            // A focus change must not start a sign-in flow or hold up manual writes
+            // for the full interactive network timeout.
+            command
+                .args(["-c", "credential.interactive=false"])
+                .env("GIT_ASKPASS", "/usr/bin/false")
+                .env("SSH_ASKPASS_REQUIRE", "never")
+                .env("SSH_ASKPASS", "/usr/bin/false")
+                .env("GCM_INTERACTIVE", "never");
+            5
+        } else if is_remote {
+            30
+        } else {
+            15
+        };
         // Use `GIT_NO_LAZY_FETCH=1` instead of the Git 2.45+ `--no-lazy-fetch` CLI flag so
         // Apple Git 2.39.x on macOS 14/15 never aborts with exit code 129 (`unknown option`),
         // while `GIT_ALLOW_PROTOCOL=""` also blocks promisor fetches on older Git releases.

@@ -161,7 +161,7 @@ export interface WorkbenchState {
   settingsModified?: boolean;
   navigationUsage: PersistedRepositoryUsage[];
   navigationRevision: number;
-  repositoryBranches: Record<string, { requestId: string; navigationRevision: number; fetching: boolean }>;
+  repositoryBranches: Record<string, { requestId: string; navigationRevision?: number; fetching: boolean }>;
   repositoryReads: Record<string, { requestId: string; navigationRevision: number; previousReadSequence?: number }>;
 }
 
@@ -244,7 +244,7 @@ export type WorkbenchAction =
   | { type: 'cacheRunDiscovery'; target: Target; commands: NonNullable<Worktree['runDiscovery']>['commands'] }
   | { type: 'deleteRunCommand'; repositoryId: string; commandId: string }
   | { type: 'setRunSharedEnv'; repositoryId: string; env: RunEnvEntry[] }
-  | { type: 'repositoryBranchStarted'; repositoryId: string; requestId: string; fetching?: boolean }
+  | { type: 'repositoryBranchStarted'; repositoryId: string; requestId: string; fetching?: boolean; background?: boolean }
   | { type: 'repositoryBranchFinished'; repositoryId: string; reply: GitBranchReply | LocalGitReply }
   | { type: 'repositoryBranchFailed'; repositoryId: string; requestId: string }
   | { type: 'repositoryReadStarted'; key: string; requestId: string }

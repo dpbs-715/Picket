@@ -70,6 +70,9 @@ pub enum LocalGitOperation {
     FetchRemote {
         remote: String,
     },
+    FetchUpstream {
+        upstream: String,
+    },
     ContinueMerge {
         merge_id: String,
     },

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { fixture } from '../testing/fixtures';
-import { branchCreationIntent, branchDraft, describeWorktreeDraft, fetchRemoteRequest } from './branchManagement';
+import { activationFetchRequest, branchCreationIntent, branchDraft, describeWorktreeDraft, fetchRemoteRequest } from './branchManagement';
 
 const current = fixture().worktrees[0];
 const head = 'a'.repeat(40);
@@ -34,6 +34,34 @@ it('binds Fetch to one configured remote and rejects a stale picker target', () 
   state.worktrees = [owner];
   repo.remotes = [];
   expect(fetchRemoteRequest(state, owner, 'upstream', 'fetch-4')).toBeUndefined();
+});
+
+it('only auto-fetches the accepted activation read for an idle checkout with a tracked upstream', () => {
+  const state = fixture();
+  const owner = state.worktrees.find((tree) => tree.worktreeId === 'pay-tree')!;
+  state.activeWorktreeId = owner.worktreeId;
+  owner.branchToken = 'after-local-edit';
+  owner.gitMetadataId = 'checkout';
+  const repo = state.repositories.find((repo) => repo.id === owner.repositoryId)!;
+  repo.readSequence = 8;
+  repo.remotes = ['other', 'upstream'];
+  const read = { repositoryId: repo.id, worktreeId: owner.worktreeId, sessionId: owner.sessionId, gitMetadataId: owner.gitMetadataId, readSequence: 8 };
+  const request = () => activationFetchRequest(state, read, 'activation');
+  expect(request()).toMatchObject({ branchToken: 'after-local-edit', target: { scopeVersion: owner.scopeVersion },
+    operation: { kind: 'fetchUpstream', upstream: 'upstream/feat/pay' } });
+  for (const change of [{ readSequence: 7 }, { sessionId: 'old' }, { gitMetadataId: 'old' }, { repositoryId: 'other' }, { worktreeId: 'fix-tree' }]) {
+    expect(activationFetchRequest(state, { ...read, ...change }, 'stale')).toBeUndefined();
+  }
+  for (const change of [{ detached: true }, { mergeInProgress: true }, { readError: { kind: 'notInitialized' } },
+    { remote: { kind: 'missing', reason: 'untracked' } }, { remote: { kind: 'error', reason: 'unavailable' } }] as const) {
+    expect(activationFetchRequest({ ...state, worktrees: [{ ...owner, ...change }] }, read, 'skip')).toBeUndefined();
+  }
+  const sibling = state.worktrees.find((tree) => tree.worktreeId === 'fix-tree')!;
+  sibling.sessionStatus = 'running';
+  expect(request()).toBeUndefined();
+  sibling.sessionStatus = 'idle';
+  repo.remotes = ['other'];
+  expect(request()).toBeUndefined();
 });
 
 describe('New Worktree draft', () => {

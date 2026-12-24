@@ -17,9 +17,15 @@ use super::types::RepositorySnapshot;
 pub(crate) use binding::BoundRemotePush;
 pub(super) use binding::validated_url as validated_remote_url;
 pub(crate) use conflict::RebaseConflict;
+pub(super) use first_push::tracking_destination;
 pub(crate) use helpers::line_has_conflict_markers;
 pub(crate) use push::PushDestination;
 pub(crate) use upstream::UpstreamChoices;
+
+pub(super) enum VerifiedRefs {
+    Remote,
+    Branches(std::collections::HashSet<String>),
+}
 
 #[derive(Clone, Debug)]
 pub struct UpstreamSpec {

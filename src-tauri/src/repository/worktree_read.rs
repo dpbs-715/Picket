@@ -270,7 +270,7 @@ impl RepositoryStore {
                     .flatten();
                 let verified = upstream
                     .as_ref()
-                    .is_some_and(|spec| self.is_remote_verified(repository_id, &spec.remote));
+                    .is_some_and(|spec| self.is_upstream_verified(repository_id, spec));
                 Remote::Tracked {
                     branch: upstream.map_or(branch, |spec| spec.display),
                     ahead,

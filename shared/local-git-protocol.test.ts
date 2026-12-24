@@ -40,6 +40,19 @@ describe('Local Git protocol', () => {
     expect(() => decodeLocalGitReply(result, fetch)).toThrow('identity mismatch');
   });
 
+  it('accepts only a verified refresh of the requested upstream on activation', () => {
+    const fetch: LocalGitRequest = { ...request, operation: { kind: 'fetchUpstream', upstream: 'mirror/feat/pay' } };
+    const result = { ...reply(), outcome: 'completed' };
+    const owner = result.snapshot.worktrees[0];
+    owner.mergeInProgress = false;
+    delete owner.pendingMerge;
+    expect(() => decodeLocalGitReply(result, fetch)).toThrow('identity mismatch');
+    owner.remote = { kind: 'tracked', branch: 'mirror/feat/pay', ahead: 1, behind: 2, localOnly: false };
+    expect(decodeLocalGitReply(result, fetch).snapshot.activeWorktreeId).toBe(target.worktreeId);
+    owner.remote.branch = 'other/feat/pay';
+    expect(() => decodeLocalGitReply(result, fetch)).toThrow('identity mismatch');
+  });
+
   it('uses the verified absence of the removed worktree, not a row name', () => {
     const remove: LocalGitRequest = { ...request, operation: { kind: 'removeWorktree', worktreeId: 'fix-tree', worktreeToken: 'fix-token', worktreeMetadataId: 'fix-checkout' } };
     const stillPresent = { ...reply(), removedWorktreeId: 'fix-tree', outcome: 'completed' };

@@ -75,6 +75,20 @@ describe('Branch switching merged with local prompts and view state', () => {
     state = finish(state, result); expect(source(state).selectedIds).not.toContain('order');
   });
 
+  it('a background fetch never claims navigation or follows a worktree switch', () => {
+    const before = initial();
+    const fetching = workbenchReducer(before, { type: 'repositoryBranchStarted', repositoryId: 'orders', requestId: 'fetch', fetching: true, background: true });
+    expect(fetching.navigationRevision).toBe(before.navigationRevision);
+    const switched = workbenchReducer(fetching, { type: 'switch', worktreeId: 'fix-tree' });
+    const snapshot = repositoryReply('fetch', 2).snapshot!;
+    snapshot.worktrees[0].remote = { kind: 'tracked', branch: 'mirror/feat/pay', ahead: 1, behind: 5, localOnly: false };
+    const finished = finish(switched, { protocolVersion: 1, kind: 'localGit', requestId: 'fetch', target: targetOf(source(before)), outcome: 'completed', snapshot });
+    expect(finished.activeWorktreeId).toBe('fix-tree');
+    expect(finished.navigationUsage).toBe(switched.navigationUsage);
+    expect(source(finished)).toMatchObject({ prompt: source(before).prompt, selectedIds: source(before).selectedIds, remote: { behind: 5 } });
+    expect(finished.repositoryBranches).toEqual({});
+  });
+
   it('shows Fetch progress only for the matching repository request', () => {
     const fetching = workbenchReducer(initial(), { type: 'repositoryBranchStarted', repositoryId: 'orders', requestId: 'fetch', fetching: true });
     expect(fetching.repositoryBranches.orders.fetching).toBe(true);

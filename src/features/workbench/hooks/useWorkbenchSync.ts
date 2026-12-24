@@ -1,4 +1,4 @@
-import { useEffect, useRef, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
+import { useEffect, useEffectEvent, useRef, useState, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
 import type { ActionProgressEvent } from '../../../../shared/custom-action-protocol';
 import type { TrayMainWindowAction } from '../../../../shared/tray-protocol';
 import {
@@ -8,7 +8,8 @@ import {
 } from '../../../desktop/tray';
 import { normalizeFullWindowSize, type WindowController } from '../../../desktop/window';
 import { getMessages } from '../../../i18n';
-import type { WorkbenchCommand } from '../commands';
+import type { useWorkbenchCommands } from './useWorkbenchCommands';
+import { activationFetchRequest, type ActivationRead } from '../state/branchManagement';
 import type { ActionService, WorkspaceService } from '../services';
 import { WorkbenchSaves } from '../state/workbenchSaves';
 import { useWorkbenchAutosave } from './useWorkbenchAutosave';
@@ -33,6 +34,7 @@ interface UseWorkbenchSyncParams {
   backend: WorkspaceService;
   subscribe: ActionService['subscribe'];
   repositoryReadsAvailable: boolean;
+  activationFetchBlocked: boolean;
   windowController: WindowController;
   dispatch: WorkbenchDispatch;
   setFeedback: Dispatch<SetStateAction<NoticeFeedback>>;
@@ -41,13 +43,16 @@ interface UseWorkbenchSyncParams {
   desiredCompactHeightRef: MutableRefObject<number>;
   activeSurfaceRef: MutableRefObject<WorkbenchSurface>;
   isEditingCommitInput: () => boolean;
-  execute: (command: WorkbenchCommand, preserveFeedback?: boolean) => Promise<boolean>;
+  execute: ReturnType<typeof useWorkbenchCommands>['execute'];
   openSettingsFromWorkbench: (focusModels?: boolean) => void;
   openSettingsFromCompact: (options?: { focusModels?: boolean; drawerWasOpen?: boolean }) => Promise<void>;
   clearWorkbenchSettingsSession: () => void;
   onClearOverlays: () => void;
   expandFromCompact: (target?: CompactExpandTarget | 'addModel') => Promise<void>;
 }
+
+// macOS can send both visibility and focus events for the same return to the app.
+const ACTIVATION_FETCH_INTERVAL_MS = 10_000;
 
 export function useWorkbenchSync({
   state,
@@ -59,6 +64,7 @@ export function useWorkbenchSync({
   backend,
   subscribe,
   repositoryReadsAvailable,
+  activationFetchBlocked,
   windowController,
   dispatch,
   setFeedback,
@@ -77,8 +83,6 @@ export function useWorkbenchSync({
   const previousSessionStatusRef = useRef<Record<string, Worktree['sessionStatus']> | null>(null);
   const writer = useRef<WorkbenchSaves | null>(initialState || !backend.loadWorkbenchState ? new WorkbenchSaves() : null);
   useWorkbenchAutosave({ state, latestState, hydrated, backend, writer, setFeedback });
-  const executeRef = useRef(execute);
-  executeRef.current = execute;
   const trayActionHandlerRef = useRef<(action: TrayMainWindowAction) => void>(() => {});
 
   const isEditingRef = useRef(isEditingCommitInput);
@@ -224,19 +228,48 @@ export function useWorkbenchSync({
     }
   }, [hydrated, state.locale, state.worktrees, windowController]);
 
-  const worktreeRef = useRef(worktree);
-  worktreeRef.current = worktree;
+  const [activationRead, setActivationRead] = useState<ActivationRead>();
+  const lastFetch = useRef<{ key: string; at: number } | undefined>(undefined);
+  const canFetch = (id: string) => hydrated && !activationFetchBlocked && !pendingRepositoryPicker(inFlight.current)
+    && !['write', 'action', 'pull'].some((kind) => inFlight.current.has(`${id}:${kind}`));
+  const refreshOnReturn = useEffectEvent((tree: Worktree) => {
+    if (!repositoryReadsAvailable || pendingRepositoryPicker(inFlight.current)) return;
+    const target = targetOf(tree);
+    const checkUpstream = canFetch(target.repositoryId);
+    void execute({ kind: 'refresh', target, requestId: crypto.randomUUID(), locale: state.locale }, true, {
+      onReply(reply) {
+        if (checkUpstream && reply && 'snapshot' in reply && reply.snapshot?.repository.id === target.repositoryId
+          && reply.snapshot.activeWorktreeId === target.worktreeId) {
+          setActivationRead({ ...target, gitMetadataId: tree.gitMetadataId, readSequence: reply.snapshot.readSequence });
+        }
+      },
+    });
+  });
+
+  // Wait for the accepted local snapshot: an IDE edit can change the branch token,
+  // the upstream and the selected scope while the window is away.
+  const fetchOnReturn = useEffectEvent((read: ActivationRead) => {
+    if (!canFetch(read.repositoryId) || document.visibilityState !== 'visible') return;
+    const request = activationFetchRequest(state, read, crypto.randomUUID());
+    if (!request) return;
+    const key = JSON.stringify([read.repositoryId, read.gitMetadataId, request.operation.upstream]);
+    const at = performance.now();
+    if (lastFetch.current?.key === key && at - lastFetch.current.at < ACTIVATION_FETCH_INTERVAL_MS) return;
+    lastFetch.current = { key, at };
+    void execute({ kind: 'localGit', ...request }, true);
+  });
+  useEffect(() => {
+    if (activationRead) fetchOnReturn(activationRead);
+  }, [activationRead]);
+
   const hasActiveWorktree = Boolean(worktree?.worktreeId);
   useEffect(() => {
     if (!repositoryReadsAvailable || !hasActiveWorktree) return;
-    let wasHidden = typeof document !== 'undefined' && document.visibilityState === 'hidden';
+    let wasHidden = document.visibilityState === 'hidden';
     const refresh = () => {
-      const activeTree = worktreeRef.current;
-      if (!activeTree || pendingRepositoryPicker(inFlight.current)) return;
-      void executeRef.current(
-        { kind: 'refresh', target: targetOf(activeTree), requestId: crypto.randomUUID(), locale: latestState.current.locale },
-        true,
-      );
+      const live = latestState.current;
+      const activeTree = live.worktrees.find((tree) => tree.worktreeId === live.activeWorktreeId);
+      if (activeTree && document.visibilityState === 'visible') refreshOnReturn(activeTree);
     };
     const handleVisibilityChange = () => {
       if (document.visibilityState === 'hidden') {
@@ -254,7 +287,7 @@ export function useWorkbenchSync({
       window.removeEventListener('focus', refresh);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
-  }, [repositoryReadsAvailable, hasActiveWorktree, inFlight, latestState]);
+  }, [repositoryReadsAvailable, hasActiveWorktree, latestState]);
 
   // Rust is the authoritative source of Tray state; only push lightweight UI context changes.
   useEffect(() => {
@@ -283,12 +316,7 @@ export function useWorkbenchSync({
       if (action.openDock && activeSurfaceRef.current === 'compact') {
         void expandFromCompact('dock');
       }
-      if (repositoryReadsAvailable) {
-        void execute(
-          { kind: 'refresh', target: targetOf(targetTree), requestId: crypto.randomUUID(), locale: latestState.current.locale },
-          true,
-        );
-      }
+      refreshOnReturn(targetTree);
     }
   };
 

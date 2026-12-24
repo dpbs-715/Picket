@@ -97,7 +97,7 @@ impl RepositoryStore {
         };
         op.verify_upstream(&update).await?;
         ready()?;
-        op.fetch_remote(update.remote, Some(update.branch))
+        op.fetch_remote(update.remote, super::fetch::Scope::Branch(update.branch))
             .await
             .map_err(Failed)?;
         // Fetch changes the porcelain ahead/behind counters, never the checkout itself.
