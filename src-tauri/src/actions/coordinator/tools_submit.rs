@@ -4,7 +4,9 @@ mod cleanup;
 mod conflict;
 pub(super) use conflict::{TransferDecision, read as read_conflict, write as write_resolution};
 mod git;
+mod history;
 pub(super) use git::isolated_git;
+pub(super) use history::all_snapshots;
 mod promotion;
 mod receipts;
 pub(super) use receipts::recover_cleanup_receipts;
@@ -20,8 +22,8 @@ use super::{
 use crate::{
     actions::{
         session_store::{
-            self, SubmitGroupCheckpoint, SubmitPromotionCheckpoint, SubmitReviewBase,
-            SubmitSessionLedger,
+            self, SubmitCommitReceipt, SubmitGroupCheckpoint, SubmitPromotionCheckpoint,
+            SubmitReviewBase, SubmitSessionLedger,
         },
         submit_worktree::{
             CreatedSubmitWorktree, IsolatedCommitError, PreparedTransfer,
@@ -149,6 +151,15 @@ async fn handle_worktree_create(
         let Ok(st) = ctx.run_state.lock() else {
             return PiToolExecutionResult::error("Action run state lock is unavailable.");
         };
+        if st.submit_ledger.groups.iter().any(|g| {
+            g.group_id == group_id
+                && !g.commit_receipts.is_empty()
+                && (!reuse_existing || g.branch.as_deref() != Some(&branch) || g.worktree_removed)
+        }) {
+            return PiToolExecutionResult::error(
+                "This group already has a committed transfer. Verify its existing worktree and reviewed head before transferring a repair.",
+            );
+        }
         let mut matched_ids = HashSet::new();
         for token in &requested_ids {
             let token = token.trim();
@@ -196,12 +207,19 @@ async fn handle_worktree_create(
     } else {
         None
     };
-    let review_base = reused.as_ref().map(|created| SubmitReviewBase {
-        branch: created.branch.clone(),
-        head: created.base_sha.clone(),
-    });
-    if let Some(created) = reused {
-        return record_transfer(ctx, created, title, status_label, review_base, None).await;
+    if let Some((created, history)) = reused {
+        return record_transfer(ctx, created, title, status_label, Some(history), None).await;
+    }
+    if ctx.run_state.lock().is_ok_and(|state| {
+        state
+            .submit_ledger
+            .groups
+            .iter()
+            .any(|g| g.group_id == group_id && !g.commit_receipts.is_empty())
+    }) {
+        return PiToolExecutionResult::error(
+            "The committed group's worktree could not be verified. Keep its receipts and inspect live Git before continuing.",
+        );
     }
     let transfer = match prepare_transfer(
         &ctx.root,
@@ -257,7 +275,7 @@ async fn record_transfer(
     created: CreatedSubmitWorktree,
     title: String,
     status_label: String,
-    review_base: Option<SubmitReviewBase>,
+    review_history: Option<Vec<SubmitCommitReceipt>>,
     resolved_base: Option<SubmitReviewBase>,
 ) -> PiToolExecutionResult {
     if let Ok(mut st) = ctx.run_state.lock() {
@@ -272,13 +290,12 @@ async fn record_transfer(
         if st.submit_ledger.original_head.is_none() {
             st.submit_ledger.original_head = Some(created.original_head.clone());
         }
-        st.live_transfers.insert(
-            PathBuf::from(&created.worktree_path),
-            SubmitReviewBase {
-                branch: created.branch.clone(),
-                head: created.base_sha.clone(),
-            },
-        );
+        let base = SubmitReviewBase {
+            branch: created.branch.clone(),
+            head: created.base_sha.clone(),
+        };
+        st.live_transfers
+            .insert(PathBuf::from(&created.worktree_path), base.clone());
         let group = st.submit_ledger.group_mut_or_insert(&created.group_id);
         if !title.is_empty() {
             group.title = title;
@@ -287,10 +304,14 @@ async fn record_transfer(
         group.base_ref = Some(created.base_ref.clone());
         group.worktree_path = Some(created.worktree_path.clone());
         group.worktree_removed = false;
-        if let Some(base) = &review_base {
+        if let Some(history) = review_history {
             group.verified_head_sha = Some(base.head.clone());
+            group.review_base = Some(base);
+            group.commit_receipts = history;
+        } else {
+            group.review_base = None;
+            group.commit_receipts.clear();
         }
-        group.review_base = review_base;
         group.resolved_base = resolved_base;
         group
             .transferred_paths
@@ -350,6 +371,18 @@ async fn handle_worktree_commit(ctx: &ActionToolContext, args: &Value) -> PiTool
             "No matching transfer in this session. List worktrees, then use create with reuseExistingBranch: true, expectedHeadSha and selected fileIds before commit. Never copy or move files manually.",
         );
     };
+    let Some(transfer) = ctx
+        .run_state
+        .lock()
+        .ok()
+        .and_then(|state| state.live_transfers.get(Path::new(wt_path)).cloned())
+        .filter(|base| group.branch.as_ref() == Some(&base.branch))
+    else {
+        return PiToolExecutionResult::policy_rejection(
+            "submit_group_scope",
+            "No live transfer for this run. Historical cleanup evidence cannot authorize a commit. Use create with reuseExistingBranch and the reviewed head for a new repair.",
+        );
+    };
     if let Some(base) = &group.resolved_base
         && let Err(err) =
             selection::verify_transferred_group(ctx, group, base, Path::new(wt_path)).await
@@ -384,6 +417,13 @@ async fn handle_worktree_commit(ctx: &ActionToolContext, args: &Value) -> PiTool
                     if res.pushed {
                         existing.remote = Some(remote_name);
                     }
+                    existing.commit_receipts.push(SubmitCommitReceipt {
+                        base: transfer,
+                        head: res.oid.clone(),
+                        worktree_path: wt_path.to_owned(),
+                        remote: existing.remote.clone(),
+                        snapshots: group.preflight_snapshots.clone(),
+                    });
                 }
                 st.commits.push(CPushLandedCommit {
                     oid: res.oid.clone(),
@@ -402,7 +442,13 @@ async fn handle_worktree_commit(ctx: &ActionToolContext, args: &Value) -> PiTool
                 return error;
             }
             let body = serde_json::to_string_pretty(&res).unwrap_or_else(|_| "{}".into());
-            PiToolExecutionResult::success(body)
+            let mut result = PiToolExecutionResult::success(body);
+            if crate::actions::policy::is_40_hex_sha(&res.oid)
+                && group.branch.as_ref() == Some(&res.branch)
+            {
+                result.details = Some(json!({"savedSubmitMilestone":res.oid}));
+            }
+            result
         }
         Err(IsolatedCommitError::OutsideScope(path)) => PiToolExecutionResult {
             details: Some(json!({ "policyCode": "submit_group_scope", "policyPath": path })),
@@ -502,6 +548,11 @@ pub(super) async fn remove_submit_worktree(
         .map_err(|_| StepError::Failed("Action run state lock is unavailable.".into()))?
         .submit_ledger
         .clone();
+    if ledger.needs_duplicate_cleanup() {
+        return Err(StepError::Failed(
+            super::submit_git::KEEP_RECOVERY_EVIDENCE.into(),
+        ));
+    }
     let group = find_group_for_worktree_or_id(
         &ctx.storage_dir,
         &ctx.target.repository_id,
@@ -561,6 +612,18 @@ pub(super) async fn handle_record_action_checkpoint(
 ) -> PiToolExecutionResult {
     let mut added_links: Vec<CustomActionLink> = Vec::new();
     if let Ok(mut st) = ctx.run_state.lock() {
+        if st.reconcile_only
+            && let Some(group) = args.get("group")
+            && !st
+                .submit_ledger
+                .groups
+                .iter()
+                .any(|old| Some(old.group_id.as_str()) == group["groupId"].as_str().map(str::trim))
+        {
+            return PiToolExecutionResult::error(
+                "A continuation cannot add a new submission group.",
+            );
+        }
         if let Err(reason) = promotion::check_checkpoint(&st.submit_ledger, args) {
             return PiToolExecutionResult::error(reason);
         }

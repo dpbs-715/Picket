@@ -21,9 +21,9 @@ pub(crate) use reconcile::{
 pub use schema::ACTION_SESSIONS_FILE;
 pub use schema::{
     PendingLocalCleanup, RetainedDuplicateEntry, SubmitBranchSync, SubmitCleanupRecord,
-    SubmitGroupCheckpoint, SubmitPathPreflightSnapshot, SubmitPromotionCheckpoint,
-    SubmitReviewBase, SubmitSessionLedger, SubmitWorktreeEntryState, now_millis,
-    utc_timestamp_compact,
+    SubmitCommitReceipt, SubmitGroupCheckpoint, SubmitPathPreflightSnapshot,
+    SubmitPromotionCheckpoint, SubmitReviewBase, SubmitSessionLedger, SubmitWorktreeEntryState,
+    now_millis, utc_timestamp_compact,
 };
 
 use self::storage_io::{
@@ -363,6 +363,18 @@ pub fn format_resume_checkpoint_for_prompt(session: &StoredActionSession) -> Str
                 group.worktree_removed,
                 group.transferred_paths,
             ));
+            if !group.commit_receipts.is_empty() {
+                let paths: std::collections::BTreeSet<_> = group
+                    .commit_receipts
+                    .iter()
+                    .flat_map(|receipt| &receipt.snapshots)
+                    .map(|s| s.path.as_str())
+                    .collect();
+                lines.push(format!(
+                    "    Recorded across {} commit(s), for cleanup only: {paths:?}",
+                    group.commit_receipts.len()
+                ));
+            }
         }
     }
     if let Some(ref promo) = session.submit_ledger.promotion {

@@ -149,7 +149,23 @@ impl ActionToolContext {
                         })
                         .collect(),
                 );
-                complete_custom_action(&mut session, summary, branch_notes);
+                if self
+                    .run_state
+                    .lock()
+                    .is_ok_and(|state| state.budget_warning)
+                    && session.submit_ledger.needs_duplicate_cleanup()
+                    && session.submit_ledger.recorded_promotion().is_none()
+                {
+                    session.interrupt();
+                    session.card = None;
+                    session.summary = i18n::actions::submit_budget_paused(session.locale).into();
+                    session.message = crate::actions::session_store::build_restored_ui_message(
+                        &session,
+                        self.locale,
+                    );
+                } else {
+                    complete_custom_action(&mut session, summary, branch_notes);
+                }
             }
             Ok(PiTaskOutcome::Cancelled) => {
                 session.cancel();
@@ -167,7 +183,10 @@ impl ActionToolContext {
             Err(err)
                 if err.is_model_wait_timeout() || err.code == AppErrorCode::ActionPolicyDenied =>
             {
-                if err.code == AppErrorCode::ActionPolicyDenied {
+                if err.code == AppErrorCode::ActionPolicyDenied
+                    || (err.code == AppErrorCode::ModelTimeBudgetExceeded
+                        && !session.submit_ledger.groups.is_empty())
+                {
                     session.interrupt();
                 } else {
                     session.fail();
@@ -355,7 +374,17 @@ fn complete_custom_action(
     mut summary: String,
     branch_notes: Vec<String>,
 ) {
-    let pending = submit_local::pending_note(session);
+    let pending = submit_local::pending_note(session).or_else(|| {
+        let ledger = &session.submit_ledger;
+        let promotion = ledger.recorded_promotion()?;
+        (ledger.cleanup.is_none()
+            || (session.has_pending_cleanup()
+                && ledger.pending_local_cleanup.is_empty()
+                && ledger.cleanup.as_ref().is_some_and(|receipt| {
+                    receipt.retained_paths.is_empty() && receipt.sync.is_none()
+                })))
+        .then(|| i18n::actions::submit_cleanup_review(session.locale, &promotion.target_branch))
+    });
     if pending.is_some() {
         // A model's success card must not hide a pending host decision.
         if let Some(links) = session.card.take().and_then(|card| card.links) {
@@ -397,13 +426,11 @@ fn complete_custom_action(
             submit_recovery::offer_submit_cleanup(session, &summary);
             return;
         }
-        session.card = Some(MessageUserCard {
-            title: i18n::actions::submit_cleanup_unavailable(session.locale).into(),
-            subtitle: None,
-            tone: Some(MessageTone::Warning),
-            blocks: None,
-            links: None,
-        });
+        session.interrupt();
+        session.summary = summary;
+        session.message =
+            crate::actions::session_store::build_restored_ui_message(session, session.locale);
+        return;
     }
     session.finish(ActionOutcome::Completed);
     let title = session

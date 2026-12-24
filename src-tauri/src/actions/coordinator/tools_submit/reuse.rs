@@ -3,7 +3,7 @@ use super::{ActionToolContext, SubmitGroupCheckpoint, parse_worktree_list, sessi
 use crate::{
     actions::{
         policy::is_40_hex_sha,
-        session_store::SubmitReviewBase,
+        session_store::{SubmitCommitReceipt, SubmitReviewBase},
         submit_worktree::{CreatedSubmitWorktree, ReviewTransfer, verify_review_worktree},
     },
     repository::types::Change,
@@ -17,7 +17,7 @@ pub(super) async fn reuse_checked_out_branch(
     group_id: &str,
     branch: &str,
     selected: &[Change],
-) -> Result<Option<CreatedSubmitWorktree>, String> {
+) -> Result<Option<(CreatedSubmitWorktree, Vec<SubmitCommitReceipt>)>, String> {
     let requested = args.get("worktreePath").and_then(Value::as_str);
     let expected = args.get("expectedHeadSha").and_then(Value::as_str);
     let entries = parse_worktree_list(&ctx.root, &[]).await?;
@@ -55,6 +55,7 @@ pub(super) async fn reuse_checked_out_branch(
         if owner.worktree_id != ctx.target.worktree_id
             || owner.git_metadata_id != state.git_metadata_id
             || owner.action_id != ctx.action_id
+            || owner.action_prompt_hash != ctx.expected_hash
             || owner.branch != state.branch
             || owner.initial_head != state.initial_head
         {
@@ -80,6 +81,7 @@ pub(super) async fn reuse_checked_out_branch(
             g.worktree_removed
                 || g.branch.as_deref().is_some_and(|b| b != branch)
                 || g.worktree_path.as_ref().is_some_and(|p| p != &entry.path)
+                || (!g.commit_receipts.is_empty() && g.commit_receipts != recorded.commit_receipts)
                 || g.verified_head_sha
                     .as_deref()
                     .is_some_and(|sha| sha != head)
@@ -103,25 +105,28 @@ pub(super) async fn reuse_checked_out_branch(
     let (original_branch, original_head) =
         super::selection::check_selected_sources(ctx, &transfer.snapshots, true).await?;
     let diff_stat = transfer.apply(&ctx.root, path, &base).await?;
-    Ok(Some(CreatedSubmitWorktree {
-        group_id: group_id.to_owned(),
-        worktree_path: entry.path.clone(),
-        branch: base.branch,
-        base_ref: current
-            .and_then(|g| g.base_ref)
-            .or(recorded.base_ref)
-            .unwrap_or_else(|| base.head.clone()),
-        base_sha: base.head,
-        original_branch,
-        original_head,
-        transferred_paths: transfer
-            .snapshots
-            .iter()
-            .map(|snap| snap.path.clone())
-            .collect(),
-        preflight_snapshots: transfer.snapshots,
-        diff_stat,
-    }))
+    Ok(Some((
+        CreatedSubmitWorktree {
+            group_id: group_id.to_owned(),
+            worktree_path: entry.path.clone(),
+            branch: base.branch,
+            base_ref: current
+                .and_then(|g| g.base_ref)
+                .or(recorded.base_ref)
+                .unwrap_or_else(|| base.head.clone()),
+            base_sha: base.head,
+            original_branch,
+            original_head,
+            transferred_paths: transfer
+                .snapshots
+                .iter()
+                .map(|snap| snap.path.clone())
+                .collect(),
+            preflight_snapshots: transfer.snapshots,
+            diff_stat,
+        },
+        recorded.commit_receipts,
+    )))
 }
 
 pub(super) async fn verify_review_commit(

@@ -217,8 +217,27 @@ pub fn action_created_file_label(locale: LanguageKind, path: &str) -> String {
 
 pub(crate) fn submit_cleanup_pending(locale: LanguageKind, target: &str) -> String {
     match locale {
-        LanguageKind::En => format!("Merge into {target} recorded. Cleanup pending."),
-        LanguageKind::Zh => format!("已记录合入 {target}，待清理"),
+        LanguageKind::En => format!("Merge into {target} recorded. Cleanup pending locally."),
+        LanguageKind::Zh => format!("已记录远端合入 {target}，本地待收尾"),
+    }
+}
+
+pub(crate) fn submit_budget_paused(locale: LanguageKind) -> &'static str {
+    tr(
+        locale,
+        "Progress saved near the model wait limit. The final merge is not confirmed. Resume to check the recorded requests before continuing.",
+        "接近模型等待上限，已保存进度。最终合并尚未确认，续跑时会先核对已有合并请求。",
+    )
+}
+
+pub(crate) fn submit_cleanup_review(locale: LanguageKind, target: &str) -> String {
+    match locale {
+        LanguageKind::En => format!(
+            "The merge into {target} was recorded, but cleanup was not confirmed. Continue to recheck the remote commits, local drafts and remaining worktrees, or keep them unchanged."
+        ),
+        LanguageKind::Zh => format!(
+            "已记录合入 {target}，但尚未确认清理完成。继续清理会重新核对远端提交、本地草稿和剩余工作树；也可以保留现状。"
+        ),
     }
 }
 

@@ -115,6 +115,7 @@ async fn cleanup_runs_without_prompt_and_protects_drafts_and_advancing_branches(
                     pr_state: Some("merged".into()),
                     review_base: None,
                     resolved_base: None,
+                    commit_receipts: vec![],
                     transferred_paths: vec!["duplicate.txt".into()],
                     preflight_snapshots: vec![SubmitPathPreflightSnapshot {
                         path: "duplicate.txt".into(),

@@ -274,7 +274,15 @@ impl StoredActionSession {
                 g.issue_closed
                     && g.pr_state.as_deref() == Some("merged")
                     && g.verified_head_sha.as_deref().is_some_and(is_40_hex_sha)
-                    && [&g.worktree_path, &g.remote, &g.branch]
+                    && (g
+                        .worktree_path
+                        .as_ref()
+                        .is_some_and(|s| !s.trim().is_empty())
+                        || (ledger.cleanup.is_none()
+                            && self.git_metadata_id.is_some()
+                            && !self.frozen_files.is_empty()
+                            && g.pr_number.is_some()))
+                    && [&g.remote, &g.branch]
                         .iter()
                         .all(|field| field.as_deref().is_some_and(|s| !s.trim().is_empty()))
             })

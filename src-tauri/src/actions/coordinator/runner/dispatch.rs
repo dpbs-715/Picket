@@ -22,6 +22,37 @@ use std::{
     time::Instant,
 };
 
+pub(super) async fn dispatch_with_budget(
+    ctx: Arc<ActionToolContext>,
+    call_id: String,
+    name: PiToolName,
+    args: Value,
+    checkpoint_due: bool,
+) -> PiToolExecutionResult {
+    let mut result = dispatch(Arc::clone(&ctx), call_id, name, args).await;
+    if !checkpoint_due
+        || result.is_checkpoint_failure()
+        || result
+            .details
+            .as_ref()
+            .is_some_and(|d| d["savedSubmitMilestone"].is_string())
+        || !ctx.run_state.lock().is_ok_and(|state| state.running())
+    {
+        return result;
+    }
+    if let Err(failure) = ctx.checkpoint().await {
+        return failure;
+    }
+    let details = result.details.get_or_insert_with(|| json!({}));
+    if let Some(fields) = details.as_object_mut() {
+        fields.insert("checkpointSavedForBudget".into(), true.into());
+        if let Ok(mut state) = ctx.run_state.lock() {
+            state.budget_warning = true;
+        }
+    }
+    result
+}
+
 pub(super) async fn dispatch(
     ctx: Arc<ActionToolContext>,
     call_id: String,
@@ -34,6 +65,20 @@ pub(super) async fn dispatch(
         };
         if !state.running() {
             return PiToolExecutionResult::error("Action already settled or cancelled by user.");
+        }
+        if state.reconcile_only
+            && (matches!(
+                tool_name,
+                PiToolName::EditRepoFile
+                    | PiToolName::WriteRepoFile
+                    | PiToolName::CommitExactScope
+                    | PiToolName::SyncAndPush
+            ) || (tool_name == PiToolName::ManageSubmitWorktree
+                && !matches!(args["op"].as_str(), Some("list" | "remove"))))
+        {
+            return PiToolExecutionResult::error(
+                "Submission continuation only. Do not edit or commit additional drafts. Reconcile the recorded requests and remaining cleanup.",
+            );
         }
         if state
             .transfer_conflict
@@ -214,7 +259,12 @@ fn record_result(
     if !st.running() {
         return;
     }
-    if result.ok && !result.is_error {
+    let cleanup_pending = name == PiToolName::FinalizeSubmitCleanup
+        && result
+            .details
+            .as_ref()
+            .is_some_and(|details| details["cleanupPending"] == true);
+    if result.ok && !result.is_error && !cleanup_pending {
         if let Some(last) = st.timeline.last_mut().filter(|step| step.state == "active") {
             last.state = "done".into();
         }
@@ -223,7 +273,9 @@ fn record_result(
     }
     let field = |key: &str| result.details.as_ref()?.get(key)?.as_str();
     let code = field("policyCode");
-    let reason = if let Some(code) = code {
+    let reason = if cleanup_pending {
+        i18n::actions::submit_cleanup_unavailable(ctx.locale)
+    } else if let Some(code) = code {
         i18n::actions::action_tool_rejection_reason(ctx.locale, code)
     } else if name == PiToolName::ManageSubmitWorktree
         && result
@@ -247,6 +299,10 @@ fn record_result(
             .collect();
         redact_sensitive_cli_output(&compact)
     });
+    if cleanup_pending && st.timeline.last().is_none_or(|step| step.state != "active") {
+        let label = i18n::actions::action_tool_status_label(ctx.locale, name.as_str(), "");
+        push_timeline_step(&mut st.timeline, "active", label);
+    }
     if let Some(last) = st.timeline.last_mut().filter(|step| step.state != "done") {
         last.state = "failed".into();
         if !last.label.contains(" ms") {

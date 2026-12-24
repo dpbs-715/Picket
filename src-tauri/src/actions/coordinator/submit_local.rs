@@ -79,7 +79,7 @@ pub(super) async fn record_promoted_groups(
             };
             if Path::new(path).parent() != Some(&dir)
                 || group.preflight_snapshots.is_empty()
-                || group.review_base.is_some()
+                || !group.has_complete_receipts()
                 || !state
                     .commits
                     .iter()

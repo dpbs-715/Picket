@@ -17,7 +17,9 @@ fn incomplete(group: &SubmitGroupCheckpoint) -> bool {
 
 fn matching_group(current: &SubmitGroupCheckpoint, old: &SubmitGroupCheckpoint) -> bool {
     !old.worktree_removed
-        && old.review_base.is_none()
+        && old.has_complete_receipts()
+        && (current.commit_receipts.is_empty() || current.commit_receipts == old.commit_receipts)
+        && (current.review_base.is_none() || current.review_base == old.review_base)
         && old.worktree_path.is_some()
         && !old.preflight_snapshots.is_empty()
         && old.branch == current.branch
@@ -94,7 +96,7 @@ async fn compatible_base(
         return Ok(false);
     }
     let mut args = vec!["diff-tree", "--no-renames", "--quiet", "-r", old, new, "--"];
-    for snap in &group.preflight_snapshots {
+    for snap in super::history::all_snapshots(group) {
         args.push(snap.path.as_str());
         args.extend(snap.previous_path.as_deref());
     }
@@ -200,7 +202,7 @@ pub(in crate::actions::coordinator) async fn recover_cleanup_receipts(
                 "Missing verified worktree ownership or original file snapshots for `{branch}` at `{sha}`. Check the original submission and live worktree; nothing was cleaned."
             ));
         };
-        if proof.preflight_snapshots.iter().any(|s| {
+        if super::history::all_snapshots(proof).any(|s| {
             !current
                 .frozen_files
                 .iter()
@@ -214,6 +216,8 @@ pub(in crate::actions::coordinator) async fn recover_cleanup_receipts(
         group
             .preflight_snapshots
             .clone_from(&proof.preflight_snapshots);
+        group.commit_receipts.clone_from(&proof.commit_receipts);
+        group.review_base.clone_from(&proof.review_base);
         group.transferred_paths.clear();
         commits.push(commit.clone());
     }

@@ -287,6 +287,7 @@ async fn phase3_multi_group_isolated_worktree_partial_staging_and_step5_backup_c
         pr_state: None,
         review_base: None,
         resolved_base: None,
+        commit_receipts: vec![],
         transferred_paths: created1.transferred_paths.clone(),
         preflight_snapshots: created1.preflight_snapshots.clone(),
     };
@@ -307,6 +308,7 @@ async fn phase3_multi_group_isolated_worktree_partial_staging_and_step5_backup_c
         pr_state: Some("open".into()),
         review_base: None,
         resolved_base: None,
+        commit_receipts: vec![],
         transferred_paths: created2.transferred_paths.clone(),
         preflight_snapshots: created2.preflight_snapshots.clone(),
     };
@@ -454,6 +456,7 @@ async fn deleted_submit_source_requires_live_integration_and_exact_target_conten
         pr_state: Some("merged".into()),
         review_base: None,
         resolved_base: None,
+        commit_receipts: vec![],
         transferred_paths: created.transferred_paths,
         preflight_snapshots: created.preflight_snapshots,
     };
@@ -902,6 +905,7 @@ exit 1
         pr_state: Some("merged".into()),
         review_base: None,
         resolved_base: None,
+        commit_receipts: vec![],
         transferred_paths: created.transferred_paths.clone(),
         preflight_snapshots: created.preflight_snapshots.clone(),
     };
@@ -1055,6 +1059,7 @@ fn phase3_session_persistence_cold_restart_reconciliation_and_dismissal() {
                 pr_state: Some("open".into()),
                 review_base: None,
                 resolved_base: None,
+                commit_receipts: vec![],
                 transferred_paths: vec!["auth.ts".into()],
                 preflight_snapshots: vec![],
             }],

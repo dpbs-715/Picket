@@ -120,7 +120,7 @@ impl CustomActionCoordinator {
                 CUSTOM_ACTION_IDLE_TIMEOUT,
                 api_key_for_redaction.as_deref(),
                 |_event| Ok(()),
-                move |call_id, tool_name, args| {
+                move |call_id, tool_name, args, _| {
                     let coordinator = coordinator.clone();
                     let store = store_clone.clone();
                     let target = target_clone.clone();

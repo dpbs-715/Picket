@@ -2,9 +2,10 @@
 use super::process::PROBE_TIMEOUT;
 use super::{
     PiToolName,
+    budget::ModelBudget,
     process::{
-        CANCEL_SETTLE_TIMEOUT, EXIT_TIMEOUT, MAX_TASK_TOTAL_TIMEOUT, PROTOCOL_VERSION,
-        START_TIMEOUT, SpawnedPiProcess, next_event, write_command,
+        CANCEL_SETTLE_TIMEOUT, EXIT_TIMEOUT, PROTOCOL_VERSION, START_TIMEOUT, SpawnedPiProcess,
+        next_event, write_command,
     },
     protocol::{PiCommand, PiEvent, PiTaskOutcome, PiToolExecutionResult, RequestContext},
 };
@@ -347,7 +348,7 @@ impl PiSupervisor {
             idle_timeout,
             secret_to_redact,
             on_event,
-            |_call_id, tool_name, _args| async move {
+            |_call_id, tool_name, _args, _checkpoint_due| async move {
                 PiToolExecutionResult::error(format!(
                     "Tool `{tool_name}` is not enabled for this request"
                 ))
@@ -369,7 +370,7 @@ impl PiSupervisor {
         mut on_tool_call: F,
     ) -> Result<PiTaskOutcome, AppError>
     where
-        F: FnMut(String, PiToolName, Value) -> Fut + Send,
+        F: FnMut(String, PiToolName, Value, bool) -> Fut + Send,
         Fut: Future<Output = PiToolExecutionResult> + Send,
     {
         let locale = command.locale();
@@ -388,12 +389,10 @@ impl PiSupervisor {
         let mut proc = SpawnedPiProcess::spawn(paths, Some(locale), &scrub)
             .map_err(|msg| AppError::model(AppErrorCode::PiRuntimeError, msg))?;
         let pid = proc.pid;
-        let total_ceiling = if idle_timeout < Duration::from_secs(5) {
-            idle_timeout.saturating_mul(8)
-        } else {
-            MAX_TASK_TOTAL_TIMEOUT.max(idle_timeout)
-        };
-        let mut remaining_budget = total_ceiling;
+        let mut budget = ModelBudget::new(
+            idle_timeout,
+            matches!(command, PiCommand::RunCustomAction { mode: None, .. }),
+        );
         let mut explicit_error = false;
         let exchange: Result<PiTaskOutcome, AppError> = async {
             let handshake_started = Instant::now();
@@ -408,7 +407,7 @@ impl PiSupervisor {
                     })?;
                     return Ok(PiTaskOutcome::Cancelled);
                 }
-                step = timeout(START_TIMEOUT.min(remaining_budget), next_event(&mut proc.lines)) => {
+                step = timeout(START_TIMEOUT.min(budget.remaining), next_event(&mut proc.lines)) => {
                     match step {
                         Ok(result) => {
                             result.map_err(|msg| AppError::model(AppErrorCode::PiRuntimeError, msg))?
@@ -423,7 +422,7 @@ impl PiSupervisor {
                     }
                 }
             };
-            remaining_budget = remaining_budget.saturating_sub(handshake_started.elapsed());
+            budget.charge(handshake_started.elapsed());
             if *cancelled.borrow() {
                 return Ok(PiTaskOutcome::Cancelled);
             }
@@ -461,11 +460,11 @@ impl PiSupervisor {
             let mut cancel_sent = false;
             let mut dispatched_calls = HashSet::new();
             loop {
-                if remaining_budget.is_zero() {
+                if budget.remaining.is_zero() {
                     explicit_error = true;
                     return Err(AppError::model(
                         AppErrorCode::ModelTimeBudgetExceeded,
-                        i18n::pi::pi_model_time_budget_exceeded(locale, total_ceiling.as_secs_f64()),
+                        i18n::pi::pi_model_time_budget_exceeded(locale, budget.limit.as_secs_f64()),
                     ));
                 }
                 let idle_limit = if cancel_sent {
@@ -473,8 +472,8 @@ impl PiSupervisor {
                 } else {
                     idle_timeout
                 };
-                let budget_limited = remaining_budget <= idle_limit;
-                let step_timeout = idle_limit.min(remaining_budget);
+                let budget_limited = budget.remaining <= idle_limit;
+                let step_timeout = idle_limit.min(budget.remaining);
                 let step_started = Instant::now();
                 let event = tokio::select! {
                     biased;
@@ -492,7 +491,7 @@ impl PiSupervisor {
                         continue;
                     }
                     step = timeout(step_timeout, next_event(&mut proc.lines)) => {
-                        remaining_budget = remaining_budget.saturating_sub(step_started.elapsed());
+                        budget.charge(step_started.elapsed());
                         match step {
                             Ok(result) => {
                                 result.map_err(|msg| AppError::model(AppErrorCode::PiRuntimeError, msg))?
@@ -502,7 +501,7 @@ impl PiSupervisor {
                                 explicit_error = true;
                                 return if budget_limited {
                                     Err(AppError::model(AppErrorCode::ModelTimeBudgetExceeded,
-                                        i18n::pi::pi_model_time_budget_exceeded(locale, total_ceiling.as_secs_f64())))
+                                        i18n::pi::pi_model_time_budget_exceeded(locale, budget.limit.as_secs_f64())))
                                 } else {
                                     Err(AppError::model(AppErrorCode::ModelIdleTimeout,
                                         i18n::pi::pi_model_idle_timeout(locale, idle_limit.as_secs_f64())))
@@ -551,7 +550,7 @@ impl PiSupervisor {
                         }
                         // Host tool execution (including user approval) pauses the model budget.
                         let non_interruptible = tool_name.finish_before_cancel(&args);
-                        let tool_future = on_tool_call(call_id.clone(), tool_name, Value::Object(args));
+                        let tool_future = on_tool_call(call_id.clone(), tool_name, Value::Object(args), budget.checkpoint_due());
                         tokio::pin!(tool_future);
                         let outcome = tokio::select! {
                             biased;
@@ -585,6 +584,7 @@ impl PiSupervisor {
                             explicit_error = true;
                             return Err(AppError::action(AppErrorCode::ActionPolicyDenied, message));
                         }
+                        budget.observe(&outcome);
                         write_command(
                             &mut proc.stdin,
                             &PiCommand::ToolResult {

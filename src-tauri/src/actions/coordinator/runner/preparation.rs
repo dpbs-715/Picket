@@ -38,6 +38,25 @@ pub(super) struct Scope {
     pub unselected_paths: Vec<String>,
 }
 
+impl Scope {
+    /// Keep original paths for cleanup checks, not as commit or transfer grants.
+    pub(super) fn restrict_to_cleanup(
+        &mut self,
+        ledger: &crate::actions::session_store::SubmitSessionLedger,
+    ) {
+        let paths: HashSet<_> = ledger
+            .groups
+            .iter()
+            .flat_map(crate::actions::coordinator::tools_submit::all_snapshots)
+            .map(|s| s.path.as_str())
+            .collect();
+        self.selections.clear();
+        self.unselected_paths
+            .extend(self.files.iter().map(|f| f.path.clone()));
+        self.files.retain(|file| paths.contains(file.path.as_str()));
+    }
+}
+
 impl Run<'_> {
     pub(super) async fn prepare(
         &self,

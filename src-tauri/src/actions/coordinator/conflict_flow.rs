@@ -442,7 +442,7 @@ impl CustomActionCoordinator {
                 CPUSH_AI_IDLE_TIMEOUT,
                 Some(&spec.api_key),
                 |_| Ok(()),
-                move |_call_id, tool_name, args| {
+                move |_call_id, tool_name, args, _| {
                     let files_ref = Arc::clone(&shared_files);
                     let state_ref = Arc::clone(&closure_merge_state);
                     let store = tool_store.clone();

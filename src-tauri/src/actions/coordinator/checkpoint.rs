@@ -6,7 +6,10 @@ use super::tools_workspace::hydrate_verified_edited_hashes;
 use crate::{
     actions::{
         session_store::{self, SubmitSessionLedger},
-        types::{ActionSessionStatus, RemoteRepoIdentity, StartActionRequest, StoredActionSession},
+        types::{
+            ActionSessionStatus, CPushLandedCommit, RemoteRepoIdentity, StartActionRequest,
+            StoredActionSession,
+        },
     },
     error::{AppError, AppErrorCode},
     i18n::{LanguageKind, actions as copy},
@@ -21,12 +24,15 @@ use std::{
 pub(super) struct ActionCheckpoint {
     previous: Option<StoredActionSession>,
     historical_only: bool,
+    reconcile_only: bool,
     edited_hashes: HashMap<String, String>,
 }
 
 pub(super) struct PreparedCheckpoint {
     pub(super) summary: Option<String>,
     pub(super) ledger: SubmitSessionLedger,
+    pub(super) submitted: Vec<CPushLandedCommit>,
+    pub(super) reconcile_only: bool,
     pub(super) edited_hashes: HashMap<String, String>,
 }
 
@@ -71,12 +77,35 @@ impl ActionCheckpoint {
             let summary = session_store::format_resume_checkpoint_for_prompt(prior);
             if self.historical_only {
                 format!("Historical context only; do not reuse this run's submit state.\n{summary}")
+            } else if self.reconcile_only {
+                format!("Resume the recorded submission only. Selection changed: no new files, edits or commits are authorized. Verify live requests and finish remaining promotion and cleanup. Preserve and report all additional drafts.\n{summary}")
             } else {
                 summary
             }
         });
+        let submitted = self
+            .previous
+            .as_ref()
+            .filter(|_| !self.historical_only)
+            .map(|prior| {
+                prior
+                    .commits
+                    .iter()
+                    .filter(|commit| {
+                        prior.submit_ledger.groups.iter().any(|g| {
+                            g.branch.as_ref() == Some(&commit.branch)
+                                && (g.verified_head_sha.as_ref() == Some(&commit.oid)
+                                    || g.commit_receipts.iter().any(|r| r.head == commit.oid))
+                        })
+                    })
+                    .cloned()
+                    .collect()
+            })
+            .unwrap_or_default();
         PreparedCheckpoint {
             summary,
+            submitted,
+            reconcile_only: self.reconcile_only,
             ledger: self
                 .previous
                 .filter(|_| !self.historical_only)
@@ -164,6 +193,65 @@ fn is_interrupted(status: ActionSessionStatus) -> bool {
     )
 }
 
+// A changed selection may resume a fully submitted batch, not a new edit or
+// transfer. Never attach a different task just because the checkout is the same.
+fn can_reconcile_submission(
+    prior: &StoredActionSession,
+    request: &StartActionRequest,
+    action_id: &str,
+    prompt_hash: &str,
+    scope: &CheckoutScope<'_>,
+) -> bool {
+    let ledger = &prior.submit_ledger;
+    if !is_interrupted(prior.status)
+        || prior.action_id != action_id
+        || prior.action_prompt_hash != prompt_hash
+        || prior.prompt.trim() != request.extra_prompt.trim()
+        || scope.git_metadata_id.is_none()
+        || prior.git_metadata_id.as_deref() != scope.git_metadata_id
+        || prior.branch != scope.branch
+        || prior.initial_head.as_deref() != scope.head
+        || ledger.original_branch.as_deref() != Some(scope.branch)
+        || ledger.original_head.as_deref() != scope.head
+        || scope.head.is_none()
+        || prior.frozen_files.is_empty()
+        || scope.files.len() != request.selections.len()
+        || ledger.groups.is_empty()
+        || ledger.first_target.is_none()
+        || ledger.final_target.is_none()
+        || ledger.cleanup.is_some()
+        || !ledger.requires_promotion()
+        || ledger.groups.iter().any(|g| {
+            g.worktree_removed
+                || g.worktree_path.is_none()
+                || !matches!(g.pr_state.as_deref(), Some("merged" | "open"))
+                || g.pr_url.is_none()
+                || g.remote.is_none()
+                || !g.has_complete_receipts()
+                || !prior.commits.iter().any(|c| {
+                    g.branch.as_ref() == Some(&c.branch)
+                        && g.verified_head_sha.as_ref() == Some(&c.oid)
+                })
+        })
+    {
+        return false;
+    }
+    let submitted: HashSet<_> = ledger
+        .groups
+        .iter()
+        .flat_map(super::tools_submit::all_snapshots)
+        .map(|s| s.path.as_str())
+        .collect();
+    prior.frozen_files.iter().all(|old| {
+        submitted.contains(old.path.as_str())
+            && scope.files.iter().any(|f| {
+                f.file_id == old.file_id
+                    && f.path == old.path
+                    && f.previous_path == old.previous_path
+            })
+    })
+}
+
 fn can_resume_automatically(
     prior: &StoredActionSession,
     request: &StartActionRequest,
@@ -177,7 +265,8 @@ fn can_resume_automatically(
         return prior.action_id == action_id
             && prior.action_prompt_hash == prompt_hash
             && prior.prompt.trim() == request.extra_prompt.trim()
-            && matches_submission(prior, request, scope)
+            && (matches_submission(prior, request, scope)
+                || can_reconcile_submission(prior, request, action_id, prompt_hash, scope))
             && (interrupted || done && has_pending_worktree(&prior.submit_ledger));
     }
 
@@ -244,11 +333,15 @@ pub(super) fn load(
     let finished = prior.status == ActionSessionStatus::Done
         && ledger.cleanup.is_some()
         && !has_pending_worktree(ledger);
+    let matching = matches_submission(&prior, request, &scope);
+    let reconcile_only =
+        !matching && can_reconcile_submission(&prior, request, &action.id, prompt_hash, &scope);
     let historical_only = records_submission(ledger)
         && (prior.action_id != action.id
-            || !matches_submission(&prior, request, &scope)
+            || prior.action_prompt_hash != prompt_hash
+            || (!matching && !reconcile_only)
             || finished);
-    let edited_hashes = if historical_only {
+    let edited_hashes = if historical_only || reconcile_only {
         HashMap::new()
     } else {
         hydrate_verified_edited_hashes(root, &prior.edited_file_hashes, local_keep_paths)
@@ -256,6 +349,7 @@ pub(super) fn load(
     ActionCheckpoint {
         previous: Some(prior),
         historical_only,
+        reconcile_only,
         edited_hashes,
     }
 }

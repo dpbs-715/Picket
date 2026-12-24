@@ -60,6 +60,17 @@ pub struct SubmitReviewBase {
     pub head: String,
 }
 
+/// Recorded by Rust only after an isolated commit. Never used to authorize a transfer.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SubmitCommitReceipt {
+    pub base: SubmitReviewBase,
+    pub head: String,
+    pub worktree_path: String,
+    pub remote: Option<String>,
+    pub snapshots: Vec<SubmitPathPreflightSnapshot>,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SubmitGroupCheckpoint {
@@ -102,6 +113,9 @@ pub struct SubmitGroupCheckpoint {
     pub resolved_base: Option<SubmitReviewBase>,
     #[serde(default)]
     pub preflight_snapshots: Vec<SubmitPathPreflightSnapshot>,
+    /// Append-only cleanup evidence. The two transfer fields above describe only the latest batch.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub commit_receipts: Vec<SubmitCommitReceipt>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -243,6 +257,32 @@ pub struct SubmitSessionLedger {
 }
 
 impl SubmitGroupCheckpoint {
+    /// A legacy review snapshot only covers the repair, not the original transfer.
+    pub(crate) fn has_complete_receipts(&self) -> bool {
+        let Some(last) = self.commit_receipts.last() else {
+            return self.review_base.is_none();
+        };
+        self.verified_head_sha.as_ref() == Some(&last.head)
+            && self.preflight_snapshots == last.snapshots
+            && match &self.review_base {
+                Some(base) => self.commit_receipts.len() > 1 && base == &last.base,
+                None => self.commit_receipts.len() == 1,
+            }
+            && self
+                .commit_receipts
+                .windows(2)
+                .all(|pair| pair[0].head == pair[1].base.head)
+            && self.commit_receipts.iter().all(|receipt| {
+                self.branch.as_ref() == Some(&receipt.base.branch)
+                    && self.worktree_path.as_ref() == Some(&receipt.worktree_path)
+                    && receipt
+                        .remote
+                        .as_ref()
+                        .is_none_or(|name| Some(name) == self.remote.as_ref())
+                    && !receipt.snapshots.is_empty()
+            })
+    }
+
     // The target and named remote come from the submission, never by guessing from
     // a short Git revision. Callers must still prove coverage against the live ref.
     pub(crate) fn matches_merge_target(&self, remote: &str, target: &str) -> bool {
@@ -259,6 +299,10 @@ impl SubmitGroupCheckpoint {
 }
 
 impl SubmitSessionLedger {
+    pub(crate) fn needs_duplicate_cleanup(&self) -> bool {
+        self.requires_promotion() && !self.groups.is_empty() && self.cleanup.is_none()
+    }
+
     pub(crate) fn requires_promotion(&self) -> bool {
         self.final_target.is_some()
             || self.promotion.is_some()

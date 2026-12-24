@@ -423,7 +423,7 @@ async fn bidirectional_tool_call_roundtrip_and_cancellation_work() {
             Duration::from_secs(5),
             None,
             |_| Ok(()),
-            |call_id, tool_name, args| async move {
+            |call_id, tool_name, args, _| async move {
                 assert_eq!(call_id, "tc-1");
                 assert_eq!(tool_name, PiToolName::ReadRepoFile);
                 assert_eq!(args["path"], "src/auth.ts");
@@ -456,7 +456,7 @@ async fn bidirectional_tool_call_roundtrip_and_cancellation_work() {
             Duration::from_secs(5),
             None,
             |_| Ok(()),
-            |_, tool, _| {
+            |_, tool, _, _| {
                 dispatched.push(tool);
                 async { PiToolExecutionResult::success("ok") }
             },
@@ -483,7 +483,7 @@ async fn bidirectional_tool_call_roundtrip_and_cancellation_work() {
             Duration::from_secs(5),
             None,
             |_| Ok(()),
-            |_call_id, _tool_name, _args| {
+            |_call_id, _tool_name, _args, _| {
                 let sup = cancel_sup.clone();
                 async move {
                     let _ = sup.cancel("req-tool-cancel");
@@ -576,7 +576,7 @@ async fn tool_human_wait_pauses_total_timeout_large_frames_pass_and_explicit_err
             Duration::from_millis(100),
             None,
             |_| Ok(()),
-            move |_call_id, tool_name, args| {
+            move |_call_id, tool_name, args, _| {
                 let reply = large_reply.clone();
                 async move {
                     assert_eq!(tool_name, PiToolName::MessageUser);
@@ -635,7 +635,7 @@ async fn tool_human_wait_pauses_total_timeout_large_frames_pass_and_explicit_err
             Duration::from_secs(5),
             None,
             |_| Ok(()),
-            |_, _, _| async { PiToolExecutionResult::checkpoint_failure("checkpoint lost") },
+            |_, _, _, _| async { PiToolExecutionResult::checkpoint_failure("checkpoint lost") },
         )
         .await
         .unwrap_err();
@@ -657,7 +657,7 @@ async fn tool_human_wait_pauses_total_timeout_large_frames_pass_and_explicit_err
             Duration::from_secs(5),
             None,
             |_| Ok(()),
-            |_, _, _| async {
+            |_, _, _, _| async {
                 PiToolExecutionResult {
                     details: Some(serde_json::json!({"stopOnPolicyRejection": expected})),
                     ..PiToolExecutionResult::error(expected)

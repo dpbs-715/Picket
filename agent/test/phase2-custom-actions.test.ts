@@ -224,12 +224,15 @@ describe('Phase 2 Pi sidecar runCustomAction & generateCustomAction tool loops',
       queueMicrotask(() => runner.deliverToolResult?.({
         type: 'toolResult', requestId: event.requestId, callId: event.callId, ok: !check, isError: check,
         content: check ? 'exitCode: 1 · outputId: cmd-8' : event.args.search ? 'matched failure' : 'diagnostic tail',
+        ...(check ? { details: { checkpointSavedForBudget: true } } : {}),
       }));
     });
     await runner.run();
     expect(calls).toEqual(['run_repo_command', 'read_command_output', 'read_command_output']);
     expect(turns).toHaveLength(3);
     expect(turns[1]).toContain('outputId: cmd-8');
+    expect(turns[1]).toContain('Picket saved a checkpoint');
+    expect(turns[2].match(/Picket saved a checkpoint/g)).toHaveLength(1);
     expect(turns[2]).toContain('matched failure');
     expect(turns[2]).toContain('diagnostic tail');
   });

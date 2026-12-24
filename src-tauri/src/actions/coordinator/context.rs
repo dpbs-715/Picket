@@ -81,6 +81,8 @@ pub(super) struct ActionRunState {
     pub(super) wrote_repo: bool,
     pub(super) submit_ledger: SubmitSessionLedger,
     pub(super) submit_cleanup_started: bool,
+    pub(super) reconcile_only: bool,
+    pub(super) budget_warning: bool,
     // Resolution authority and text are never serialized or inherited by another run.
     pub(super) transfer_conflict: Option<super::tools_submit::TransferDecision>,
     pub(super) live_transfers: HashMap<PathBuf, crate::actions::session_store::SubmitReviewBase>,
@@ -209,6 +211,8 @@ impl ActionRunState {
             committed_edited_paths: HashSet::new(),
             wrote_repo: false,
             submit_cleanup_started: false,
+            reconcile_only: true,
+            budget_warning: false,
             transfer_conflict: None,
             live_transfers: HashMap::new(),
         }

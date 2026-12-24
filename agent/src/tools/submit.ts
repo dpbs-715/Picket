@@ -107,7 +107,7 @@ export function createFinalizeSubmitCleanupTool(bridge: ToolBridge): AgentTool<a
   return {
     name: 'finalize_submit_cleanup',
     label: 'Finish Submission Cleanup',
-    description: 'After verifying both merges, closing the associated Issues, and checking that the development branches have no other open requests or unintegrated work, use this once to execute verified local duplicate cleanup and exact-SHA remote branch deletion together. Check remoteResults and retainedPaths. An optional fastForwardRef identifies the eligible upstream for run_git merge --ff-only; no local update or branch deletion is scheduled. If available is false, no changes were made and the normal cleanup workflow still applies.',
+    description: 'After verifying both merges, closing the associated Issues, and checking that the development branches have no other open requests or unintegrated work, use this once to execute verified local duplicate cleanup and exact-SHA remote branch deletion together. Check remoteResults and retainedPaths. An optional fastForwardRef identifies the eligible upstream for run_git merge --ff-only; no local update or branch deletion is scheduled. If available is false or localError is present, preserve the worktrees and branches for recovery. Report pending cleanup, never success or manual deletion as a fallback.',
     parameters: { type: 'object', additionalProperties: false, properties: {} },
     executionMode: 'sequential',
     async execute(_toolCallId, _params, signal) {

@@ -10,6 +10,8 @@ use crate::{
 };
 use std::path::Path;
 
+pub(super) const KEEP_RECOVERY_EVIDENCE: &str = "Keep the submitted worktrees and branches until duplicate cleanup has been verified. Reconcile both targets and use finalize_submit_cleanup, or leave cleanup pending.";
+
 pub(super) async fn route(
     ctx: &ActionToolContext,
     cwd: &Path,
@@ -24,7 +26,11 @@ pub(super) async fn route(
         && (has_flag(rest, "--delete")
             || has_short_flag_char(rest, 'd')
             || has_short_flag_char(rest, 'D'));
-    if !(remove_tree || delete_branch || matches!(command, "merge" | "pull")) {
+    let delete_remote = command == "push"
+        && (has_flag(rest, "--delete")
+            || has_short_flag_char(rest, 'd')
+            || rest.iter().any(|arg| arg.starts_with(':')));
+    if !(remove_tree || delete_branch || delete_remote || matches!(command, "merge" | "pull")) {
         return None;
     }
     let error = |reason: &str| Some(PiToolExecutionResult::error(reason));
@@ -32,7 +38,13 @@ pub(super) async fn route(
         let Ok(state) = ctx.run_state.lock() else {
             return error("Action state is unavailable.");
         };
-        if state.submit_ledger.groups.is_empty()
+        if state.submit_ledger.needs_duplicate_cleanup()
+            && (remove_tree || delete_branch || delete_remote)
+        {
+            return error(KEEP_RECOVERY_EVIDENCE);
+        }
+        if delete_remote
+            || state.submit_ledger.groups.is_empty()
             || (!state.submit_cleanup_started && state.submit_ledger.cleanup.is_none())
         {
             return None;

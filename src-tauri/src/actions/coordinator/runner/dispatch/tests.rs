@@ -5,6 +5,65 @@ use crate::actions::coordinator::workspace_tests::file_and_shell::context;
 use std::{fs, os::unix::fs::PermissionsExt};
 
 #[tokio::test]
+async fn budget_notice_follows_a_saved_checkpoint_and_preserves_tool_results() {
+    let (_temp, ctx) = context().await;
+    let ctx = Arc::new(ctx);
+    let result = dispatch_with_budget(
+        ctx.clone(),
+        "budget".into(),
+        PiToolName::RunGit,
+        json!({"args":["rev-parse", "HEAD"]}),
+        true,
+    )
+    .await;
+    assert!(result.ok && result.content.contains("exitCode: 0"));
+    assert_eq!(result.details.unwrap()["checkpointSavedForBudget"], true);
+    let saved = crate::actions::session_store::load_all_sessions(&ctx.storage_dir);
+    assert_eq!(saved[0].run_id, ctx.run_id);
+    assert_eq!(saved[0].timeline.last().unwrap().state, "done");
+    ctx.run_state.lock().unwrap().reconcile_only = true;
+    for (name, args) in [
+        (
+            PiToolName::ManageSubmitWorktree,
+            json!({"op":"create", "fileIds":["@1"]}),
+        ),
+        (
+            PiToolName::RunGit,
+            json!({"args":["branch", "new-submission"]}),
+        ),
+        (PiToolName::CommitExactScope, json!({"fileIds":["@1"]})),
+        (
+            PiToolName::WriteRepoFile,
+            json!({"path":"extra.md", "content":"not allowed"}),
+        ),
+    ] {
+        let blocked = dispatch(ctx.clone(), "denied".into(), name, args).await;
+        assert!(
+            blocked.is_error && blocked.content.contains("continuation"),
+            "{}",
+            blocked.content
+        );
+    }
+    assert!(!ctx.root.join("extra.md").exists());
+    {
+        let mut state = ctx.run_state.lock().unwrap();
+        state.submit_ledger.final_target = Some("test".into());
+        state.submit_ledger.group_mut_or_insert("first");
+    }
+    let paused = ctx
+        .settle(Ok(
+            crate::pi_runtime::PiTaskOutcome::CustomActionCompleted {
+                summary: "everything done".into(),
+                links: vec![],
+            },
+        ))
+        .await
+        .unwrap();
+    assert_eq!(paused.session.status, ActionSessionStatus::Interrupted);
+    assert!(!paused.session.summary.contains("everything done"));
+}
+
+#[tokio::test]
 async fn policy_pause_preserves_the_original_scope_problem_and_follow_up() {
     let (_temp, ctx) = context().await;
     let mut first = PiToolExecutionResult::policy_rejection("submit_group_scope", "raw output");

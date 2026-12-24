@@ -336,7 +336,7 @@ where
             DISCOVER_IDLE_TIMEOUT,
             api_key_for_redaction.as_deref(),
             |_event| Ok(()),
-            move |_call_id, tool_name, args| {
+            move |_call_id, tool_name, args, _| {
                 let store = store_clone.clone();
                 let target = target_clone.clone();
                 let cb = Arc::clone(&cb_clone);

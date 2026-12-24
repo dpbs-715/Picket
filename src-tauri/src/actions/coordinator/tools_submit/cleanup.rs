@@ -106,12 +106,19 @@ pub(in crate::actions::coordinator) async fn clean_approved_groups(
             "No recorded original checkout for duplicate cleanup.".into(),
         ));
     };
-    let groups: Vec<_> = ledger
+    let mut groups: Vec<_> = ledger
         .groups
         .iter()
         .filter(|g| filter_ids.is_empty() || filter_ids.contains(&g.group_id))
         .cloned()
         .collect();
+    if ledger.requires_promotion() && groups.len() != ledger.groups.len() {
+        return Err(StepError::Failed(
+            "Two-stage cleanup requires all contributing groups. Use finalize_submit_cleanup."
+                .into(),
+        ));
+    }
+    super::history::prepare_cleanup(ctx, &mut groups).await?;
     let selected: HashSet<_> = groups
         .iter()
         .flat_map(|group| &group.preflight_snapshots)
@@ -121,7 +128,7 @@ pub(in crate::actions::coordinator) async fn clean_approved_groups(
         .groups
         .iter()
         .filter(|group| !filter_ids.is_empty() && !filter_ids.contains(&group.group_id))
-        .flat_map(|group| &group.preflight_snapshots)
+        .flat_map(super::history::all_snapshots)
         .any(|s| {
             selected.contains(s.path.as_str())
                 || s.previous_path

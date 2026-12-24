@@ -181,7 +181,13 @@ function runAgentTask(
               }
               return toolGuard ? toolGuard.beforeToolCall(ctx) : undefined;
             },
-            afterToolCall: toolGuard ? (ctx) => toolGuard.afterToolCall(ctx) : undefined,
+            afterToolCall: async (ctx) => {
+              await toolGuard?.afterToolCall(ctx);
+              if (!bridge.takeCheckpointNotice()) return undefined;
+              return { content: [...ctx.result.content, { type: 'text' as const,
+                text: 'Picket saved a checkpoint. Model wait time is running low. Record any newly verified MR state now. Do not start another long phase or repeat writes. Report unfinished steps and how to resume.',
+              }] };
+            },
             finishTurn: async () => (cancelled || bridge.getSettledOutcome() ? { action: 'end' as const } : undefined),
             streamFn: (targetModel, context, options) => models.streamSimple(targetModel, context, {
               ...options,

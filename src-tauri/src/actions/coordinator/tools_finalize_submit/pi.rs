@@ -16,7 +16,20 @@ pub(in crate::actions::coordinator) async fn finalize_submit_cleanup(
             if let Some(reference) = ctx.fast_forward_ref() {
                 body["fastForwardRef"] = json!(reference);
             }
-            PiToolExecutionResult::success(body.to_string())
+            // Keep the structured reply for the Agent even when no work was possible.
+            let pending = body["available"] == false
+                || body.get("localError").is_some()
+                || body.get("remoteError").is_some()
+                || body["remoteResults"]
+                    .as_array()
+                    .is_some_and(|items| items.iter().any(|item| item["deleted"] != true));
+            let mut reply = PiToolExecutionResult::success(body.to_string());
+            if pending {
+                reply.details = Some(json!({"cleanupPending":true}));
+            } else if body["remote"] == "attempted" {
+                reply.details = Some(json!({"savedSubmitMilestone":"promoted-cleanup"}));
+            }
+            reply
         }
         Err(error) => error.into(),
     }

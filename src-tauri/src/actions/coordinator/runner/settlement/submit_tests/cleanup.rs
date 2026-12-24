@@ -315,6 +315,15 @@ async fn submit_cleanup_remove_tool_checks_ownership_head_and_absence() {
     let (_dir, ctx, _) = split_submission().await;
     let group = ctx.stored().unwrap().submit_ledger.groups.remove(0);
     let path = Path::new(group.worktree_path.as_ref().unwrap());
+    let early = handle_manage_submit_worktree(
+        &ctx,
+        &json!({"op":"remove", "groupId":group.group_id}),
+        "Remove".into(),
+    )
+    .await;
+    assert!(early.is_error && path.exists());
+    let cleanup = handle_cleanup_submit_duplicates(&ctx, "local", &json!({}), "Local".into()).await;
+    assert!(cleanup.ok, "{}", cleanup.content);
     let mut request = json!({"op":"remove", "groupId":"not-owned"});
     let remove =
         async |args: &Value| handle_manage_submit_worktree(&ctx, args, "Remove".into()).await;

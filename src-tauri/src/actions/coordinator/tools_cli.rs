@@ -657,6 +657,17 @@ pub(super) async fn handle_run_git(
     {
         return result;
     }
+    if !is_read_only
+        && ctx.run_state.lock().is_ok_and(|state| state.reconcile_only)
+        && raw_args
+            .iter()
+            .find(|arg| !arg.starts_with('-'))
+            .is_none_or(|cmd| cmd != "fetch")
+    {
+        return PiToolExecutionResult::error(
+            "This continuation can fetch and perform verified submit cleanup only. Do not write to the checkout or start a new submission.",
+        );
+    }
     match execute_action_git(ctx, &effective_cwd, &raw_args, is_read_only, status_label).await {
         Ok(output) => ctx.outputs().cli_result(&output, args),
         Err(error) => error.into(),

@@ -1,7 +1,7 @@
 //! Assemble the restricted Pi command separately from the Rust-only tool context.
 use super::{
     Run, action_error,
-    dispatch::dispatch,
+    dispatch::dispatch_with_budget,
     preparation::{Prepared, Scope},
 };
 use crate::{
@@ -39,13 +39,18 @@ impl Run<'_> {
             )
             .await?;
         let checkpoint = std::mem::take(&mut prepared.checkpoint).prepare();
+        if checkpoint.reconcile_only {
+            prepared.scope.restrict_to_cleanup(&checkpoint.ledger);
+        }
         let (command, context) = self.command(&prepared, checkpoint.summary);
-        let state = self.initial_state(
+        let mut state = self.initial_state(
             &mut prepared,
             checked,
             checkpoint.ledger,
             checkpoint.edited_hashes,
         );
+        state.commits = checkpoint.submitted;
+        state.reconcile_only = checkpoint.reconcile_only;
         let key = std::mem::take(&mut prepared.model.api_key);
         let ctx = self.tool_context(prepared, state, raw_emit);
         let initial = ctx.stored()?;
@@ -73,7 +78,9 @@ impl Run<'_> {
                 self.profile.idle_timeout,
                 (!key.trim().is_empty()).then_some(key.as_str()),
                 |_| Ok(()),
-                move |call_id, name, args| dispatch(Arc::clone(&tools), call_id, name, args),
+                move |call_id, name, args, checkpoint_due| {
+                    dispatch_with_budget(Arc::clone(&tools), call_id, name, args, checkpoint_due)
+                },
             )
             .await;
         ctx.settle(outcome).await
@@ -109,7 +116,11 @@ impl Run<'_> {
             action_label: prepared.action.label.clone(),
             action_prompt: prepared.action.prompt.clone(),
             extra_prompt: req.extra_prompt.clone(),
-            selected_files: scope.files.iter().map(plan_file).collect(),
+            selected_files: if scope.selections.is_empty() {
+                vec![]
+            } else {
+                scope.files.iter().map(plan_file).collect()
+            },
             unselected_paths: scope.unselected_paths.clone(),
             local_keep_paths: scope.local_keep_paths.clone(),
             recent_commits: (!scope.recent_commits.is_empty())

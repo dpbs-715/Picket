@@ -39,6 +39,13 @@ export class ToolBridge {
   private counter = 0;
   private aborted = false;
   private settledOutcome: HostSettledOutcome | undefined;
+  private checkpointNotice = false;
+
+  takeCheckpointNotice(): boolean {
+    const notice = this.checkpointNotice;
+    this.checkpointNotice = false;
+    return notice;
+  }
 
   constructor(
     private readonly envelope: { requestId: string; context: RequestContext },
@@ -105,6 +112,10 @@ export class ToolBridge {
     const entry = this.pending.get(result.callId);
     if (!entry) return false;
     this.pending.delete(result.callId);
+    if (typeof result.details === 'object' && result.details !== null
+      && 'checkpointSavedForBudget' in result.details && result.details.checkpointSavedForBudget === true) {
+      this.checkpointNotice = true;
+    }
     const settled = extractHostSettledOutcome(result);
     if (settled) {
       this.settledOutcome = settled;

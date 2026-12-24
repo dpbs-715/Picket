@@ -18,7 +18,7 @@
   "message": {
     "id": "card-47",
     "kind": "question",
-    "title": "Merge into test recorded. Cleanup pending.",
+    "title": "Merge into test recorded. Cleanup pending locally.",
     "description": "Cleanup pending",
     "scope": "test",
     "options": [
