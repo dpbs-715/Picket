@@ -1,0 +1,6 @@
+[data-slot='toggle-group-indicator'], [data-slot='tabs-indicator'] {
+  position: absolute;
+  inset-block: 2px;
+  pointer-events: none;
+  transform-origin: left center;
+}

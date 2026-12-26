@@ -114,6 +114,7 @@ Use **Custom Actions** for recurring Git tasks, or switch to **Run** to manage l
 
 - **Pinned Compact Mode**: Collapse the workbench into a floating two-row bar pinned above other windows, with quick drawers to switch branches, toggle files, pick actions, or control services.
 - **Menu bar residency**: Closing the main window leaves active tasks and local services running. Check multi-repository status, open logs, or stop services directly from the macOS menu bar.
+- **Motion & accessibility**: The highlight stretches and springs into place when you switch between **Git** and **Run**, change settings or action modes, or switch log tabs. Content switches immediately. Turn on **Reduce Motion** in macOS to skip the animation.
 - **Native appearance & signed updates**: Supports English and Simplified Chinese, System / Dark / Light themes, native **Liquid Glass** on macOS 26+ (respecting Reduce Transparency and Increase Contrast), and signed in-app updates under **Settings → General → Version**.
 
 <table>

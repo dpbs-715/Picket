@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef } from 'react';
 import type { RunProcessStatus } from '../../../shared/run-protocol';
 import { useI18n } from '../../i18n';
 import { Icon, IconButton, type IconName } from '../../ui/controls';
-import { TabsList, TabsTrigger } from '../../ui/shadcn/tabs';
+import { TabsIndicator, TabsList, TabsTrigger } from '../../ui/shadcn/tabs';
 
 export interface ToolsWindowTab {
   id: string;
@@ -47,7 +47,7 @@ export function ToolsWindowTabs({ tabs, activeId, onClose }: ToolsWindowTabsProp
     updateOverflow();
     const observer = new ResizeObserver(updateOverflow);
     observer.observe(list);
-    for (const tab of list.children) observer.observe(tab);
+    for (const tab of list.querySelectorAll('.run-logs-tab')) observer.observe(tab);
     list.addEventListener('scroll', updateOverflow);
     list.addEventListener('wheel', scrollTabs, { passive: false });
     return () => {
@@ -76,6 +76,8 @@ export function ToolsWindowTabs({ tabs, activeId, onClose }: ToolsWindowTabsProp
       ) : (
         <TabsList ref={tabListRef} className="run-logs-tabs" activateOnFocus aria-label={t.gitHistory.toolsWindow}
           tabIndex={-1} data-tauri-drag-region>
+          {/* On open/close, snap to the new strip instead of chasing a removed tab. */}
+          <TabsIndicator key={tabs.length} value={activeId} target=".run-logs-tab.is-active" />
           {tabs.map((tab, index) => {
             const isActive = index === activeIndex;
             return (

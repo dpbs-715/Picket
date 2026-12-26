@@ -16,7 +16,7 @@ import { Button } from '../../ui/shadcn/button';
 import { Checkbox } from '../../ui/shadcn/checkbox';
 import { FieldLabel } from '../../ui/shadcn/field';
 import { Input } from '../../ui/shadcn/input';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../ui/shadcn/tabs';
+import { Tabs, TabsContent, TabsIndicator, TabsList, TabsTrigger } from '../../ui/shadcn/tabs';
 import { Textarea } from '../../ui/shadcn/textarea';
 import { ThinkingLevelField } from '../settings/ThinkingLevelField';
 import {
@@ -165,10 +165,11 @@ export function CustomActionModal(props: Props) {
 
           {!isEditing && (
             <TabsList className="action-mode-tabs" aria-label={t.actions.creationModeLabel}>
-              <TabsTrigger value="manual" className={mode === 'manual' ? 'is-active' : ''} disabled={generating}>
+              <TabsIndicator value={mode} />
+              <TabsTrigger value="manual" disabled={generating}>
                 <Icon name="pencil" />{t.actions.modeManual}
               </TabsTrigger>
-              <TabsTrigger value="create" className={mode === 'create' ? 'is-active' : ''} disabled={generating}>
+              <TabsTrigger value="create" disabled={generating}>
                 <Icon name="sparkles" />{t.actions.modeCreateWithPi}
               </TabsTrigger>
             </TabsList>

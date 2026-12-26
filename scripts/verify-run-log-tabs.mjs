@@ -159,6 +159,13 @@ export async function verifyRunLogTabs({ send, evaluate, navigate, capture }) {
     && (document.querySelector('.run-logs-command')?.textContent.trim() ?? null) === ${JSON.stringify(command)}
     && !!document.querySelector('${emptyHeading}') === ${count === 0}
   `, `Expected ${count} Run Logs tabs with ${command ?? 'no selection'}`);
+  const expectHighlight = () => waitFor(`(() => {
+    const indicator = document.querySelector('.run-logs-tabs [data-slot="tabs-indicator"]');
+    const tab = document.querySelector('.run-logs-tab.is-active').getBoundingClientRect();
+    const fill = indicator.getBoundingClientRect();
+    return Math.abs(fill.left - tab.left) < 0.5 && Math.abs(fill.width - tab.width) < 0.5
+      && getComputedStyle(indicator).pointerEvents === 'none';
+  })()`, 'The moving highlight must cover the selected log tab, including its Close control');
   const closeTab = (index) => evaluate(`document.querySelectorAll('.run-logs-tab-close')[${index}].click()`);
   const pressKey = async (key, keyCode, code = key) => {
     await send('Input.dispatchKeyEvent', { type: 'keyDown', key, code, windowsVirtualKeyCode: keyCode });
@@ -228,6 +235,7 @@ export async function verifyRunLogTabs({ send, evaluate, navigate, capture }) {
     return tabs.scrollLeft > 0 && selected.getBoundingClientRect().right <= tabs.getBoundingClientRect().right + 1
       && document.activeElement.matches('${activeTab}');
   })()`), 'Keyboard selection should reveal the last tab without losing focus');
+  await expectHighlight();
 
   await evaluate(`window.runLogsFixture.setAppearance('zh', 'light', false)`);
   await waitFor(`document.documentElement.dataset.theme === 'light' && document.documentElement.lang === 'zh-CN'
@@ -311,6 +319,7 @@ export async function verifyRunLogTabs({ send, evaluate, navigate, capture }) {
   assert.equal(await evaluate(`document.querySelector('${filter}').value`), '', 'A log filter must not hide another service’s output');
   await closeTab(0);
   await expectLayout(2, '$ pnpm build:test');
+  await expectHighlight();
 
   await evaluate(`document.querySelector('.run-logs-tab-close').focus()`);
   await pressKey(' ', 32, 'Space');

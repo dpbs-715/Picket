@@ -198,18 +198,18 @@ export function ContextHeader(props: Props) {
         </div>}
       </div>
       {worktree && (
-        <ToggleGroup className="main-view-switch" aria-label={t.run.viewSwitchLabel} value={activeView}
+        <ToggleGroup sliding className="main-view-switch" aria-label={t.run.viewSwitchLabel} value={activeView}
           onValueChange={(view) => { close(); props.onSelectMainView?.(view); }}>
           <ToggleGroupItem
             value="git"
-            className={`main-view-tab ${activeView === 'git' ? 'is-active' : ''}`}
+            className="main-view-tab"
             data-main-view="git"
           >
             {t.run.gitTabLabel}
           </ToggleGroupItem>
           <ToggleGroupItem
             value="run"
-            className={`main-view-tab ${activeView === 'run' ? 'is-active' : ''} ${activeRunCount > 0 ? 'has-running' : ''}`}
+            className={`main-view-tab ${activeRunCount > 0 ? 'has-running' : ''}`}
             data-main-view="run"
             data-run-trigger
             title={activeRunCount > 0 ? t.run.runningBadgeTitle(activeRunCount) : t.run.runTabLabel}

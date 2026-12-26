@@ -75,7 +75,7 @@ export function GeneralSection(props: GeneralSectionProps) {
 
         <div className="settings-row-item">
           <span className="settings-row-label">{t.settings.commitLanguage}</span>
-          <ToggleGroup className="segmented-control" data-setting-group="commit-language" aria-label={t.settings.commitLanguage}
+          <ToggleGroup sliding className="segmented-control" data-setting-group="commit-language" aria-label={t.settings.commitLanguage}
             value={props.commitLanguage} onValueChange={props.onCommitLanguage}>
             {LANGUAGE_OPTIONS.map((option) => <ToggleGroupItem key={option.id} value={option.id}>{option.label}</ToggleGroupItem>)}
           </ToggleGroup>
@@ -89,7 +89,7 @@ export function GeneralSection(props: GeneralSectionProps) {
 
         <div className="settings-row-item">
           <span className="settings-row-label">{t.settings.appLanguage}</span>
-          <ToggleGroup className="segmented-control" data-setting-group="app-language" aria-label={t.settings.appLanguage}
+          <ToggleGroup sliding className="segmented-control" data-setting-group="app-language" aria-label={t.settings.appLanguage}
             value={props.locale} onValueChange={props.onLocale}>
             {LANGUAGE_OPTIONS.map((option) => <ToggleGroupItem key={option.id} value={option.id}>{option.label}</ToggleGroupItem>)}
           </ToggleGroup>
@@ -97,7 +97,7 @@ export function GeneralSection(props: GeneralSectionProps) {
 
         <div className="settings-row-item">
           <span className="settings-row-label">{t.settings.appTheme}</span>
-          <ToggleGroup className="segmented-control" data-setting-group="app-theme" aria-label={t.settings.appTheme}
+          <ToggleGroup sliding className="segmented-control" data-setting-group="app-theme" aria-label={t.settings.appTheme}
             value={props.theme} onValueChange={props.onTheme}>
             {APP_THEMES.map((option) => (
               <ToggleGroupItem key={option} value={option} data-theme-option={option}>

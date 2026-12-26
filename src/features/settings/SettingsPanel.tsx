@@ -6,7 +6,6 @@ import type { UpdateStateSnapshot } from '../../../shared/update-protocol';
 import { useI18n } from '../../i18n';
 import { IconButton } from '../../ui/controls';
 import { Overlay, type OverlayVariant } from '../../ui/Overlay';
-import { useInstantMotion } from '../../ui/motion';
 import { Alert } from '../../ui/shadcn/alert';
 import { Tabs, TabsContent, TabsIndicator, TabsList, TabsTrigger } from '../../ui/shadcn/tabs';
 import type { EditorId } from '../workbench/state/workbench';
@@ -65,7 +64,6 @@ interface Props {
 
 export function SettingsPanel(props: Props) {
   const { t } = useI18n();
-  const instantMotion = useInstantMotion();
   const [activeTab, setActiveTab] = useState<SettingsTabId>(() => (props.focusModels ? 'models' : 'general'));
   const content = useRef<HTMLDivElement>(null);
 
@@ -103,7 +101,7 @@ export function SettingsPanel(props: Props) {
             activateOnFocus
             aria-label={t.settings.tabsLabel}
           >
-            <TabsIndicator className={`tab-active-indicator ${instantMotion ? 'is-instant' : ''}`} aria-hidden="true" />
+            <TabsIndicator value={activeTab} className="tab-active-indicator" />
             <TabsTrigger
               id="settings-tab-general"
               value="general"

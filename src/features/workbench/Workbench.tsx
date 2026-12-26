@@ -21,6 +21,7 @@ import { RepositoryCloneDock } from './components/RepositoryCloneDock';
 import { WorkbenchOverlays } from './components/WorkbenchOverlays';
 import { pendingRepositoryPicker } from './hooks/commandHandlers';
 import { useDockResize } from './hooks/useDockResize';
+import { useMainViewMotion } from './hooks/useMainViewMotion';
 import { useNoticeFeedback } from './hooks/useNoticeFeedback';
 import { useOpenActionLink } from './hooks/useOpenActionLink';
 import { useOpenGitHistory } from './hooks/useOpenGitHistory';
@@ -400,6 +401,7 @@ export function Workbench({
   }
 
   const effectiveMainView: WorkbenchMainView = worktree ? activeMainView : 'git';
+  useMainViewMotion(workbenchContentRef, effectiveMainView, worktree?.worktreeId);
 
   const syncNativeWindowTheme = useCallback(
     (nextTheme: AppTheme) => windowController.setTheme?.(nextTheme) ?? Promise.resolve(),

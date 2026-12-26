@@ -25,6 +25,7 @@ export function ThinkingLevelField(props: Props) {
         <HelpTip align="start" label={t.modelForm.thinkingLevelTipLabel} text={copy.thinkingLevelTipText} />
       </div>
       <ToggleGroup<ModelThinkingLevel | 'inherit'>
+        sliding
         className="segmented-control"
         data-field="thinking-level"
         aria-label={copy.thinkingLevelLabel}

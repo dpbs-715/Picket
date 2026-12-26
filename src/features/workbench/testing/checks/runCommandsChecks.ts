@@ -246,6 +246,12 @@ export async function runRunCommandsChecks(harness: BrowserCheckHarness) {
     'Starting a service must update Run tab running indicator, show clickable port chip, and render live last-line output preview',
   );
 
+  await waitUntil(() => {
+    const selection = runTab.parentElement!.querySelector('[data-slot="toggle-group-indicator"]')?.getBoundingClientRect();
+    const target = runTab.getBoundingClientRect();
+    return !!selection && Math.abs(selection.left - target.left) < 0.5 && Math.abs(selection.width - target.width) < 0.5;
+  }, 'The active Run highlight must resize with the running service count');
+
   const runningCard = document.querySelector<HTMLElement>('.run-service-card.is-running')!;
   const edit = runningCard.querySelector<HTMLButtonElement>('[aria-label="Edit"]');
   assert(edit && !edit.disabled && Number(getComputedStyle(edit).opacity) >= 0.45

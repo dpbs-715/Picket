@@ -561,6 +561,15 @@ export async function runSettingsUpdaterMotionChecks(harness: BrowserCheckHarnes
       && Math.abs(indicator.getBoundingClientRect().width - generalTab.getBoundingClientRect().width) <= 2,
     'Settings tab indicator aligned with General',
   );
+  const language = document.querySelector<HTMLElement>('[data-setting-group="commit-language"]')!;
+  const alternative = language.querySelector<HTMLButtonElement>('[aria-pressed="false"]')!;
+  await clickElement(alternative);
+  await waitUntil(() => {
+    const fill = language.querySelector('[data-slot="toggle-group-indicator"]')?.getBoundingClientRect();
+    const target = alternative.getBoundingClientRect();
+    return alternative.ariaPressed === 'true' && !!fill && Math.abs(fill.left - target.left) < 0.5
+      && Math.abs(fill.width - target.width) < 0.5;
+  }, 'Commit language highlight follows the selected label');
   await act(async () => { generalTab.focus(); });
   await pressKey(generalTab, 'ArrowRight');
   assert(modelsTab.getAttribute('aria-selected') === 'true', 'Arrow keys must activate the next Settings tab');

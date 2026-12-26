@@ -124,8 +124,18 @@ async function checkDraftCancellation({ mount, waitUntil, checks }: BrowserCheck
   await click('Switch primary action');
   await click('Manage Actions…');
   await click('Create with Picket');
+  type(document.querySelector<HTMLTextAreaElement>('.create-pi-pane textarea')!, 'Draft a review action');
+  const modes = document.querySelector<HTMLElement>('.action-mode-tabs')!;
+  const indicator = modes.querySelector<HTMLElement>('[data-slot="tabs-indicator"]')!;
+  for (const tab of modes.querySelectorAll<HTMLButtonElement>('[role="tab"]')) {
+    await clickElement(tab);
+    await waitUntil(() => tab.ariaSelected === 'true' && !indicator.hidden
+      && Math.abs(indicator.getBoundingClientRect().left - tab.getBoundingClientRect().left) < 1,
+    `Action mode highlight follows ${tab.textContent}`);
+  }
   const input = document.querySelector<HTMLTextAreaElement>('.create-pi-pane textarea')!;
-  type(input, 'Draft a review action');
+  const restoredDraft = input.value;
+  assert(restoredDraft === 'Draft a review action', 'Switching action modes must preserve the draft');
   await click('Generate Draft');
   assert(document.querySelector('.create-pi-pane .form-result')?.textContent === 'Generation failed', 'Generation failures must be visible');
   type(input, 'Review the latest changes');

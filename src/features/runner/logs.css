@@ -123,6 +123,8 @@ button:disabled {
 }
 
 .run-logs-tabs {
+  position: relative;
+  isolation: isolate;
   display: flex;
   gap: 2px;
   min-width: 0;
@@ -173,11 +175,18 @@ button:disabled {
 }
 
 .run-logs-tab.is-active {
-  background: var(--logs-active);
+  background: transparent;
   color: var(--logs-text-strong);
 }
 
-.run-logs-tab.is-active::after {
+.run-logs-tabs > [data-slot='tabs-indicator'] {
+  inset-block: 4px 0;
+  border-radius: 7px 7px 0 0;
+  background: var(--logs-active);
+  z-index: -1;
+}
+
+.run-logs-tabs > [data-slot='tabs-indicator']::after {
   content: '';
   position: absolute;
   inset: auto 10px 0;

@@ -40,6 +40,17 @@
   pointer-events: none;
 }
 
+/* Only the control under direct interaction responds. Selecting a directory
+   or scrolling virtual rows must not play an entrance on every file. */
+@media (prefers-reduced-motion: no-preference) {
+  [data-slot='checkbox']:is(:hover, :focus):not([data-disabled]) > [data-slot='checkbox-indicator'] {
+    transition: transform var(--motion-base, 150ms) var(--ease-spring, ease-out), opacity var(--motion-fast, 110ms) var(--ease-out);
+
+    &[data-starting-style] { transform: scale(.55) rotate(-12deg); opacity: .4; }
+    &[data-ending-style] { transform: scale(.7); opacity: 0; }
+  }
+}
+
 [data-slot='checkbox-indicator'] svg { width: 12px; height: 12px; }
 [data-slot='checkbox-indicator']:not([data-indeterminate]) [data-mixed-mark],
 [data-slot='checkbox-indicator'][data-indeterminate] [data-checkmark] { display: none; }

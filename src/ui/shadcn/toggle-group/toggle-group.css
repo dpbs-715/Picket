@@ -1,0 +1,16 @@
+[data-slot='toggle-group'][data-sliding] {
+  position: relative;
+  isolation: isolate;
+}
+
+[data-slot='toggle-group-indicator'] {
+  z-index: -1;
+  border-radius: var(--selection-radius);
+  background: var(--selection-fill);
+  border: 1px solid var(--selection-border);
+  box-shadow: var(--selection-shadow);
+}
+
+[data-slot='toggle-group'][data-disabled] > [data-slot='toggle-group-indicator'] {
+  opacity: .38;
+}

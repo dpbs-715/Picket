@@ -8,6 +8,7 @@ import { verifyBranchMenuFocus } from './verify-branch-menu-focus.mjs';
 import { verifyGitHistory } from './verify-git-history.mjs';
 import { verifyProgressButton } from './verify-progress-button.mjs';
 import { verifyRunLogTabs } from './verify-run-log-tabs.mjs';
+import { verifySelectionMotion } from './verify-selection-motion.mjs';
 import { verifyWindowBundles } from './verify-window-bundles.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -317,13 +318,14 @@ try {
     const screenshot = await send('Page.captureScreenshot', { format: 'png' });
     writeFileSync(join(screenshotDestination, name), Buffer.from(screenshot.data, 'base64'));
   } : undefined;
+  await verifySelectionMotion({ send, evaluate, navigate });
   await verifyBranchMenuFocus({ send, evaluate, navigate, capture });
   const progressHoverAppearanceCases = await verifyProgressButton({ send, evaluate, navigate, capture });
   await verifyRunLogTabs({ send, evaluate, navigate, capture });
   await verifyGitHistory({ send, evaluate, navigate, capture });
   await send('Emulation.setDeviceMetricsOverride', { width: 400, height: 700, deviceScaleFactor: 1, mobile: false });
   if (browserErrors.length) throw new Error(`Viewport geometry browser console errors:\n${browserErrors.join('\n')}`);
-  console.log(JSON.stringify({ minFullViewport400x480Verified: true, fileDiffButtonPressVerified: true, compactViewport400x86Verified: true, branchMenuFocusVerified: true, progressHoverAppearanceCases, runLogTabsVerified: true, gitLogVerified: true }));
+  console.log(JSON.stringify({ minFullViewport400x480Verified: true, fileDiffButtonPressVerified: true, compactViewport400x86Verified: true, selectionMotionVerified: true, branchMenuFocusVerified: true, progressHoverAppearanceCases, runLogTabsVerified: true, gitLogVerified: true }));
   const { build } = await import('vite');
   let chunkLimitKB;
   const production = await build({
