@@ -23,9 +23,7 @@ pub(super) async fn execute(
     stdin: Option<&str>,
     files: &[(String, String)],
 ) -> Result<CommandOutput, String> {
-    let temp = tempfile::Builder::new()
-        .prefix("picket-shell-")
-        .tempdir()
+    let temp = crate::temporary::ScratchDir::shell()
         .map_err(|error| format!("Cannot prepare isolated shell: {error}"))?;
     let root = temp
         .path()

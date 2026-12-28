@@ -7,6 +7,7 @@
 //! Never stores API keys, `commitToken`s, `branchToken`s, or platform credentials.
 
 mod commit_steps;
+pub(super) mod history;
 mod reconcile;
 mod schema;
 mod storage_io;
@@ -26,9 +27,8 @@ pub use schema::{
     now_millis, utc_timestamp_compact,
 };
 
-use self::storage_io::{
-    apply_dismiss_unlocked, load_store_unlocked, save_store_unlocked, sessions_file_path,
-};
+pub(super) use self::storage_io::sessions_file_path;
+use self::storage_io::{apply_dismiss_unlocked, load_store_unlocked, save_store_unlocked};
 use crate::{
     actions::{
         message_user::format_card_for_checkpoint,

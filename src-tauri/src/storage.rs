@@ -9,6 +9,8 @@
 //! - Corrupted or incompatible JSON files are preserved via bounded `0600` `.corrupt.<ts>.bak`
 //!   copies instead of being silently lost on subsequent saves.
 
+pub(crate) mod cleanup;
+
 use crate::time;
 use serde::Serialize;
 use std::{

@@ -8,6 +8,7 @@ use super::{
     types::CustomActionLink,
 };
 use crate::command_output::{CaptureError, CommandOutput, capture_tool_output};
+use crate::temporary::ScratchDir;
 use std::{
     ffi::OsStr,
     fs,
@@ -17,7 +18,6 @@ use std::{
     process::Stdio,
     time::{Duration, Instant},
 };
-use tempfile::NamedTempFile;
 use tokio::process::Command;
 
 const CLI_EXEC_TIMEOUT: Duration = Duration::from_secs(60);
@@ -243,39 +243,39 @@ pub async fn exec_controlled_platform_cli(
     } else {
         None
     };
-    let _temp_body: Option<NamedTempFile> =
-        if let (Some(text), Some(flag)) = (body_text, body_value_flag) {
-            final_args.extend([flag.to_owned(), text.to_owned()]);
-            None
-        } else if let Some(text) = body_text {
-            let flag = body_flag
-                .map(str::trim)
-                .filter(|f| {
-                    matches!(
-                        *f,
-                        "--body-file" | "--description-file" | "-F" | "--notes-file"
-                    )
-                })
-                .unwrap_or(if cli == "gh" {
-                    "--body-file"
-                } else {
-                    "--description-file"
-                });
-            let mut temp = tempfile::Builder::new()
-                .prefix("picket-cli-body-")
-                .suffix(".md")
-                .tempfile()
-                .map_err(|err| format!("Failed to create temporary Markdown body file: {err}"))?;
-            temp.write_all(text.as_bytes())
-                .map_err(|err| format!("Failed to write temporary Markdown body file: {err}"))?;
-            temp.flush()
-                .map_err(|err| format!("Failed to flush temporary Markdown body file: {err}"))?;
-            final_args.push(flag.to_owned());
-            final_args.push(temp.path().to_string_lossy().into_owned());
-            Some(temp)
-        } else {
-            None
-        };
+    let _temp_body = if let (Some(text), Some(flag)) = (body_text, body_value_flag) {
+        final_args.extend([flag.to_owned(), text.to_owned()]);
+        None
+    } else if let Some(text) = body_text {
+        let flag = body_flag
+            .map(str::trim)
+            .filter(|f| {
+                matches!(
+                    *f,
+                    "--body-file" | "--description-file" | "-F" | "--notes-file"
+                )
+            })
+            .unwrap_or(if cli == "gh" {
+                "--body-file"
+            } else {
+                "--description-file"
+            });
+        let directory = ScratchDir::cli()
+            .map_err(|err| format!("Failed to prepare temporary Markdown directory: {err}"))?;
+        let mut temp = tempfile::Builder::new()
+            .suffix(".md")
+            .tempfile_in(directory.path())
+            .map_err(|err| format!("Failed to create temporary Markdown body file: {err}"))?;
+        temp.write_all(text.as_bytes())
+            .map_err(|err| format!("Failed to write temporary Markdown body file: {err}"))?;
+        temp.flush()
+            .map_err(|err| format!("Failed to flush temporary Markdown body file: {err}"))?;
+        final_args.push(flag.to_owned());
+        final_args.push(temp.path().to_string_lossy().into_owned());
+        Some((temp, directory))
+    } else {
+        None
+    };
 
     let mut cmd = Command::new(&binary);
     cmd.current_dir(worktree_root)

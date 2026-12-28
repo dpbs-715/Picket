@@ -36,6 +36,7 @@ fn permits(owner: &str, dependency: &str) -> bool {
                 | "i18n"
                 | "process_group"
                 | "repo_lock"
+                | "temporary"
                 | "time"
         ),
         "workbench" | "actions" | "runner" => {

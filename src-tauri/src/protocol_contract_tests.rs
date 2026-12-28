@@ -39,6 +39,25 @@ const TRAY_STATE_FIXTURE: &str = include_str!("../../shared/fixtures/tray-state.
 const WORKBENCH_SAVE_FIXTURE: &str = include_str!("../../shared/fixtures/workbench-save.json");
 
 #[test]
+fn local_cleanup_matches_shared_golden_contract() {
+    use crate::storage::cleanup::{CleanupReport, CleanupSelection};
+    let fixture: Value =
+        serde_json::from_str(include_str!("../../shared/fixtures/local-cleanup.json")).unwrap();
+    let mut selection = fixture["selection"].clone();
+    let request: CleanupSelection = serde_json::from_value(selection.clone()).unwrap();
+    assert_eq!(serde_json::to_value(request).unwrap(), selection);
+    selection["temporary"]["path"] = "forbidden".into();
+    assert!(serde_json::from_value::<CleanupSelection>(selection).is_err());
+    let report = CleanupReport {
+        temporary_removed: 1,
+        removed_run_ids: vec!["run-finished".into()],
+        skipped: 1,
+        failed: false,
+    };
+    assert_eq!(serde_json::to_value(report).unwrap(), fixture["report"]);
+}
+
+#[test]
 fn repository_clone_matches_shared_golden_contract() {
     use crate::repository::clone::types::*;
     let fixture: Value =

@@ -23,7 +23,7 @@ struct SessionsVersionHeader {
     version: u8,
 }
 
-pub(super) fn sessions_file_path(storage_dir: &Path) -> PathBuf {
+pub(in crate::actions) fn sessions_file_path(storage_dir: &Path) -> PathBuf {
     storage_dir.join(ACTION_SESSIONS_FILE)
 }
 

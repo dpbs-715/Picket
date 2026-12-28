@@ -24,6 +24,7 @@ mod runner;
 mod skills;
 mod startup_splash;
 mod storage;
+mod temporary;
 mod time;
 mod tools_window;
 mod tray;
@@ -189,6 +190,8 @@ fn main() {
                 tools_window::set_run_log_target,
                 commands::workbench::load_workbench_state,
                 commands::workbench::save_workbench_state,
+                commands::workbench::preview_local_cleanup,
+                commands::workbench::clean_local_data,
                 commands::workbench::finish_workbench_restore,
                 commands::models::test_model_connection,
                 commands::models::list_provider_models,

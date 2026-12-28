@@ -170,6 +170,7 @@ Open file diffs and jump to code from review findings in your preferred editor. 
 ## Security & Privacy
 
 - **Local storage**: Settings live in `~/.picket/`, with API keys stored separately in `~/.picket/credentials.json`.
+- **Manual cleanup**: In **Settings → General → Cache & history**, review the counts and select idle temporary folders or completed task history across all repositories. Confirming history deletion permanently removes those messages and follow-up context, not Git commits. Picket skips active or recoverable tasks and only removes marked, unlocked folders left by IDE diffs, isolated shell commands and CLI requests. Older unmarked folders, settings, credentials and repository files are left alone. Settings scrolls to reveal the cleanup list, results and manual update checks when needed. Background checks leave your scroll position alone.
 - **Protected key reveal**: Viewing a saved key requires Touch ID or your macOS login password, and automatically hides after 30 seconds or when the window loses focus.
 - **Isolated credentials**: Picket starts with no repositories or models configured. Git and platform actions reuse your existing local sign-ins.
 - **Controlled execution**: The native Rust layer validates Git writes, file edits, and local commands before execution.

@@ -1,6 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { decodeActionSessionSnapshot, decodeCustomActionConfig, isMatchingActionTarget, type SessionRecoveryRequest } from './custom-action-protocol';
+import { decodeCleanupReport, decodeCleanupSelection } from './cleanup-protocol';
+import cleanup from './fixtures/local-cleanup.json';
 import { decodeGitHistoryDetail, decodeGitHistoryPage, decodeToolsWindowSelection } from './git-history-protocol';
 import { decodeGitReadReply } from './git-read-protocol';
 import { decodeCloneDestination, decodeCloneProgress, decodeCloneReply } from './repository-clone-protocol';
@@ -19,6 +21,16 @@ function readFixture(name: string): unknown {
 }
 
 describe('Cross-language TS <-> Rust protocol golden contracts', () => {
+  it('validates cleanup revisions, selected counts and the exact removed run IDs', () => {
+    const request = decodeCleanupSelection(cleanup.selection);
+    expect(decodeCleanupReport(cleanup.report, request)).toEqual(cleanup.report);
+    expect(() => decodeCleanupSelection({ ...request, temporary: { count: 1, revision: '' } })).toThrow();
+    expect(() => decodeCleanupReport(cleanup.report, { ...request, history: null })).toThrow();
+    expect(() => decodeCleanupReport({ ...cleanup.report, skipped: -1 }, request)).toThrow();
+    expect(() => decodeCleanupReport({ ...cleanup.report, removedRunIds: [''] }, request)).toThrow();
+    expect(() => decodeCleanupReport({ ...cleanup.report, temporaryRemoved: 2 }, request)).toThrow();
+  });
+
   it('decodes golden C-Push session fixture including live pendingCallId, card, questionnaire, and links', () => {
     const raw = readFixture('cpush-session.json');
     const decoded = decodeActionSessionSnapshot(raw);

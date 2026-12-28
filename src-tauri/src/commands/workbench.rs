@@ -4,8 +4,9 @@ use crate::{
     actions::CustomActionCoordinator,
     models::store::ModelStore,
     repository::{RepositoryStore, editor::EditorLauncher},
+    storage::cleanup::{CleanupReport, CleanupSelection},
     workbench::{
-        WorkbenchBootstrap, WorkbenchPersistence,
+        WorkbenchBootstrap, WorkbenchPersistence, cleanup,
         types::{
             FinishWorkbenchRestoreRequest, WorkbenchRepositoryBatch, WorkbenchRestoreReply,
             WorkbenchSaveRequest,
@@ -27,6 +28,33 @@ fn require_main(window: &tauri::WebviewWindow) -> Result<(), AppError> {
         return Err(AppError::window("Expected the main workbench window"));
     }
     Ok(())
+}
+
+#[tauri::command]
+pub async fn preview_local_cleanup(
+    window: tauri::WebviewWindow,
+    actions: State<'_, CustomActionCoordinator>,
+) -> Result<CleanupSelection, AppError> {
+    require_main(&window)?;
+    let dir = picket_data_dir().map_err(AppError::storage)?;
+    Ok(cleanup::preview(&actions, &dir, std::env::temp_dir()).await)
+}
+
+#[tauri::command]
+pub async fn clean_local_data(
+    window: tauri::WebviewWindow,
+    actions: State<'_, CustomActionCoordinator>,
+    request: CleanupSelection,
+) -> Result<CleanupReport, AppError> {
+    require_main(&window)?;
+    let dir = picket_data_dir().map_err(AppError::storage)?;
+    let report = cleanup::clean(&actions, &dir, std::env::temp_dir(), request).await;
+    if !report.removed_run_ids.is_empty() {
+        window
+            .state::<crate::tray::TrayCoordinator>()
+            .refresh_from_app(window.app_handle());
+    }
+    Ok(report)
 }
 
 #[tauri::command]

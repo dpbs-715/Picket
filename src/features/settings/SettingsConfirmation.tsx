@@ -5,7 +5,7 @@ import { Button } from '../../ui/shadcn/button';
 import { Spinner } from '../../ui/shadcn/spinner';
 
 interface SettingsConfirmationProps {
-  kind: 'provider-delete' | 'model-delete' | 'skills-reset';
+  kind: 'provider-delete' | 'model-delete' | 'skills-reset' | 'local-cleanup';
   action: string;
   description: string;
   returnFocus: RefObject<HTMLButtonElement | null>;

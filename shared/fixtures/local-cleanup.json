@@ -1,0 +1,7 @@
+{
+  "selection": {
+    "temporary": { "count": 2, "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" },
+    "history": { "count": 1, "revision": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" }
+  },
+  "report": { "temporaryRemoved": 1, "removedRunIds": ["run-finished"], "skipped": 1, "failed": false }
+}

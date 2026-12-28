@@ -9,6 +9,8 @@ import { Switch } from '../../ui/shadcn/switch';
 import { ToggleGroup, ToggleGroupItem } from '../../ui/shadcn/toggle-group';
 import { Icon } from '../../ui/controls';
 import { editors, type EditorId } from '../workbench/state/workbench';
+import type { LocalCleanupService } from '../workbench/services';
+import { CleanupSection } from './CleanupSection';
 import { UpdatesSection } from './UpdatesSection';
 import type { LiquidGlassSetting } from './useLiquidGlass';
 
@@ -16,6 +18,7 @@ interface GeneralSectionProps {
   locale: AppLocale;
   theme: AppTheme;
   liquidGlass: LiquidGlassSetting;
+  cleanup?: LocalCleanupService;
   repositoryName?: string;
   editor: EditorId;
   unavailableEditor?: EditorId;
@@ -137,6 +140,7 @@ export function GeneralSection(props: GeneralSectionProps) {
           />
         )}
       </section>
+      {props.cleanup && <CleanupSection service={props.cleanup} />}
     </>
   );
 }

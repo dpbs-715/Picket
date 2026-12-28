@@ -1,6 +1,7 @@
 //! External IDE executable discovery, read-only snapshot directory lifecycle, and argv launch.
 
 use super::snapshot::safe_snapshot_filename;
+use crate::temporary::ScratchDir;
 use crate::{
     i18n::{self, LanguageKind},
     repository::{
@@ -20,7 +21,6 @@ use std::{
     },
     time::Duration,
 };
-use tempfile::TempDir;
 use tokio::{io::AsyncReadExt, process::Command};
 
 #[derive(Clone, Default)]
@@ -30,7 +30,7 @@ pub struct EditorLauncher {
 
 #[derive(Default)]
 struct LauncherInner {
-    temp: Mutex<Option<TempDir>>,
+    temp: Mutex<Option<ScratchDir>>,
     counter: AtomicU64,
     override_dirs: Mutex<Option<Vec<PathBuf>>>,
 }
@@ -195,12 +195,8 @@ impl EditorLauncher {
             .lock()
             .map_err(|_| "Editor temporary directory is unavailable")?;
         if guard.is_none() {
-            let created = tempfile::Builder::new()
-                .prefix("picket-ide-")
-                .tempdir()
+            let created = ScratchDir::editor()
                 .map_err(|_| "Cannot create temporary editor diff directory")?;
-            fs::set_permissions(created.path(), fs::Permissions::from_mode(0o700))
-                .map_err(|_| "Cannot set temporary editor directory permissions")?;
             *guard = Some(created);
         }
         let base = guard.as_ref().unwrap().path();

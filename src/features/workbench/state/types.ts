@@ -264,6 +264,7 @@ export type WorkbenchAction =
   | { type: 'reusePrompt'; worktreeId: string; runId: string }
   | { type: 'dock'; worktreeId: string; expanded: boolean }
   | { type: 'dismissMessage'; worktreeId: string; messageId: string }
+  | { type: 'completedHistoryRemoved'; runIds: string[] }
   | { type: 'reply'; worktreeId: string; messageId: string; text: string }
   | { type: 'locale'; locale: AppLocale }
   | { type: 'theme'; theme: AppTheme }

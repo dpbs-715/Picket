@@ -95,6 +95,19 @@ export function workbenchReducer(state: WorkbenchState, action: WorkbenchAction)
   if (action.type === 'workbenchHydrated') return hydrateWorkbench(state, action.restored);
   if (action.type === 'workbenchRepositoriesRestored') return finishWorkbenchRestore(state, action.batch);
   if (action.type === 'repositoryRemoved') return removeRepositoryFromWorkbench(state, action.repositoryId);
+  if (action.type === 'completedHistoryRemoved') {
+    const removed = new Set(action.runIds);
+    return {
+      ...state,
+      worktrees: state.worktrees.map((tree) => {
+        const runId = tree.activeRun?.runId;
+        if (!runId || tree.sessionStatus !== 'done' || !removed.has(runId)) return tree;
+        const replies = { ...tree.replies };
+        for (const message of tree.messages) delete replies[message.id];
+        return { ...tree, sessionStatus: 'idle', activeRun: undefined, closedRunId: runId, messages: [], replies, dockExpanded: false };
+      }),
+    };
+  }
   if (action.type === 'repositoryCloneOpened') {
     const focus = action.focusAtRevision === state.navigationRevision;
     const next = mergeSnapshot(state, action.snapshot, focus);

@@ -31,6 +31,20 @@ describe('Direction 2 MessageDock dismiss, rich message_user blocks, and interac
     expect(nextTree.sessionStatus).toBe('idle');
   });
 
+  it('clears only a confirmed completed run, never a new task or the next draft', () => {
+    const state = fixture('rich-card');
+    const tree = state.worktrees[0];
+    const runId = tree.activeRun!.runId;
+    const clear = () => workbenchReducer(state, { type: 'completedHistoryRemoved', runIds: [runId] }).worktrees[0];
+    expect(clear()).toMatchObject({ sessionStatus: 'idle', activeRun: undefined, closedRunId: runId,
+      messages: [], dockExpanded: false, prompt: tree.prompt, selectedIds: tree.selectedIds });
+    tree.sessionStatus = 'running';
+    expect(clear()).toBe(tree);
+    tree.sessionStatus = 'done';
+    tree.activeRun!.runId = 'newer';
+    expect(clear()).toBe(tree);
+  });
+
   it('renders inline dismiss button on collapsed done bar, Direction 2 rich card blocks, and multi-question UI', () => {
     const doneState = fixture('done');
     doneState.worktrees[0].dockExpanded = false;

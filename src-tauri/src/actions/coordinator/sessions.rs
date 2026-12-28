@@ -10,11 +10,13 @@ use crate::{
     actions::{session_store, types::*},
     error::{AppError, AppErrorCode},
     i18n::{self, LanguageKind},
+    repo_lock::RepoWriteKind,
     repository::{
         self, RepositoryStore,
         summary::RepositorySummary,
         types::{ReadTarget, RepositorySnapshot},
     },
+    storage::{self, cleanup::CleanupGroup},
 };
 use std::{
     collections::{HashMap, HashSet},
@@ -312,6 +314,52 @@ impl CustomActionCoordinator {
         Ok((reconciled.public_sessions, reconciled.warning))
     }
 
+    pub(crate) async fn completed_history(
+        &self,
+        dir: &Path,
+        expected: Option<CleanupGroup>,
+    ) -> Result<(CleanupGroup, Vec<String>), String> {
+        let _bootstrap = self.inner.session_bootstrap.lock().await;
+        let dir = dir.to_owned();
+        let inner = self.inner.clone();
+        storage::run_blocking_locked(session_store::sessions_file_path(&dir), move || {
+            if expected.is_none() {
+                return session_store::history::prune(&dir, None, |_| false);
+            }
+            let mut leases = HashMap::new();
+            let mut memory = inner
+                .active_sessions
+                .lock()
+                .map_err(|_| "Unavailable session cache")?;
+            let (group, removed) =
+                session_store::history::prune(&dir, expected.as_ref(), |session| {
+                    // A live action may still need a prior run even when its own
+                    // checkpoint hasn't made it to disk yet. Never wait on a writer.
+                    let lease = leases
+                        .entry(session.repository_id.clone())
+                        .or_insert_with(|| {
+                            inner.write_coordinator.try_acquire_silent(
+                                &session.repository_id,
+                                RepoWriteKind::Reconcile,
+                            )
+                        });
+                    lease.is_some()
+                        && !memory.values().any(|live| {
+                            live.run_id == session.run_id
+                                && (!session_store::history::disposable(live)
+                                    || live.repository_id != session.repository_id
+                                    || live.worktree_id != session.worktree_id
+                                    || live.session_id != session.session_id)
+                        })
+                })?;
+            if !removed.is_empty() {
+                memory.retain(|_, live| !removed.contains(&live.run_id));
+            }
+            Ok((group, removed))
+        })
+        .await
+    }
+
     pub(crate) fn connected_sessions(
         &self,
         snapshots: &[RepositorySnapshot],
@@ -465,6 +513,35 @@ mod tests {
         message_user::{MessageBlock, MessageFindingItem, MessageFindingSeverity},
         session_store::{now_millis, upsert_session},
     };
+
+    #[tokio::test]
+    async fn cleanup_evicts_only_the_confirmed_run_and_preserves_a_newer_session() {
+        let tmp = tempfile::tempdir().unwrap();
+        let actions = CustomActionCoordinator::default();
+        let mut session: StoredActionSession = serde_json::from_value(serde_json::json!({
+            "runId":"finished", "repositoryId":"repo", "worktreeId":"wt", "sessionId":"session",
+            "profile":"cpush", "actionId":"builtin:cpush", "actionLabel":"C-Push", "status":"done"
+        }))
+        .unwrap();
+        upsert_session(tmp.path(), session.clone()).unwrap();
+        actions.save_session_in_memory(&session).unwrap();
+        let (group, _) = actions.completed_history(tmp.path(), None).await.unwrap();
+        let (_, removed) = actions
+            .completed_history(tmp.path(), Some(group.clone()))
+            .await
+            .unwrap();
+        assert_eq!(removed, ["finished"]);
+        assert!(actions.inner.active_sessions.lock().unwrap().is_empty());
+        upsert_session(tmp.path(), session.clone()).unwrap();
+        session.run_id = "new".into();
+        session.status = ActionSessionStatus::Running;
+        actions.save_session_in_memory(&session).unwrap();
+        actions
+            .completed_history(tmp.path(), Some(group))
+            .await
+            .unwrap();
+        assert!(actions.has_active_session_for_repository("repo").unwrap());
+    }
 
     #[test]
     fn message_user_card_validation_filters_unsafe_links_and_paths_and_restores_after_restart() {

@@ -11,7 +11,7 @@ import type {
   ProviderSaveReply, ProviderUpdateReply, RemoteModelOption, SaveModelInput, TestConnectionInput, UpdateProviderConnectionInput,
 } from '../../../shared/model-protocol';
 import type {
-  CloneDestination, CloneOutcome, CloneProgress, CloneRepositoryRequest,
+  CleanupReport, CleanupSelection, CloneDestination, CloneOutcome, CloneProgress, CloneRepositoryRequest,
   OpenRepositoryInFinderRequest, PickRepositoryRequest, RefreshRequest, RemoveRepositoryRequest,
 } from '../../../shared/generated';
 import type {
@@ -53,7 +53,13 @@ export interface ActionService {
   subscribe?(receive: (event: WorkbenchEvent) => void): () => void;
 }
 
+export interface LocalCleanupService {
+  preview(): Promise<CleanupSelection>;
+  clean(request: CleanupSelection): Promise<CleanupReport>;
+}
+
 export interface WorkspaceService {
+  cleanup?: LocalCleanupService;
   setLiquidGlass?(enabled: boolean): Promise<boolean>;
   loadWorkbenchState?(onResume?: (event: ActionProgressEvent) => void): Promise<WorkbenchRestoreReply>;
   saveWorkbenchState?(request: WorkbenchSaveRequest): Promise<void>;

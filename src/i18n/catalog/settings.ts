@@ -2,6 +2,7 @@ import {
   MAX_MODEL_TEMPERATURE, MIN_MODEL_TEMPERATURE, MODEL_TOKEN_LIMITS, type TokenLimitValidationCode,
 } from '../../../shared/model-defaults';
 import type { ModelThinkingLevel } from '../../../shared/model-protocol';
+import { cleanupEn, cleanupZh } from './cleanup';
 
 export interface SettingsMessages {
   settings: {
@@ -13,6 +14,7 @@ export interface SettingsMessages {
       skills: string;
     };
     appSectionHeading: string;
+    cleanup: typeof cleanupEn;
     currentProject: string;
     projectDefaults: string;
     noProjectBadge: string;
@@ -208,6 +210,7 @@ export const settingsEn: SettingsMessages = {
       skills: 'Skills',
     },
     appSectionHeading: 'App',
+    cleanup: cleanupEn,
     currentProject: 'Current Project',
     projectDefaults: 'Project Defaults',
     noProjectBadge: 'No repo open',
@@ -419,6 +422,7 @@ export const settingsZh: SettingsMessages = {
       skills: '技能',
     },
     appSectionHeading: '应用',
+    cleanup: cleanupZh,
     currentProject: '当前项目',
     projectDefaults: '默认项目配置',
     noProjectBadge: '未打开仓库',

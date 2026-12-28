@@ -362,8 +362,14 @@ export async function runSettingsUpdaterMotionChecks(harness: BrowserCheckHarnes
     document.querySelector('#settings-updates-section .model-count[data-slot="badge"]')?.textContent === `v${PACKAGE_VERSION}`,
     'Settings must display the current version badge in About & Updates',
   );
+  const updateViewport = document.querySelector<HTMLElement>('.settings-content')!;
+  updateViewport.style.maxHeight = '165px';
+  updateViewport.scrollTop = updateViewport.scrollHeight;
+  const beforeCheck = updateViewport.scrollTop;
   await click('Check for Updates');
   await tick();
+  assert(updateViewport.scrollTop > beforeCheck && button('Download on GitHub').getBoundingClientRect().bottom
+    <= updateViewport.getBoundingClientRect().bottom + 1, 'Check for Updates must scroll its newly inserted fallback into view');
   assert(text().includes('unavailable in browser preview') && !!button('Download on GitHub'), 'Browser preview Check for Updates must report honest error and offer GitHub fallback');
   await click('Close Settings');
 
@@ -462,6 +468,19 @@ export async function runSettingsUpdaterMotionChecks(harness: BrowserCheckHarnes
       && !!button('Download on GitHub'),
     'Opening Settings from Compact Mode must display available update details and install/download actions',
   );
+  const general = document.querySelector<HTMLElement>('.settings-content')!;
+  general.style.maxHeight = '190px';
+  assert(general.scrollTop === 0, 'An existing available update must not auto-scroll General settings');
+  await act(async () => updateSub.receive?.({ ...currentMockUpdate, phase: 'idle' }));
+  await act(async () => updateSub.receive?.({ ...currentMockUpdate }));
+  assert(general.scrollTop === 0, 'Background update results must leave the current scroll position alone');
+  await act(async () => updateSub.receive?.({ ...currentMockUpdate, phase: 'idle' }));
+  button('Check for Updates').scrollIntoView({ block: 'end' });
+  const beforeAvailable = general.scrollTop;
+  await click('Check for Updates');
+  assert(general.scrollTop > beforeAvailable && button('Update & Restart').getBoundingClientRect().bottom
+    <= general.getBoundingClientRect().bottom + 1, 'A manual check must reveal the available update and actions');
+  general.style.removeProperty('max-height');
   const downloadProgress = () => document.querySelector('#settings-updates-section [role="progressbar"]');
   const publishDownload = (downloadedBytes: number, totalBytes?: number) => act(async () => {
     currentMockUpdate = { ...currentMockUpdate, downloadedBytes, totalBytes };

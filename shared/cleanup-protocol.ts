@@ -1,0 +1,37 @@
+import type { CleanupGroup, CleanupReport, CleanupSelection } from './generated';
+
+function count(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 && value <= 0xffff_ffff;
+}
+
+function group(value: unknown): CleanupGroup | null {
+  if (value === null) return null;
+  if (!value || typeof value !== 'object' || !('count' in value) || !count(value.count)
+    || !('revision' in value) || typeof value.revision !== 'string' || !/^[a-f0-9]{64}$/.test(value.revision)) {
+    throw new Error('Invalid cleanup group');
+  }
+  return { count: value.count, revision: value.revision };
+}
+
+export function decodeCleanupSelection(value: unknown): CleanupSelection {
+  if (!value || typeof value !== 'object' || !('temporary' in value) || !('history' in value)) {
+    throw new Error('Invalid cleanup preview');
+  }
+  return { temporary: group(value.temporary), history: group(value.history) };
+}
+
+export function decodeCleanupReport(value: unknown, request: CleanupSelection): CleanupReport {
+  const expectedFiles = request.temporary?.count ?? 0;
+  const expectedSessions = request.history?.count ?? 0;
+  if (!value || typeof value !== 'object'
+    || !('temporaryRemoved' in value) || !count(value.temporaryRemoved) || value.temporaryRemoved > expectedFiles
+    || !('removedRunIds' in value) || !Array.isArray(value.removedRunIds) || value.removedRunIds.length > expectedSessions
+    || !value.removedRunIds.every((id) => typeof id === 'string' && id.trim())
+    || new Set(value.removedRunIds).size !== value.removedRunIds.length
+    || !('failed' in value) || typeof value.failed !== 'boolean'
+    || !('skipped' in value) || !count(value.skipped)
+    || value.temporaryRemoved + value.removedRunIds.length + value.skipped !== expectedFiles + expectedSessions) {
+    throw new Error('Invalid cleanup result');
+  }
+  return { temporaryRemoved: value.temporaryRemoved, removedRunIds: value.removedRunIds, skipped: value.skipped, failed: value.failed };
+}

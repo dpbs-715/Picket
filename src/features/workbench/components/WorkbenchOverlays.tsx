@@ -96,6 +96,7 @@ export function WorkbenchOverlays({
   const liquidGlass = useLiquidGlass(state.liquidGlass, backend.workspace.setLiquidGlass, (enabled) => {
     dispatch({ type: 'liquidGlass', enabled });
   });
+  const cleanup = !state.deferredRestore ? backend.workspace.cleanup : undefined;
   const savedEditor = state.unavailableEditors?.get(worktree?.repositoryId ?? null)
     ?? (worktree && state.repositorySettings[worktree.repositoryId]?.editor)
     ?? state.editor;
@@ -113,6 +114,14 @@ export function WorkbenchOverlays({
             locale={state.locale}
             theme={state.theme}
             liquidGlass={liquidGlass}
+            cleanup={cleanup && {
+              preview: cleanup.preview,
+              async clean(request) {
+                const report = await cleanup.clean(request);
+                if (report.removedRunIds.length) dispatch({ type: 'completedHistoryRemoved', runIds: report.removedRunIds });
+                return report;
+              },
+            }}
             repositoryName={repository?.name}
             editor={activeEditor}
             unavailableEditor={state.installedEditors && !state.installedEditors.includes(savedEditor) ? savedEditor : undefined}

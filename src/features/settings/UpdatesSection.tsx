@@ -7,6 +7,7 @@ import { Button } from '../../ui/shadcn/button';
 import { Spinner } from '../../ui/shadcn/spinner';
 import { Progress } from '../../ui/shadcn/progress';
 import { MOTION_DURATION, MOTION_EASE, m, useInstantMotion } from '../../ui/motion';
+import { useRevealSettingsResult } from './useRevealSettingsResult';
 
 function formatMegabytes(bytes: number): string {
   return (bytes / (1024 * 1024)).toFixed(1);
@@ -31,6 +32,7 @@ export function UpdatesSection({
 }: UpdatesSectionProps) {
   const { t } = useI18n();
   const instantMotion = useInstantMotion();
+  const { section, revealNext } = useRevealSettingsResult<HTMLDivElement>(updateState.phase === 'checking' ? null : updateState);
   const currentVersion = t.settings.updates.currentVersion(updateState.currentVersion);
   const downloaded = updateState.downloadedBytes ?? 0;
   const total = updateState.totalBytes ?? 0;
@@ -41,8 +43,13 @@ export function UpdatesSection({
       ? t.settings.updates.downloadingUnknown(formatMegabytes(downloaded))
       : t.settings.updates.preparingDownload;
 
+  function checkForUpdates() {
+    revealNext();
+    onCheckUpdate?.();
+  }
+
   return (
-    <div id="settings-updates-section" className="settings-updates-block" data-update-phase={updateState.phase}>
+    <div ref={section} id="settings-updates-section" className="settings-updates-block" data-update-phase={updateState.phase}>
       <div className="settings-row-item settings-update-row">
         <div className="row min-width-zero">
           <span className="settings-row-label">{t.settings.updates.heading}</span>
@@ -62,7 +69,7 @@ export function UpdatesSection({
               || updateState.phase === 'downloading'
               || updateState.phase === 'installing'
             }
-            onClick={onCheckUpdate}
+            onClick={checkForUpdates}
           >
             {updateState.phase === 'checking' && <Spinner icon="refresh" />}
             {updateState.phase === 'checking' ? t.settings.updates.checking : t.settings.updates.checkButton}
@@ -149,7 +156,7 @@ export function UpdatesSection({
               {updateState.error && <p className="help danger">{updateState.error}</p>}
               <div className="row update-actions">
                 {onCheckUpdate && (
-                  <Button className="secondary compact" onClick={onCheckUpdate}>
+                  <Button className="secondary compact" onClick={checkForUpdates}>
                     {t.settings.updates.retry}
                   </Button>
                 )}

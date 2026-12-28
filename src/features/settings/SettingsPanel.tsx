@@ -8,6 +8,7 @@ import { IconButton } from '../../ui/controls';
 import { Overlay, type OverlayVariant } from '../../ui/Overlay';
 import { Alert } from '../../ui/shadcn/alert';
 import { Tabs, TabsContent, TabsIndicator, TabsList, TabsTrigger } from '../../ui/shadcn/tabs';
+import type { LocalCleanupService } from '../workbench/services';
 import type { EditorId } from '../workbench/state/workbench';
 import { GeneralSection } from './GeneralSection';
 import type { ModelConfiguration, ProviderConnection } from './modelProviders';
@@ -21,6 +22,7 @@ interface Props {
   locale: AppLocale;
   theme: AppTheme;
   liquidGlass: LiquidGlassSetting;
+  cleanup?: LocalCleanupService;
   repositoryName?: string;
   editor: EditorId;
   unavailableEditor?: EditorId;
@@ -151,6 +153,7 @@ export function SettingsPanel(props: Props) {
               locale={props.locale}
               theme={props.theme}
               liquidGlass={props.liquidGlass}
+              cleanup={props.cleanup}
               repositoryName={props.repositoryName}
               editor={props.editor}
               unavailableEditor={props.unavailableEditor}

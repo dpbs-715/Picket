@@ -8,6 +8,7 @@ import { runCustomActionsChecks } from './checks/customActionsChecks';
 import { runFormFocusChecks } from './checks/formFocusChecks';
 import { runGlassOverlayChecks } from './checks/glassOverlayChecks';
 import { createBrowserCheckHarness } from './checks/harness';
+import { runLocalCleanupChecks } from './checks/localCleanupChecks';
 import { runLocalKeepChecks } from './checks/localKeepChecks';
 import { runLocalGitManagementChecks } from './checks/localGitManagementChecks';
 import { runMessageDockTransitionChecks } from './checks/messageDockTransitionChecks';
@@ -45,6 +46,7 @@ const checkGroups = [
   runLocalKeepChecks,
   runCompactModeChecks,
   runSettingsUpdaterMotionChecks,
+  runLocalCleanupChecks,
   runCustomActionsChecks,
   runSkillsAndSyncChecks,
   runTrayThemeTransitionsChecks,
