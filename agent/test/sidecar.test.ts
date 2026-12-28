@@ -63,7 +63,7 @@ describe('bundled Pi process', () => {
   it('uses the real SDK and a bundled runtime without project cwd or Node on PATH', async () => {
     const probe = spawnSidecar();
     const ready = await probe.waitFor((event) => event.type === 'ready');
-    expect(ready).toMatchObject({ type: 'ready', protocolVersion: 1, piCoreVersion: '1.6.0', nodeVersion: '24.17.0' });
+    expect(ready).toMatchObject({ type: 'ready', protocolVersion: 1, piCoreVersion: '1.12.0', nodeVersion: '24.17.0' });
     probe.send({ type: 'probe', requestId: 'complete', context: context('complete') });
     const completed = await probe.waitFor((event) => event.type === 'completed');
     expect(completed).toMatchObject({ requestId: 'complete', context: context('complete') });

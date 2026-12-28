@@ -160,7 +160,7 @@ async fn crashed_child_is_reaped_and_does_not_block_the_next_request() {
         &script,
         r#"
             process.stdout.write(JSON.stringify({type:'ready', protocolVersion:1,
-                piCoreVersion:'1.6.0', nodeVersion:process.versions.node, pid:process.pid}) + '\n');
+                piCoreVersion:'1.12.0', nodeVersion:process.versions.node, pid:process.pid}) + '\n');
             process.stdin.once('data', () => process.exit(23));
         "#,
     )
@@ -227,7 +227,7 @@ async fn activity_heartbeats_extend_idle_timeout_while_silent_hang_times_out() {
         r#"
             import { createInterface } from 'node:readline';
             const emit = (e) => process.stdout.write(JSON.stringify(e) + '\n');
-            emit({ type: 'ready', protocolVersion: 1, piCoreVersion: '1.6.0', nodeVersion: process.versions.node, pid: process.pid });
+            emit({ type: 'ready', protocolVersion: 1, piCoreVersion: '1.12.0', nodeVersion: process.versions.node, pid: process.pid });
             const rl = createInterface({ input: process.stdin });
             rl.on('line', async (line) => {
               const cmd = JSON.parse(line);
@@ -308,7 +308,7 @@ async fn activity_heartbeats_extend_idle_timeout_while_silent_hang_times_out() {
         r#"
             import { createInterface } from 'node:readline';
             const emit = (e) => process.stdout.write(JSON.stringify(e) + '\n');
-            emit({ type: 'ready', protocolVersion: 1, piCoreVersion: '1.6.0', nodeVersion: process.versions.node, pid: process.pid });
+            emit({ type: 'ready', protocolVersion: 1, piCoreVersion: '1.12.0', nodeVersion: process.versions.node, pid: process.pid });
             const rl = createInterface({ input: process.stdin });
             rl.on('line', (line) => {
               const cmd = JSON.parse(line);
@@ -356,7 +356,7 @@ async fn bidirectional_tool_call_roundtrip_and_cancellation_work() {
         r#"
             import { createInterface } from 'node:readline';
             const emit = (e) => process.stdout.write(JSON.stringify(e) + '\n');
-            emit({ type: 'ready', protocolVersion: 1, piCoreVersion: '1.6.0', nodeVersion: process.versions.node, pid: process.pid });
+            emit({ type: 'ready', protocolVersion: 1, piCoreVersion: '1.12.0', nodeVersion: process.versions.node, pid: process.pid });
             const rl = createInterface({ input: process.stdin });
             let active = null;
             rl.on('line', (line) => {
@@ -507,7 +507,7 @@ async fn tool_human_wait_pauses_total_timeout_large_frames_pass_and_explicit_err
         r#"
             import { createInterface } from 'node:readline';
             const emit = (e) => process.stdout.write(JSON.stringify(e) + '\n');
-            emit({ type: 'ready', protocolVersion: 1, piCoreVersion: '1.6.0', nodeVersion: process.versions.node, pid: process.pid });
+            emit({ type: 'ready', protocolVersion: 1, piCoreVersion: '1.12.0', nodeVersion: process.versions.node, pid: process.pid });
             const rl = createInterface({ input: process.stdin });
             let active = null;
             rl.on('line', (line) => {

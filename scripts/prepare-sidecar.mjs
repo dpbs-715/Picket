@@ -89,9 +89,9 @@ for (const input of Object.keys(result.metafile.inputs)) {
   packageRoots.add(resolve(root, input.slice(0, marker), 'node_modules', name));
 }
 const notices = [];
-// Pi's npm tarballs omit the monorepo license. This is the v1.6.0 tag's
+// Pi's npm tarballs omit the monorepo license. This is the v1.12.0 tag's
 // immutable source, not a blanket license inference for future dependencies.
-const piLicenseSource = 'https://github.com/earendil-works/pi/blob/faac585884ae2c013a6b1400f3e9e77f10b34bac/LICENSE';
+const piLicenseSource = 'https://github.com/earendil-works/pi/blob/145f6b3a1f9239e82e587ad60a17290227ae1b55/LICENSE';
 const piPackages = new Set(['@earendil-works/pi-agent-core', '@earendil-works/pi-ai', '@earendil-works/pi-schema', '@earendil-works/pi-telemetry']);
 const standardWebhooksLicenseSource = 'https://github.com/standard-webhooks/standard-webhooks/blob/daee8284cfe9d4e435ec16e3e68a8f30084d6aaf/libraries/LICENSE';
 for (const directory of [...packageRoots].sort()) {
@@ -101,8 +101,8 @@ for (const directory of [...packageRoots].sort()) {
   if (licenses.length > 0) {
     text = (await Promise.all(licenses.sort().map(async (name) =>
       `${name}\n${await readFile(join(directory, name), 'utf8')}`))).join('\n');
-  } else if (piPackages.has(dependency.name) && dependency.version === '1.6.0' && dependency.license === 'MIT') {
-    text = `${piLicenseSource}\n${await readFile(join(root, 'agent/licenses/pi-1.6.0-LICENSE'), 'utf8')}`;
+  } else if (piPackages.has(dependency.name) && dependency.version === '1.12.0' && dependency.license === 'MIT') {
+    text = `${piLicenseSource}\n${await readFile(join(root, 'agent/licenses/pi-1.12.0-LICENSE'), 'utf8')}`;
   } else if (dependency.name === 'standardwebhooks' && dependency.version === '1.3.0' && dependency.license === 'MIT') {
     text = `${standardWebhooksLicenseSource}\n${await readFile(join(root, 'agent/licenses/standardwebhooks-1.3.0-LICENSE'), 'utf8')}`;
   } else throw new Error(`Missing bundled dependency license: ${dependency.name}`);

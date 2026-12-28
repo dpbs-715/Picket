@@ -22,7 +22,7 @@ describe('probe projection', () => {
     state = probeReducer(state, { type: 'event', requestId: 'current', event: { type: 'completed', requestId: 'current', context: context('current'), text: 'final' } });
     expect(state.status).toBe('running');
     state = probeReducer(state, { type: 'settled', report: { requestId: 'current', status: 'completed', childPid: 123,
-      nodeVersion: '24.17.0', piCoreVersion: '1.6.0', deltaCount: 1, childExitCode: 0 } });
+      nodeVersion: '24.17.0', piCoreVersion: '1.12.0', deltaCount: 1, childExitCode: 0 } });
     expect(state.status).toBe('completed');
     expect(state.text).toBe('final');
     expect(probeReducer(state, { type: 'event', requestId: 'current', event: event('current', 'late') })).toBe(state);
