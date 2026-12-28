@@ -23,6 +23,8 @@ interface Props extends MessageDockResizeControls {
   remoteBinding?: RemoteBindingPanel;
   focusRemoteAddress?: boolean;
   onExpanded(expanded: boolean): void;
+  onAssist?(message: Message): void;
+  hasModel?: boolean;
   onDismiss?(message: Message): void;
   onReusePrompt?(runId: string): void;
   onReply(messageId: string, text: string): void;
@@ -91,7 +93,7 @@ export function MessageDock(props: Props) {
   ));
   const canFollowUpAction = primary
     ? !isQuestionnaire
-      && activeRun?.profile === 'customAction'
+      && (activeRun?.profile === 'customAction' || activeRun?.profile === 'assistance')
       && Boolean(props.onFollowUpCustomAction)
       && (primary.kind === 'done' || (primary.kind === 'error' && !primary.options?.length))
     : false;
@@ -210,6 +212,7 @@ export function MessageDock(props: Props) {
     && (
       isQuestionnaire
       || Boolean(primary.options?.length)
+      || Boolean(primary.assistance)
       || primary.kind === 'waitingManual'
       || isCancellableProgress
       || canReply
@@ -242,6 +245,17 @@ export function MessageDock(props: Props) {
         canFollowUpAction ? props.onFollowUpCustomAction?.(message, draft) : props.onRespond(message, { text: draft })
       )),
     } : undefined;
+    if (message.assistance) {
+      const options = [{ id: 'manual', label: t.dock.handleManually, recommended: false }];
+      if (props.onAssist && !props.worktree.readError) {
+        options.unshift({ id: 'assist', label: props.hasModel ? t.dock.letPicketHandle : t.primaryActions.configureModel, recommended: true });
+      }
+      return <MessageDockSessionActions message={{ ...message, options }} busy={dockActionLocked} pending={pendingAction}
+        editorShort={props.editorShort} onOpenFile={props.onOpenFile}
+        onChoose={(optionId) => void dispatchDockAction({ kind: 'option', optionId }, () => (
+          optionId === 'assist' ? props.onAssist?.(message) : dismissDone()
+        ))} />;
+    }
     return <MessageDockSessionActions message={message} busy={dockActionLocked} pending={pendingAction}
       editorShort={props.editorShort} reply={reply} onOpenFile={props.onOpenFile}
       onChoose={(optionId) => void dispatchDockAction({ kind: 'option', optionId }, () => props.onRespond(message, { optionId }))}

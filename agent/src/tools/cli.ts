@@ -84,7 +84,7 @@ export function createRunGitTool(bridge: ToolBridge, readOnlyOnly = false): Agen
           type: 'array',
           minItems: 1,
           items: { type: 'string' },
-          description: 'Discrete argument vector passed directly to `git` (for example `["tag", "-a", "v0.2.0", "-m", "Release v0.2.0"]`).',
+          description: 'Discrete argument vector passed directly to `git` (for example `["status", "--short", "--branch"]`).',
         },
         ...(readOnlyOnly
           ? {}
@@ -466,11 +466,13 @@ export function createCommitExactScopeTool(
   };
 }
 
-export function createSyncAndPushTool(bridge: ToolBridge): AgentTool<any, { mode: string }> {
+export function createSyncAndPushTool(bridge: ToolBridge, pullOnly = false): AgentTool<any, { mode: string }> {
   return {
     name: 'sync_and_push',
-    label: 'Sync and Push',
-    description: 'Run Picket\'s lossless pull-with-rebase or fast-forward-only push on the current branch without risking dirty working-tree changes.',
+    label: pullOnly ? 'Pull & Rebase' : 'Sync and Push',
+    description: pullOnly
+      ? 'Request a safe pull with rebase onto the tracked upstream. Picket asks for confirmation before running it. It cannot resolve overlapping drafts. Do not retry an unchanged blocker.'
+      : 'Run Picket\'s lossless pull-with-rebase or fast-forward-only push on the current branch without risking dirty working-tree changes.',
     parameters: {
       type: 'object',
       additionalProperties: false,
@@ -478,17 +480,20 @@ export function createSyncAndPushTool(bridge: ToolBridge): AgentTool<any, { mode
       properties: {
         mode: {
           type: 'string',
-          enum: ['push', 'pullRebase'],
-          description: '`push` for fast-forward-only branch push; `pullRebase` for lossless dirty-worktree rebase onto upstream.',
+          enum: pullOnly ? ['pullRebase'] : ['push', 'pullRebase'],
+          description: pullOnly ? 'Pull from the tracked upstream only.' : '`push` for fast-forward-only branch push; `pullRebase` for lossless dirty-worktree rebase onto upstream.',
         },
-        setUpstreamRemote: {
+        ...(!pullOnly && { setUpstreamRemote: {
           type: 'string',
           description: 'Optional remote name (e.g. `origin`) when pushing a new branch with no upstream yet.',
-        },
+        } }),
       },
     },
     executionMode: 'sequential',
     async execute(_toolCallId, params, signal) {
+      if (pullOnly && (params?.mode !== 'pullRebase' || params.setUpstreamRemote !== undefined)) {
+        throw new Error('Only a pull from the tracked upstream is available.');
+      }
       const mode = params?.mode === 'pullRebase' ? 'pullRebase' : 'push';
       const payload: Record<string, unknown> = { mode };
       if (typeof params?.setUpstreamRemote === 'string' && params.setUpstreamRemote.trim()) {

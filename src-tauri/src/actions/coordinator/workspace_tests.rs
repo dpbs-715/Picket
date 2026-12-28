@@ -1335,7 +1335,7 @@ async fn custom_action_agent_first_recovery_handoff_and_zero_token_retry_push() 
     assert_eq!(commit_val["recoveryHandle"]["kind"], json!("pushFailed"));
 
     // 2. sync_and_push also issues a fresh host-verified recoveryHandle on failure:
-    let sync_fail = handle_sync_and_push(&ctx, &json!({ "mode": "push" })).await;
+    let sync_fail = handle_sync_and_push(&ctx, "push", &json!({ "mode": "push" })).await;
     assert!(!sync_fail.ok);
     let sync_val: serde_json::Value = serde_json::from_str(&sync_fail.content).unwrap();
     assert_eq!(sync_val["recoveryHandle"]["kind"], json!("pushFailed"));
@@ -1467,7 +1467,7 @@ async fn custom_action_agent_first_recovery_handoff_and_zero_token_retry_push() 
         })),
         ..ctx
     };
-    let next = handle_sync_and_push(&ctx, &json!({ "mode": "push" })).await;
+    let next = handle_sync_and_push(&ctx, "retry", &json!({ "mode": "push" })).await;
     assert!(!next.ok);
     let report: serde_json::Value = serde_json::from_str(&next.content).unwrap();
     assert_eq!(report["recoveryHandle"]["kind"], json!("missingUpstream"));

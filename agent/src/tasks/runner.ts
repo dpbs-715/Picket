@@ -17,6 +17,7 @@ import { classifyProviderError, createIsolatedModelRuntime } from '../providers'
 import { SkillRegistry } from '../skills';
 import { ToolBridge } from '../tools';
 import {
+  buildAssistancePrompts,
   buildCPushModePrompts,
   buildCustomActionPrompts,
   buildGenerateCustomActionPrompts,
@@ -81,7 +82,7 @@ async function prepareAgentTaskConfig(
       ? await buildCPushModePrompts(command, registry)
       : mode === 'resolveConflict'
         ? buildResolveConflictModePrompts(command)
-        : buildCustomActionPrompts(command, registry);
+        : mode === 'assistance' ? buildAssistancePrompts(command) : buildCustomActionPrompts(command, registry);
   } else if (command.type === 'discoverRunCommands') {
     profileId = 'discoverRunCommands';
     prompts = buildDiscoverRunCommandsPrompts(command);

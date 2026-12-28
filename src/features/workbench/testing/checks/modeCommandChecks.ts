@@ -30,7 +30,10 @@ async function exerciseMode({ mount, waitUntil }: BrowserCheckHarness, compact: 
     ...disconnectedBackend,
     async execute(command) {
       commands.push(command);
-      if (command.kind === 'runRecovery') return;
+      if (command.kind === 'runRecovery') {
+        if (!command.modelId) throw new Error('Uncommitted changes overlap remote updates.');
+        return;
+      }
       if (command.kind !== 'switchBranch' && command.kind !== 'checkoutRemoteBranch') return disconnectedBackend.execute(command);
       const next = structuredClone(snapshot);
       next.readSequence = commands.length + 1;
@@ -126,6 +129,18 @@ async function exerciseMode({ mount, waitUntil }: BrowserCheckHarness, compact: 
   const issued = [withModel, local, remote, withoutModel];
   assert(commands.length === issued.length && new Set(issued.map((command) => command.requestId)).size === issued.length,
     'Double clicks must issue one command each, with distinct request IDs');
+  if (compact) {
+    assert(!document.querySelector('.message-expanded') && element('.compact-status[data-expand-target="dock"]').textContent?.includes(getMessages('zh').workbench.pullRebaseFailed),
+      'Failed pulls in Compact Mode should offer an explicit dock jump even when files are selected');
+    await clickElement(element('.compact-status[data-expand-target="dock"]'));
+    await waitUntil(() => !!document.querySelector('.message-expanded'), 'Opening the failed pull from Compact Mode');
+  }
+  assert(element('.message-expanded').textContent?.includes('Uncommitted changes overlap remote updates.')
+    && button(getMessages('zh').primaryActions.configureModel) && !document.querySelector('.message-expanded .d2-composer'),
+    'Without a model the failure should explain the problem and offer setup, not an inert reply');
+  await clickElement(button(getMessages('zh').dock.handleManually));
+  await waitUntil(() => !document.querySelector('.message-expanded'), 'Closing the issue without launching an action');
+  assert(commands.length === issued.length, 'Manual handling must not start a model task or retry Git');
   return issued.map(({ requestId: _id, ...command }) => command);
 }
 

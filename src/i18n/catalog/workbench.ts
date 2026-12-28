@@ -136,6 +136,9 @@ export interface WorkbenchMessages {
     openConflictInEditor(editorShort: string): string;
     openInEditor(editorShort: string): string;
     dismissDone: string;
+    assistanceTitle: string;
+    letPicketHandle: string;
+    handleManually: string;
     recommendedBadge: string;
     multiSelectHint: string;
     showPreview: string;
@@ -382,6 +385,9 @@ export const workbenchEn: WorkbenchMessages = {
     openConflictInEditor: (editorShort) => `Open conflicted file in ${editorShort}`,
     openInEditor: (editorShort) => `Open in ${editorShort}`,
     dismissDone: 'Dismiss completed notice',
+    assistanceTitle: 'Picket assistance',
+    letPicketHandle: 'Let Picket handle it',
+    handleManually: 'I’ll handle it manually',
     recommendedBadge: 'Recommended',
     multiSelectHint: 'Select one or more',
     showPreview: 'Preview',
@@ -634,6 +640,9 @@ export const workbenchZh: WorkbenchMessages = {
     openConflictInEditor: (editorShort) => `在 ${editorShort} 中打开冲突文件`,
     openInEditor: (editorShort) => `在 ${editorShort} 打开`,
     dismissDone: '关闭已完成提示',
+    assistanceTitle: 'Picket 协助',
+    letPicketHandle: '让 Picket 处理',
+    handleManually: '我自己处理',
     recommendedBadge: '推荐',
     multiSelectHint: '可多选',
     showPreview: '预览',

@@ -62,6 +62,7 @@ Use **Custom Actions** for recurring Git tasks, or switch to **Run** to manage l
 ### 2. Custom Actions, Code Review & Git Skills
 
 - **Extra instructions**: C-Push and Custom Actions lock the editor when you click the button. If the task cannot start, your draft stays editable. Once it starts, the instructions move to the Message Sheet, where you can expand or copy them. They stay with the task through retries, not with the next run. After a failure or cancellation, **Reuse** fills an empty editor without starting another task.
+- **Help with a failed pull**: When **Pull & Rebase** fails, the Message Sheet shows the reason. In Compact Mode, click the status to open it. Choose **Let Picket handle it** to start a Pi Core conversation with the error and branch context, or handle it yourself. The Agent can inspect Git, ask questions and request a confirmed pull. It cannot commit, push or overwrite overlapping drafts. Active rebase conflicts still have their own merge and abort choices.
 - **Interactive Message Sheet**: Follow **C-Push**, **Custom Actions**, and **Pull & Rebase** in one place. Jump directly from code review findings to your IDE, open Issue/PR/MR links in your browser, or ask follow-up questions in place.
 - **Command output**: For Git, platform CLIs, project commands and isolated shell pipelines, the Agent gets short results in full and a head-and-tail preview of long output. It can select a range or search either stream with `read_command_output` in the same run, without repeating a command. For recognized project command failures, Picket points the Agent to the diagnostic line in the retained output. The timeline shows a short explanation or CLI HTTP error status, not the underlying log. Picket drains both streams even when retention fills. Redacted history is temporary (up to 8 MiB per stream, 64 MiB or 128 results per run); missing sections are marked and older results can expire. This does not change Git permissions or the live Run logs.
 - **Review checks**: Picket asks the agent to prefer existing tests, batch related checks, and reuse results only when the reviewed inputs match. The timeline shows the reported purpose of project commands and explains recognized failures, including permission errors, without displaying inline scripts or raw output. In long runs it keeps the most recent 30 steps and gives earlier failures priority in the remaining 30 slots.
@@ -165,7 +166,7 @@ For [Kimi Code](https://www.kimi.com/code/docs/en/kimi-code/models.html), choose
 
 ### External IDEs
 
-Open file diffs and jump to code from review findings in your preferred editor. Picket auto-detects installed editors and lets you set a per-repository preference for **IntelliJ IDEA**, **RustRover**, **WebStorm**, **Visual Studio Code**, and **Cursor**.
+Open file diffs and jump to code from review findings in your preferred editor. Picket auto-detects installed editors and lets you set a per-repository preference for **IntelliJ IDEA**, **RustRover**, **WebStorm**, **Visual Studio Code**, and **Cursor**. For JetBrains file and line jumps, Picket passes the existing project directory before the file so the IDE does not mistake the filename for the project name.
 
 ---
 

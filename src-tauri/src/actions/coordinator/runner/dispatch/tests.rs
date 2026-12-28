@@ -5,6 +5,48 @@ use crate::actions::coordinator::workspace_tests::file_and_shell::context;
 use std::{fs, os::unix::fs::PermissionsExt};
 
 #[tokio::test]
+async fn assistance_can_inspect_but_never_turn_an_error_into_write_authority() {
+    let (_temp, mut context) = context().await;
+    context.profile = ActionProfileKind::Assistance.profile();
+    let ctx = Arc::new(context);
+    let inspect = dispatch(
+        ctx.clone(),
+        "inspect".into(),
+        PiToolName::RunGit,
+        json!({"args":["status", "--short"]}),
+    )
+    .await;
+    assert!(inspect.ok, "{}", inspect.content);
+    for (name, args) in [
+        (
+            PiToolName::RunGit,
+            json!({"args":["branch", "unrequested"]}),
+        ),
+        (
+            PiToolName::RunGit,
+            json!({"args":["diff", "--output=unrequested.txt"]}),
+        ),
+        (PiToolName::RunGit, json!({"args":["fetch", "origin"]})),
+        (PiToolName::SyncAndPush, json!({"mode":"push"})),
+        (PiToolName::SyncAndPush, json!({})),
+        (PiToolName::CommitExactScope, json!({"fileIds":["@1"]})),
+        (
+            PiToolName::WriteRepoFile,
+            json!({"path":"unrequested.txt", "content":"not allowed"}),
+        ),
+        (
+            PiToolName::RunRepoCommand,
+            json!({"program":"git", "args":["push"]}),
+        ),
+    ] {
+        let result = dispatch(ctx.clone(), "denied".into(), name, args).await;
+        assert!(result.is_error, "{}", result.content);
+    }
+    assert!(!ctx.root.join("unrequested.txt").exists());
+    assert!(!ctx.run_state.lock().unwrap().wrote_repo);
+}
+
+#[tokio::test]
 async fn budget_notice_follows_a_saved_checkpoint_and_preserves_tool_results() {
     let (_temp, ctx) = context().await;
     let ctx = Arc::new(ctx);

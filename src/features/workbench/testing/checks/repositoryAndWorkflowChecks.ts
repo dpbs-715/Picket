@@ -734,6 +734,7 @@ export async function runRepositoryAndWorkflowChecks(harness: BrowserCheckHarnes
   const m5Cmds: WorkbenchCommand[] = [];
   let reconcileCalls = 0;
   let pullFails = true;
+  const assistanceTurns: Extract<WorkbenchCommand, { kind: 'startAction' }>[] = [];
   let pullCreatesConflict = false;
   const m5InitState = fixture('empty');
   m5InitState.connections = [{ id: 'conn-anthropic', name: 'Anthropic', provider: 'anthropic', keyHint: 'sk-a…test' }];
@@ -766,6 +767,19 @@ export async function runRepositoryAndWorkflowChecks(harness: BrowserCheckHarnes
     },
     async execute(command) {
       m5Cmds.push(command);
+      if (command.kind === 'startAction' && command.profile === 'assistance') {
+        assistanceTurns.push(command);
+        return {
+          protocolVersion: 2, kind: 'action', requestId: command.requestId,
+          session: {
+            runId: command.requestId, repositoryId: command.target.repositoryId, worktreeId: command.target.worktreeId,
+            sessionId: command.target.sessionId, actionId: command.action!.id, actionLabel: command.action!.label, profile: command.profile,
+            frozenScopeVersion: command.target.scopeVersion, modelId: command.modelId, frozenFileIds: [], committedFileIds: [],
+            skippedFileIds: [], status: 'done', summary: 'Check the VPN.', canRetryRemaining: false, links: [],
+            timeline: [], qaLog: [], commits: [], message: { id: command.requestId, kind: 'done', title: 'Network diagnosis', description: 'Check the VPN.' },
+          },
+        };
+      }
       if (command.kind === 'runRecovery' && command.action.kind === 'pullRebase') {
         if (pullFails) throw new Error('Cannot connect to remote mirror.');
         const pullSnap = repositoryReply(command.requestId, nextReadSequence()).snapshot!;
@@ -885,11 +899,27 @@ export async function runRepositoryAndWorkflowChecks(harness: BrowserCheckHarnes
     'A short remote branch name should share the label row and use the same font size as the pull action',
   );
   await click('Pull & Rebase');
-  assert(!document.querySelector('.message-expanded, .footer-notice-details'), 'A non-conflict pull failure must not open the dock or details');
-  await click('View details: Pull & rebase failed');
-  assert(document.querySelector('.footer-notice-text')?.textContent?.includes('Cannot connect to remote mirror.'),
-    'The pull failure details must preserve the reason');
-  await click('Dismiss notice');
+  assert(document.querySelector('.message-expanded')?.textContent?.includes('Cannot connect to remote mirror.')
+    && !document.querySelector('.footer-notice-details, .footer-notice-trigger'),
+    'An explicit pull failure must show the original reason in the Message Sheet, not a second footer notice');
+  const pulls = () => m5Cmds.flatMap((c) => c.kind === 'runRecovery' && c.action.kind === 'pullRebase' ? [c.requestId] : []);
+  assert(pulls().length === 1 && !assistanceTurns.length, 'Showing a failure must neither retry nor start Pi');
+  const assist = button('Let Picket handle it');
+  await act(async () => { assist.click(); assist.click(); });
+  const firstTurn = assistanceTurns[0];
+  assert(assistanceTurns.slice().length === 1 && firstTurn?.action?.prompt.includes('Cannot connect to remote mirror.')
+    && firstTurn.action.prompt.includes('mirror/feat/pay') && firstTurn.target.worktreeId === 'pay-tree'
+    && !firstTurn.selections?.length && !firstTurn.fileIds.length && !firstTurn.extraPrompt && !firstTurn.resumeFromRunId
+    && text().includes('Check the VPN.'), 'The problem must start one fresh, unselected Pi session with the failed operation and target');
+  type(document.querySelector<HTMLInputElement>('.d2-composer input')!, 'What can I check locally?');
+  await clickElement(document.querySelector<HTMLButtonElement>('.d2-send-btn')!);
+  assert(assistanceTurns[1]?.resumeFromRunId === firstTurn.requestId && assistanceTurns[1].followUpPrompt === 'What can I check locally?'
+    && !assistanceTurns[1].fileIds.length && pulls().length === 1, 'Follow-up must continue the assistance session without a scripted retry');
+  await click('Collapse Message');
+  await click('Sync Status');
+  await click('Pull & Rebase');
+  await click('I’ll handle it manually');
+  assert(!document.querySelector('.message-expanded') && assistanceTurns.slice().length === 2, 'Manual handling closes the failure without starting Pi');
   pullFails = false;
   await click('Sync Status');
   await click('Pull & Rebase');

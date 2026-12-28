@@ -14,6 +14,15 @@ export const PI_RUNTIME = {
     "verify"
   ],
   "tools": {
+    "assistance": [
+      "run_git",
+      "read_command_output",
+      "read_repo_file",
+      "search_repo",
+      "message_user",
+      "sync_and_push",
+      "handoff_to_recovery"
+    ],
     "cpush": [
       "read_skill_override_doc",
       "commit_exact_scope",

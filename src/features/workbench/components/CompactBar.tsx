@@ -122,7 +122,9 @@ export function CompactBar(props: Props) {
   const { repoWorktrees, branchDisabled } = props;
   const remoteBranches = repository?.remoteBranches ?? [];
 
+  const status = compactStatusSummary(worktree, props.hasModel, locale);
   const canShowSelectionTrigger = !!worktree
+    && status.expandTarget !== 'dock'
     && !isActiveSession(worktree)
     && !worktree.mergeInProgress
     && !worktree.readError
@@ -185,7 +187,6 @@ export function CompactBar(props: Props) {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [effectiveDrawer, closeBranchesDrawer, closeDrawer]);
 
-  const status = compactStatusSummary(worktree, props.hasModel, locale);
   const expandTarget = status.expandTarget;
   const action = primaryAction(worktree, props.hasModel, locale, props.activeAction);
   const showSplitToggle = Boolean(props.hasModel && worktree && !action.resume && !action.configureModel);

@@ -290,6 +290,17 @@ pub(super) fn load(
         return ActionCheckpoint::default();
     };
     let target = &request.target;
+    // A problem starts a fresh conversation, not a continuation of the last
+    // repository action. Only its explicit follow-up can load its checkpoint.
+    let assistance = request.profile == crate::actions::types::ActionProfileKind::Assistance;
+    if assistance
+        && request
+            .resume_from_run_id
+            .as_deref()
+            .is_none_or(|id| id.trim().is_empty())
+    {
+        return ActionCheckpoint::default();
+    }
     let previous = if let Some(run_id) = request
         .resume_from_run_id
         .as_deref()
@@ -322,6 +333,8 @@ pub(super) fn load(
 
     let Some(prior) = previous.filter(|session| {
         !session.profile.is_cpush_like()
+            && (session.profile == crate::actions::types::ActionProfileKind::Assistance)
+                == assistance
             && session
                 .git_metadata_id
                 .as_deref()

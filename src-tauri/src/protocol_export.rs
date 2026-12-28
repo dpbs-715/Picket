@@ -108,6 +108,7 @@ fn export_pi_runtime(dir: &Path) {
             "cpush": ActionProfileKind::Cpush.profile().allowed_tools,
             "customAction": ActionProfileKind::CustomAction.profile().allowed_tools,
             "resolveConflict": ActionProfileKind::ResolveConflict.profile().allowed_tools,
+            "assistance": ActionProfileKind::Assistance.profile().allowed_tools,
             "generateAction": GENERATE_ACTION_TOOLS,
             "discoverRunCommands": DISCOVER_RUN_TOOLS,
             "testConnection": [],

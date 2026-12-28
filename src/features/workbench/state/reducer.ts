@@ -160,7 +160,7 @@ export function workbenchReducer(state: WorkbenchState, action: WorkbenchAction)
             actionLabel: action.actionLabel,
             frozenTarget: action.frozenTarget,
             frozenFileIds: action.frozenFileIds,
-            promptRevisionAtStart: action.followUp ? undefined : tree.prompt.revision,
+            promptRevisionAtStart: action.followUp || action.profile === 'assistance' ? undefined : tree.prompt.revision,
             modelId: action.modelId,
             timeline: isCPush
               ? [
@@ -173,6 +173,22 @@ export function workbenchReducer(state: WorkbenchState, action: WorkbenchAction)
             links: [],
             canRetryRemaining: false,
           },
+        };
+      }),
+    };
+  }
+  if (action.type === 'operationFailed') {
+    const { target, requestId, title, operation } = action;
+    return {
+      ...state,
+      worktrees: state.worktrees.map((tree): Worktree => {
+        if (tree.worktreeId !== target.worktreeId || tree.repositoryId !== target.repositoryId
+          || tree.sessionId !== target.sessionId || isActiveSession(tree)) return tree;
+        return {
+          ...tree, sessionStatus: 'idle', activeRun: undefined, closedRunId: requestId,
+          dockExpanded: action.expandDock && tree.worktreeId === state.activeWorktreeId,
+          messages: [{ id: requestId, kind: 'error', title, description: action.message, scope: tree.branch,
+            assistance: { operation, branch: tree.branch, upstream: tree.remote.kind === 'tracked' ? tree.remote.branch : undefined } }],
         };
       }),
     };
@@ -192,7 +208,7 @@ export function workbenchReducer(state: WorkbenchState, action: WorkbenchAction)
         ) {
           return tree;
         }
-        const errorMsg: Message | undefined = (tree.activeRun.profile === 'customAction' || tree.activeRun.extraPrompt) && action.message
+        const errorMsg: Message | undefined = (tree.activeRun.profile === 'customAction' || tree.activeRun.profile === 'assistance' || tree.activeRun.extraPrompt) && action.message
           ? {
               id: `error-${action.runId}`,
               kind: 'error',

@@ -191,7 +191,7 @@ async fn invoke(
         PiToolName::CommitExactScope => {
             tools_commit::handle_commit_exact_scope(ctx, call_id, &args).await
         }
-        PiToolName::SyncAndPush => tools_sync::handle_sync_and_push(ctx, &args).await,
+        PiToolName::SyncAndPush => tools_sync::handle_sync_and_push(ctx, call_id, &args).await,
         PiToolName::HandoffToRecovery => tools_sync::handle_handoff_to_recovery(ctx, &args).await,
         PiToolName::ManageSubmitWorktree => {
             tools_submit::handle_manage_submit_worktree(ctx, &args, label).await

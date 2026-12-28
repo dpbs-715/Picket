@@ -1,6 +1,8 @@
 //! Lifetime of a single C-Push or custom action. Keep the guards here: preparation,
 //! all tool calls, cancellation, and settlement share the same write lease.
 mod admission;
+#[cfg(test)]
+mod assistance_tests;
 mod dispatch;
 mod execution;
 mod preparation;

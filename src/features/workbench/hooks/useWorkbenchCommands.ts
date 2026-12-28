@@ -108,6 +108,7 @@ export function useWorkbenchCommands({
       if (observers?.onReject && command.kind !== 'refresh' && command.kind !== 'localGit') return false;
       applyCommandError(command, error, targetKey, {
         showInlineError: !!observers?.onReject,
+        isEditingCommitInput,
         latestState,
         backend: backend.repositories,
         dispatch,
@@ -209,15 +210,17 @@ export function useWorkbenchCommands({
 
   function launchCustomAction(
     action: CustomActionConfig,
-    options?: { followUpPrompt?: string; resumeFromRunId?: string; forceExpandDock?: boolean },
+    options?: { profile?: 'customAction' | 'assistance'; followUpPrompt?: string; resumeFromRunId?: string; forceExpandDock?: boolean },
   ) {
     if (!worktree || !model || worktree.readError) return;
     if (inFlight.current.has(`${worktree.repositoryId}:action`)) return;
     const requestId = crypto.randomUUID();
     const target = targetOf(worktree);
-    const fileIds = selected.map((file) => file.id);
-    const selections = selected.length > 0 && selected.every((file) => !!file.commitToken)
-      ? selected.map((file) => ({ fileId: file.id, commitToken: file.commitToken! }))
+    const profile = options?.profile ?? 'customAction';
+    const scope = profile === 'assistance' ? [] : selected;
+    const fileIds = scope.map((file) => file.id);
+    const selections = scope.length > 0 && scope.every((file) => !!file.commitToken)
+      ? scope.map((file) => ({ fileId: file.id, commitToken: file.commitToken! }))
       : undefined;
     const expandDock = options?.forceExpandDock ?? (!isEditingCommitInput() && !compactMode);
     const followUp = !!options?.followUpPrompt;
@@ -225,7 +228,7 @@ export function useWorkbenchCommands({
       type: 'actionStarted',
       followUp,
       worktreeId: worktree.worktreeId,
-      profile: 'customAction',
+      profile,
       runId: requestId,
       actionId: action.id,
       actionLabel: action.label,
@@ -236,14 +239,14 @@ export function useWorkbenchCommands({
     });
     void execute({
       kind: 'startAction',
-      profile: 'customAction',
+      profile,
       target,
       requestId,
       action,
       fileIds,
       selections,
       modelId: model.id,
-      extraPrompt: followUp ? '' : promptText,
+      extraPrompt: followUp || profile === 'assistance' ? '' : promptText,
       ...(options?.followUpPrompt ? { followUpPrompt: options.followUpPrompt } : {}),
       ...(options?.resumeFromRunId ? { resumeFromRunId: options.resumeFromRunId } : {}),
       locale: state.locale,
@@ -251,10 +254,20 @@ export function useWorkbenchCommands({
     });
   }
 
+  function assist(message: Message) {
+    const problem = message.assistance;
+    if (!problem || !worktree || !worktree.messages.includes(message) || isActiveSession(worktree)) return;
+    if (!model) return openConfigureModel();
+    launchCustomAction({
+      id: 'builtin:assistance', label: t.dock.assistanceTitle,
+      prompt: JSON.stringify({ ...problem, error: message.description }),
+    }, { profile: 'assistance', forceExpandDock: true });
+  }
+
   function followUpCustomAction(message: Message, text: string): boolean {
     const trimmed = text.trim();
-    const customRun = worktree?.activeRun?.profile === 'customAction' ? worktree.activeRun : undefined;
-    if (!worktree || !trimmed || !customRun) return false;
+    const customRun = worktree?.activeRun;
+    if (!worktree || !trimmed || !customRun || (customRun.profile !== 'customAction' && customRun.profile !== 'assistance')) return false;
     if (!model) {
       if (compactMode) {
         openConfigureModelFromCompact();
@@ -264,7 +277,7 @@ export function useWorkbenchCommands({
       return false;
     }
     if (worktree.readError) return false;
-    const savedAction = state.repositorySettings[worktree.repositoryId]?.customActions?.find(
+    const savedAction = customRun.profile === 'assistance' ? undefined : state.repositorySettings[worktree.repositoryId]?.customActions?.find(
       (item) => item.id === customRun.actionId,
     );
     const targetAction: CustomActionConfig = savedAction ?? {
@@ -274,6 +287,7 @@ export function useWorkbenchCommands({
     };
     dispatch({ type: 'reply', worktreeId: worktree.worktreeId, messageId: message.id, text: '' });
     launchCustomAction(targetAction, {
+      profile: customRun.profile,
       followUpPrompt: trimmed,
       resumeFromRunId: customRun.runId,
       forceExpandDock: !compactMode,
@@ -456,6 +470,7 @@ export function useWorkbenchCommands({
     openFile,
     openRepoPath,
     primary,
+    assist,
     followUpCustomAction,
     respond,
     cancelActiveCustomAction,

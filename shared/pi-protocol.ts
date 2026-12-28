@@ -146,7 +146,7 @@ function decodeConflictFileSummaries(value: unknown): PiConflictFileSummary[] {
 
 function decodeRunMode(value: unknown): CustomActionRunMode {
   if (value === undefined || value === null || value === 'customAction') return 'customAction';
-  if (value === 'cpush' || value === 'resolveConflict') return value;
+  if (value === 'cpush' || value === 'resolveConflict' || value === 'assistance') return value;
   throw new Error('Invalid runCustomAction mode');
 }
 
@@ -237,7 +237,10 @@ export function decodeCommand(line: string): PiCommand {
   }
   if (command.type === 'runCustomAction') {
     const mode = decodeRunMode(command.mode);
-    const requiresActionPrompt = mode === 'customAction';
+    const requiresActionPrompt = mode === 'customAction' || mode === 'assistance';
+    if (mode === 'assistance' && (command.pushAuthorized === true || command.extraPrompt || !Array.isArray(command.selectedFiles) || command.selectedFiles.length)) {
+      throw new Error('Assistance cannot include a commit scope or push permission.');
+    }
     if (typeof command.branch !== 'string'
       || typeof command.detached !== 'boolean'
       || typeof command.actionLabel !== 'string' || !command.actionLabel.trim()

@@ -5,6 +5,7 @@
     "generateAction": ["read_skill_override_doc", "check_cli_env", "run_git", "read_command_output", "read_repo_file", "search_repo", "message_user"],
     "discoverRunCommands": ["read_repo_file", "search_repo"],
     "resolveConflict": ["read_conflict_file", "write_conflict_resolution", "read_repo_file", "search_repo"],
+    "assistance": ["run_git", "read_command_output", "read_repo_file", "search_repo", "message_user", "sync_and_push", "handoff_to_recovery"],
     "customAction": [
       "read_skill_override_doc", "check_cli_env", "install_platform_cli", "run_git", "run_platform_cli",
       "edit_repo_file", "write_repo_file", "run_repo_command", "run_project_shell", "read_command_output", "commit_exact_scope",

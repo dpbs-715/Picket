@@ -30,6 +30,7 @@ export interface CommandErrorContext {
   dispatch: WorkbenchDispatch;
   notify: NotifyFn;
   triggerRefresh: (target: Extract<WorkbenchCommand, { target: unknown }>['target']) => void;
+  isEditingCommitInput: () => boolean;
   showInlineError?: boolean;
 }
 
@@ -105,7 +106,7 @@ export function applyCommandReply(
   if (command.kind === 'startAction' || command.kind === 'runRecovery') {
     if (reply && typeof reply === 'object' && 'kind' in reply && reply.kind === 'action') {
       const isPullRebase = command.kind === 'runRecovery' && command.action.kind === 'pullRebase';
-      const isCustomAction = reply.session.profile === 'customAction';
+      const isCustomAction = reply.session.profile === 'customAction' || reply.session.profile === 'assistance';
       const suppressExpand = isEditingCommitInput() || latestState.current.windowPrefs.compactMode;
       const expandDock = !suppressExpand
         && !reply.session.autoCollapse
@@ -283,10 +284,11 @@ export function applyCommandError(
   }
   if (command.kind === 'runRecovery' && command.action.kind === 'pullRebase') {
     if (backend.repositoryReadsAvailable) triggerRefresh(command.target);
-    notify(message, targetKey, {
-      tone: 'error',
-      title: getMessages(latestState.current.locale).workbench.pullRebaseFailed,
-    });
+    const t = getMessages(latestState.current.locale);
+    dispatch({ type: 'operationFailed', target: command.target, requestId: command.requestId, message,
+      operation: t.header.pullAndRebase, title: t.workbench.pullRebaseFailed,
+      expandDock: !ctx.isEditingCommitInput() && !latestState.current.windowPrefs.compactMode });
+    notify('', targetKey);
     return;
   }
   if (command.kind === 'switchBranch' || command.kind === 'checkoutRemoteBranch') {

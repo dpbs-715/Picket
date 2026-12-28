@@ -62,6 +62,49 @@ fn read_only_reflog(args: &[String]) -> bool {
     true
 }
 
+/// The ordinary action policy includes operations such as fetch, which can
+/// update refs. A diagnostic conversation needs local inspection only.
+pub(crate) fn is_local_inspection(args: &[String]) -> bool {
+    let Some((command, rest)) = args.split_first() else {
+        return false;
+    };
+    if rest.iter().any(|arg| {
+        let flag = arg.split('=').next().unwrap_or_default();
+        flag.starts_with("--")
+            && flag.len() > 2
+            && [
+                "--output",
+                "--ext-diff",
+                "--textconv",
+                "--open-files-in-pager",
+                "--no-index",
+            ]
+            .iter()
+            .any(|name| name.starts_with(flag))
+    }) {
+        return false;
+    }
+    match command.as_str() {
+        "status" | "log" | "diff" | "show" | "rev-parse" | "rev-list" | "ls-files"
+        | "merge-base" | "for-each-ref" | "show-ref" | "reflog" | "diff-tree" => true,
+        "branch" | "tag" => rest.iter().all(|arg| {
+            matches!(
+                arg.as_str(),
+                "-a" | "-v"
+                    | "-vv"
+                    | "-r"
+                    | "-l"
+                    | "--list"
+                    | "--all"
+                    | "--remotes"
+                    | "--show-current"
+            )
+        }),
+        "remote" => rest.is_empty() || rest == ["-v"] || rest == ["--verbose"],
+        _ => false,
+    }
+}
+
 pub fn classify_git_command(args: &[String]) -> CommandDecision {
     if args.is_empty() {
         return CommandDecision::DenyRedline {

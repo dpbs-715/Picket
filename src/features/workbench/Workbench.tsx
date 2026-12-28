@@ -601,6 +601,7 @@ export function Workbench({
                     onSelect={selectFile}
                     onSelectAll={selectAll}
                     onSelectFiles={(fileIds) => { if (worktree) { dispatch({ type: 'selectFiles', worktreeId: worktree.worktreeId, fileIds }); } }}
+                    localKeepBusy={localKeepBusy}
                     onSetLocalKeep={commands.setLocalKeep}
                     onOpenFile={commands.openFile}
                     onOpenGitHistory={gitHistory.open}
@@ -661,11 +662,13 @@ export function Workbench({
                           if (!expanded && manualBindingOpen) remoteBinding.closeManual();
                           else dispatch({ type: 'dock', worktreeId: worktree.worktreeId, expanded });
                         }}
+                        onAssist={commands.assist}
+                        hasModel={Boolean(model)}
                         onDismiss={(message) => {
                           const dismissTarget = worktree.activeRun?.frozenTarget ?? targetOf(worktree);
                           const dismissRunId = worktree.activeRun?.runId;
                           dispatch({ type: 'dismissMessage', worktreeId: worktree.worktreeId, messageId: message.id });
-                          void actions.dismissSessionDone?.(dismissTarget, dismissRunId, message.id, state.locale).catch(() => {});
+                          if (!message.assistance) void actions.dismissSessionDone?.(dismissTarget, dismissRunId, message.id, state.locale).catch(() => {});
                         }}
                         onReusePrompt={(runId) => {
                           promptFocusRequestedRef.current = true;

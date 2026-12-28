@@ -198,7 +198,23 @@ fn handle_connection(
         return Ok(());
     }
 
-    let reply = if body.contains("authorized Git conflict merge resolver") {
+    let reply = if body.contains("Picket’s troubleshooting assistant") {
+        if !body.contains("inspect-checkout") {
+            MockSseReply::ToolCalls(vec![(
+                "inspect-checkout".into(),
+                "run_git".into(),
+                serde_json::json!({"args":["status", "--short", "--branch"]}),
+            )])
+        } else if body.contains("simulate-sync-request") && !body.contains("request-sync") {
+            MockSseReply::ToolCalls(vec![(
+                "request-sync".into(),
+                "sync_and_push".into(),
+                serde_json::json!({"mode":"pullRebase"}),
+            )])
+        } else {
+            MockSseReply::Text("Reviewed the current checkout.".into())
+        }
+    } else if body.contains("authorized Git conflict merge resolver") {
         build_conflict_smoke_reply(&body)
     } else if body.contains("Picket's C-Push Agent") {
         build_cpush_smoke_reply(&body)

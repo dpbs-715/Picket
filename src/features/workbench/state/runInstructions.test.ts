@@ -4,7 +4,7 @@ import { fixture } from '../testing/fixtures';
 import { serializeWorkbenchPersistence } from './persistence';
 import { targetOf, workbenchReducer, type WorkbenchState } from './workbench';
 
-function start(profile: 'customAction' | 'cpush' = 'customAction', followUp = false) {
+function start(profile: 'customAction' | 'cpush' | 'assistance' = 'customAction', followUp = false) {
   const state = fixture('typing');
   const tree = state.worktrees[0];
   const { worktreeId } = tree;
@@ -20,7 +20,7 @@ function start(profile: 'customAction' | 'cpush' = 'customAction', followUp = fa
     frozenScopeVersion: tree.scopeVersion, modelId: action.modelId, frozenFileIds: [], committedFileIds: [], skippedFileIds: [],
     status: 'running', summary: '', message: { id: 'm', kind: 'progress', title: 'Review', description: '' },
     timeline: [], qaLog: [], commits: [], links: [], canRetryRemaining: false,
-    ...(!followUp ? { extraPrompt: draft } : {}),
+    ...(!followUp && profile !== 'assistance' ? { extraPrompt: draft } : {}),
   };
   const progress = (current: WorkbenchState, patch: Partial<ActionSessionSnapshot> = {}) => workbenchReducer(current, {
     type: 'event', event: { type: 'actionProgress', progress: { protocolVersion: 2, session: { ...session, ...patch } } },
@@ -76,6 +76,21 @@ describe.each(['customAction', 'cpush'] as const)('%s one-off instructions', (pr
       expect(workbenchReducer(failed, reuse).worktrees[0].prompt.text).toBe(draft);
     }
   });
+});
+
+it('keeps assistance separate from the C-Push draft and ignores late errors for another checkout', () => {
+  const { pending, progress, draft } = start('assistance');
+  const tree = pending.worktrees[0];
+  const failed = { type: 'operationFailed' as const, target: targetOf(tree), requestId: 'old-pull',
+    operation: 'Pull', title: 'Pull failed', message: 'Offline', expandDock: true };
+  expect(workbenchReducer(pending, failed).worktrees[0]).toBe(tree);
+  const done = progress(pending, { status: 'done', message: { id: 'done', kind: 'done', title: 'Diagnosis', description: '' } });
+  expect(done.worktrees[0].prompt.text).toBe(draft);
+  expect(done.worktrees[0].activeRun?.extraPrompt).toBeUndefined();
+  const late = workbenchReducer(done, { ...failed, target: { ...failed.target, sessionId: 'replaced' } });
+  expect(late.worktrees[0]).toBe(done.worktrees[0]);
+  const editing = workbenchReducer(done, { ...failed, expandDock: false });
+  expect(editing.worktrees[0]).toMatchObject({ dockExpanded: false, prompt: { text: draft }, messages: [{ description: 'Offline' }] });
 });
 
 it('does not consume the next draft when following up on a Custom Action', () => {

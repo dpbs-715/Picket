@@ -20,6 +20,7 @@ pub enum ActionProfileKind {
     Cpush,
     #[default]
     CustomAction,
+    Assistance,
     ResolveConflict,
     PullRebase,
 }
@@ -101,6 +102,17 @@ const CUSTOM_ACTION_TOOLS: &[PiToolName] = &[
     MessageUser,
 ];
 
+// Opening a problem is not authorization for the normal Custom Action write tools.
+const ASSISTANCE_TOOLS: &[PiToolName] = &[
+    RunGit,
+    ReadCommandOutput,
+    ReadRepoFile,
+    SearchRepo,
+    MessageUser,
+    SyncAndPush,
+    HandoffToRecovery,
+];
+
 const RESOLVE_CONFLICT_TOOLS: &[PiToolName] = &[
     ReadConflictFile,
     WriteConflictResolution,
@@ -150,6 +162,11 @@ impl ActionProfileKind {
                 commit_auto_push_default: false,
                 recovery_mode: RecoveryHandoffPolicy::AutoHandoff,
                 idle_timeout: Duration::from_secs(90),
+            },
+            Self::Assistance => ExecutionProfile {
+                kind: Self::Assistance,
+                allowed_tools: ASSISTANCE_TOOLS,
+                ..Self::CustomAction.profile()
             },
             Self::PullRebase => ExecutionProfile {
                 kind: Self::PullRebase,

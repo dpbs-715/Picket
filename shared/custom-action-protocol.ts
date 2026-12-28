@@ -95,6 +95,7 @@ export interface CustomActionSyncResult {
 const VALID_PROFILES: readonly ActionProfileKind[] = [
   'cpush',
   'customAction',
+  'assistance',
   'resolveConflict',
   'pullRebase',
 ];

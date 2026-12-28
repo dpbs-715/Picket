@@ -3,12 +3,14 @@ import type { ToolBridge } from './bridge';
 
 export function createHandoffToRecoveryTool(
   bridge: ToolBridge,
+  conflictOnly = false,
 ): AgentTool<any, { handleId: string; stopAgent?: boolean }> {
   return {
     name: 'handoff_to_recovery',
     label: 'Hand Off to Host Recovery',
-    description:
-      'Hand off a verified push failure, missing upstream, or rebase conflict to Picket\'s zero-token Host Recovery UI (Retry Push / Set Upstream / Pull & Rebase / AI Conflict Merge / Manual Merge). Pass the exact `handleId` from `recoveryHandle` returned by `commit_exact_scope` or `sync_and_push` in this run. Rust verifies the handle against live Git state before terminating the run.',
+    description: conflictOnly
+      ? 'Return a verified rebase conflict to Picket so the user can choose how to resolve it. Pass the recoveryHandle from sync_and_push.'
+      : 'Hand off a verified push failure, missing upstream, or rebase conflict to Picket\'s zero-token Host Recovery UI (Retry Push / Set Upstream / Pull & Rebase / AI Conflict Merge / Manual Merge). Pass the exact `handleId` from `recoveryHandle` returned by `commit_exact_scope` or `sync_and_push` in this run. Rust verifies the handle against live Git state before terminating the run.',
     parameters: {
       type: 'object',
       additionalProperties: false,
@@ -16,7 +18,7 @@ export function createHandoffToRecoveryTool(
       properties: {
         handleId: {
           type: 'string',
-          description: 'Exact `recoveryHandle.handleId` issued by `commit_exact_scope` or `sync_and_push` in this run.',
+          description: 'Exact `recoveryHandle.handleId` issued in this run.',
         },
         summary: {
           type: 'string',

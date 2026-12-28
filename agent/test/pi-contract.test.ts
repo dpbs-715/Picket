@@ -33,6 +33,15 @@ describe('Rust and Pi wire contract', () => {
     expect(bridge.getSettledOutcome()).toMatchObject({ summary: 'Completed locally', links: [] });
   });
 
+  it('keeps problem conversations separate from commit selection and push permission', () => {
+    const problem = { ...wire.command, mode: 'assistance', actionLabel: 'Help', actionPrompt: 'Pull failed',
+      extraPrompt: '', selectedFiles: [], pushAuthorized: false };
+    expect(decodeCommand(JSON.stringify(problem))).toMatchObject({ mode: 'assistance', selectedFiles: [] });
+    for (const patch of [{ pushAuthorized: true }, { selectedFiles: wire.command.selectedFiles }, { actionPrompt: '' }]) {
+      expect(() => decodeCommand(JSON.stringify({ ...problem, ...patch }))).toThrow();
+    }
+  });
+
   it('keeps runtime validation of the host scope, command and tool reply', () => {
     for (const invalid of [
       { ...wire.command, context: { ...wire.command.context, scopeVersion: '' } },
@@ -77,7 +86,12 @@ describe('Rust and Pi wire contract', () => {
           expect(tool.parameters.required).toEqual(transfer ? ['path', 'conflictId', 'blocks'] : ['path', 'content']);
           expect(tool.parameters.properties).not.toHaveProperty(transfer ? 'content' : 'blocks');
         }
-        if (name === 'run_git' && profile === 'generateAction') expect(tool.parameters.properties).not.toHaveProperty('worktreePath');
+        if (name === 'run_git' && (profile === 'generateAction' || profile === 'assistance')) expect(tool.parameters.properties).not.toHaveProperty('worktreePath');
+        if (name === 'sync_and_push' && profile === 'assistance') {
+          expect(tool.parameters.properties.mode.enum).toEqual(['pullRebase']);
+          expect(tool.parameters.properties).not.toHaveProperty('setUpstreamRemote');
+          await expect(tool.execute('model-call', { mode: 'push' })).rejects.toThrow();
+        }
         if (name === 'commit_exact_scope' && profile === 'cpush') expect(tool.parameters.properties).not.toHaveProperty('editedPaths');
         const before = calls.length;
         await tool.execute('model-call', structuredClone(args));

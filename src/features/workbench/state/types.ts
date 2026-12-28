@@ -47,6 +47,8 @@ export interface Change {
 
 export interface Message {
   id: string;
+  /** Local problem context, not a host-issued recovery permission. */
+  assistance?: { operation: string; branch: string; upstream?: string };
   kind: 'progress' | 'question' | 'conflict' | 'waitingManual' | 'resolved' | 'pushFailed' | 'done' | 'error' | 'stopped';
   title: string;
   description: string;
@@ -220,6 +222,7 @@ export type WorkbenchAction =
       expandDock: boolean;
     }
   | { type: 'actionSettled'; reply: ActionCommandReply; expandDock?: boolean; suppressExpand?: boolean }
+  | { type: 'operationFailed'; target: Target; requestId: string; operation: string; title: string; message: string; expandDock: boolean }
   | { type: 'actionStartFailed'; worktreeId: string; runId: string; message?: string }
   | { type: 'selectActiveAction'; repositoryId: string; actionId: string | null }
   | {

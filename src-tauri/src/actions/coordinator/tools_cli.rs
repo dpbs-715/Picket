@@ -608,6 +608,16 @@ pub(super) async fn handle_run_git(
         return PiToolExecutionResult::error("Expected an array of Git arguments.");
     };
     let requested_worktree = args.get("worktreePath").and_then(Value::as_str);
+    let decision = classify_git_command(&raw_args);
+    if ctx.profile.kind == ActionProfileKind::Assistance
+        && (args.get("worktreePath").is_some()
+            || decision != CommandDecision::ReadOnly
+            || !crate::actions::policy::is_local_inspection(&raw_args))
+    {
+        return PiToolExecutionResult::error(
+            "Assistance allows read-only Git inspection in the original worktree only.",
+        );
+    }
     if args.get("worktreePath").is_some()
         && requested_worktree.is_none_or(|path| path.trim().is_empty())
     {
@@ -640,7 +650,6 @@ pub(super) async fn handle_run_git(
     {
         return super::tools_submit::isolated_git(ctx, &effective_cwd, &raw_args).await;
     }
-    let decision = classify_git_command(&raw_args);
     let is_read_only = match decision {
         CommandDecision::DenyRedline { code, reason } => {
             return PiToolExecutionResult::policy_rejection(

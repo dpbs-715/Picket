@@ -342,6 +342,10 @@ export function compactStatusSummary(
   if (!worktree) {
     return { tone: 'muted', label: t.noRepo, expandTarget: 'repo' };
   }
+  const problem = worktree.messages.find((message) => message.assistance);
+  if (problem && !isActiveSession(worktree)) {
+    return { tone: 'danger', label: `${problem.title} ▸`, expandTarget: 'dock' };
+  }
   if (worktree.readError?.kind === 'notInitialized') {
     return { tone: 'warning', label: t.gitNotInitialized, expandTarget: 'changes' };
   }

@@ -109,7 +109,10 @@ fn reconcile_verified(
             let tree = live_trees.get(session.worktree_id.as_str()).copied();
             let conflict = tree.and_then(|tree| verified.conflict(&session, tree));
             dirty |= restore_git_decision(&mut session, tree, conflict.as_ref());
-            if session.profile == ActionProfileKind::CustomAction {
+            if matches!(
+                session.profile,
+                ActionProfileKind::CustomAction | ActionProfileKind::Assistance
+            ) {
                 let dead_call = session.status == ActionSessionStatus::NeedsDecision
                     && session.decision().is_none()
                     && !legacy_cleanup

@@ -31,12 +31,21 @@ impl Definition {
                 hash: String::new(),
                 thinking_level: None,
             }),
-            ActionProfileKind::CustomAction => {
+            ActionProfileKind::CustomAction | ActionProfileKind::Assistance => {
                 let missing =
                     || invalid(i18n::actions::action_empty_fields_error(request.locale).into());
                 let cfg = request.action.as_ref().ok_or_else(missing)?;
                 let label = cfg.label.trim().to_owned();
-                let prompt = cfg.prompt.replace("\r\n", "\n").trim().to_owned();
+                let mut prompt = cfg.prompt.replace("\r\n", "\n").trim().to_owned();
+                if request.profile == ActionProfileKind::Assistance {
+                    if !request.selections.is_empty()
+                        || request.push == Some(true)
+                        || !request.extra_prompt.is_empty()
+                    {
+                        return Err(invalid("An assistance session cannot inherit a commit scope, extra prompt or push permission.".into()));
+                    }
+                    prompt = crate::actions::cli_env::redact_sensitive_cli_output(&prompt);
+                }
                 if label.is_empty() || prompt.is_empty() {
                     return Err(missing());
                 }

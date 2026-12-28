@@ -366,7 +366,12 @@ impl CustomActionCoordinator {
         let outcome = repo_store
             .sync_rebase_onto_upstream_with_locale(&request.target, locale)
             .await
-            .map_err(|msg| AppError::git(AppErrorCode::GitFailed, msg))?;
+            .map_err(|msg| {
+                AppError::git(
+                    AppErrorCode::GitFailed,
+                    crate::actions::cli_env::redact_sensitive_cli_output(&msg),
+                )
+            })?;
         match outcome {
             RebaseSyncOutcome::MissingUpstream { remotes, .. } => Err(AppError::git(
                 AppErrorCode::GitFailed,

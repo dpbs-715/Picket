@@ -22,7 +22,7 @@ export type RepositoryCommand =
 export type ActionCommand =
   | {
       kind: 'startAction';
-      profile: 'cpush' | 'customAction';
+      profile: 'cpush' | 'customAction' | 'assistance';
       target: Target;
       requestId: string;
       action?: CustomActionConfig;

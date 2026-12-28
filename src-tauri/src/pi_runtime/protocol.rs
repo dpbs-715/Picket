@@ -70,6 +70,7 @@ pub struct PiPlanFileEntry {
 #[serde(rename_all = "camelCase")]
 pub enum CustomActionRunMode {
     Cpush,
+    Assistance,
     ResolveConflict,
 }
 

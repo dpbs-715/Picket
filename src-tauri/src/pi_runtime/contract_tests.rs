@@ -112,6 +112,7 @@ fn host_tool_sets_and_every_wire_name_match_the_reviewed_contract() {
         ("cpush", ActionProfileKind::Cpush),
         ("customAction", ActionProfileKind::CustomAction),
         ("resolveConflict", ActionProfileKind::ResolveConflict),
+        ("assistance", ActionProfileKind::Assistance),
     ] {
         let profile = kind.profile();
         assert_eq!(json!(profile.allowed_tools), profiles[name]);
@@ -125,6 +126,11 @@ fn host_tool_sets_and_every_wire_name_match_the_reviewed_contract() {
             .profile()
             .allowed_tools
             .is_empty()
+    );
+    assert!(
+        !ActionProfileKind::Assistance
+            .profile()
+            .allows_tool(PiToolName::CommitExactScope)
     );
     assert_eq!(json!(GENERATE_ACTION_TOOLS), profiles["generateAction"]);
     assert_eq!(json!(DISCOVER_RUN_TOOLS), profiles["discoverRunCommands"]);

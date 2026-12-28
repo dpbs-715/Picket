@@ -32,7 +32,7 @@ use self::storage_io::{apply_dismiss_unlocked, load_store_unlocked, save_store_u
 use crate::{
     actions::{
         message_user::format_card_for_checkpoint,
-        types::{ActionSessionStatus, PromptCounts, StoredActionSession},
+        types::{ActionProfileKind, ActionSessionStatus, PromptCounts, StoredActionSession},
     },
     i18n::LanguageKind,
     storage,
@@ -208,6 +208,7 @@ pub fn find_latest_resumable_session(
         s.repository_id == repository_id
             && s.worktree_id == worktree_id
             && !s.profile.is_cpush_like()
+            && s.profile != ActionProfileKind::Assistance
             && action_id.map(|id| s.action_id == id).unwrap_or(true)
             && has_meaningful_checkpoint(s)
     })

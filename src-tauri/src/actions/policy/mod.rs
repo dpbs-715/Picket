@@ -10,6 +10,7 @@ mod tests;
 pub use command::{classify_repo_command, validate_repo_command_target};
 pub(crate) use comment_api::prepare_platform_cli_command;
 pub use git::classify_git_command;
+pub(crate) use git::is_local_inspection;
 pub use platform::classify_platform_cli_command;
 
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -181,6 +181,27 @@ pub fn cpush_resolved_continue_push_desc(locale: LanguageKind, target_label: &st
     }
 }
 
+pub fn confirm_pull(
+    locale: LanguageKind,
+    branch: &str,
+    upstream: &str,
+) -> (&'static str, String, &'static str) {
+    match locale {
+        LanguageKind::En => (
+            "Pull & Rebase",
+            format!(
+                "Pull from {upstream} and rebase {branch}? This does not commit or push your drafts."
+            ),
+            "Not now",
+        ),
+        LanguageKind::Zh => (
+            "拉取并变基",
+            format!("从 {upstream} 拉取并对 {branch} 变基？不会提交或推送你的草稿。"),
+            "暂不拉取",
+        ),
+    }
+}
+
 pub fn pull_rebase_missing_upstream_error(locale: LanguageKind, remotes: &[String]) -> String {
     if remotes.is_empty() {
         tr(

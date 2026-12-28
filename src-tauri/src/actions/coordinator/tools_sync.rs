@@ -1,6 +1,8 @@
 //! Remote sync/push (`sync_and_push`), deterministic host sync+push recovery, and verified
 //! `handoff_to_recovery` tool handler for `AgentFirst` custom actions.
 
+mod confirmation;
+
 use super::{
     CustomActionCoordinator,
     context::{ActionToolContext, RecoveryHandlePayload, push_timeline_step},
@@ -27,8 +29,20 @@ use std::path::Path;
 
 pub(super) async fn handle_sync_and_push(
     ctx: &ActionToolContext,
+    call_id: &str,
     args: &Value,
 ) -> PiToolExecutionResult {
+    let binding = if ctx.profile.kind == ActionProfileKind::Assistance {
+        if args != &json!({"mode": "pullRebase"}) {
+            return PiToolExecutionResult::error("Assistance cannot push or change the upstream.");
+        }
+        match confirmation::confirm_pull(ctx, call_id).await {
+            Ok(binding) => Some(binding),
+            Err(reason) => return PiToolExecutionResult::error(reason),
+        }
+    } else {
+        None
+    };
     let mode = args.get("mode").and_then(Value::as_str).unwrap_or("push");
     let upstream_remote = args
         .get("setUpstreamRemote")
@@ -37,7 +51,7 @@ pub(super) async fn handle_sync_and_push(
     match mode {
         "pullRebase" => match ctx
             .store
-            .sync_rebase_onto_upstream_with_locale(&ctx.target, ctx.locale)
+            .sync_rebase_before_push(&ctx.target, ctx.locale, binding.as_ref())
             .await
         {
             Ok(RebaseSyncOutcome::AlreadyUpToDate { snapshot }) => {
@@ -93,6 +107,11 @@ pub(super) async fn handle_sync_and_push(
                 )
             }
             Ok(RebaseSyncOutcome::MissingUpstream { remotes, snapshot }) => {
+                if ctx.profile.kind == ActionProfileKind::Assistance {
+                    return PiToolExecutionResult::error(
+                        i18n::cpush::pull_rebase_missing_upstream_error(ctx.locale, &remotes),
+                    );
+                }
                 let handle = ctx.register_recovery_handle(RecoveryHandlePayload::MissingUpstream {
                     remotes: remotes.clone(),
                 });
@@ -116,7 +135,9 @@ pub(super) async fn handle_sync_and_push(
             Ok(RebaseSyncOutcome::UnsafePublishedHistory { reason, .. }) => {
                 PiToolExecutionResult::error(reason)
             }
-            Err(err) => PiToolExecutionResult::error(err),
+            Err(err) => PiToolExecutionResult::error(
+                crate::actions::cli_env::redact_sensitive_cli_output(&err),
+            ),
         },
         _ => match ctx
             .store
@@ -257,6 +278,11 @@ pub(super) async fn handle_handoff_to_recovery(
         ));
     };
 
+    if ctx.profile.kind == ActionProfileKind::Assistance
+        && !matches!(payload, RecoveryHandlePayload::Conflict { .. })
+    {
+        return PiToolExecutionResult::error("Assistance cannot authorize a push handoff.");
+    }
     // Always verify live Git state before handing off to Host Recovery (fail closed on error)
     // so stale or already-resolved recovery handles can never put the UI into a false state.
     let (live_status, live_snap) = match ctx

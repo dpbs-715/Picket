@@ -106,7 +106,11 @@ impl Run<'_> {
             .filter(|s| !s.is_empty())
             .map(str::to_owned);
         let command = PiCommand::RunCustomAction {
-            mode: self.is_cpush().then_some(CustomActionRunMode::Cpush),
+            mode: match self.profile.kind {
+                ActionProfileKind::Cpush => Some(CustomActionRunMode::Cpush),
+                ActionProfileKind::Assistance => Some(CustomActionRunMode::Assistance),
+                _ => None,
+            },
             request_id: req.request_id.clone(),
             context: Box::new(context.clone()),
             model: Box::new(prepared.model.to_pi_spec()),
