@@ -1,6 +1,7 @@
 import type { Root } from 'react-dom/client';
 import { runActionLinkChecks } from './checks/actionLinkChecks';
 import { runActivationFetchChecks } from './checks/activationFetchChecks';
+import { runNavigationFetchChecks } from './checks/navigationFetchChecks';
 import { runChangesEmptyChecks } from './checks/changesEmptyChecks';
 import { runCompactModeChecks } from './checks/compactModeChecks';
 import { runCoreWorkbenchChecks } from './checks/coreWorkbenchChecks';
@@ -43,6 +44,7 @@ const checkGroups = [
   runRepositoryMenuChecks,
   runLocalGitManagementChecks,
   runActivationFetchChecks,
+  runNavigationFetchChecks,
   runLocalKeepChecks,
   runCompactModeChecks,
   runSettingsUpdaterMotionChecks,

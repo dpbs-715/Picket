@@ -333,6 +333,64 @@ async fn create_workspace_and_merge_use_the_exact_remote_tip_offline() {
 }
 
 #[tokio::test]
+async fn branch_list_fetch_requires_a_single_remote_or_the_current_upstream_remote() {
+    let (_folder, root) = fixture();
+    let publisher = publish(&root);
+    let head = text(&root, &["rev-parse", "HEAD"]);
+    let store = RepositoryStore::default();
+    let opened = store.open(&root).await.unwrap();
+    let list = |remote: &str| {
+        serde_json::from_value::<LocalGitOperation>(serde_json::json!({
+            "kind": "fetchBranchList", "remote": remote
+        }))
+        .unwrap()
+    };
+    let single = apply(&store, &opened, "single", list("origin"))
+        .await
+        .unwrap()
+        .snapshot;
+    assert_eq!(
+        remote_tip(&single).head,
+        text(&publisher, &["rev-parse", "HEAD"])
+    );
+    add_remote(&root, "mirror");
+    let untracked = store.open(&root).await.unwrap();
+    assert!(
+        apply(&store, &untracked, "ambiguous", list("origin"))
+            .await
+            .is_err()
+    );
+    git(&root, &["branch", "--set-upstream-to=origin/test"]).unwrap();
+    let tracked = store.open(&root).await.unwrap();
+    assert!(
+        apply(&store, &tracked, "wrong", list("mirror"))
+            .await
+            .is_err()
+    );
+    git(&publisher, &["push", "origin", "HEAD:feat/new"]).unwrap();
+    let refreshed = apply(&store, &tracked, "tracked", list("origin"))
+        .await
+        .unwrap()
+        .snapshot;
+    assert!(
+        refreshed
+            .repository
+            .remote_branches
+            .iter()
+            .any(|b| b.name == "origin/feat/new")
+    );
+    assert!(
+        !refreshed
+            .repository
+            .remote_branches
+            .iter()
+            .any(|b| b.remote == "mirror")
+    );
+    assert_eq!(text(&root, &["rev-parse", "HEAD"]), head);
+    assert!(text(&root, &["tag", "--list"]).is_empty());
+}
+
+#[tokio::test]
 async fn activation_fetch_only_advances_the_current_tracking_ref_and_reports_offline_status() {
     use crate::repository::types::Remote;
     let (_folder, root) = fixture();

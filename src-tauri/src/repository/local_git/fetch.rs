@@ -6,6 +6,7 @@ use crate::{
 
 pub(super) enum Scope<'a> {
     Remote,
+    BranchList,
     Branch(&'a str),
     Activation(&'a str),
 }
@@ -44,6 +45,18 @@ impl Operation<'_> {
         let remotes = self.store.list_remotes_unlocked(&self.root).await?;
         if !remotes.iter().any(|name| name == remote) {
             return Err(unavailable().into());
+        }
+        // A menu opening is not a user choice of remote. Recheck the automatic
+        // destination under the write lock, even if the UI had only one remote.
+        if matches!(scope, Scope::BranchList)
+            && remotes.len() > 1
+            && self
+                .store
+                .branch_upstream_spec(&self.root, &self.before.branch)
+                .await?
+                .is_none_or(|spec| spec.remote != remote)
+        {
+            return Err(unsafe_scope().into());
         }
         // A wildcard for one configured remote must not write a nested remote's namespace.
         if remotes.iter().any(|name| {
@@ -156,7 +169,7 @@ impl Operation<'_> {
             args.push("^refs/heads/HEAD");
         }
         // Network errors may print a configured URL. Do not copy raw stderr into the UI.
-        let output = if matches!(scope, Scope::Activation(_)) {
+        let output = if matches!(scope, Scope::Activation(_) | Scope::BranchList) {
             self.reader.background_fetch(&self.root, &args).await
         } else {
             self.reader.remote(&self.root, &args).await
@@ -167,7 +180,7 @@ impl Operation<'_> {
             return Err(failed().into());
         }
         match scope {
-            Scope::Remote => self
+            Scope::Remote | Scope::BranchList => self
                 .store
                 .mark_remote_verified(&self.target.repository_id, remote),
             Scope::Activation(branch) => {

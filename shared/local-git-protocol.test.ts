@@ -31,11 +31,14 @@ describe('Local Git protocol', () => {
     expect(() => decodeLocalGitReply({ ...reply(), target: { ...target, scopeVersion: 'different' } }, request)).toThrow('identity mismatch');
   });
 
-  it('checks the configured remote and preserves the worktree in a fetch reply', () => {
-    const fetch: LocalGitRequest = { ...request, operation: { kind: 'fetchRemote', remote: 'origin' } };
+  it.each(['fetchRemote', 'fetchBranchList'] as const)('checks the remote and worktree for %s', (kind) => {
+    const fetch: LocalGitRequest = { ...request, operation: { kind, remote: 'origin' } };
     const result = { ...reply(), outcome: 'completed' };
     result.snapshot.repository.remotes = ['origin'];
     expect(decodeLocalGitReply(result, fetch).snapshot.activeWorktreeId).toBe('pay-tree');
+    result.snapshot.activeWorktreeId = 'fix-tree';
+    expect(() => decodeLocalGitReply(result, fetch)).toThrow('identity mismatch');
+    result.snapshot.activeWorktreeId = 'pay-tree';
     result.snapshot.repository.remotes = ['different'];
     expect(() => decodeLocalGitReply(result, fetch)).toThrow('identity mismatch');
   });

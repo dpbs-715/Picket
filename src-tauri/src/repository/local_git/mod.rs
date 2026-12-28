@@ -208,6 +208,9 @@ impl Operation<'_> {
             MergeRemoteBranch { source } => self.merge_branch(source, BranchRef::Remote).await?,
             FetchRemote { remote } => self.fetch_remote(remote, fetch::Scope::Remote).await?,
             FetchUpstream { upstream } => self.fetch_upstream(upstream).await?,
+            FetchBranchList { remote } => {
+                self.fetch_remote(remote, fetch::Scope::BranchList).await?
+            }
             ContinueMerge { merge_id } => self.finish_merge(merge_id, false).await?,
             AbortMerge { merge_id } => self.finish_merge(merge_id, true).await?,
         };

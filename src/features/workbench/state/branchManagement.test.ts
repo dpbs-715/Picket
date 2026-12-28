@@ -49,19 +49,34 @@ it('only auto-fetches the accepted activation read for an idle checkout with a t
   const request = () => activationFetchRequest(state, read, 'activation');
   expect(request()).toMatchObject({ branchToken: 'after-local-edit', target: { scopeVersion: owner.scopeVersion },
     operation: { kind: 'fetchUpstream', upstream: 'upstream/feat/pay' } });
+  const list = () => activationFetchRequest(state, read, 'menu', 'branchList');
+  expect(list()?.operation).toEqual({ kind: 'fetchBranchList', remote: 'upstream' });
   for (const change of [{ readSequence: 7 }, { sessionId: 'old' }, { gitMetadataId: 'old' }, { repositoryId: 'other' }, { worktreeId: 'fix-tree' }]) {
     expect(activationFetchRequest(state, { ...read, ...change }, 'stale')).toBeUndefined();
+    expect(activationFetchRequest(state, { ...read, ...change }, 'stale', 'branchList')).toBeUndefined();
   }
   for (const change of [{ detached: true }, { mergeInProgress: true }, { readError: { kind: 'notInitialized' } },
     { remote: { kind: 'missing', reason: 'untracked' } }, { remote: { kind: 'error', reason: 'unavailable' } }] as const) {
-    expect(activationFetchRequest({ ...state, worktrees: [{ ...owner, ...change }] }, read, 'skip')).toBeUndefined();
+    const changed = { ...state, worktrees: [{ ...owner, ...change }] };
+    expect(activationFetchRequest(changed, read, 'skip')).toBeUndefined();
+    expect(activationFetchRequest(changed, read, 'skip', 'branchList')).toBeUndefined();
   }
   const sibling = state.worktrees.find((tree) => tree.worktreeId === 'fix-tree')!;
   sibling.sessionStatus = 'running';
   expect(request()).toBeUndefined();
+  expect(list()).toBeUndefined();
   sibling.sessionStatus = 'idle';
   repo.remotes = ['other'];
   expect(request()).toBeUndefined();
+  owner.remote = { kind: 'missing', reason: 'untracked' };
+  expect(list()?.operation).toEqual({ kind: 'fetchBranchList', remote: 'other' });
+  repo.remotes = ['other', 'upstream'];
+  owner.remote = { kind: 'error', reason: 'tracking ref missing' };
+  repo.branches.find((branch) => branch.name === owner.branch)!.upstream = 'upstream/feat/pay';
+  expect(list()?.operation).toEqual({ kind: 'fetchBranchList', remote: 'upstream' });
+  expect(request()).toBeUndefined();
+  repo.remotes = [];
+  expect(list()).toBeUndefined();
 });
 
 describe('New Worktree draft', () => {

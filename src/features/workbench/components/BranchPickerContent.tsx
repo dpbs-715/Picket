@@ -1,4 +1,4 @@
-import { Fragment, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type RefCallback } from 'react';
+import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type RefCallback } from 'react';
 import type { Branch } from '../../../../shared/generated';
 import type { GitBranchAction } from '../../../../shared/git-branch-protocol';
 import type { GitRemoteBranch } from '../../../../shared/git-read-protocol';
@@ -44,6 +44,8 @@ interface BranchPickerContentProps {
   onSwitchWorktree(worktreeId: string): void;
   onSubmitBranch(kind: GitBranchAction, branch: string): Promise<boolean>;
   onFetchRemote?(remote: string): void;
+  onBranchMenuOpen?(): void;
+  branchListLocalOnly?: boolean;
   management?(intent: BranchManagementIntent): boolean;
   directoryActions?: RepositoryMenuActions;
   onLayerActiveChange?(active: boolean): void;
@@ -61,11 +63,21 @@ type BranchChoice = { kind: 'local'; branch: Branch } | { kind: 'remote'; branch
 type BranchDetail = { kind: BranchChoice['kind']; name: string; keyboard: boolean };
 
 export function BranchPickerContent({ compact, searchInputRef, state, repository, worktree, repoWorktrees, branchDisabled,
-  expandedSections, onSetSection, onClose, onSwitchWorktree, onSubmitBranch, onFetchRemote, management, directoryActions, onLayerActiveChange }: BranchPickerContentProps) {
+  expandedSections, onSetSection, onClose, onSwitchWorktree, onSubmitBranch, onFetchRemote, onBranchMenuOpen, branchListLocalOnly,
+  management, directoryActions, onLayerActiveChange }: BranchPickerContentProps) {
   const { t } = useI18n();
   const c = t.localGit;
   const sideMenu = useSyncExternalStore(subscribeToSideMenuSpace, sideMenuFits, noSideMenu);
   const inlineActions = compact || !sideMenu;
+  // If the menu opens during an activation read/fetch, use its new token once
+  // it settles. Closing the menu drops the pending check, not the user's draft.
+  const checked = useRef(false);
+  const refreshing = !!state.repositoryReads[worktree.repositoryId] || !!state.repositoryBranches[worktree.repositoryId]?.fetching;
+  useEffect(() => {
+    if (checked.current || refreshing) return;
+    checked.current = true;
+    onBranchMenuOpen?.();
+  }, [refreshing, onBranchMenuOpen]);
   const resultsId = useId();
   const listRef = useRef<HTMLDivElement>(null);
   const beforeSearch = useRef<{ height: number; scrollTop: number } | undefined>(undefined);
@@ -248,7 +260,8 @@ export function BranchPickerContent({ compact, searchInputRef, state, repository
           {visibleLocal.length ? visibleLocal.map((branch) => <Fragment key={branch.name}>{branchRow({ kind: 'local', branch })}</Fragment>)
             : <EmptyDescription className="muted menu-note">{t.header.noLocalBranches}</EmptyDescription>}
         </BranchPickerGroup>}
-        {(!searching || visibleRemote.length > 0 || visibleRemotes.length > 0) && <BranchPickerGroup section="remote" label={t.header.remoteBranches}
+        {(!searching || visibleRemote.length > 0 || visibleRemotes.length > 0) && <BranchPickerGroup section="remote"
+          label={branchListLocalOnly ? t.header.basedOnLocalRecords(t.header.remoteBranches) : t.header.remoteBranches}
           count={visibleRemote.length} open={expandedSections.remote} searching={searching} onSetOpen={(open) => onSetSection('remote', open)}>
           <RemoteBranchTree branches={visibleRemote} remotes={visibleRemotes} branchUsage={usage} currentBranch={currentBranch} searching={searching}
             renderBranch={(branch, label, depth) => branchRow({ kind: 'remote', branch }, label, depth)} />

@@ -73,18 +73,28 @@ export function fetchRemoteRequest(state: WorkbenchState, owner: Worktree, remot
 
 export type ActivationRead = Pick<Worktree, 'repositoryId' | 'worktreeId' | 'sessionId' | 'gitMetadataId'> & { readSequence: number };
 
-export function activationFetchRequest(state: WorkbenchState, read: ActivationRead, requestId: string) {
+export function activationFetchRequest(state: WorkbenchState, read: ActivationRead, requestId: string, scope: 'upstream' | 'branchList' = 'upstream') {
   const repo = state.repositories.find((item) => item.id === read.repositoryId);
   const active = state.worktrees.find((tree) => tree.worktreeId === state.activeWorktreeId);
   if (!active || active.worktreeId !== read.worktreeId || active.repositoryId !== read.repositoryId
     || active.sessionId !== read.sessionId || active.gitMetadataId !== read.gitMetadataId
-    || repo?.readSequence !== read.readSequence || active.detached || active.remote.kind !== 'tracked'
+    || !repo?.remotes?.length || repo.readSequence !== read.readSequence
     || state.repositoryBranches[read.repositoryId] || state.repositoryReads[read.repositoryId]
     || state.worktrees.some((tree) => tree.repositoryId === read.repositoryId && isActiveSession(tree))) return;
-  const upstream = active.remote.branch;
-  if (!repo.remotes?.some((name) => upstream.startsWith(`${name}/`))) return;
-  const scope = fetchTarget(state, active);
-  if (scope) return { ...scope, requestId, operation: { kind: 'fetchUpstream', upstream } } satisfies LocalGitRequest;
+  const target = fetchTarget(state, active);
+  if (!target) return;
+  // A configured upstream can lack a local tracking ref (and hence counts).
+  // Its remote is still useful for refreshing the picker, never for a guessed upstream fetch.
+  const upstream = active.detached ? undefined : active.remote.kind === 'tracked' ? active.remote.branch
+    : scope === 'branchList' ? repo.branches.find((branch) => branch.name === active.branch)?.upstream : undefined;
+  const matches = repo.remotes.filter((name) => upstream?.startsWith(`${name}/`));
+  const tracked = matches.length === 1 ? matches[0] : undefined;
+  if (scope === 'branchList') {
+    const remote = repo.remotes.length === 1 ? repo.remotes[0] : tracked;
+    if (remote) return { ...target, requestId, operation: { kind: 'fetchBranchList', remote } } satisfies LocalGitRequest;
+  } else if (tracked && upstream) {
+    return { ...target, requestId, operation: { kind: 'fetchUpstream', upstream } } satisfies LocalGitRequest;
+  }
 }
 
 export function describeWorktreeDraft(source: BranchSource, draft: BranchManagementDraft) {

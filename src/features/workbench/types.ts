@@ -15,6 +15,8 @@ export interface WorkbenchGitControls {
   pullBusy: boolean;
   onPull?(): void;
   onFetchRemote?(remote: string): void;
+  onBranchMenuOpen?(): void;
+  branchListLocalOnly?: boolean;
   onBranch(kind: GitBranchAction, branch: string): Promise<boolean>;
   onSwitchWorktree(worktreeId: string): void;
 }

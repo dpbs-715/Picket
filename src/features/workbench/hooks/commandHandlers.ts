@@ -46,6 +46,10 @@ export function pendingRepositoryPicker(keys: Iterable<string>): RepositoryPicke
   return undefined;
 }
 
+export function isAutomaticFetch(command: WorkbenchCommand) {
+  return command.kind === 'localGit' && (command.operation.kind === 'fetchUpstream' || command.operation.kind === 'fetchBranchList');
+}
+
 export function commandInFlightKey(command: WorkbenchCommand, targetKey: string): string {
   if (command.kind === 'switchBranch' || command.kind === 'checkoutRemoteBranch' || command.kind === 'bindRepositoryRemote' || command.kind === 'localGit') {
     return `${command.target.repositoryId}:write`;
@@ -208,7 +212,7 @@ export function applyCommandReply(
       return true;
     }
     const op = command.operation;
-    if (op.kind === 'fetchUpstream') return true;
+    if (isAutomaticFetch(command)) return true;
     const message = reply.outcome === 'alreadyMerged' ? copy.alreadyMerged
       : op.kind === 'createBranch' ? copy.branchCreated(op.name)
       : op.kind === 'deleteBranch' ? copy.branchDeleted(op.tip.name)
@@ -299,7 +303,7 @@ export function applyCommandError(
   if (command.kind === 'localGit') {
     dispatch({ type: 'repositoryBranchFailed', repositoryId: command.target.repositoryId, requestId: command.requestId });
     if (backend.repositoryReadsAvailable) triggerRefresh(command.target);
-    if (command.operation.kind !== 'fetchUpstream' && !ctx.showInlineError) {
+    if (!isAutomaticFetch(command) && !ctx.showInlineError) {
       notify(message, targetKey, { tone: 'warning', title: getMessages(latestState.current.locale).localGit.failure });
     }
     return;

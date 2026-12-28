@@ -46,7 +46,8 @@ export function decodeLocalGitReply(value: unknown, request: LocalGitRequest): L
   } else if (!removedOrigin && landed.worktreeId !== target.worktreeId) throw mismatch();
   if (operation.kind === 'createBranch' && (!isGitObjectId(branch(operation.name)?.head) || (operation.checkout && landed.branch !== operation.name))) throw mismatch();
   if (operation.kind === 'deleteBranch' && branch(operation.tip.name)) throw mismatch();
-  if (operation.kind === 'fetchRemote' && !snapshot.repository.remotes?.includes(operation.remote)) throw mismatch();
+  if ((operation.kind === 'fetchRemote' || operation.kind === 'fetchBranchList')
+    && !snapshot.repository.remotes?.includes(operation.remote)) throw mismatch();
   if (operation.kind === 'fetchUpstream' && (landed.detached || landed.remote.kind !== 'tracked'
     || landed.remote.branch !== operation.upstream || landed.remote.localOnly)) throw mismatch();
   return value as unknown as LocalGitReply;

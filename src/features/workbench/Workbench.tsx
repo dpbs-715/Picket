@@ -31,6 +31,7 @@ import { useRemoteBinding } from './hooks/useRemoteBinding';
 import { useRunProcesses } from './hooks/useRunProcesses';
 import { useSettingsServices } from './hooks/useSettingsServices';
 import { useWindowMode } from './hooks/useWindowMode';
+import { useRemoteRefresh } from './hooks/useRemoteRefresh';
 import { useWorkbenchCommands } from './hooks/useWorkbenchCommands';
 import { useBranchManagementDock } from './hooks/useBranchManagementDock';
 import type { BranchManagementIntent } from './state/branchManagement';
@@ -229,25 +230,26 @@ export function Workbench({
     dispatch,
   });
 
+  const remoteRefresh = useRemoteRefresh({
+    state, latestState, repository, worktree, commands, dispatch, notify,
+    ready: hydrated && !!repositories.repositoryReadsAvailable,
+    blocked: localGitPicking || localGit.expanded || windowMode.pinBusy || repositoryMenuActions?.removal?.kind === 'removing',
+  });
   useWorkbenchSync({
     state,
     latestState,
-    worktree,
     hydrated,
     setHydrated,
     initialState,
     backend: workspace, subscribe: actions.subscribe,
-    repositoryReadsAvailable: !!repositories.repositoryReadsAvailable,
-    activationFetchBlocked: localGitPicking || localGit.expanded || windowMode.pinBusy || repositoryMenuActions?.removal?.kind === 'removing',
+    focusFromTray: remoteRefresh.focusFromTray,
     windowController,
     dispatch,
     setFeedback,
-    inFlight: commands.inFlight,
     pinInFlight: windowMode.pinInFlight,
     desiredCompactHeightRef: windowMode.desiredCompactHeightRef,
     activeSurfaceRef: windowMode.activeSurfaceRef,
     isEditingCommitInput,
-    execute: commands.execute,
     openSettingsFromWorkbench: windowMode.openSettingsFromWorkbench,
     openSettingsFromCompact: windowMode.openSettingsFromCompact,
     clearWorkbenchSettingsSession: windowMode.clearWorkbenchSettingsSession,
@@ -320,8 +322,10 @@ export function Workbench({
     pullBusy: syncing,
     onPull: syncing || branchBusy || repoHasActiveSession ? undefined : commands.pullRebase,
     onBranch: commands.checkoutBranch,
-    onFetchRemote: repoGitBusy || localGitPicking || windowMode.pinBusy ? undefined : commands.fetchRemote,
-    onSwitchWorktree: commands.switchWorktree,
+    onFetchRemote: repoGitBusy || localGitPicking || windowMode.pinBusy ? undefined : remoteRefresh.fetchRemote,
+    onBranchMenuOpen: remoteRefresh.onBranchMenuOpen,
+    branchListLocalOnly: remoteRefresh.branchListLocalOnly,
+    onSwitchWorktree: remoteRefresh.switchWorktree,
   };
   const bindRemoteDisabled = repoGitBusy || windowMode.pinBusy;
   const remoteBinding = useRemoteBinding({

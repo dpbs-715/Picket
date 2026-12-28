@@ -11,7 +11,6 @@ import { getMessages } from '../../../i18n';
 import type { ModelConfiguration } from '../../settings/modelProviders';
 import { isRepositoryPickerCommand, type WorkbenchCommand } from '../commands';
 import { executeCommand, type CommandServices } from '../services';
-import { fetchRemoteRequest } from '../state/branchManagement';
 import {
   computeSyncCustomActionAcrossRepos,
   isActiveSession,
@@ -23,7 +22,7 @@ import {
   type Worktree,
 } from '../state/workbench';
 import type { NotifyFn, WorkbenchDispatch } from '../types';
-import { applyCommandError, applyCommandReply, commandInFlightKey, pendingRepositoryPicker, type CommandObservers } from './commandHandlers';
+import { applyCommandError, applyCommandReply, commandInFlightKey, isAutomaticFetch, pendingRepositoryPicker, type CommandObservers } from './commandHandlers';
 
 interface UseWorkbenchCommandsParams {
   state: WorkbenchState;
@@ -84,10 +83,11 @@ export function useWorkbenchCommands({
       dispatch({ type: 'repositoryReadStarted', key: readKey, requestId: command.requestId });
     }
     if (command.kind === 'switchBranch' || command.kind === 'checkoutRemoteBranch' || command.kind === 'localGit') {
+      const background = isAutomaticFetch(command);
       dispatch({
         type: 'repositoryBranchStarted', repositoryId: command.target.repositoryId, requestId: command.requestId,
-        fetching: command.kind === 'localGit' && (command.operation.kind === 'fetchRemote' || command.operation.kind === 'fetchUpstream'),
-        background: command.kind === 'localGit' && command.operation.kind === 'fetchUpstream',
+        fetching: background || (command.kind === 'localGit' && command.operation.kind === 'fetchRemote'),
+        background,
       });
     }
 
@@ -123,30 +123,12 @@ export function useWorkbenchCommands({
     }
   }
 
-  function switchWorktree(worktreeId: string, expand?: boolean) {
-    dispatch({ type: 'switch', worktreeId, expand });
-    const next = state.worktrees.find((tree) => tree.worktreeId === worktreeId);
-    if (backend.repositories.repositoryReadsAvailable && next) {
-      void execute({ kind: 'refresh', target: targetOf(next), requestId: crypto.randomUUID(), locale: state.locale });
-    }
-  }
-
   async function checkoutBranch(kind: GitBranchAction, branch: string): Promise<boolean> {
     if (!worktree) return false;
     return execute({
       kind, branch, branchToken: worktree.branchToken ?? '',
       target: targetOf(worktree), requestId: crypto.randomUUID(), locale: state.locale,
     });
-  }
-
-  function fetchRemote(remote: string) {
-    if (!worktree) return;
-    const request = fetchRemoteRequest(latestState.current, worktree, remote, crypto.randomUUID());
-    if (!request) {
-      notify(t.localGit.stale, worktree.worktreeId, { tone: 'warning' });
-      return;
-    }
-    void execute({ kind: 'localGit', ...request });
   }
 
   function pullRebase() {
@@ -468,9 +450,7 @@ export function useWorkbenchCommands({
     pending,
     inFlight,
     execute,
-    switchWorktree,
     checkoutBranch,
-    fetchRemote,
     pullRebase,
     setLocalKeep,
     openFile,
