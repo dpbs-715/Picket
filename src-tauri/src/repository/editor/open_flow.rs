@@ -3,7 +3,7 @@
 use super::{
     launcher::{EditorLauncher, OpenFileOutcome},
     snapshot::{
-        WorkingTarget, build_diff_args, build_goto_args, ensure_safe_repo_path,
+        WorkingTarget, build_diff_args, build_file_args, ensure_safe_repo_path,
         inspect_working_target,
     },
 };
@@ -140,7 +140,7 @@ impl RepositoryStore {
                     }
                 }
             };
-            let args = build_goto_args(request.editor, &target_file, line, locale)?;
+            let args = build_file_args(request.editor, &root, &target_file, Some(line), locale)?;
             launcher
                 .launch(request.editor, &executable, &root, &args, locale)
                 .await?;
@@ -173,7 +173,7 @@ impl RepositoryStore {
                     request.editor,
                     &executable,
                     &root,
-                    &[target_file.as_os_str().to_owned()],
+                    &build_file_args(request.editor, &root, &target_file, None, locale)?,
                     locale,
                 )
                 .await?;
@@ -202,7 +202,7 @@ impl RepositoryStore {
                     request.editor,
                     &executable,
                     &root,
-                    &[target_file.as_os_str().to_owned()],
+                    &build_file_args(request.editor, &root, &target_file, None, locale)?,
                     locale,
                 )
                 .await?;
@@ -257,7 +257,7 @@ impl RepositoryStore {
                             ]
                         }
                     } else {
-                        vec![working_file.as_os_str().to_owned()]
+                        build_file_args(request.editor, &root, &working_file, None, locale)?
                     }
                 }
             };
@@ -323,7 +323,7 @@ impl RepositoryStore {
                     request.editor,
                     &executable,
                     &root,
-                    &[target_file.as_os_str().to_owned()],
+                    &build_file_args(request.editor, &root, &target_file, None, locale)?,
                     locale,
                 )
                 .await?;

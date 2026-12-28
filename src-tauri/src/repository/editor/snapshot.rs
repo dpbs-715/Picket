@@ -105,21 +105,38 @@ pub(super) fn build_diff_args(editor: EditorKind, left: &Path, right: &Path) -> 
     }
 }
 
-pub(super) fn build_goto_args(
+pub(super) fn build_file_args(
     editor: EditorKind,
+    root: &Path,
     file: &Path,
-    line: u32,
+    line: Option<u32>,
     locale: LanguageKind,
 ) -> Result<Vec<OsString>> {
+    let mut args = Vec::new();
     match editor {
-        EditorKind::Idea | EditorKind::Rustrover | EditorKind::Webstorm => Ok(vec![
-            "--line".into(),
-            line.to_string().into(),
-            file.as_os_str().to_owned(),
-        ]),
+        EditorKind::Idea | EditorKind::Rustrover | EditorKind::Webstorm => {
+            // On a cold start JetBrains can name the detected project after the
+            // first file. Open its existing project first, never a new directory
+            // or a parent project outside this worktree (including snapshots).
+            if let Some(project) = file
+                .ancestors()
+                .skip(1)
+                .take_while(|dir| dir.starts_with(root))
+                .find(|dir| fs::symlink_metadata(dir.join(".idea")).is_ok_and(|meta| meta.is_dir()))
+            {
+                args.push(project.as_os_str().to_owned());
+            }
+            if let Some(line) = line {
+                args.extend([OsString::from("--line"), line.to_string().into()]);
+            }
+        }
         EditorKind::Vscode | EditorKind::Cursor => {
-            let rendered = display_with_locale(file, locale)?;
-            Ok(vec!["--goto".into(), format!("{rendered}:{line}:1").into()])
+            if let Some(line) = line {
+                let rendered = display_with_locale(file, locale)?;
+                return Ok(vec!["--goto".into(), format!("{rendered}:{line}:1").into()]);
+            }
         }
     }
+    args.push(file.as_os_str().to_owned());
+    Ok(args)
 }

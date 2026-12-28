@@ -241,6 +241,76 @@ async fn launches_all_four_editors_for_staged_diff_open_diff_goto_and_cleanup() 
 }
 
 #[tokio::test]
+async fn jetbrains_opens_the_existing_project_before_the_file_without_renaming_it() {
+    let fixture = Fixture::new().unwrap();
+    let harness = tempfile::tempdir().unwrap();
+    let bin = harness.path().join("bin");
+    let capture = harness.path().join("capture");
+    install_recording_clis(&bin, &capture);
+    let launcher = EditorLauncher::with_search_dirs(vec![bin]);
+    let store = RepositoryStore::default();
+    let root = fixture.root.canonicalize().unwrap();
+    let config = root.join(".idea");
+    fs::create_dir(&config).unwrap();
+    fs::write(config.join(".name"), "My project\n").unwrap();
+    fs::create_dir_all(root.join("docs/a folder")).unwrap();
+    let path = "docs/a folder/plan.md";
+    fs::write(root.join(path), "draft\n").unwrap();
+    let snapshot = store.open(&root).await.unwrap();
+    let project = root.to_str().unwrap();
+    let file = root.join(path);
+    let file = file.to_str().unwrap();
+    for editor in [
+        EditorKind::Webstorm,
+        EditorKind::Idea,
+        EditorKind::Rustrover,
+    ] {
+        let mut request = open_request(&snapshot, path, editor, None);
+        store.open_in_editor(&launcher, &request).await.unwrap();
+        assert_eq!(recorded_args(&capture), [project, file]);
+        request.file_id = None;
+        request.path = Some(path.into());
+        request.line = Some(12);
+        store.open_in_editor(&launcher, &request).await.unwrap();
+        assert_eq!(recorded_args(&capture), [project, "--line", "12", file]);
+        request.line = None;
+        store.open_in_editor(&launcher, &request).await.unwrap();
+        assert_eq!(recorded_args(&capture), [project, file]);
+        store
+            .open_in_editor(
+                &launcher,
+                &open_request(&snapshot, "part.txt", editor, None),
+            )
+            .await
+            .unwrap();
+        assert_eq!(recorded_args(&capture)[0], "diff");
+    }
+    for editor in [EditorKind::Vscode, EditorKind::Cursor] {
+        store
+            .open_in_editor(&launcher, &open_request(&snapshot, path, editor, None))
+            .await
+            .unwrap();
+        assert_eq!(recorded_args(&capture), [file]);
+    }
+    assert_eq!(fs::read(config.join(".name")).unwrap(), b"My project\n");
+    fs::create_dir(root.join("docs/.idea")).unwrap();
+    store
+        .open_in_editor(
+            &launcher,
+            &open_request(&snapshot, path, EditorKind::Webstorm, None),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        recorded_args(&capture),
+        [root.join("docs").to_str().unwrap(), file]
+    );
+    assert!(!root.join("docs/.idea/.name").exists());
+    fixture.verify_unchanged().unwrap();
+    launcher.cleanup().unwrap();
+}
+
+#[tokio::test]
 async fn handles_conflicts_renames_newlines_symlinks_linked_worktrees_and_cli_errors() {
     // 1. Rename with newline/Unicode + symlink pointing outside worktree:
     let fixture = Fixture::new().unwrap();
