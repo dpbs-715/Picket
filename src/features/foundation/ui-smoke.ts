@@ -4,32 +4,10 @@ import { version as PACKAGE_VERSION } from '../../../package.json';
 import { runGitProbe, runPiProbe } from '../../desktop/foundation';
 import { readTrayState } from '../../desktop/tray';
 import { desktopWindowController, setWindowPinned } from '../../desktop/window';
+import { clickBranchAction, clickWhenReady, waitForUi } from './smokeControls';
 
 const LIQUID_GLASS_SWITCH = '[data-setting-liquid-glass][role="switch"]';
 const SOLID_SURFACES_QUERY = '(prefers-reduced-transparency: reduce), (prefers-contrast: more)';
-
-function waitForUi(check: () => boolean, label = 'state', timeoutMs = 8000): Promise<void> {
-  return new Promise((resolve, reject) => {
-    if (check()) { resolve(); return; }
-    const checkUi = () => {
-      if (!check()) return;
-      cleanup();
-      resolve();
-    };
-    const timeout = setTimeout(() => {
-      cleanup();
-      reject(new Error(`Workbench UI did not reach the expected state (${label}): ${document.querySelector('.footer-notice-announcement')?.textContent ?? ''}`));
-    }, timeoutMs);
-    const observer = new MutationObserver(checkUi);
-    const cleanup = () => {
-      clearTimeout(timeout);
-      observer.disconnect();
-      document.removeEventListener('focusin', checkUi);
-    };
-    observer.observe(document.body, { childList: true, subtree: true, attributes: true });
-    document.addEventListener('focusin', checkUi);
-  });
-}
 
 function setTextarea(el: HTMLTextAreaElement, value: string) {
   Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(el, value);
@@ -384,9 +362,7 @@ async function checkReadOnlyRepository() {
   const promptInput = document.querySelector<HTMLTextAreaElement>('.prompt-textarea')!;
   setTextarea(promptInput, 'read-proof: keep extra instruction');
   promptInput.blur();
-  document.querySelector<HTMLButtonElement>('button[aria-label="Refresh Changes"]')!.click();
-  await waitForUi(() => document.querySelector<HTMLButtonElement>('button[aria-label="Refresh Changes"]')!.disabled);
-  await waitForUi(() => !document.querySelector<HTMLButtonElement>('button[aria-label="Refresh Changes"]')!.disabled);
+  await refreshChanges('read-proof');
   if (document.querySelector<HTMLTextAreaElement>('.prompt-textarea')?.value !== 'read-proof: keep extra instruction' || checkboxState(extra) !== 'false') {
     throw new Error('Refresh replaced prompt or selection');
   }
@@ -424,7 +400,7 @@ async function checkReadOnlyRepository() {
       && !document.querySelector('.normal-changes-zone .file-row[data-file-path="pnpm-lock.yaml"]'),
     'wkwebview-drag-into-local-keep',
   );
-  await new Promise((resolve) => setTimeout(resolve, 60));
+  await waitForUi(() => !!document.querySelector('.local-keep-section[aria-busy="false"]'), 'local-keep-write-settled');
   if (document.querySelector('.local-keep-count')?.textContent?.trim() !== '1') {
     throw new Error('Local Keep count reverted after Rust set_repository_local_keep settled');
   }
@@ -432,12 +408,14 @@ async function checkReadOnlyRepository() {
   await waitForUi(() => !!document.querySelector('.local-keep-list .file-row[data-file-path="pnpm-lock.yaml"]'), 'wkwebview-local-keep-expanded');
 
   // Verify macOS menu bar tray icon exists, synced the live repository snapshot, and hides/restores main cleanly:
-  await new Promise((resolve) => setTimeout(resolve, 80));
   const trayState = await invoke<Awaited<ReturnType<typeof readTrayState>>>('verify_tray_smoke');
   if (!trayState.repositories.some((repo) => repo.branch === 'feat/read-proof')) {
     throw new Error(`Tray state did not sync opened smoke repository: ${JSON.stringify(trayState)}`);
   }
-  const keptLockRow = document.querySelector<HTMLElement>('.local-keep-list .file-row[data-file-path="pnpm-lock.yaml"]')!;
+  const keptLock = '.local-keep-list .file-row[data-file-path="pnpm-lock.yaml"]';
+  await waitForUi(() => document.visibilityState === 'visible' && !!document.querySelector(keptLock)
+    && !!document.querySelector('button[aria-label="Refresh Changes"]:not(:disabled)'), 'local-keep-ready-after-tray');
+  const keptLockRow = document.querySelector<HTMLElement>(keptLock)!;
   const normalZoneRect = document.querySelector<HTMLElement>('.changes-list')!.getBoundingClientRect();
   const keptLockRect = keptLockRow.getBoundingClientRect();
   keptLockRow.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, pointerId: 72, clientX: keptLockRect.left + 24, clientY: keptLockRect.top + 10 }));
@@ -448,7 +426,7 @@ async function checkReadOnlyRepository() {
       && !!document.querySelector('.normal-changes-zone .file-row[data-file-path="pnpm-lock.yaml"]'),
     'wkwebview-drag-out-of-local-keep',
   );
-  await new Promise((resolve) => setTimeout(resolve, 60));
+  await waitForUi(() => !!document.querySelector('.local-keep-section[aria-busy="false"]'), 'local-keep-removal-settled');
   keepHeader.click();
   await waitForUi(() => keepHeader.getAttribute('aria-expanded') === 'false', 'wkwebview-local-keep-collapsed');
   const restoredLockCheckbox = fileCheckbox('pnpm-lock.yaml')!;
@@ -465,14 +443,12 @@ async function chooseLocalBranchAction(name: string, action: 'checkout' | 'open-
   const row = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-branch-group="local"] .branch-item')).find((button) => button.title === name);
   if (!row) throw new Error(`Missing local branch ${name}`);
   row.click();
-  const selector = `.branch-inline-actions [data-branch-action="${action}"], .branch-action-menu[data-open] [data-branch-action="${action}"]`;
-  await waitForUi(() => !!document.querySelector(selector), `branch-action-${action}`);
-  document.querySelector<HTMLButtonElement>(selector)!.click();
+  await clickBranchAction(action);
 }
 
 async function checkBranchOperations() {
   document.querySelector<HTMLButtonElement>('.branch-anchor > button')!.click();
-  await waitForUi(() => !!document.querySelector('.branch-menu'), 'branch-menu-open');
+  await waitForUi(() => !!document.querySelector('.branch-menu[data-open]'), 'branch-menu-open');
   if (!document.querySelector('.branch-picker-toolbar [data-branch-shortcut="newBranch"]')
     || !document.querySelector('.branch-picker-toolbar [data-branch-shortcut="newWorktree"]')) {
     throw new Error('Branch menu does not expose both local creation actions');
@@ -501,7 +477,7 @@ async function checkBranchOperations() {
   if (document.querySelector('.branch-anchor > button')?.textContent?.includes('feat/remote-checkout')) {
     throw new Error('Opening remote branch actions switched the branch');
   }
-  document.querySelector<HTMLButtonElement>(checkoutAction)!.click();
+  await clickBranchAction('checkout');
   await waitForUi(() => document.querySelector('.branch-anchor > button')?.textContent?.includes('feat/remote-checkout') === true, 'remote-branch-checked-out');
   if (document.querySelector<HTMLTextAreaElement>('.prompt-textarea')?.value !== 'read-proof: keep extra instruction'
     || checkboxState(findExtraUntrackedCheckbox()) === 'true') {
@@ -540,8 +516,7 @@ async function checkWorktreeMessageDockLifecycle() {
   const trigger = '.branch-anchor > button';
   document.querySelector<HTMLButtonElement>(trigger)!.click();
   const newWorktree = '.branch-menu[data-open] [data-branch-shortcut="newWorktree"]';
-  await waitForUi(() => !!document.querySelector(newWorktree), 'worktree-dock-create-entry');
-  document.querySelector<HTMLButtonElement>(newWorktree)!.click();
+  await clickWhenReady(() => document.querySelector<HTMLElement>(newWorktree), 'worktree-dock-create-entry');
   const formSelector = '.lower-workspace .d2-sheet [data-local-git-form="newWorktree"]';
   await waitForUi(() => !!document.querySelector(formSelector), 'worktree-dock-form');
   const form = document.querySelector<HTMLFormElement>(formSelector)!;
@@ -566,8 +541,7 @@ async function checkWorktreeMessageDockLifecycle() {
   row()!.click();
   const remove = () => [...document.querySelectorAll<HTMLButtonElement>('.repository-row-actions[data-open] button')]
     .find((button) => button.textContent?.trim() === 'Remove Worktree…');
-  await waitForUi(() => !!remove(), 'worktree-dock-remove-menu');
-  remove()!.click();
+  await clickWhenReady(remove, 'worktree-dock-remove-menu');
   const removal = () => document.querySelector('.lower-workspace [data-local-git-form="removeWorktree"]');
   await waitForUi(() => !!removal()?.textContent?.includes(`/${name}`) && Boolean(confirm() && !confirm()!.disabled), 'worktree-dock-remove-ready');
   confirm()!.click();
@@ -718,11 +692,7 @@ async function checkModelAndPreviewPlanOperations() {
     throw new Error('Extra instruction prompt did not stay intact before one-click C-Push');
   }
 
-  const cPushBtn = document.querySelector<HTMLButtonElement>('.action-footer button.primary')!;
-  if (!cPushBtn.textContent?.includes('C-Push') || cPushBtn.disabled) {
-    throw new Error('C-Push primary button should be enabled when a model and selection exist');
-  }
-  cPushBtn.click();
+  await clickCPush('m3-cpush-enabled');
   await waitForUi(
     () => !!document.querySelector('.message-done')
       && (document.querySelector('.workbench')?.textContent ?? '').includes('origin/feat/branch-proof')
@@ -744,11 +714,31 @@ async function checkModelAndPreviewPlanOperations() {
   await checkCPushM4Operations(secret);
 }
 
+async function refreshChanges(label: string) {
+  // The previous result may still occupy the full sheet. Interact with the
+  // changes list only after it is visible again, as a user would.
+  const collapse = () => document.querySelector<HTMLButtonElement>('.message-expanded.message-done button[aria-label="Collapse Message"]');
+  if (collapse()) {
+    await clickWhenReady(collapse, `${label}-collapse-result`);
+    await waitForUi(() => !!document.querySelector('.changes-panel[data-layout-mode="idle"]'), `${label}-changes-visible`);
+  }
+  const refresh = () => document.querySelector<HTMLButtonElement>('button[aria-label="Refresh Changes"]');
+  await clickWhenReady(refresh, `${label}-refresh-enabled`);
+  await waitForUi(() => refresh()?.disabled === true, `${label}-refresh-started`);
+  await waitForUi(() => refresh()?.disabled === false, `${label}-refresh-completed`);
+}
+
+function clickCPush(label: string) {
+  return clickWhenReady(() => {
+    const primary = document.querySelector<HTMLButtonElement>('.action-footer .action-split-main');
+    return primary?.textContent?.trim() === 'C-Push' ? primary : null;
+  }, label);
+}
+
 async function checkCPushM4Operations(secret: string) {
-  const findButton = (label: string) => [...document.querySelectorAll<HTMLButtonElement>('button')].find((item) => item.textContent?.trim() === label || item.getAttribute('aria-label') === label);
   await invoke('prepare_cpush_m4_smoke');
-  document.querySelector<HTMLButtonElement>('button[aria-label="Refresh Changes"]')!.click();
-  await waitForUi(() => !!fileCheckbox('RELEASE_NOTES.md') && !document.querySelector<HTMLButtonElement>('button[aria-label="Refresh Changes"]')!.disabled, 'm4-release-notes-loaded');
+  await refreshChanges('m4');
+  await waitForUi(() => !!fileCheckbox('RELEASE_NOTES.md'), 'm4-release-notes-loaded');
 
   const partBox = fileCheckbox('part.txt')!;
   const docBox = fileCheckbox('RELEASE_NOTES.md')!;
@@ -758,7 +748,7 @@ async function checkCPushM4Operations(secret: string) {
   if (checkboxState(lockBox) === 'true') lockBox.click();
   await waitForUi(() => checkboxState(partBox) === 'true' && checkboxState(docBox) === 'true' && checkboxState(lockBox) === 'false', 'm4-selection-ready');
 
-  findButton('C-Push')!.click();
+  await clickCPush('m4-cpush-enabled');
   await waitForUi(() => !!document.querySelector('.message-question [data-option-id="split"]:not(:disabled)'), 'm4-question-arrived', 15_000);
   const questionSheet = document.querySelector('.d2-sheet.message-question')!;
   const shouldShowGlass = !!questionSheet.closest('.workbench[data-liquid-glass]') && !matchMedia(SOLID_SURFACES_QUERY).matches;
@@ -779,8 +769,8 @@ async function checkCPushM4Operations(secret: string) {
 
   // M5 conflict + Agent merge + dirty-worktree preservation (`R03`, `R06`):
   await invoke('prepare_m5_conflict_smoke');
-  document.querySelector<HTMLButtonElement>('button[aria-label="Refresh Changes"]')!.click();
-  await waitForUi(() => !!fileCheckbox('RELEASE_NOTES.md') && !document.querySelector<HTMLButtonElement>('button[aria-label="Refresh Changes"]')!.disabled, 'm5-conflict-doc-loaded');
+  await refreshChanges('m5');
+  await waitForUi(() => !!fileCheckbox('RELEASE_NOTES.md'), 'm5-conflict-doc-loaded');
   const m5DocBox = fileCheckbox('RELEASE_NOTES.md')!;
   const m5LockBox = fileCheckbox('pnpm-lock.yaml')!;
   const m5ExtraBox = findExtraUntrackedCheckbox()!;
@@ -789,7 +779,7 @@ async function checkCPushM4Operations(secret: string) {
   if (checkboxState(m5ExtraBox) === 'true') m5ExtraBox.click();
   await waitForUi(() => checkboxState(m5DocBox) === 'true' && checkboxState(m5LockBox) === 'false' && checkboxState(m5ExtraBox) === 'false', 'm5-conflict-selection-ready');
 
-  findButton('C-Push')!.click();
+  await clickCPush('m5-cpush-enabled');
   await waitForUi(() => !!document.querySelector('.message-conflict [data-option-id="agent-merge"]:not(:disabled)'), 'm5-conflict-detected', 15_000);
   document.querySelector<HTMLButtonElement>('.message-conflict [data-option-id="agent-merge"]')!.click();
   await waitForUi(

@@ -1,4 +1,5 @@
 import { act } from 'react';
+import { clickBranchAction } from '../../../foundation/smokeControls';
 import { mergeSnapshot } from '../../state/snapshotMerge';
 import { disconnectedBackend, type WorkbenchBackend } from '../backend';
 import { fixture } from '../fixtures';
@@ -133,5 +134,39 @@ export async function runNavigationFetchChecks({ mount, checks, nextReadSequence
   assert(calls.join() === 'other/invoice:after-checkout', 'An open menu waits for the current upstream check');
   await act(async () => { release(); });
   assert(calls.join() === 'other/invoice:after-checkout,fetchBranchList:other', 'The open picker refreshes the list once the write slot is free');
-  checks.push('Remote refresh: restore, open, A/B/A, linked worktrees, picker freshness and focus, checkout, Compact offline/manual recovery');
+  // Reproduce a fast smoke driver and a slow remote refresh deterministically.
+  const delayed = repositorySnapshot(nextReadSequence());
+  delayed.repository.remotes = ['mirror'];
+  delayed.repository.gitMetadataId = 'common-orders';
+  delayed.worktrees[0].gitMetadataId = 'pay-checkout';
+  const slowList = new Promise<void>((resolve) => { release = resolve; });
+  const checkouts: string[] = [];
+  await mount(mergeSnapshot(fixture('empty'), delayed, true), {
+    ...backend,
+    async execute(command) {
+      if (command.kind !== 'localGit' && command.kind !== 'checkoutRemoteBranch') return disconnectedBackend.execute(command);
+      if (command.kind === 'localGit' && command.operation.kind === 'fetchBranchList') {
+        await slowList;
+        delayed.worktrees[0].branchToken = 'after-list';
+      }
+      if (command.kind === 'checkoutRemoteBranch') {
+        checkouts.push(`${command.branch}:${command.branchToken}`);
+        delayed.worktrees[0].branch = 'feat/reconcile';
+      }
+      const snapshot = structuredClone({ ...delayed, readSequence: nextReadSequence() });
+      return { protocolVersion: 1, requestId: command.requestId, target: command.target, snapshot, outcome: 'completed',
+        ...(command.kind === 'localGit' ? { kind: 'localGit' as const } : { kind: 'branch' as const, action: command.kind }) };
+    },
+  });
+  await toggle();
+  type(document.querySelector<HTMLInputElement>('.branch-picker-search input')!, 'reconcile');
+  await clickElement(document.querySelector<HTMLElement>('.remote-branch-leaf[title="mirror/feat/reconcile"]')!);
+  assert(checkout()?.matches(':disabled, [aria-disabled="true"], [data-disabled]'), 'Checkout must be visible but disabled while fetching');
+  const pendingCheckout = clickBranchAction('checkout');
+  await act(async () => { await Promise.resolve(); });
+  assert(!checkouts.length, 'A pending fetch must not submit a stale checkout');
+  await act(async () => { release(); });
+  await act(async () => { await pendingCheckout; });
+  assert(checkouts.join() === 'mirror/feat/reconcile:after-list', 'Smoke checkout must wait for the refreshed branch token and submit exactly once');
+  checks.push('Remote refresh: restore, open, A/B/A, linked worktrees, picker freshness and focus, checkout after a delayed fetch, Compact offline/manual recovery');
 }

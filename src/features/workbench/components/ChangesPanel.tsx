@@ -78,6 +78,7 @@ interface Props {
   onSelect(fileId: string): void;
   onSelectAll(): void;
   onSelectFiles(fileIds: string[]): void;
+  localKeepBusy?: boolean;
   onSetLocalKeep(paths: string[], keep: boolean): void;
   onOpenFile(fileId: string): void;
   onOpenGitHistory?(): void;
@@ -477,6 +478,7 @@ export function ChangesPanel(props: Props) {
           open={localKeepExpanded}
           onOpenChange={setLocalKeepExpandedWhenIdle}
           className={`local-keep-section ${activeTargetZone === 'local-keep' ? 'drop-zone-ready' : ''} ${dragState?.overZone === 'local-keep' ? 'drop-zone-over' : ''} ${resizingLocalKeep ? 'is-resizing' : ''}`}
+          aria-busy={Boolean(props.localKeepBusy)}
           data-drop-zone="local-keep"
         >
           {canResizeLocalKeep && (
