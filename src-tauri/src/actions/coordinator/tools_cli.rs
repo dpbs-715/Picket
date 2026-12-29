@@ -34,13 +34,13 @@ use std::{
     time::Instant,
 };
 
-fn resolve_authorized_git_cwd(
-    storage_dir: &Path,
-    repository_id: &str,
-    active_root: &Path,
+async fn resolve_authorized_git_cwd(
+    ctx: &ActionToolContext,
     ledger: &SubmitSessionLedger,
     requested_worktree: Option<&str>,
+    local_inspection: bool,
 ) -> Result<PathBuf, String> {
+    let active_root = &ctx.root;
     let Some(wt_raw) = requested_worktree.map(str::trim).filter(|s| !s.is_empty()) else {
         return Ok(active_root.to_path_buf());
     };
@@ -54,13 +54,29 @@ fn resolve_authorized_git_cwd(
     if canon_wt == canon_root {
         return Ok(canon_wt);
     }
+    if let Some(tree) = ledger.temporary_worktrees.get(&canon_wt)
+        && let crate::actions::submit_worktree::Owner::Verification { head } = &tree.owner
+    {
+        if !local_inspection || !tree.matches(&canon_wt, &ctx.run_id) {
+            return Err(
+                "Verification worktrees allow only local inspection in the creating action.".into(),
+            );
+        }
+        crate::actions::submit_worktree::verification_entry(active_root, &canon_wt, head).await?;
+        return Ok(canon_wt);
+    }
     let owned_in_run = ledger.groups.iter().any(|g| {
         g.worktree_path.as_deref().is_some_and(|p| {
             std::fs::canonicalize(p).unwrap_or_else(|_| PathBuf::from(p)) == canon_wt
         })
     });
     if owned_in_run
-        || session_store::find_owned_worktree_group(storage_dir, repository_id, &canon_wt).is_some()
+        || session_store::find_owned_worktree_group(
+            &ctx.storage_dir,
+            &ctx.target.repository_id,
+            &canon_wt,
+        )
+        .is_some()
     {
         return Ok(canon_wt);
     }
@@ -632,12 +648,14 @@ pub(super) async fn handle_run_git(
             .map(|st| st.submit_ledger.clone())
             .unwrap_or_default();
         match resolve_authorized_git_cwd(
-            &ctx.storage_dir,
-            &ctx.target.repository_id,
-            &ctx.root,
+            ctx,
             &ledger,
             requested_worktree,
-        ) {
+            decision == CommandDecision::ReadOnly
+                && crate::actions::policy::is_local_inspection(&raw_args),
+        )
+        .await
+        {
             Ok(cwd) => cwd,
             Err(err) => return PiToolExecutionResult::error(err),
         }

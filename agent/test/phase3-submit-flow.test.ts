@@ -134,6 +134,9 @@ describe('Phase 3 submit full-chain sidecar tools and resume checkpoint', () => 
     expect(systemPrompt).toContain('Do not pull, rebase or stash as a cleanup step');
     expect(systemPrompt).toContain('merge --ff-only <fastForwardRef>');
     expect(systemPrompt).toContain('branchDeleted');
+    expect(systemPrompt).toContain('worktree add --detach');
+    expect(systemPrompt).toContain('outputBackupDir');
+    expect(systemPrompt).toContain('absolute path as a separate argument');
     expect(systemPrompt).not.toContain('Picket handles eligible fast-forwards');
     expect(systemPrompt).toContain('Write Git commit subjects & `- ` bullets in Chinese');
     expect(systemPrompt).toContain('record_action_checkpoint');

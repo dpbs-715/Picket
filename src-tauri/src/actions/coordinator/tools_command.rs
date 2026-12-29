@@ -142,6 +142,7 @@ pub(super) async fn handle_run_repo_command(
     } else {
         None
     };
+    let observation = super::temporary::before_command(ctx, &raw_args).await;
     match exec_controlled_repo_command(
         &ctx.root,
         command,
@@ -154,6 +155,8 @@ pub(super) async fn handle_run_repo_command(
     .await
     {
         Ok(out) => {
+            // Failed tests can leave diagnostics, but never grant new commit scope.
+            let recorded_outputs = super::temporary::after_command(ctx, observation).await;
             let mut tracked_paths: Vec<String> = Vec::new();
             let mut tracked_updates: Vec<(String, String)> = Vec::new();
             if out.success
@@ -232,7 +235,7 @@ pub(super) async fn handle_run_repo_command(
                     .ok();
                 (ctx.emit)(ActionSessionStatus::Running, None, None, refreshed_snapshot);
             }
-            if (has_tracked_edits || (out.success && has_links))
+            if (recorded_outputs || has_tracked_edits || (out.success && has_links))
                 && let Err(error) = ctx.checkpoint().await
             {
                 return error;

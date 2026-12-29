@@ -1,6 +1,7 @@
 mod cleanup;
 mod local_cleanup;
 mod resume;
+mod temporary_outputs;
 
 use super::*;
 use crate::{
@@ -49,7 +50,7 @@ async fn prepare_submission_on(
         fs::write(root.join("api/pom.xml"), "<project/>\n").unwrap();
         fs::write(
             root.join(".gitignore"),
-            "target/\n.flattened-pom.xml\n.env\n",
+            "target/\n.flattened-pom.xml\n.env\n*.log\n*.report\n",
         )
         .unwrap();
         git(&root, &["add", "--", "api/pom.xml", ".gitignore"]);

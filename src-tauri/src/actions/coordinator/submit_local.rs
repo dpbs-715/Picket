@@ -99,6 +99,7 @@ pub(super) async fn record_promoted_groups(
                     target: promotion.target_branch.clone(),
                     delete_branch: None,
                     branch_blocker: None,
+                    worktree_blocker: None,
                 },
             );
         }
@@ -420,7 +421,12 @@ pub(super) fn pending_note(session: &StoredActionSession) -> Option<String> {
                 );
             }
         } else {
-            reasons.push(submit::worktree_pending(session.locale, &pending.branch));
+            reasons.push(
+                pending
+                    .worktree_blocker
+                    .clone()
+                    .unwrap_or_else(|| submit::worktree_pending(session.locale, &pending.branch)),
+            );
         }
     }
     (!reasons.is_empty()).then(|| reasons.join("\n"))

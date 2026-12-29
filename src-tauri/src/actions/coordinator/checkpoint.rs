@@ -113,6 +113,7 @@ impl ActionCheckpoint {
                     let mut ledger = prior.submit_ledger;
                     // Only native recovery continues the same run's local cleanup.
                     ledger.pending_local_cleanup.clear();
+                    ledger.temporary_worktrees.clear();
                     ledger
                 })
                 .unwrap_or_default(),

@@ -1,6 +1,6 @@
 use super::*;
 
-async fn finalize(ctx: &ActionToolContext) {
+pub(super) async fn finalize(ctx: &ActionToolContext) {
     let reply = finalize_submit_cleanup(ctx, "finish", "Finish".into()).await;
     let body: Value = serde_json::from_str(&reply.content).unwrap();
     assert_eq!(body["remote"], "attempted", "{body}");
@@ -13,7 +13,7 @@ async fn finalize(ctx: &ActionToolContext) {
     );
 }
 
-async fn remove(
+pub(super) async fn remove(
     ctx: &ActionToolContext,
     id: &str,
     delete: bool,

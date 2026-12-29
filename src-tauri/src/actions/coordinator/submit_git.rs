@@ -21,6 +21,11 @@ pub(super) async fn route(
     // The global options accepted by classify_git_command have no operands.
     let (cmd, rest) = args.split_at(args.iter().position(|a| !a.starts_with('-'))? + 1);
     let command = cmd.last()?.as_str();
+    if command == "worktree"
+        && let Some(result) = super::temporary::verification_request(ctx, cwd, rest, label).await
+    {
+        return Some(result);
+    }
     let remove_tree = command == "worktree" && rest.first().is_some_and(|s| s == "remove");
     let delete_branch = command == "branch"
         && (has_flag(rest, "--delete")

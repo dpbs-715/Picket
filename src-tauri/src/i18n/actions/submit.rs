@@ -228,6 +228,49 @@ pub(crate) fn branch_pending(locale: LanguageKind, branch: &str) -> String {
     }
 }
 
+pub(crate) enum WorktreeBlocker {
+    Change,
+    Protected,
+    Unverified,
+    ChangedOutput,
+    IndexFlag,
+}
+
+impl WorktreeBlocker {
+    pub(crate) fn label(&self, locale: LanguageKind) -> &'static str {
+        match (self, locale) {
+            (Self::Change, LanguageKind::En) => "uncommitted",
+            (Self::Change, LanguageKind::Zh) => "未提交改动",
+            (Self::Protected, LanguageKind::En) => "protected or unsafe path",
+            (Self::Protected, LanguageKind::Zh) => "受保护或路径不安全",
+            (Self::Unverified, LanguageKind::En) => "unverified output",
+            (Self::Unverified, LanguageKind::Zh) => "无法核实产物来源",
+            (Self::ChangedOutput, LanguageKind::En) => "changed after command",
+            (Self::ChangedOutput, LanguageKind::Zh) => "命令结束后有改动",
+            (Self::IndexFlag, LanguageKind::En) => "hidden index changes possible",
+            (Self::IndexFlag, LanguageKind::Zh) => "索引标记可能隐藏改动",
+        }
+    }
+}
+
+pub(crate) fn worktree_files_kept(locale: LanguageKind, root: &str, paths: &str) -> String {
+    match locale {
+        LanguageKind::En => format!(
+            "Kept temporary worktree `{root}`: {paths}. Review and move files you want to keep outside the worktree before retrying. Do not force removal."
+        ),
+        LanguageKind::Zh => format!(
+            "已保留临时工作树 `{root}`：{paths}。请先核对，把需要保留的文件移到工作树外再重试，不要强制删除。"
+        ),
+    }
+}
+
+pub(crate) fn output_backup(locale: LanguageKind, path: &str) -> String {
+    match locale {
+        LanguageKind::En => format!("Verified command output backup: {path}"),
+        LanguageKind::Zh => format!("命令产物已备份并校验：{path}"),
+    }
+}
+
 pub(crate) fn worktree_pending(locale: LanguageKind, branch: &str) -> String {
     match locale {
         LanguageKind::En => format!(

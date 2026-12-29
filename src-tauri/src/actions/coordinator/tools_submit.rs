@@ -18,6 +18,7 @@ use super::{
     context::{ActionToolContext, append_unique_links, push_timeline_step},
     durability::StepError,
     session_helpers::resolve_frozen_file_alias,
+    temporary,
 };
 use crate::{
     actions::{
@@ -26,9 +27,9 @@ use crate::{
             SubmitReviewBase, SubmitSessionLedger,
         },
         submit_worktree::{
-            CreatedSubmitWorktree, IsolatedCommitError, PreparedTransfer,
-            RemoveSubmitWorktreeResult, commit_in_isolated_worktree, parse_worktree_list,
-            prepare_transfer, remove_verified_submit_worktree,
+            CreatedSubmitWorktree, IsolatedCommitError, Owner, PreparedTransfer,
+            RemoveSubmitWorktreeResult, TemporaryWorktree, commit_in_isolated_worktree,
+            parse_worktree_list, prepare_transfer, remove_verified_submit_worktree,
         },
         types::{ActionPhase, ActionSessionStatus, CPushLandedCommit, CustomActionLink},
     },
@@ -294,8 +295,22 @@ async fn record_transfer(
             branch: created.branch.clone(),
             head: created.base_sha.clone(),
         };
-        st.live_transfers
-            .insert(PathBuf::from(&created.worktree_path), base.clone());
+        let root = PathBuf::from(&created.worktree_path);
+        if review_history.is_none()
+            && let Some(tree) = TemporaryWorktree::created(
+                &root,
+                &ctx.run_id,
+                Owner::Submit {
+                    group: created.group_id.clone(),
+                    branch: created.branch.clone(),
+                },
+            )
+        {
+            st.submit_ledger
+                .temporary_worktrees
+                .insert(root.clone(), tree);
+        }
+        st.live_transfers.insert(root, base.clone());
         let group = st.submit_ledger.group_mut_or_insert(&created.group_id);
         if !title.is_empty() {
             group.title = title;
@@ -573,21 +588,44 @@ pub(super) async fn remove_submit_worktree(
     if group.worktree_removed && proof.is_none() && request.delete_local_branch {
         return Err(StepError::Failed("This worktree was already removed. No pending branch deletion was found. Inspect the live branch; do not delete a recreated ref.".into()));
     }
-    let mut removed = remove_verified_submit_worktree(
+    let evidence = group
+        .worktree_path
+        .as_deref()
+        .and_then(|path| ledger.temporary_worktrees.get(Path::new(path)))
+        .filter(|tree| tree.run_id == ctx.run_id);
+    let active = || temporary::active(ctx);
+    let check = temporary::removal_check(ctx, proof.as_ref(), evidence, &active);
+    let mut removed = match remove_verified_submit_worktree(
         &ctx.root,
         &group,
         request.expected_head_sha,
         request.delete_local_branch && proof.is_none(),
-        proof.as_ref(),
+        Some(&check),
     )
-    .await?;
+    .await
+    {
+        Ok(result) => result,
+        Err(reason) => {
+            let reason = crate::actions::cli_env::redact_sensitive_cli_output(&reason);
+            if let Ok(mut state) = ctx.run_state.lock()
+                && let Some(pending) = state
+                    .submit_ledger
+                    .pending_local_cleanup
+                    .get_mut(&group.group_id)
+                && Some(&*pending) == proof.as_ref()
+            {
+                pending.worktree_blocker = Some(reason.chars().take(750).collect());
+            }
+            return Err(StepError::Failed(reason));
+        }
+    };
     let mut group = group;
     {
         let mut st = ctx
             .run_state
             .lock()
             .map_err(|_| StepError::Checkpoint("Action state is unavailable".into()))?;
-        st.wrote_repo = true;
+        temporary::record_removal(ctx, &mut st, &removed);
         if let Some(existing) = st.submit_ledger.groups.iter_mut().find(|g| **g == group) {
             existing.worktree_removed = true;
             group.worktree_removed = true;

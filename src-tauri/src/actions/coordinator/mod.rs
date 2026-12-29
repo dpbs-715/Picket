@@ -24,6 +24,7 @@ mod submit_git;
 mod submit_local;
 pub(super) mod submit_recovery;
 mod submit_sync;
+mod temporary;
 mod tools_cli;
 mod tools_command;
 mod tools_commit;

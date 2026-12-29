@@ -1,11 +1,15 @@
-mod maven;
+mod status;
 
-use super::inspect::run_git_bytes;
+use super::{
+    inspect::run_git_bytes,
+    outputs::{Owner, TemporaryWorktree},
+};
 use crate::actions::{
     cli_env::redact_sensitive_cli_output,
     policy::is_40_hex_sha,
     session_store::{PendingLocalCleanup, SubmitGroupCheckpoint},
 };
+use crate::i18n::LanguageKind;
 use serde::Serialize;
 use std::{
     fs,
@@ -130,16 +134,28 @@ pub struct RemoveSubmitWorktreeResult {
     pub branch_deleted: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub branch_note: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub output_backup_dir: Option<PathBuf>,
 }
 
-/// Only host-verified promotions can opt into the narrow Maven exception.
+pub(crate) struct RemovalCheck<'a> {
+    pub promotion: Option<&'a PendingLocalCleanup>,
+    pub evidence: Option<&'a TemporaryWorktree>,
+    pub run_id: &'a str,
+    pub storage_dir: &'a Path,
+    pub keep: &'a std::collections::HashSet<String>,
+    pub locale: LanguageKind,
+    pub active: &'a (dyn Fn() -> bool + Sync),
+}
+
+/// Only host-verified promotions can opt into removal with ignored outputs.
 /// Removal stays non-force and is checked against Git and the filesystem.
 pub async fn remove_verified_submit_worktree(
     original_root: &Path,
     recorded_group: &SubmitGroupCheckpoint,
     expected_head_sha: Option<&str>,
     delete_local_branch: bool,
-    promotion: Option<&PendingLocalCleanup>,
+    check: Option<&RemovalCheck<'_>>,
 ) -> Result<RemoveSubmitWorktreeResult, String> {
     let Some(ref raw_wt_path) = recorded_group.worktree_path else {
         return Err("No isolated submit worktree path is recorded for this group.".into());
@@ -171,6 +187,7 @@ pub async fn remove_verified_submit_worktree(
             worktree_path: canon_target.to_string_lossy().into_owned(),
             removed: false,
             already_absent: true,
+            output_backup_dir: None,
             branch_deleted,
             branch_note,
         });
@@ -206,47 +223,101 @@ pub async fn remove_verified_submit_worktree(
         ));
     }
 
-    super::inspect::ensure_same_repository(&canon_original, &canon_target).await?;
-    super::inspect::ensure_no_git_operation(&canon_target).await?;
-
-    let (ok_st, st_out, st_err) = run_git_bytes(
-        &canon_target,
-        &[
-            "status",
-            "--porcelain=v1",
-            "-z",
-            "--untracked-files=all",
-            "--ignored",
-            "--ignore-submodules=none",
-        ],
-        false,
-        true,
-    )
-    .await?;
-    if !ok_st || !st_err.is_empty() {
-        return Err(format!(
-            "Failed to verify worktree cleanliness for `{}`: {st_err}",
-            canon_target.display()
-        ));
+    let promotion = check.and_then(|c| c.promotion);
+    let changed = promotion.is_some_and(|proof| {
+        Path::new(&proof.worktree_path) != canon_target
+            || entry.branch.as_ref() != Some(&proof.branch)
+            || entry.head.as_ref() != Some(&proof.head)
+    });
+    let wrong_owner = check.and_then(|c| c.evidence).is_some_and(|tree| {
+        !matches!(&tree.owner, Owner::Submit { group, branch } if group == &recorded_group.group_id && Some(branch) == entry.branch.as_ref())
+    });
+    if changed || wrong_owner {
+        return Err("The submission no longer matches the recorded checkout.".into());
     }
-    let clean = match promotion {
-        None => st_out.is_empty(),
-        Some(proof) => {
-            Path::new(&proof.worktree_path) == canon_target
-                && entry.branch.as_ref() == Some(&proof.branch)
-                && entry.head.as_ref() == Some(&proof.head)
-                && maven::safe_promoted_status(&canon_target, &st_out).await
-        }
+    let mut result = remove_registered(&canon_original, entry, check, promotion.is_some()).await?;
+    if delete_local_branch {
+        (result.branch_deleted, result.branch_note) =
+            try_safe_delete_local_branch(original_root, recorded_group, verified_sha, None).await;
+    }
+    Ok(result)
+}
+
+pub(crate) async fn remove_verification_tree(
+    original_root: &Path,
+    root: &Path,
+    check: &RemovalCheck<'_>,
+) -> Result<RemoveSubmitWorktreeResult, String> {
+    let Some(Owner::Verification { head }) = check.evidence.map(|tree| &tree.owner) else {
+        return Err("No verification checkout was recorded for this action.".into());
     };
-    if !clean {
-        return Err(format!(
-            "Worktree `{}` is not clean (contains changes, untracked files or ignored files outside verified Maven output); keeping it in place.",
-            canon_target.display()
-        ));
-    }
+    let entry = verification_entry(original_root, root, head).await?;
+    remove_registered(original_root, &entry, Some(check), true).await
+}
 
-    // Remove without `--force`:
-    let target_str = canon_target.to_string_lossy().into_owned();
+pub(crate) async fn verification_entry(
+    original_root: &Path,
+    root: &Path,
+    head: &str,
+) -> Result<ParsedWorktreeEntry, String> {
+    let entries = parse_worktree_list(original_root, &[]).await?;
+    entries.into_iter().find(|e| {
+        Path::new(&e.path) == root && !e.is_original_checkout && !e.locked && !e.prunable
+            && e.branch.is_none() && e.head.as_deref() == Some(head)
+    }).ok_or_else(|| "Verification checkout is missing, locked or changed. Keep it and inspect the worktree list.".into())
+}
+
+async fn remove_registered(
+    original_root: &Path,
+    entry: &ParsedWorktreeEntry,
+    check: Option<&RemovalCheck<'_>>,
+    allow_outputs: bool,
+) -> Result<RemoveSubmitWorktreeResult, String> {
+    let canon_target = Path::new(&entry.path);
+    let current = || {
+        check.is_none_or(|c| {
+            (c.active)()
+                && c.evidence
+                    .is_none_or(|tree| tree.matches(canon_target, c.run_id))
+        })
+    };
+    if !current() {
+        return Err("Cleanup stopped: action or worktree identity changed.".into());
+    }
+    super::inspect::ensure_same_repository(original_root, canon_target).await?;
+    super::inspect::ensure_no_git_operation(canon_target).await?;
+    let paths = status::inspect(canon_target, check, allow_outputs).await?;
+    let output_backup_dir = if paths.is_empty() {
+        None
+    } else {
+        let check = check.ok_or("No output backup authorization.")?;
+        let tree = check.evidence.ok_or("Missing output evidence.")?;
+        let dir = tree
+            .backup(check.storage_dir, canon_target, &paths)
+            .map_err(|e| format!("Output backup failed; kept worktree: {e}"))?;
+        if status::inspect(canon_target, Some(check), allow_outputs).await? != paths {
+            return Err("Worktree changed during backup; kept it in place.".into());
+        }
+        Some(dir)
+    };
+    // Recheck identity, branch, revision, operations and cancellation after potentially slow I/O.
+    super::inspect::ensure_no_git_operation(canon_target).await?;
+    if !parse_worktree_list(original_root, &[])
+        .await?
+        .iter()
+        .any(|e| {
+            e.path == entry.path
+                && e.branch == entry.branch
+                && e.head == entry.head
+                && !e.locked
+                && !e.prunable
+                && !e.is_original_checkout
+        })
+        || !current()
+    {
+        return Err("Cleanup stopped: action or worktree identity changed.".into());
+    }
+    let target_str = entry.path.clone();
     let (ok_rm, _, err_rm) = run_git_bytes(
         original_root,
         &["worktree", "remove", "--", &target_str],
@@ -261,8 +332,7 @@ pub async fn remove_verified_submit_worktree(
     }
 
     // Recheck worktree list & filesystem path after removal.
-    let list_after =
-        parse_worktree_list(original_root, std::slice::from_ref(recorded_group)).await?;
+    let list_after = parse_worktree_list(original_root, &[]).await?;
     if list_after
         .iter()
         .any(|item| Path::new(&item.path) == canon_target)
@@ -273,18 +343,13 @@ pub async fn remove_verified_submit_worktree(
         ));
     }
 
-    let (branch_deleted, branch_note) = if delete_local_branch {
-        try_safe_delete_local_branch(original_root, recorded_group, verified_sha, None).await
-    } else {
-        (false, None)
-    };
-
     Ok(RemoveSubmitWorktreeResult {
         worktree_path: target_str,
         removed: true,
         already_absent: false,
-        branch_deleted,
-        branch_note,
+        branch_deleted: false,
+        branch_note: None,
+        output_backup_dir,
     })
 }
 

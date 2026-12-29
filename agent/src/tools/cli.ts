@@ -91,7 +91,7 @@ export function createRunGitTool(bridge: ToolBridge, readOnlyOnly = false): Agen
           : {
               worktreePath: {
                 type: 'string',
-                description: 'Optional absolute path of a Picket-owned isolated submit worktree returned by `manage_submit_worktree(create)`. Omit to run in the active checkout.',
+                description: 'Absolute path of a Picket-owned isolated submit worktree or, for local inspection only, this run’s detached `verificationWorktree`. Omit to run in the active checkout.',
               },
             }),
       },

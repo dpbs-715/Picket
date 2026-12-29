@@ -230,6 +230,8 @@ pub struct PendingLocalCleanup {
     // Last checked local blocker, for display only. Never used to authorize a write.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub branch_blocker: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worktree_blocker: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -254,6 +256,10 @@ pub struct SubmitSessionLedger {
     pub cleanup: Option<SubmitCleanupRecord>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub pending_local_cleanup: BTreeMap<String, PendingLocalCleanup>,
+    /// Host observations only. An absent entry (including older sessions) never proves origin.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) temporary_worktrees:
+        BTreeMap<std::path::PathBuf, crate::actions::submit_worktree::TemporaryWorktree>,
 }
 
 impl SubmitGroupCheckpoint {

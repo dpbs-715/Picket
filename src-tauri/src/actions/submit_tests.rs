@@ -1066,6 +1066,7 @@ fn phase3_session_persistence_cold_restart_reconciliation_and_dismissal() {
             promotion: None,
             cleanup: None,
             pending_local_cleanup: Default::default(),
+            temporary_worktrees: Default::default(),
         },
         locale: LanguageKind::En,
         commit_language: LanguageKind::En,
