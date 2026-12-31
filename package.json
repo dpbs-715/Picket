@@ -19,6 +19,7 @@
     "clean:picket": "node scripts/desktop.mjs clean:picket",
     "clean:debug": "node scripts/desktop.mjs clean:debug",
     "clean:rust": "node scripts/desktop.mjs clean:rust",
+    "clean:smoke": "node scripts/desktop.mjs clean:smoke",
     "protocol:sync": "node scripts/protocol-codegen.mjs --sync",
     "protocol:check": "node scripts/protocol-codegen.mjs --check",
     "architecture:check": "vitest run scripts/architecture && pnpm desktop test architecture::",

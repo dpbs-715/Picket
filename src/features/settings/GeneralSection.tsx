@@ -46,17 +46,15 @@ export function GeneralSection(props: GeneralSectionProps) {
 
   return (
     <>
-      <section>
-        <div className="section-heading">
-          <div className="row min-width-zero">
-            <h2>{props.repositoryName ? t.settings.currentProject : t.settings.projectDefaults}</h2>
-            <Badge className="model-count project-badge mono truncate" title={badgeText}>{badgeText}</Badge>
-          </div>
+      <section className="settings-general-group">
+        <div className="row">
+          <h2>{props.repositoryName ? t.settings.currentProject : t.settings.projectDefaults}</h2>
+          <Badge className="model-count project-badge mono truncate" title={badgeText}>{badgeText}</Badge>
         </div>
 
-        <div className="settings-subgroup">
+        <div>
           <div className="settings-subheading">
-            <span>{t.settings.editorIntegration}</span>
+            <span className="settings-row-label">{t.settings.editorIntegration}</span>
             {unavailableEditor && (
               <span className="warning truncate" role="status">{t.settings.unavailableEditor(unavailableEditor.name)}</span>
             )}
@@ -85,10 +83,8 @@ export function GeneralSection(props: GeneralSectionProps) {
         </div>
       </section>
 
-      <section>
-        <div className="row section-title-row">
-          <h2>{t.settings.appSectionHeading}</h2>
-        </div>
+      <section className="settings-general-group">
+        <h2>{t.settings.appSectionHeading}</h2>
 
         <div className="settings-row-item">
           <span className="settings-row-label">{t.settings.appLanguage}</span>
@@ -128,19 +124,23 @@ export function GeneralSection(props: GeneralSectionProps) {
             )}
           </>
         )}
-
-        {props.updateState && (
-          <UpdatesSection
-            updateState={props.updateState}
-            gitBusyForUpdate={props.gitBusyForUpdate}
-            onCheckUpdate={props.onCheckUpdate}
-            onInstallUpdate={props.onInstallUpdate}
-            onCancelUpdate={props.onCancelUpdate}
-            onOpenReleasePage={props.onOpenReleasePage}
-          />
-        )}
       </section>
-      {props.cleanup && <CleanupSection service={props.cleanup} />}
+
+      {(props.updateState || props.cleanup) && (
+        <div className="settings-general-group">
+          {props.updateState && (
+            <UpdatesSection
+              updateState={props.updateState}
+              gitBusyForUpdate={props.gitBusyForUpdate}
+              onCheckUpdate={props.onCheckUpdate}
+              onInstallUpdate={props.onInstallUpdate}
+              onCancelUpdate={props.onCancelUpdate}
+              onOpenReleasePage={props.onOpenReleasePage}
+            />
+          )}
+          {props.cleanup && <CleanupSection service={props.cleanup} />}
+        </div>
+      )}
     </>
   );
 }

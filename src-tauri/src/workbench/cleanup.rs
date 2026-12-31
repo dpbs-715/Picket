@@ -41,36 +41,16 @@ async fn scratch(
     .map_err(|e| e.to_string())?
 }
 
-async fn preview_groups(
-    actions: &CustomActionCoordinator,
-    dir: &Path,
-    root: PathBuf,
-) -> (Option<CleanupEstimate>, Option<CleanupEstimate>) {
-    let (temporary, history) =
-        tokio::join!(scratch(root, None), actions.completed_history(dir, None));
-    (
-        temporary.ok().map(|(estimate, ..)| estimate),
-        history.ok().map(|(estimate, _)| estimate),
-    )
-}
-
 pub(crate) async fn preview(
     actions: &CustomActionCoordinator,
     dir: &Path,
     root: PathBuf,
 ) -> CleanupPreview {
-    #[cfg(debug_assertions)]
-    let builds = tokio::task::spawn_blocking(|| {
-        sizes::build_directories(Path::new(env!("CARGO_MANIFEST_DIR")))
-    });
-    let (temporary, history) = preview_groups(actions, dir, root).await;
+    let (temporary, history) =
+        tokio::join!(scratch(root, None), actions.completed_history(dir, None));
     CleanupPreview {
-        temporary,
-        history,
-        #[cfg(debug_assertions)]
-        builds: builds.await.unwrap_or_default(),
-        #[cfg(not(debug_assertions))]
-        builds: Vec::new(),
+        temporary: temporary.ok().map(|(estimate, ..)| estimate),
+        history: history.ok().map(|(estimate, _)| estimate),
     }
 }
 

@@ -73,14 +73,10 @@ syn = { version = "2", features = ["full", "visit"] }
 # instead of ts-rs 12 warning for every decoder-only fallback and strict enum.
 ts-rs = { version = "12", features = ["no-serde-warnings"] }
 
+# Tests inherit this profile. Keep source locations without per-build incremental caches.
 [profile.dev]
-debug = 1
-incremental = true
+debug = "line-tables-only"
+incremental = false
 
 [profile.dev.package."*"]
 debug = 0
-
-# Preserve source locations in test backtraces without a second incremental cache.
-[profile.test]
-debug = "line-tables-only"
-incremental = false

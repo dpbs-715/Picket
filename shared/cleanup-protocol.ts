@@ -1,4 +1,4 @@
-import type { BuildDirectorySize, CleanupEstimate, CleanupGroup, CleanupPreview, CleanupReport, CleanupSelection } from './generated';
+import type { CleanupEstimate, CleanupGroup, CleanupPreview, CleanupReport, CleanupSelection } from './generated';
 
 function count(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 && value <= 0xffff_ffff;
@@ -26,22 +26,11 @@ function estimate(value: unknown): CleanupEstimate | null {
   return { group: group(value.group), bytes: bytes(value.bytes) };
 }
 
-function buildSize(value: unknown): BuildDirectorySize {
-  if (!value || typeof value !== 'object' || !('directory' in value) || typeof value.directory !== 'string'
-    || !['target/debug', 'target/release', 'target-smoke'].includes(value.directory) || !('bytes' in value)) {
-    throw new Error('Invalid build directory');
-  }
-  return { directory: value.directory, bytes: bytes(value.bytes) };
-}
-
 export function decodeCleanupPreview(value: unknown): CleanupPreview {
-  if (!value || typeof value !== 'object' || !('temporary' in value) || !('history' in value)
-    || !('builds' in value) || !Array.isArray(value.builds)) {
+  if (!value || typeof value !== 'object' || !('temporary' in value) || !('history' in value)) {
     throw new Error('Invalid cleanup preview');
   }
-  const builds = value.builds.map(buildSize);
-  if (new Set(builds.map((build) => build.directory)).size !== builds.length) throw new Error('Duplicate build directory');
-  return { temporary: estimate(value.temporary), history: estimate(value.history), builds };
+  return { temporary: estimate(value.temporary), history: estimate(value.history) };
 }
 
 export function decodeCleanupReport(value: unknown, request: CleanupSelection): CleanupReport {

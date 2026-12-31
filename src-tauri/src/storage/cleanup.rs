@@ -35,18 +35,9 @@ pub(crate) struct CleanupEstimate {
 
 #[derive(Debug, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
-pub(crate) struct BuildDirectorySize {
-    pub directory: String,
-    #[cfg_attr(test, ts(type = "number | null"))]
-    pub bytes: Option<u64>,
-}
-
-#[derive(Debug, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
 pub(crate) struct CleanupPreview {
     pub temporary: Option<CleanupEstimate>,
     pub history: Option<CleanupEstimate>,
-    pub builds: Vec<BuildDirectorySize>,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]

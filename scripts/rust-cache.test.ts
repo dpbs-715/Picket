@@ -44,17 +44,29 @@ it('reports missing and populated targets without preparing the sidecar or creat
 });
 
 it.each([
-  ['clean:picket', ['--profile', 'dev', '-p', 'picket']],
-  ['clean:debug', ['--profile', 'dev']],
-  ['clean:rust', []],
-] as const)('scopes %s to this checkout even with shared Cargo directories', (command, flags) => {
-  const target = join(native, 'target');
+  ['clean:picket', 'target', ['--profile', 'dev', '-p', 'picket']],
+  ['clean:debug', 'target', ['--profile', 'dev']],
+  ['clean:rust', 'target', []],
+  ['clean:smoke', 'target-smoke', []],
+] as const)('scopes %s to this checkout even with shared Cargo directories', (command, directory, flags) => {
+  const target = join(native, directory);
   mkdirSync(target);
   const result = invoke(command, '--dry-run');
   expect(result.status, result.stderr).toBe(0);
   expect(JSON.parse(result.stdout)).toEqual({
     cwd: native, build: target, args: ['clean', '--frozen', '--target-dir', target, ...flags, '--dry-run'],
   });
+});
+
+it('never falls back to the main target when the smoke build is missing or redirected', () => {
+  mkdirSync(join(native, 'target'));
+  const missing = invoke('clean:smoke');
+  expect(missing.status, missing.stderr).toBe(0);
+  expect(missing.stdout).toBe('');
+  symlinkSync(join(native, 'target'), join(native, 'target-smoke'));
+  const linked = invoke('clean:smoke');
+  expect(linked.status).not.toBe(0);
+  expect(linked.stdout).toBe('');
 });
 
 it('rejects redirected or widened cleanup before invoking Cargo', () => {

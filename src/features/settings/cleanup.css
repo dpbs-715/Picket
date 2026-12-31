@@ -1,6 +1,4 @@
-.cleanup-section.settings-tab-section { gap: 8px; }
-.cleanup-section.settings-tab-section .section-heading { margin-bottom: 0; }
-.cleanup-section .section-heading .row { gap: 2px; }
+.cleanup-section .settings-row-item .row { gap: 2px; }
 .cleanup-list {
   overflow: hidden;
   border: 1px solid var(--line);
@@ -51,17 +49,6 @@
   font-size: 11px;
   font-variant-numeric: tabular-nums;
 }
-.cleanup-builds {
-  padding-top: 8px;
-  border-top: 1px solid var(--line);
-  color: var(--text-secondary);
-  font-size: 11px;
-}
-.cleanup-builds h3 { margin: 0 0 4px; color: var(--text-muted); font-size: inherit; }
-.cleanup-builds dl, .cleanup-builds dd { margin: 0; }
-.cleanup-builds dl > div { display: flex; justify-content: space-between; gap: 8px; line-height: 20px; }
-.cleanup-builds dt { overflow-wrap: anywhere; }
-.cleanup-builds dd { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .cleanup-section > div:has(.local-cleanup-confirm) { scroll-margin-block-end: 14px; }
 .cleanup-section .local-cleanup-confirm { border: 1px solid var(--red-border); border-radius: 7px; }
 .cleanup-section .form-result.success { background: var(--green-bg-subtle); border-color: var(--green-border); }

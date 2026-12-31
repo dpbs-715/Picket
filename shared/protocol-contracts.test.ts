@@ -35,16 +35,15 @@ describe('Cross-language TS <-> Rust protocol golden contracts', () => {
     expect(() => decodeCleanupReport({ ...cleanup.report, temporaryRemoved: 2 }, request)).toThrow();
   });
 
-  it('accepts unavailable cleanup sizes but rejects invalid totals and unexpected build paths', () => {
+  it('limits the preview to cleanup categories and validates both size estimates', () => {
     const preview = cleanup.preview;
-    const unavailable = { temporary: { ...preview.temporary, bytes: null }, history: null, builds: [] };
+    const unavailable = { temporary: { ...preview.temporary, bytes: null }, history: null };
     expect(decodeCleanupPreview(unavailable)).toEqual(unavailable);
     for (const bytes of [-1, 0.1, Number.MAX_SAFE_INTEGER + 1, undefined]) {
       expect(() => decodeCleanupPreview({ ...preview, history: { ...preview.history, bytes } })).toThrow();
-      expect(() => decodeCleanupPreview({ ...preview, builds: [{ directory: 'target/debug', bytes }] })).toThrow();
+      expect(() => decodeCleanupPreview({ ...preview, temporary: { ...preview.temporary, bytes } })).toThrow();
     }
-    expect(() => decodeCleanupPreview({ ...preview, builds: [{ directory: '../debug', bytes: 0 }] })).toThrow();
-    expect(() => decodeCleanupPreview({ ...preview, builds: [preview.builds[0], preview.builds[0]] })).toThrow();
+    expect(decodeCleanupPreview({ ...preview, builds: [{ directory: 'target/debug', bytes: 42 }] })).toEqual(preview);
   });
 
   it('decodes golden C-Push session fixture including live pendingCallId, card, questionnaire, and links', () => {

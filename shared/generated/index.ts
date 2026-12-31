@@ -17,7 +17,6 @@ export type { BranchAction } from './BranchAction';
 export type { BranchReply } from './BranchReply';
 export type { BranchRequest } from './BranchRequest';
 export type { BranchTip } from './BranchTip';
-export type { BuildDirectorySize } from './BuildDirectorySize';
 export type { CPushLandedCommit } from './CPushLandedCommit';
 export type { CPushQaItem } from './CPushQaItem';
 export type { CancelUpdateRequest } from './CancelUpdateRequest';

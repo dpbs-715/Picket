@@ -2,9 +2,10 @@ import { lstatSync } from 'node:fs';
 import { join } from 'node:path';
 
 const cleanScopes = new Map([
-  ['clean:picket', ['--profile', 'dev', '-p', 'picket']],
-  ['clean:debug', ['--profile', 'dev']],
-  ['clean:rust', []],
+  ['clean:picket', { directory: 'target', flags: ['--profile', 'dev', '-p', 'picket'] }],
+  ['clean:debug', { directory: 'target', flags: ['--profile', 'dev'] }],
+  ['clean:rust', { directory: 'target', flags: [] }],
+  ['clean:smoke', { directory: 'target-smoke', flags: [] }],
 ]);
 const cachePaths = [
   'target', 'target/debug', 'target/debug/build', 'target/debug/build/picket',
@@ -21,18 +22,22 @@ export function runRustCache(action, extras, native, run) {
     return;
   }
 
-  const flags = cleanScopes.get(action);
-  if (!flags || extras.length > 1 || (extras.length && extras[0] !== '--dry-run')) {
-    throw new Error('Usage: pnpm <clean:picket|clean:debug|clean:rust> [--dry-run]');
+  const scope = cleanScopes.get(action);
+  if (!scope || extras.length > 1 || (extras.length && extras[0] !== '--dry-run')) {
+    throw new Error(`Usage: pnpm <${[...cleanScopes.keys()].join('|')}> [--dry-run]`);
   }
   // Cargo can traverse intermediate directories when cleaning a single package.
-  for (const path of ['.', 'target', 'target/debug', 'target/debug/build', 'target/debug/build/picket', 'target/debug/incremental']) {
+  const paths = ['.', scope.directory];
+  if (scope.directory === 'target') {
+    paths.push('target/debug', 'target/debug/build', 'target/debug/build/picket', 'target/debug/incremental');
+  }
+  for (const path of paths) {
     if (directory(path)?.isSymbolicLink()) throw new Error(`Refusing to clean through a symlink at src-tauri/${path}`);
   }
-  if (!directory('target')) return;
+  if (!directory(scope.directory)?.isDirectory()) return;
   // Cargo 1.100 can put intermediate files outside the target directory.
-  const target = join(native, 'target');
-  run('cargo', ['clean', '--frozen', '--target-dir', target, ...flags, ...extras], native, {
+  const target = join(native, scope.directory);
+  run('cargo', ['clean', '--frozen', '--target-dir', target, ...scope.flags, ...extras], native, {
     CARGO_BUILD_BUILD_DIR: target,
   });
 }

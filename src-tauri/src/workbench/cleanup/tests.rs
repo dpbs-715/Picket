@@ -10,7 +10,7 @@ use std::{
 };
 
 async fn selection(actions: &CustomActionCoordinator, root: &Path) -> CleanupSelection {
-    let (temporary, history) = preview_groups(actions, root, root.to_owned()).await;
+    let CleanupPreview { temporary, history } = preview(actions, root, root.to_owned()).await;
     CleanupSelection {
         temporary: temporary.map(|estimate| estimate.group),
         history: history.map(|estimate| estimate.group),
@@ -72,8 +72,10 @@ async fn only_completed_disposable_history_is_pruned_from_disk() {
     fs::write(&settings, b"drafts").unwrap();
     let actions = CustomActionCoordinator::default();
     let before = fs::read(&path).unwrap();
-    let (_, history) = preview_groups(&actions, root, root.to_owned()).await;
-    let estimate = history.unwrap();
+    let estimate = preview(&actions, root, root.to_owned())
+        .await
+        .history
+        .unwrap();
     assert_eq!(estimate.group.count, 1);
     assert_eq!(fs::read(&path).unwrap(), before);
     let request = CleanupSelection {
@@ -93,8 +95,10 @@ async fn only_completed_disposable_history_is_pruned_from_disk() {
     let after: Value = serde_json::from_slice(&bytes).unwrap();
     assert_eq!(after, json!({"version":4,"sessions":keep,"extra":42}));
     assert_eq!(fs::read(&settings).unwrap(), b"drafts");
-    let (_, history) = preview_groups(&actions, root, root.to_owned()).await;
-    let empty = history.unwrap();
+    let empty = preview(&actions, root, root.to_owned())
+        .await
+        .history
+        .unwrap();
     assert_eq!((empty.group.count, empty.bytes), (0, Some(0)));
 }
 
@@ -160,7 +164,7 @@ async fn temporary_only_rechecks_the_exact_set_and_does_not_read_or_migrate_hist
     assert_eq!(report.skipped, 1);
     assert!(old.exists() && new.exists());
     fs::write(new.join("output"), [0; 1024]).unwrap();
-    let (temporary, history) = preview_groups(&actions, root, root.to_owned()).await;
+    let CleanupPreview { temporary, history } = preview(&actions, root, root.to_owned()).await;
     let temporary = temporary.unwrap();
     assert_eq!((temporary.group.count, temporary.bytes), (2, Some(1027)));
     assert!(history.is_none());
@@ -173,30 +177,4 @@ async fn temporary_only_rechecks_the_exact_set_and_does_not_read_or_migrate_hist
     assert!(!old.exists() && !new.exists());
     assert_eq!(fs::read(&legacy).unwrap(), b"invalid legacy file");
     assert_eq!(fs::read_dir(root).unwrap().count(), 1);
-}
-
-#[cfg(debug_assertions)]
-#[test]
-fn development_builds_only_measure_existing_local_directories() {
-    let native = tempfile::tempdir().unwrap();
-    let root = native.path();
-    let outside = tempfile::tempdir().unwrap();
-    fs::create_dir(outside.path().join("debug")).unwrap();
-    symlink(outside.path(), root.join("target")).unwrap();
-    assert!(sizes::build_directories(root).is_empty());
-    fs::remove_file(root.join("target")).unwrap();
-    fs::create_dir_all(root.join("target/debug/build")).unwrap();
-    fs::write(root.join("target/debug/build/test"), b"build").unwrap();
-    fs::create_dir(root.join("target-smoke")).unwrap();
-    symlink(root.join("target/debug"), root.join("target/release")).unwrap();
-    let builds = sizes::build_directories(root);
-    assert_eq!(builds.len(), 2);
-    assert_eq!(builds[0].directory, "target/debug");
-    assert_eq!(builds[0].bytes, Some(5));
-    assert_eq!(builds[1].directory, "target-smoke");
-    assert_eq!(builds[1].bytes, Some(0));
-    assert_eq!(
-        fs::read(root.join("target/debug/build/test")).unwrap(),
-        b"build"
-    );
 }

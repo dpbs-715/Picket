@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import type { BuildDirectorySize, CleanupPreview, CleanupReport, CleanupSelection } from '../../../shared/generated';
+import type { CleanupPreview, CleanupReport, CleanupSelection } from '../../../shared/generated';
 import { useI18n } from '../../i18n';
 import { HelpTip, Icon } from '../../ui/controls';
 import { Alert } from '../../ui/shadcn/alert';
@@ -36,22 +36,6 @@ function selectedBytes(preview: CleanupPreview, selection: CleanupSelection) {
     total += bytes;
   }
   return total;
-}
-
-function BuildSizes({ builds }: { builds: BuildDirectorySize[] }) {
-  const { t } = useI18n();
-  const copy = t.settings.cleanup;
-  return (
-    <div className="cleanup-builds">
-      <h3>{copy.builds}</h3>
-      <dl>{builds.map(({ directory, bytes }) => (
-        <div key={directory}>
-          <dt className="mono">src-tauri/{directory}</dt>
-          <dd>{formatSize(bytes, copy.unavailable)}</dd>
-        </div>
-      ))}</dl>
-    </div>
-  );
 }
 
 export function CleanupSection({ service }: { service: LocalCleanupService }) {
@@ -98,10 +82,10 @@ export function CleanupSection({ service }: { service: LocalCleanupService }) {
   }
 
   return (
-    <section ref={section} className="settings-tab-section cleanup-section" data-cache-cleanup>
-      <div className="section-heading">
+    <section ref={section} className="cleanup-section" data-cache-cleanup>
+      <div className="settings-row-item">
         <div className="row">
-          <h2>{copy.title}</h2>
+          <h2 className="settings-row-label">{copy.title}</h2>
           <HelpTip label={copy.title} text={copy.help} />
         </div>
         <Button className="secondary compact" disabled={scanning || !!confirm} onClick={() => {
@@ -114,7 +98,6 @@ export function CleanupSection({ service }: { service: LocalCleanupService }) {
         </Button>
       </div>
       {preview && <>
-        {preview.builds.length > 0 && <BuildSizes builds={preview.builds} />}
         <div className="cleanup-list" role="group" aria-label={copy.title} aria-busy={scanning}>
           {categories.map((kind) => {
             const estimate = preview[kind];

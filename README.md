@@ -120,7 +120,7 @@ Use **Custom Actions** for recurring Git tasks, or switch to **Run** to manage l
 - **Pinned Compact Mode**: Collapse the workbench into a floating two-row bar pinned above other windows, with quick drawers to switch branches, toggle files, pick actions, or control services.
 - **Menu bar residency**: Closing the main window leaves active tasks and local services running. Check multi-repository status, open logs, or stop services directly from the macOS menu bar.
 - **Motion & accessibility**: The highlight stretches and springs into place when you switch between **Git** and **Run**, change settings or action modes, or switch log tabs. Content switches immediately. Turn on **Reduce Motion** in macOS to skip the animation.
-- **Native appearance & signed updates**: Supports English and Simplified Chinese, System / Dark / Light themes, native **Liquid Glass** on macOS 26+ (respecting Reduce Transparency and Increase Contrast), and signed in-app updates under **Settings → General → Version**.
+- **Settings → General**: Choose an editor and commit language for the current project. Interface language (English or Simplified Chinese) and theme (System, Dark or Light) apply across projects. On macOS 26+, native **Liquid Glass** respects Reduce Transparency and Increase Contrast. At the bottom, check for signed updates under **Version** or review **Cache & history**.
 
 <table>
   <tr>
@@ -241,19 +241,20 @@ pnpm package:verify --ui --liquid-glass # Also verify native Liquid Glass on sup
 
 ### Local Rust build storage
 
-In a development build, **Settings → General → Cache & history → Review items** also lists the sizes of this checkout’s `src-tauri/target/debug`, `src-tauri/target/release` and `src-tauri/target-smoke` folders when present. These rows are read-only and never count toward cleanup. The scan does not follow symlinks or look in projects you open. File sizes can differ from disk usage reported by `du`.
+**Cache & history** only covers app data. Use the commands below to manage Rust build files. Most of the space goes to compiled code and dependencies, not logs.
 
-Development builds keep incremental compilation and limited debug information for Picket. Dependencies omit debug information. Tests retain source locations for backtraces and disable incremental compilation. After a Rust edit, rebuilding the test executable may take longer. Release settings are unchanged.
+Development and test builds disable incremental compilation and keep only source line information for Picket backtraces. Dependencies omit debug information. After a Rust edit, rebuilding Picket may take longer. Release settings are unchanged.
 
 ```bash
 pnpm cache:status             # Disk usage under src-tauri, including the separate smoke build
-pnpm clean:picket --dry-run   # Preview a cleanup. All three clean commands support --dry-run.
+pnpm clean:picket --dry-run   # Preview a cleanup. All clean commands support --dry-run.
 pnpm clean:picket             # Clear Picket's dev/test artifacts, keeping compiled dependencies
 pnpm clean:debug              # Clear target/debug, including compiled dependencies
 pnpm clean:rust               # Clear target, including release apps and DMGs
+pnpm clean:smoke              # Clear only target-smoke, including the test app bundle
 ```
 
-Cleanup is manual. Stop builds first. These commands only clean this checkout's `src-tauri/target` and leave `target-smoke` and external Cargo directories alone. To track growth, compare `pnpm cache:status` after the first build and again after a few days of normal work. Parent totals include their subdirectories.
+Stop builds before cleaning. Cleanup is manual and limited to this checkout. Only `clean:smoke` touches `src-tauri/target-smoke`; the next `pnpm package:verify` rebuilds it. The other commands clean only `src-tauri/target`. In `cache:status`, parent totals include their subdirectories.
 
 ## License
 
