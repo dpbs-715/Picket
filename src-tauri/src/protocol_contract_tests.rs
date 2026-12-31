@@ -40,12 +40,38 @@ const WORKBENCH_SAVE_FIXTURE: &str = include_str!("../../shared/fixtures/workben
 
 #[test]
 fn local_cleanup_matches_shared_golden_contract() {
-    use crate::storage::cleanup::{CleanupReport, CleanupSelection};
+    use crate::storage::cleanup::{
+        BuildDirectorySize, CleanupEstimate, CleanupPreview, CleanupReport, CleanupSelection,
+    };
     let fixture: Value =
         serde_json::from_str(include_str!("../../shared/fixtures/local-cleanup.json")).unwrap();
     let mut selection = fixture["selection"].clone();
     let request: CleanupSelection = serde_json::from_value(selection.clone()).unwrap();
-    assert_eq!(serde_json::to_value(request).unwrap(), selection);
+    assert_eq!(serde_json::to_value(&request).unwrap(), selection);
+    let preview = CleanupPreview {
+        temporary: Some(CleanupEstimate {
+            group: request.temporary.unwrap(),
+            bytes: Some(1_048_576),
+        }),
+        history: Some(CleanupEstimate {
+            group: request.history.unwrap(),
+            bytes: Some(524_288),
+        }),
+        builds: vec![
+            BuildDirectorySize {
+                directory: "target/debug".into(),
+                bytes: Some(5_368_709_120),
+            },
+            BuildDirectorySize {
+                directory: "target/release".into(),
+                bytes: None,
+            },
+        ],
+    };
+    assert_eq!(serde_json::to_value(preview).unwrap(), fixture["preview"]);
+    selection["builds"] = fixture["preview"]["builds"].clone();
+    assert!(serde_json::from_value::<CleanupSelection>(selection).is_err());
+    let mut selection = fixture["selection"].clone();
     selection["temporary"]["path"] = "forbidden".into();
     assert!(serde_json::from_value::<CleanupSelection>(selection).is_err());
     let report = CleanupReport {

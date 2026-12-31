@@ -175,7 +175,7 @@ Open file diffs and jump to code from review findings in your preferred editor. 
 ## Security & Privacy
 
 - **Local storage**: Settings live in `~/.picket/`, with API keys stored separately in `~/.picket/credentials.json`.
-- **Manual cleanup**: In **Settings → General → Cache & history**, review the counts and select idle temporary folders or completed task history across all repositories. Confirming history deletion permanently removes those messages and follow-up context, not Git commits. Picket skips active or recoverable tasks and only removes marked, unlocked folders left by IDE diffs, isolated shell commands and CLI requests. Older unmarked folders, settings, credentials and repository files are left alone. Settings scrolls to reveal the cleanup list, results and manual update checks when needed. Background checks leave your scroll position alone.
+- **Manual cleanup**: In **Settings → General → Cache & history**, review the count and estimated size of idle temporary folders and completed task history across all repositories. Selecting categories shows the estimated total. Only eligible records count toward the history estimate. Confirming history deletion permanently removes those messages and follow-up context, not Git commits. Picket skips active or recoverable tasks and only removes marked, unlocked folders left by IDE diffs, isolated shell commands and CLI requests. Older unmarked folders, settings, credentials and repository files are left alone. Settings scrolls to reveal the cleanup list, results and manual update checks when needed. Background checks leave your scroll position alone.
 - **Protected key reveal**: Viewing a saved key requires Touch ID or your macOS login password, and automatically hides after 30 seconds or when the window loses focus.
 - **Isolated credentials**: Picket starts with no repositories or models configured. Git and platform actions reuse your existing local sign-ins.
 - **Controlled execution**: The native Rust layer validates Git writes, file edits, and local commands before execution.
@@ -240,6 +240,8 @@ pnpm package:verify --ui --liquid-glass # Also verify native Liquid Glass on sup
 ```
 
 ### Local Rust build storage
+
+In a development build, **Settings → General → Cache & history → Review items** also lists the sizes of this checkout’s `src-tauri/target/debug`, `src-tauri/target/release` and `src-tauri/target-smoke` folders when present. These rows are read-only and never count toward cleanup. The scan does not follow symlinks or look in projects you open. File sizes can differ from disk usage reported by `du`.
 
 Development builds keep incremental compilation and limited debug information for Picket. Dependencies omit debug information. Tests retain source locations for backtraces and disable incremental compilation. After a Rust edit, rebuilding the test executable may take longer. Release settings are unchanged.
 

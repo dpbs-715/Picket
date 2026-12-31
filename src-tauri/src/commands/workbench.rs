@@ -4,7 +4,7 @@ use crate::{
     actions::CustomActionCoordinator,
     models::store::ModelStore,
     repository::{RepositoryStore, editor::EditorLauncher},
-    storage::cleanup::{CleanupReport, CleanupSelection},
+    storage::cleanup::{CleanupPreview, CleanupReport, CleanupSelection},
     workbench::{
         WorkbenchBootstrap, WorkbenchPersistence, cleanup,
         types::{
@@ -34,7 +34,7 @@ fn require_main(window: &tauri::WebviewWindow) -> Result<(), AppError> {
 pub async fn preview_local_cleanup(
     window: tauri::WebviewWindow,
     actions: State<'_, CustomActionCoordinator>,
-) -> Result<CleanupSelection, AppError> {
+) -> Result<CleanupPreview, AppError> {
     require_main(&window)?;
     let dir = picket_data_dir().map_err(AppError::storage)?;
     Ok(cleanup::preview(&actions, &dir, std::env::temp_dir()).await)

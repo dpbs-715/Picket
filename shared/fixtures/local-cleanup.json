@@ -3,5 +3,13 @@
     "temporary": { "count": 2, "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" },
     "history": { "count": 1, "revision": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" }
   },
+  "preview": {
+    "temporary": { "group": { "count": 2, "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" }, "bytes": 1048576 },
+    "history": { "group": { "count": 1, "revision": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" }, "bytes": 524288 },
+    "builds": [
+      { "directory": "target/debug", "bytes": 5368709120 },
+      { "directory": "target/release", "bytes": null }
+    ]
+  },
   "report": { "temporaryRemoved": 1, "removedRunIds": ["run-finished"], "skipped": 1, "failed": false }
 }

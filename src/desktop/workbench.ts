@@ -1,5 +1,5 @@
 import { Channel } from '@tauri-apps/api/core';
-import { decodeCleanupReport, decodeCleanupSelection } from '../../shared/cleanup-protocol';
+import { decodeCleanupPreview, decodeCleanupReport } from '../../shared/cleanup-protocol';
 import { decodeActionProgressEvent } from '../../shared/custom-action-protocol';
 import type { FinishWorkbenchRestoreRequest } from '../../shared/generated';
 import { decodeWorkbenchRepositoryBatch, decodeWorkbenchRestoreReply } from '../../shared/workbench-persistence-protocol';
@@ -62,7 +62,7 @@ export const desktopServices: { [K in keyof WorkbenchServices]: Required<Workben
   },
   workspace: {
     cleanup: {
-      preview: async () => decodeCleanupSelection(await invokeDesktop('preview_local_cleanup')),
+      preview: async () => decodeCleanupPreview(await invokeDesktop('preview_local_cleanup')),
       clean: async (request) => decodeCleanupReport(await invokeDesktop('clean_local_data', { request }), request),
     },
     setLiquidGlass: (enabled) => invokeDesktop<boolean>('set_liquid_glass', { enabled }),

@@ -65,7 +65,7 @@ use crate::{
         GetSkillsStateRequest, ResetSkillsRequest, SkillCatalogItem, SkillsStateSnapshot,
         SyncSkillsRequest, UpdateEnabledSkillsRequest,
     },
-    storage::cleanup::{CleanupReport, CleanupSelection},
+    storage::cleanup::{CleanupPreview, CleanupReport, CleanupSelection},
     tools_window::ToolsWindowSelection,
     tray::state::{
         TrayMainWindowAction, TrayRepositorySummary, TrayRunningServiceSummary, TraySessionStatus,
@@ -167,6 +167,7 @@ fn export_all_bindings(dir: &Path) {
     OpenGitHistoryDiffRequest::export_all(&cfg).unwrap();
     ToolsWindowSelection::export_all(&cfg).unwrap();
     WorkbenchTab::export_all(&cfg).unwrap();
+    CleanupPreview::export_all(&cfg).unwrap();
     CleanupSelection::export_all(&cfg).unwrap();
     CleanupReport::export_all(&cfg).unwrap();
     PersistedCustomAction::export_all(&cfg).unwrap();

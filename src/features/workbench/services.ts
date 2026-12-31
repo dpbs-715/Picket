@@ -11,7 +11,7 @@ import type {
   ProviderSaveReply, ProviderUpdateReply, RemoteModelOption, SaveModelInput, TestConnectionInput, UpdateProviderConnectionInput,
 } from '../../../shared/model-protocol';
 import type {
-  CleanupReport, CleanupSelection, CloneDestination, CloneOutcome, CloneProgress, CloneRepositoryRequest,
+  CleanupPreview, CleanupReport, CleanupSelection, CloneDestination, CloneOutcome, CloneProgress, CloneRepositoryRequest,
   OpenRepositoryInFinderRequest, PickRepositoryRequest, RefreshRequest, RemoveRepositoryRequest,
 } from '../../../shared/generated';
 import type {
@@ -54,7 +54,7 @@ export interface ActionService {
 }
 
 export interface LocalCleanupService {
-  preview(): Promise<CleanupSelection>;
+  preview(): Promise<CleanupPreview>;
   clean(request: CleanupSelection): Promise<CleanupReport>;
 }
 

@@ -16,7 +16,10 @@ use crate::{
         summary::RepositorySummary,
         types::{ReadTarget, RepositorySnapshot},
     },
-    storage::{self, cleanup::CleanupGroup},
+    storage::{
+        self,
+        cleanup::{CleanupEstimate, CleanupGroup},
+    },
 };
 use std::{
     collections::{HashMap, HashSet},
@@ -318,7 +321,7 @@ impl CustomActionCoordinator {
         &self,
         dir: &Path,
         expected: Option<CleanupGroup>,
-    ) -> Result<(CleanupGroup, Vec<String>), String> {
+    ) -> Result<(CleanupEstimate, Vec<String>), String> {
         let _bootstrap = self.inner.session_bootstrap.lock().await;
         let dir = dir.to_owned();
         let inner = self.inner.clone();
@@ -331,7 +334,7 @@ impl CustomActionCoordinator {
                 .active_sessions
                 .lock()
                 .map_err(|_| "Unavailable session cache")?;
-            let (group, removed) =
+            let (estimate, removed) =
                 session_store::history::prune(&dir, expected.as_ref(), |session| {
                     // A live action may still need a prior run even when its own
                     // checkpoint hasn't made it to disk yet. Never wait on a writer.
@@ -355,7 +358,7 @@ impl CustomActionCoordinator {
             if !removed.is_empty() {
                 memory.retain(|_, live| !removed.contains(&live.run_id));
             }
-            Ok((group, removed))
+            Ok((estimate, removed))
         })
         .await
     }
@@ -525,7 +528,8 @@ mod tests {
         .unwrap();
         upsert_session(tmp.path(), session.clone()).unwrap();
         actions.save_session_in_memory(&session).unwrap();
-        let (group, _) = actions.completed_history(tmp.path(), None).await.unwrap();
+        let (estimate, _) = actions.completed_history(tmp.path(), None).await.unwrap();
+        let group = estimate.group;
         let (_, removed) = actions
             .completed_history(tmp.path(), Some(group.clone()))
             .await

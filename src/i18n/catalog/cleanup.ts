@@ -4,7 +4,9 @@ export const cleanupEn = {
   refresh: 'Refresh',
   temporary: 'Idle temporary folders',
   history: 'Completed task history',
-  help: 'Includes unused Picket files from IDE diffs, isolated shell commands and CLI requests. Tasks still running or needed for recovery are kept.',
+  builds: 'Picket build folders (read-only)',
+  estimate: (size: string) => `About ${size}`,
+  help: 'Includes idle Picket folders from IDE diffs, isolated shell commands and CLI requests. Sizes are estimates. History excludes running tasks and records needed for recovery.',
   unavailable: 'Unavailable',
   selected: (count: number) => `${count} selected`,
   empty: 'Nothing to clear',
@@ -22,7 +24,7 @@ export const cleanupEn = {
   skipped: 'Busy or changed items were skipped. Review the refreshed counts before trying again.',
   partial: 'Some items could not be cleared. Refresh to check what remains.',
   unknown: 'Could not confirm the result. Review the items again before retrying.',
-  scanFailed: 'Could not read the counts. Try again.',
+  scanFailed: 'Could not read cleanup items. Try again.',
 };
 
 export const cleanupZh: typeof cleanupEn = {
@@ -31,7 +33,9 @@ export const cleanupZh: typeof cleanupEn = {
   refresh: '刷新',
   temporary: '闲置临时文件夹',
   history: '已完成任务历史',
-  help: '包括 Picket 对比文件、运行隔离命令及调用命令行工具后留下的闲置临时文件。进行中或恢复任务所需的记录会保留。',
+  builds: 'Picket 构建目录（只读）',
+  estimate: (size) => `约 ${size}`,
+  help: '包括 Picket 对比文件、运行隔离命令及调用命令行工具后留下的闲置临时文件。大小为估算值，历史记录不含进行中或恢复任务所需的记录。',
   unavailable: '暂不可用',
   selected: (count) => `已选 ${count} 项`,
   empty: '暂无可清理项',

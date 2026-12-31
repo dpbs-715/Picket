@@ -102,6 +102,10 @@ impl IdleScratch {
         ))
     }
 
+    pub(crate) fn path(&self) -> &Path {
+        &self.path
+    }
+
     pub(crate) fn remove(&self) -> bool {
         let Some((current, _lease)) = Self::claim(&self.path) else {
             return false;

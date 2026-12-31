@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { decodeActionSessionSnapshot, decodeCustomActionConfig, isMatchingActionTarget, type SessionRecoveryRequest } from './custom-action-protocol';
-import { decodeCleanupReport, decodeCleanupSelection } from './cleanup-protocol';
+import { decodeCleanupPreview, decodeCleanupReport } from './cleanup-protocol';
 import cleanup from './fixtures/local-cleanup.json';
 import { decodeGitHistoryDetail, decodeGitHistoryPage, decodeToolsWindowSelection } from './git-history-protocol';
 import { decodeGitReadReply } from './git-read-protocol';
@@ -22,13 +22,29 @@ function readFixture(name: string): unknown {
 
 describe('Cross-language TS <-> Rust protocol golden contracts', () => {
   it('validates cleanup revisions, selected counts and the exact removed run IDs', () => {
-    const request = decodeCleanupSelection(cleanup.selection);
+    const preview = decodeCleanupPreview(cleanup.preview);
+    expect(preview).toEqual(cleanup.preview);
+    const request = { temporary: preview.temporary!.group, history: preview.history!.group };
+    expect(request).toEqual(cleanup.selection);
     expect(decodeCleanupReport(cleanup.report, request)).toEqual(cleanup.report);
-    expect(() => decodeCleanupSelection({ ...request, temporary: { count: 1, revision: '' } })).toThrow();
+    const temporary = { group: { count: 1, revision: '' }, bytes: 42 };
+    expect(() => decodeCleanupPreview({ ...preview, temporary })).toThrow();
     expect(() => decodeCleanupReport(cleanup.report, { ...request, history: null })).toThrow();
     expect(() => decodeCleanupReport({ ...cleanup.report, skipped: -1 }, request)).toThrow();
     expect(() => decodeCleanupReport({ ...cleanup.report, removedRunIds: [''] }, request)).toThrow();
     expect(() => decodeCleanupReport({ ...cleanup.report, temporaryRemoved: 2 }, request)).toThrow();
+  });
+
+  it('accepts unavailable cleanup sizes but rejects invalid totals and unexpected build paths', () => {
+    const preview = cleanup.preview;
+    const unavailable = { temporary: { ...preview.temporary, bytes: null }, history: null, builds: [] };
+    expect(decodeCleanupPreview(unavailable)).toEqual(unavailable);
+    for (const bytes of [-1, 0.1, Number.MAX_SAFE_INTEGER + 1, undefined]) {
+      expect(() => decodeCleanupPreview({ ...preview, history: { ...preview.history, bytes } })).toThrow();
+      expect(() => decodeCleanupPreview({ ...preview, builds: [{ directory: 'target/debug', bytes }] })).toThrow();
+    }
+    expect(() => decodeCleanupPreview({ ...preview, builds: [{ directory: '../debug', bytes: 0 }] })).toThrow();
+    expect(() => decodeCleanupPreview({ ...preview, builds: [preview.builds[0], preview.builds[0]] })).toThrow();
   });
 
   it('decodes golden C-Push session fixture including live pendingCallId, card, questionnaire, and links', () => {

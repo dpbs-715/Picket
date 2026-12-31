@@ -9,7 +9,10 @@ use crate::{
         lifecycle::SessionStep,
         types::{ActionSessionStatus, StoredActionSession},
     },
-    storage::{self, cleanup::CleanupGroup},
+    storage::{
+        self,
+        cleanup::{CleanupEstimate, CleanupGroup},
+    },
 };
 use serde::Deserialize;
 use serde_json::Value;
@@ -38,7 +41,7 @@ pub(in crate::actions) fn prune(
     dir: &Path,
     expected: Option<&CleanupGroup>,
     mut reserve: impl FnMut(&StoredActionSession) -> bool,
-) -> Result<(CleanupGroup, Vec<String>), String> {
+) -> Result<(CleanupEstimate, Vec<String>), String> {
     let path = sessions_file_path(dir);
     let unavailable = || "Session history is unavailable".to_owned();
     if dir.is_symlink()
@@ -51,13 +54,21 @@ pub(in crate::actions) fn prune(
     }
     match path.symlink_metadata() {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            return Ok((CleanupGroup::of::<Value>(&[])?, Vec::new()));
+            return Ok((
+                CleanupEstimate {
+                    group: CleanupGroup::of::<Value>(&[])?,
+                    bytes: Some(0),
+                },
+                Vec::new(),
+            ));
         }
         Ok(meta) if meta.is_file() && meta.nlink() == 1 => {}
         _ => return Err(unavailable()),
     }
-    let mut document: Value = serde_json::from_slice(&fs::read(&path).map_err(|_| unavailable())?)
-        .map_err(|_| unavailable())?;
+    let raw = fs::read(&path).map_err(|_| unavailable())?;
+    let mut document: Value = serde_json::from_slice(&raw).map_err(|_| unavailable())?;
+    let original_len = raw.len();
+    drop(raw);
     if document["version"] != ACTION_SESSIONS_VERSION {
         return Err(unavailable());
     }
@@ -91,8 +102,24 @@ pub(in crate::actions) fn prune(
         })
         .collect();
     let group = CleanupGroup::of(&candidates.iter().map(|(_, row)| row).collect::<Vec<_>>())?;
-    if expected != Some(&group) {
-        return Ok((group, Vec::new()));
+    let mut estimate = CleanupEstimate { group, bytes: None };
+    if expected.is_none() {
+        // Preview the same pretty-printed document the atomic writer would persist,
+        // without counting retained tasks, metadata or recovery receipts.
+        estimate.bytes = if candidates.is_empty() {
+            Some(0)
+        } else {
+            let eligible: HashSet<_> = candidates.iter().map(|(s, _)| s.run_id.as_str()).collect();
+            rows.retain(|row| !eligible.contains(row["runId"].as_str().unwrap_or_default()));
+            serde_json::to_vec_pretty(&document)
+                .ok()
+                .and_then(|remaining| original_len.checked_sub(remaining.len()))
+                .map(|bytes| bytes as u64)
+        };
+        return Ok((estimate, Vec::new()));
+    }
+    if expected != Some(&estimate.group) {
+        return Ok((estimate, Vec::new()));
     }
     let removed: Vec<_> = candidates
         .into_iter()
@@ -103,5 +130,5 @@ pub(in crate::actions) fn prune(
         rows.retain(|row| !removed.iter().any(|id| row["runId"] == *id));
         storage::write_json_atomic(dir, &path, &document, false)?;
     }
-    Ok((group, removed))
+    Ok((estimate, removed))
 }

@@ -24,6 +24,31 @@ impl CleanupGroup {
     }
 }
 
+// Sizes are display-only. The cleanup request still contains only set identities.
+#[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub(crate) struct CleanupEstimate {
+    pub group: CleanupGroup,
+    #[cfg_attr(test, ts(type = "number | null"))]
+    pub bytes: Option<u64>,
+}
+
+#[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub(crate) struct BuildDirectorySize {
+    pub directory: String,
+    #[cfg_attr(test, ts(type = "number | null"))]
+    pub bytes: Option<u64>,
+}
+
+#[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub(crate) struct CleanupPreview {
+    pub temporary: Option<CleanupEstimate>,
+    pub history: Option<CleanupEstimate>,
+    pub builds: Vec<BuildDirectorySize>,
+}
+
 #[derive(Debug, Default, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
