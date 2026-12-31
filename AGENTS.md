@@ -46,7 +46,11 @@ Keep changes and tests with the owning feature. Reuse existing boundaries; keep 
 
 ## Verification
 
-- Run `pnpm check` for UI, state, Rust, or protocol changes, plus `pnpm ui:verify` for UI interactions. For packaging, process lifecycle, bundled runtime, or dependency changes, also run `pnpm desktop build` and `pnpm package:verify --ui`. Native UI checks need a desktop session; add `--liquid-glass` for native Liquid Glass changes.
+- During iteration, run focused checks. Once related edits are complete, cover the affected areas below together. Documentation and comment-only edits need no build.
+  - For styles, run relevant frontend checks and verify the affected layout. For frontend logic or state, run `pnpm check:web`. For UI interactions, also run `pnpm ui:verify`.
+  - For a localized Rust change, run `pnpm desktop test <filter>` and confirm the intended tests ran. Run `pnpm check:rust` for module-wide changes or when targeted coverage is unclear.
+  - Run `pnpm check` for cross-layer changes, shared contracts, protocol changes, and before release. For packaging, process lifecycle, bundled runtime, or dependency changes, run `pnpm check`, `pnpm desktop build`, and `pnpm package:verify --ui`. Native UI checks need a desktop session. Add `--liquid-glass` for native Liquid Glass changes.
+- Use `pnpm cache:status` to investigate build growth. Keep cleanup manual. Only run a destructive `clean:*` command when requested and never as a routine verification step.
 - Run from the repository root with `pnpm`. Do not add other lockfiles or change the user's shell profile.
 - Run Git tests against disposable repositories and local bare remotes, never against Picket's working checkout or user repositories. Preserve scope, idempotency, cancellation, and child cleanup coverage; do not weaken checks to make a failure pass.
 - Keep smoke probes out of release bundles. Do not run commands that invoke `sidecar:prepare` in parallel. Report what passed and what was not run; distinguish browser fixtures, local scripted providers, and live model verification.

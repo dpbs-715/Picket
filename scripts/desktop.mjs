@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, delimiter, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { runRustCache } from './rust-cache.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const env = { ...process.env, PATH: `${join(homedir(), '.cargo/bin')}${delimiter}${process.env.PATH ?? ''}` };
@@ -17,11 +18,15 @@ const run = (command, args, cwd = root, extraEnv = undefined) => {
 };
 const action = process.argv[2];
 const extras = process.argv.slice(3);
+const native = join(root, 'src-tauri');
+if (action === 'cache:status' || action?.startsWith('clean:')) {
+  runRustCache(action, extras, native, run);
+  process.exit(0);
+}
 if (!['dev', 'build', 'build:smoke', 'test', 'check', 'fmt', 'smoke'].includes(action)) {
   throw new Error('Usage: pnpm desktop <dev|build|build:smoke|test|check|fmt|smoke>');
 }
 if (action !== 'fmt') run(process.execPath, ['scripts/prepare-sidecar.mjs']);
-const native = join(root, 'src-tauri');
 if (action === 'fmt') run('cargo', ['fmt', ...extras], native);
 else if (action === 'test') run('cargo', ['test', ...extras], native);
 else if (action === 'check') {

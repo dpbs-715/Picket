@@ -239,6 +239,20 @@ pnpm package:verify --ui                # Native app verification with solid sur
 pnpm package:verify --ui --liquid-glass # Also verify native Liquid Glass on supported macOS
 ```
 
+### Local Rust build storage
+
+Development builds keep incremental compilation and limited debug information for Picket. Dependencies omit debug information. Tests retain source locations for backtraces and disable incremental compilation. After a Rust edit, rebuilding the test executable may take longer. Release settings are unchanged.
+
+```bash
+pnpm cache:status             # Disk usage under src-tauri, including the separate smoke build
+pnpm clean:picket --dry-run   # Preview a cleanup. All three clean commands support --dry-run.
+pnpm clean:picket             # Clear Picket's dev/test artifacts, keeping compiled dependencies
+pnpm clean:debug              # Clear target/debug, including compiled dependencies
+pnpm clean:rust               # Clear target, including release apps and DMGs
+```
+
+Cleanup is manual. Stop builds first. These commands only clean this checkout's `src-tauri/target` and leave `target-smoke` and external Cargo directories alone. To track growth, compare `pnpm cache:status` after the first build and again after a few days of normal work. Parent totals include their subdirectories.
+
 ## License
 
 Released under the [MIT License](LICENSE).

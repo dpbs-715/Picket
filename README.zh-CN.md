@@ -239,6 +239,20 @@ pnpm package:verify --ui                # 原生应用冒烟测试（实底模�
 pnpm package:verify --ui --liquid-glass # 在支持的 macOS 上同时验证原生液态玻璃
 ```
 
+### 本地 Rust 构建空间
+
+开发时，Picket 自身保留增量编译和部分调试信息，第三方依赖不生成调试信息。测试保留报错时的源码行号，关闭增量编译。修改 Rust 代码后，重新编译测试程序可能会更慢。正式发布的编译配置保持不变。
+
+```bash
+pnpm cache:status             # 查看 src-tauri 下各构建目录的占用，包括独立的冒烟测试目录
+pnpm clean:picket --dry-run   # 预览清理范围，三条清理命令都支持 --dry-run
+pnpm clean:picket             # 清理 Picket 自身的开发和测试产物，保留编译好的依赖
+pnpm clean:debug              # 清空 target/debug，包括编译好的依赖
+pnpm clean:rust               # 清空 target，包括正式应用包和 DMG
+```
+
+清理只在手动执行时发生，请先停止构建。清理范围限定在当前项目的 `src-tauri/target`，不会清理 `target-smoke` 和外部 Cargo 目录。建议首次构建后运行 `pnpm cache:status`，正常开发几天后再对比一次。父目录的统计已包含子目录。
+
 ## 开源协议
 
 基于 [MIT License](LICENSE) 开源。
